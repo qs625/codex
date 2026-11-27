@@ -302,11 +302,13 @@ pub(crate) fn build_display_turns_from_owned_rollout_items_for_thread(
     build_display_turns_from_projection_items(&projection_items)
 }
 
-/// Borrowed projection for the no-rewrite fast path.
+/// Borrowed projection fast path.
 ///
-/// Runs the same pipeline as the probe. Returns `None` when the projection
-/// would need an in-place rewrite, so a mistaken call in release cannot emit a
-/// half-rewritten view: the caller must fall back to an owned path.
+/// Runs the same pipeline as the probe. A single injected-context kind rewrite
+/// is materialized in place (one owned clone) and handled here. Returns `None`
+/// only when the projection needs a whole-history owned fallback that cannot be
+/// expressed per item (duplicate compaction-boundary collapse or legacy summary
+/// insertion); the caller must then run the owned path.
 fn build_display_turns_from_borrowed_rollout_items(
     rollout_items: &[&RolloutItem],
     requested_thread_id: Option<ThreadId>,
@@ -335,8 +337,9 @@ fn build_display_turns_from_borrowed_rollout_items(
 /// Stages run in order and must stay ordered: filter/normalize drops ordinary
 /// initialization before the legacy-summary scan sees the prefix, and collapse
 /// replaces a boundary's payload with the newest copy while keeping its first
-/// position. In borrowed mode (`owned == false`) no [`RolloutItem`] is cloned;
-/// stages that would need to rewrite instead set `needs_owned`.
+/// position. In borrowed mode (`owned == false`) a single injected-context kind
+/// rewrite clones just that one item; stages that would need a whole-history
+/// rewrite instead set `needs_owned`.
 fn project_display_slots<'a>(
     mut slots: Vec<DisplaySlot<'a>>,
     requested_thread_id: Option<ThreadId>,
@@ -388,12 +391,20 @@ fn rewrite_borrowed_slot(
     kind: protocol::items::InjectedContextKind,
 ) -> RolloutItem {
     let mut item = item.clone();
-    if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item
+    rewrite_injected_context_kind(&mut item, kind);
+    item
+}
+
+/// In-place rewrite of an item's injected-context kind, if it is one.
+fn rewrite_injected_context_kind(
+    item: &mut RolloutItem,
+    kind: protocol::items::InjectedContextKind,
+) {
+    if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
         && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
     {
         context.kind = Some(kind);
     }
-    item
 }
 
 /// Preserve a kept slot without cloning in borrowed mode; materialize an owned
@@ -420,11 +431,7 @@ fn rewrite_slot<'a>(
         DisplaySlot::CloneOnKeep(item) => item.clone(),
         DisplaySlot::Owned(item) => item,
     };
-    if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item
-        && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
-    {
-        context.kind = Some(kind);
-    }
+    rewrite_injected_context_kind(&mut item, kind);
     DisplaySlot::Owned(item)
 }
 
@@ -496,13 +503,17 @@ fn compaction_boundary_item_id(item: &RolloutItem) -> Option<String> {
     }
 }
 
+/// Test-only helper: returns the surviving references from a borrowed-mode
+/// projection. The production borrowed path borrows from the live slot vector
+/// instead, because it may hold one owned (rewritten) slot.
+#[cfg(test)]
 fn slots_into_refs(slots: Vec<DisplaySlot<'_>>) -> Vec<&RolloutItem> {
     slots
         .into_iter()
         .map(|slot| match slot {
             DisplaySlot::Borrowed(item) | DisplaySlot::CloneOnKeep(item) => item,
             DisplaySlot::Owned(_) => {
-                unreachable!("borrowed projection only holds borrowed slots")
+                unreachable!("test borrowed projections only build borrowed slots")
             }
         })
         .collect()
