@@ -4301,6 +4301,7 @@ impl AgentControl {
             .live_directory_thread_id_for_path(
                 request.current_thread_id,
                 &request.current_session_source,
+                &request.agent_reference,
                 &agent_path,
             )
             .await?
@@ -4355,13 +4356,22 @@ impl AgentControl {
         &self,
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
+        agent_reference: &str,
         agent_path: &AgentPath,
     ) -> CodexResult<Option<ThreadId>> {
+        // Relative references resolve within the sender's root scope so two roots
+        // that both own the same relative path (e.g. `/root/worker`) cannot
+        // cross-resolve. Absolute references stay globally addressable.
+        let path_prefix = if agent_reference.starts_with('/') {
+            agent_path.to_string()
+        } else {
+            agent_reference.to_string()
+        };
         let directory = self
             .list_agent_directory(AgentDirectoryListRequest {
                 current_thread_id,
                 current_session_source: current_session_source.clone(),
-                path_prefix: Some(agent_path.to_string()),
+                path_prefix: Some(path_prefix),
             })
             .await?;
         Ok(directory.entries.into_iter().find_map(|entry| {
@@ -6240,6 +6250,7 @@ impl AgentControl {
             .live_directory_thread_id_for_path(
                 current_thread_id,
                 current_session_source,
+                agent_reference,
                 &agent_path,
             )
             .await?

@@ -1417,6 +1417,10 @@ async fn root_external_followup_resolves_target_within_sender_scope() {
         .await;
 
     assert!(result.ok, "followup failed: {:?}", result.error);
+    assert!(
+        input_rx_b.try_recv().is_err(),
+        "worker B received the followup; relative target leaked across root scope"
+    );
     let queued = input_rx_a.recv().await.expect("worker A input");
     assert_eq!(queued.content, "scoped hello");
     assert!(
@@ -1424,7 +1428,6 @@ async fn root_external_followup_resolves_target_within_sender_scope() {
             .content
             .contains("Inter-agent communication received.")
     );
-    assert!(input_rx_b.try_recv().is_err());
 
     let stored = harness
         .manager
