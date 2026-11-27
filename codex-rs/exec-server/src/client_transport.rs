@@ -38,14 +38,10 @@ impl ExecServerClient {
                 })
                 .await
             }
-            crate::client_api::ExecServerTransportParams::StdioCommand {
-                command,
-                initialize_timeout,
-            } => {
+            crate::client_api::ExecServerTransportParams::StdioCommand { command } => {
                 Self::connect_stdio_command(StdioExecServerConnectArgs {
                     command,
                     client_name: ENVIRONMENT_CLIENT_NAME.to_string(),
-                    initialize_timeout,
                     resume_session_id: None,
                 })
                 .await

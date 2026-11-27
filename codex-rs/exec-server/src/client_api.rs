@@ -30,7 +30,6 @@ pub struct RemoteExecServerConnectArgs {
 pub(crate) struct StdioExecServerConnectArgs {
     pub command: StdioExecServerCommand,
     pub client_name: String,
-    pub initialize_timeout: Duration,
     pub resume_session_id: Option<String>,
 }
 
@@ -51,10 +50,8 @@ pub(crate) enum ExecServerTransportParams {
         connect_timeout: Duration,
         initialize_timeout: Duration,
     },
-    #[allow(dead_code)]
     StdioCommand {
         command: StdioExecServerCommand,
-        initialize_timeout: Duration,
     },
 }
 
