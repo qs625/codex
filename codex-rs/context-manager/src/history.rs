@@ -357,6 +357,18 @@ impl ContextManager {
     /// include `InputModality::Image`, images are stripped from messages and tool
     /// outputs.
     pub fn for_prompt(mut self, input_modalities: &[InputModality]) -> Vec<ResponseItem> {
+        self.project_for_model_input(input_modalities, /*synthesize_missing_outputs*/ true)
+    }
+
+    /// Shared projection for model input. When `synthesize_missing_outputs` is
+    /// false, a call without a matching output is left untouched instead of
+    /// gaining a synthetic `aborted` output (and the associated missing-output
+    /// report). This is used for auxiliary scans of live, in-flight history.
+    fn project_for_model_input(
+        mut self,
+        input_modalities: &[InputModality],
+        synthesize_missing_outputs: bool,
+    ) -> Vec<ResponseItem> {
         let quarantined = self
             .items
             .iter()
@@ -370,7 +382,7 @@ impl ContextManager {
                 .iter()
                 .any(|target| response_item_belongs_to_quarantine_target(item, target))
         });
-        self.normalize_history(input_modalities);
+        self.normalize_history(input_modalities, synthesize_missing_outputs);
         self.items
     }
 
@@ -384,6 +396,24 @@ impl ContextManager {
             ..Self::default()
         }
         .for_prompt(input_modalities)
+    }
+
+    /// Returns the history items that are model-visible after quarantine
+    /// filtering and image stripping, but **without** synthesizing `aborted`
+    /// outputs for calls whose output has not arrived yet.
+    ///
+    /// This is for auxiliary scans (for example, collecting tool image
+    /// attachments to forward) that run while a turn is still in flight. At that
+    /// point a just-recorded call legitimately has no output yet, so applying
+    /// [`normalize::ensure_call_outputs_present`] would misclassify the pending
+    /// call as missing, synthesize an `aborted` output, and report an error.
+    /// Callers that need a model-valid request must keep using
+    /// [`Self::for_prompt`]; settled-history semantics are unchanged.
+    pub fn model_visible_items_for_scan(
+        self,
+        input_modalities: &[InputModality],
+    ) -> Vec<ResponseItem> {
+        self.project_for_model_input(input_modalities, /*synthesize_missing_outputs*/ false)
     }
 
     /// Returns raw items in the history.
@@ -850,9 +880,19 @@ impl ContextManager {
     /// 1. every call (function/custom) has a corresponding output entry
     /// 2. every output has a corresponding call entry
     /// 3. when images are unsupported, image content is stripped from messages and tool outputs
-    fn normalize_history(&mut self, input_modalities: &[InputModality]) {
+    ///
+    /// `synthesize_missing_outputs` controls invariant 1: when false, a call
+    /// without an output is left as-is (used for live, in-flight history where
+    /// the output simply has not arrived yet).
+    fn normalize_history(
+        &mut self,
+        input_modalities: &[InputModality],
+        synthesize_missing_outputs: bool,
+    ) {
         // all function/tool calls must have a corresponding output
-        normalize::ensure_call_outputs_present(&mut self.items);
+        if synthesize_missing_outputs {
+            normalize::ensure_call_outputs_present(&mut self.items);
+        }
 
         // all outputs must have a corresponding function/tool call
         for message in normalize::take_orphan_outputs(&mut self.items) {
