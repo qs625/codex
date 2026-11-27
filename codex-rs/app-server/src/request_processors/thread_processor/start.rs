@@ -1480,13 +1480,17 @@ impl ThreadRequestProcessor {
         let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
         let finished = if !pending_unload
             && let Ok(Some(owner)) = self.live_thread_listener.live_thread_listener_handle(thread_id).await
-            && let Some(stored) = self
-                .thread_store
-                .read_loaded_resume_thread(
-                    thread_id,
-                    /*include_latest_run_config*/ true,
-                )
-                .await
+            && let Some(stored) = {
+                let read_started = timings.trace_enabled.then(std::time::Instant::now);
+                let stored = self
+                    .thread_store
+                    .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ true)
+                    .await;
+                if let Some(started) = read_started {
+                    timings.resume_projected_read = Some(started.elapsed());
+                }
+                stored
+            }
             && let Ok(NativeResumeOutcome::Finished(result)) = self
                 .repair_or_restore_persisted_native_thread(
                     thread_id,
@@ -1774,12 +1778,20 @@ impl ThreadRequestProcessor {
             run_config = Some(persisted_run_config);
         }
 
+        let live_config_refresh_started = timings.as_ref().map(|_| std::time::Instant::now());
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
             Some(self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id)
                 .await.map_err(|err| internal_error(format!("failed to read live config for thread {thread_id}: {err}")))?)
         } else {
             None
         };
+        if let (Some(timings), Some(started)) =
+            (timings.as_deref_mut(), live_config_refresh_started)
+        {
+            if projected {
+                timings.resume_live_config_refresh = Some(started.elapsed());
+            }
+        }
         let config_load_started = timings.as_ref().map(|_| std::time::Instant::now());
         let config = load_resume_config_for_agent_role_with_live_layers(
             &self.config_manager,
@@ -1802,6 +1814,7 @@ impl ThreadRequestProcessor {
                 timings.resume_full_config_load = Some(elapsed);
             }
         }
+        let owner_recheck_started = timings.as_ref().map(|_| std::time::Instant::now());
         if self
             .live_thread_inspection
             .is_live_thread_loaded(thread_id)
@@ -1813,6 +1826,13 @@ impl ThreadRequestProcessor {
                         .ok().flatten().is_some_and(|current| Arc::ptr_eq(owner, &current))
                 {
                     return Ok(NativeResumeOutcome::Declined);
+                }
+            }
+            if let (Some(timings), Some(started)) =
+                (timings.as_deref_mut(), owner_recheck_started)
+            {
+                if projected {
+                    timings.resume_owner_recheck = Some(started.elapsed());
                 }
             }
             // Once application starts, its result is terminal. The owner check

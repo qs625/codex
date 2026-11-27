@@ -78,6 +78,12 @@ struct ThreadReadTimings {
     trace_enabled: bool,
     projected_resume_applied: bool,
     auto_resume: Option<std::time::Duration>,
+    /// Time spent waiting to acquire the per-thread `resume_lock` before the
+    /// native resume body runs. `auto_resume` includes this wait; this lap
+    /// attributes it separately so lock contention is visible.
+    resume_lock_wait: Option<std::time::Duration>,
+    /// `ensure_native_thread_loaded_for_read` body time (excludes lock wait).
+    resume_body: Option<std::time::Duration>,
     listener: Option<std::time::Duration>,
     view: Option<std::time::Duration>,
     persisted_history: Option<std::time::Duration>,
@@ -89,6 +95,15 @@ struct ThreadReadTimings {
     resume_config_load: Option<std::time::Duration>,
     resume_apply_live: Option<std::time::Duration>,
     resume_persist_reconciled: Option<std::time::Duration>,
+    /// Projected-path only: the `read_loaded_resume_thread` disk read (its own
+    /// `resume_projected_read_phases` event breaks it down further).
+    resume_projected_read: Option<std::time::Duration>,
+    /// Projected-path only: `live_thread_config_refresh_snapshot` (live session
+    /// layers used to reconcile the run config).
+    resume_live_config_refresh: Option<std::time::Duration>,
+    /// Projected-path only: the two `is_live_thread_loaded` probes plus owner
+    /// revalidation around the apply step.
+    resume_owner_recheck: Option<std::time::Duration>,
     /// Buckets for the cold (non-projected) full-resume path only. `None`
     /// whenever the read took the projected path or tracing is off.
     resume_full_store_read: Option<std::time::Duration>,
@@ -116,6 +131,9 @@ impl ThreadReadTimings {
         self.resume_config_load = None;
         self.resume_apply_live = None;
         self.resume_persist_reconciled = None;
+        self.resume_projected_read = None;
+        self.resume_live_config_refresh = None;
+        self.resume_owner_recheck = None;
     }
 }
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
@@ -318,6 +336,9 @@ mod thread_read_timings_tests {
             resume_config_load: Some(Duration::from_millis(7)),
             resume_apply_live: Some(Duration::from_millis(8)),
             resume_persist_reconciled: Some(Duration::from_millis(9)),
+            resume_projected_read: Some(Duration::from_millis(10)),
+            resume_live_config_refresh: Some(Duration::from_millis(11)),
+            resume_owner_recheck: Some(Duration::from_millis(12)),
             resume_full_live_before: Some(true),
             ..ThreadReadTimings::default()
         };
@@ -329,6 +350,9 @@ mod thread_read_timings_tests {
         assert_eq!(timings.resume_config_load, None);
         assert_eq!(timings.resume_apply_live, None);
         assert_eq!(timings.resume_persist_reconciled, None);
+        assert_eq!(timings.resume_projected_read, None);
+        assert_eq!(timings.resume_live_config_refresh, None);
+        assert_eq!(timings.resume_owner_recheck, None);
         // Everything else is owned by the full path or the request as a whole
         // and must survive.
         assert_eq!(timings.auto_resume, Some(Duration::from_millis(1)));
@@ -336,6 +360,22 @@ mod thread_read_timings_tests {
         assert_eq!(timings.view, Some(Duration::from_millis(3)));
         assert_eq!(timings.persisted_history, Some(Duration::from_millis(4)));
         assert_eq!(timings.resume_full_live_before, Some(true));
+    }
+
+    /// With the provider-phase gate off, a fresh timings struct must not carry
+    /// any lock/body/projected lap. The new laps are only ever set behind
+    /// `trace_enabled.then(...)` at their call sites, so a default struct keeps
+    /// them `None` and no clock is read on a normal install.
+    #[test]
+    fn gate_off_keeps_resume_lock_and_projected_laps_unset() {
+        let timings = ThreadReadTimings::default();
+        assert!(!timings.trace_enabled);
+        assert_eq!(timings.resume_lock_wait, None);
+        assert_eq!(timings.resume_body, None);
+        assert_eq!(timings.resume_projected_read, None);
+        assert_eq!(timings.resume_live_config_refresh, None);
+        assert_eq!(timings.resume_owner_recheck, None);
+        assert_eq!(timings.auto_resume, None);
     }
 }
 
@@ -1839,6 +1879,8 @@ impl ThreadRequestProcessor {
                     thread_id = thread_id.as_deref(), include_turns, queue_wait_ms, handler_ms,
                     total_to_handler_complete_ms = handler_ms + queue_wait_ms,
                     auto_resume_ms = phases.auto_resume.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_lock_wait_ms = phases.resume_lock_wait.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_body_ms = phases.resume_body.map(|d| d.as_secs_f64() * 1000.0),
                     // Sub-laps of `auto_resume_ms`; `None` records no field.
                     resume_state_db_get_ms =
                         phases.resume_state_db_get.map(|d| d.as_secs_f64() * 1000.0),
@@ -1850,6 +1892,12 @@ impl ThreadRequestProcessor {
                         phases.resume_apply_live.map(|d| d.as_secs_f64() * 1000.0),
                     resume_persist_reconciled_ms =
                         phases.resume_persist_reconciled.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_projected_read_ms =
+                        phases.resume_projected_read.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_live_config_refresh_ms =
+                        phases.resume_live_config_refresh.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_owner_recheck_ms =
+                        phases.resume_owner_recheck.map(|d| d.as_secs_f64() * 1000.0),
                     // Cold full-resume buckets. Emitted only for the
                     // non-projected path; `None` records no field.
                     resume_full_store_read_ms =
