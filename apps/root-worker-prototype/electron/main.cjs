@@ -115,6 +115,7 @@ const {
   DEFAULT_BROWSER_SURFACE_ID,
   browserBoundsFromPayload,
   browserPanelBoundsForSurface,
+  browserPanelTabOwnerSurfaceIds,
   browserSurfaceIdForVisibleAction,
   browserSurfaceIdFromPayload,
   browserTabIdFromPayload,
@@ -2073,20 +2074,36 @@ ipcMain.on(REVIEW_IMAGE_GUEST_EVENT_CHANNEL, (event, payload) => {
       ) {
         return;
       }
+      // The page lives in one surface at a time, but this channel is
+      // window-level. Address the handle to the owning surface so a mounted
+      // non-owner panel cannot treat it as a foreign handle and revoke it.
+      const ownerSurfaceIds = browserPanelTabOwnerSurfaceIds(
+        owner.panel,
+        owner.tab.id,
+      );
+      if (ownerSurfaceIds.length === 0) {
+        return;
+      }
       const assetHandle = reviewImageAssetRegistry.issue({
         ...asset,
         ...binding,
       });
-      rootContentsForWindow(owner.panel.window).send(REVIEW_IMAGE_HOST_EVENT_CHANNEL, {
-        type: "open",
-        version: REVIEW_IMAGE_VERSION,
-        tabId: owner.tab.id,
-        requestId: request.requestId,
-        assetHandle,
-        alt: request.alt,
-        caption: request.caption,
-        source: request.source,
-      });
+      for (const surfaceId of ownerSurfaceIds) {
+        rootContentsForWindow(owner.panel.window).send(
+          REVIEW_IMAGE_HOST_EVENT_CHANNEL,
+          {
+            type: "open",
+            version: REVIEW_IMAGE_VERSION,
+            tabId: owner.tab.id,
+            surfaceId,
+            requestId: request.requestId,
+            assetHandle,
+            alt: request.alt,
+            caption: request.caption,
+            source: request.source,
+          },
+        );
+      }
     })
     .catch((error) => {
       if (!owner.tab.view.webContents.isDestroyed()) {

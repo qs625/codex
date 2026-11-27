@@ -6,6 +6,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { browserPanelTabOwnerSurfaceIds } = require("./browserPanelSurface.cjs");
 
 class FakeEventTarget {
   constructor() {
@@ -337,7 +338,11 @@ test("MCP local review registration drives the real guest request into the ownin
     contents.send = (channel, payload) => guestCommands.push({ channel, payload });
     const tab = { state: { threadId: "caller-A" }, id: "A-tab", view: { webContents: contents }, reviewImageGeneration: 4 };
     const window = {}; // BaseWindow intentionally has no webContents.
-    const panel = { window, tabs: [tab] };
+    const panel = {
+      window,
+      tabs: [tab],
+      attachedTabIdBySurfaceId: new Map([["workspace-surface", "A-tab"]]),
+    };
     const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({ protocolName: "morpheus-file-preview" });
     const controller = createBrowserMcpLocalFiles({
       registry: localHtmlDocumentRegistry,
@@ -357,6 +362,7 @@ test("MCP local review registration drives the real guest request into the ownin
     const context = vm.createContext({
       ...review, localHtmlDocumentRegistry, sameLocalHtmlDocumentTarget,
       ipcMain, reviewImageAssetRegistry,
+      browserPanelTabOwnerSurfaceIds,
       browserPanelTabOwnerForWebContents: sender => sender === contents ? { panel, tab } : null,
       rootContentsForWindow: host => { assert.equal(host, window); return rootContents; },
     });
@@ -378,6 +384,14 @@ test("MCP local review registration drives the real guest request into the ownin
     ipcMain.emit(request.channel, event, request.payload);
     await opened;
     assert.equal(rootEvents[0].payload.tabId, "A-tab");
+    // The window-level host channel reaches every mounted Browser panel, so the
+    // open event must name the surface that owns the tab. Without this a mounted
+    // non-owner panel revokes the shared handle and the owner's read goes stale.
+    assert.equal(rootEvents[0].payload.surfaceId, "workspace-surface");
+    assert.deepEqual(
+      [...panel.attachedTabIdBySurfaceId],
+      [["workspace-surface", "A-tab"]],
+    );
     const handle = rootEvents[0].payload.assetHandle;
     const binding = vm.runInContext("trustedReviewImageBinding(tab)", context);
     assert.equal(reviewImageAssetRegistry.read(handle, binding).mimeType, "image/png");
@@ -387,6 +401,13 @@ test("MCP local review registration drives the real guest request into the ownin
       { sender: contents, senderFrame: { top: frame } },
     ]) ipcMain.emit(request.channel, rejected, request.payload);
     assert.equal(rootEvents.length, 1);
+    // A tab that is no longer attached to any surface has no owner to deliver
+    // to, so no handle may be issued at all.
+    panel.attachedTabIdBySurfaceId.clear();
+    ipcMain.emit(request.channel, event, request.payload);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(rootEvents.length, 1);
+    panel.attachedTabIdBySurfaceId.set("workspace-surface", "A-tab");
     const token = tab.localDocumentToken;
     // Ordinary HTML with the same marker cannot acquire a guest capability.
     await fs.writeFile(path.join(directory, "ordinary.html"), "<button data-morpheus-review-image='assets/state.png'>Image</button>");

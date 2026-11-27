@@ -112,6 +112,19 @@ function forgetBrowserPanelTabFromSurfaces(panel, tabId) {
   return updateBrowserPanelAttachedTabId(panel);
 }
 
+// A tab's page content lives in exactly one surface at a time. Host events that
+// carry tab-scoped state (review image handles) must be scoped to those owners:
+// the window-level renderer broadcast reaches every mounted Browser panel.
+function browserPanelTabOwnerSurfaceIds(panel, tabId) {
+  const surfaceIds = [];
+  for (const [surfaceId, attachedTabId] of panel.attachedTabIdBySurfaceId) {
+    if (attachedTabId === tabId) {
+      surfaceIds.push(surfaceId);
+    }
+  }
+  return surfaceIds;
+}
+
 function showBrowserPanelSurface(panel, surfaceId) {
   panel.visible = true;
   panel.visibleSurfaceIds.add(surfaceId);
@@ -131,6 +144,7 @@ module.exports = {
   DEFAULT_BROWSER_SURFACE_ID,
   browserBoundsFromPayload,
   browserPanelBoundsForSurface,
+  browserPanelTabOwnerSurfaceIds,
   browserSurfaceIdForVisibleAction,
   browserSurfaceIdFromPayload,
   browserTabIdFromPayload,

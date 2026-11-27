@@ -5,6 +5,7 @@ const {
   DEFAULT_BROWSER_SURFACE_ID,
   browserBoundsFromPayload,
   browserPanelBoundsForSurface,
+  browserPanelTabOwnerSurfaceIds,
   browserSurfaceIdForVisibleAction,
   browserSurfaceIdFromPayload,
   browserTabIdFromPayload,
@@ -103,6 +104,29 @@ test("attached tab bookkeeping prefers default surface then any remaining surfac
 
   forgetBrowserPanelTabFromSurfaces(panel, "tab-workspace");
   assert.equal(panel.attachedTabId, null);
+});
+
+test("owner surfaces are the surfaces that currently attach the tab", () => {
+  const panel = createBrowserPanelSurfaceState({
+    bounds: { x: 0, y: 0, width: 100, height: 80 },
+    sequence: 10,
+  });
+
+  assert.deepEqual(browserPanelTabOwnerSurfaceIds(panel, "tab-a"), []);
+
+  rememberBrowserPanelAttachedTab(panel, "manager-surface", "tab-a");
+  assert.deepEqual(browserPanelTabOwnerSurfaceIds(panel, "tab-a"), [
+    "manager-surface",
+  ]);
+  assert.deepEqual(browserPanelTabOwnerSurfaceIds(panel, "tab-missing"), []);
+
+  // Attaching a tab to a new surface detaches it from every previous surface
+  // first, so exactly one surface owns the handle at a time.
+  forgetBrowserPanelTabFromSurfaces(panel, "tab-a");
+  rememberBrowserPanelAttachedTab(panel, "workspace-surface", "tab-a");
+  assert.deepEqual(browserPanelTabOwnerSurfaceIds(panel, "tab-a"), [
+    "workspace-surface",
+  ]);
 });
 
 test("hideAllBrowserPanelSurfaces clears every visible surface", () => {
