@@ -1022,7 +1022,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
 }
 
 #[tokio::test]
-async fn process_compacted_history_reinjects_agent_file_instructions_into_initial_context() {
+async fn process_compacted_history_keeps_agent_file_instructions_display_only() {
     let agent_file_instructions = "Compact agent type body: keep role instructions visible.";
     let role_dir = tempfile::tempdir().expect("agent role tempdir");
     let role_path = role_dir.path().join("compact-role.agent.md");
@@ -1096,13 +1096,31 @@ async fn process_compacted_history_reinjects_agent_file_instructions_into_initia
         .collect::<Vec<_>>()
         .join("\n");
 
+    // Agent-role text travels in the top-level `instructions` field, not as a
+    // model-visible developer message. `process_compacted_history` must therefore
+    // not reinject the role heading or body into the prompt.
     assert!(
-        refreshed_text.contains(agent_file_instructions),
-        "expected compacted history to preserve agent file instructions, got {refreshed_text:?}"
+        !refreshed_text.contains(agent_file_instructions),
+        "compacted history must not expose agent role body to the model, got {refreshed_text:?}"
     );
     assert!(
-        refreshed_text.contains("# Agent Role: compact-role"),
-        "expected compacted history to preserve agent role context heading, got {refreshed_text:?}"
+        !refreshed_text.contains("# Agent Role: compact-role"),
+        "compacted history must not expose an agent role heading to the model, got {refreshed_text:?}"
+    );
+    // The role still has to stay visible to the user: the durable display item
+    // carries it as a display-only `Agent Role` section.
+    let fresh = session
+        .build_fresh_compact_initial_context(turn_context.as_ref())
+        .await
+        .expect("fresh compact initial context");
+    assert!(
+        fresh.initialization_display_item.sections.iter().any(|section| {
+            section.label == "Agent Role"
+                && section.text.contains("# Agent Role: compact-role")
+                && section.text.contains(agent_file_instructions)
+        }),
+        "expected the compact display item to keep the agent role section, got {:?}",
+        fresh.initialization_display_item
     );
 }
 
@@ -3215,8 +3233,27 @@ async fn fresh_compact_initial_context_keeps_skills_as_metadata_only() {
 
 #[tokio::test]
 async fn initial_context_and_reference_baseline_follow_compact_session_instructions() {
-    let (session, mut turn_context) = make_session_and_context().await;
-    turn_context.user_instructions = Some("stale turn instruction".to_string());
+    // Instructions are refreshed from the configured instruction files on every
+    // turn, so the fixture needs a real source rather than only a session-level
+    // baseline. The session baseline is what compact persisted; the file is what
+    // the next turn must re-read.
+    let instruction_dir = tempfile::tempdir().expect("instruction tempdir");
+    let instruction_path = instruction_dir.path().join("project-instructions.md");
+    std::fs::write(&instruction_path, "fresh compact instruction")
+        .expect("write fresh instruction");
+    let absolute_instruction_path =
+        AbsolutePathBuf::try_from(instruction_path).expect("absolute instruction path");
+    let (session, mut turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        CodexAuth::from_api_key("test-api-key"),
+        Vec::new(),
+        |config| {
+            config.instruction_files = vec![absolute_instruction_path];
+        },
+    )
+    .await;
+    Arc::get_mut(&mut turn_context)
+        .expect("turn context should not be shared")
+        .user_instructions = Some("stale turn instruction".to_string());
     {
         let mut state = session.state.lock().await;
         state.session_configuration.user_instructions =
@@ -4471,7 +4508,26 @@ async fn compact_task_continues_pending_input_with_regularized_metadata() {
         }
     }
 
-    let (sess, tc, rx) = make_session_and_context_with_rx().await;
+    // `spawn_task` acquires a runtime restart permit from the agent control, and
+    // the default test control's manager is already dropped. Give the fixture a
+    // live manager so the probe task actually starts.
+    let codex_home = tempfile::tempdir().expect("create temp dir");
+    let config = build_test_config(codex_home.path()).await;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        CodexAuth::from_api_key("Test API Key"),
+        config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        codex_home.path().to_path_buf(),
+        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let (sess, tc, rx) = make_session_and_context_with_auth_config_home_and_rx(
+        CodexAuth::from_api_key("Test API Key"),
+        Vec::new(),
+        codex_home.path(),
+        Some(manager.agent_control()),
+        |_config| {},
+    )
+    .await;
     let (started_tx, started_rx) = oneshot::channel();
     let (continue_tx, continue_rx) = oneshot::channel();
     let observed_regular_phase = Arc::new(tokio::sync::Mutex::new(false));

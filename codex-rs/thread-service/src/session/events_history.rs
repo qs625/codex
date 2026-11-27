@@ -4442,7 +4442,23 @@ impl Session {
             .await;
         let mut reference_context_item = turn_context.to_turn_context_item();
         reference_context_item.user_instructions = user_instructions.combined();
-        // Agent role text travels in the top-level `instructions` field.
+        // Agent role text travels in the top-level `instructions` field, but the
+        // persisted reference baseline must still retain it as a developer
+        // section so a later resume/compact can reconstruct the same context.
+        // Mirror `record_initial_context_and_set_reference_context_item`, which
+        // folds the loaded role into `developer_instructions`; this only affects
+        // the durable baseline, not the model-visible prompt sections.
+        if let Some(role) = assembled.agent_role_instructions.as_ref()
+            && !developer_instructions_contains_section(
+                reference_context_item.developer_instructions.as_deref(),
+                &role.instructions,
+            )
+        {
+            append_developer_instructions_section(
+                &mut reference_context_item.developer_instructions,
+                role.instructions.clone(),
+            );
+        }
         let mut initialization_display_item = assembled.display_item;
         initialization_display_item.injection_reason = Some("compaction".to_string());
         initialization_display_item.preview = format!(
