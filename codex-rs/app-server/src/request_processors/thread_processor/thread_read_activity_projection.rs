@@ -571,11 +571,7 @@ fn normalize_injected_context_for_display(item: &mut RolloutItem) -> bool {
         DisplayContextDisposition::Keep => true,
         DisplayContextDisposition::Drop => false,
         DisplayContextDisposition::Rewrite(kind) => {
-            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
-                && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
-            {
-                context.kind = Some(kind);
-            }
+            rewrite_injected_context_kind(item, kind);
             true
         }
     }
@@ -4965,6 +4961,68 @@ mod restore_persisted_injected_context_turns_tests {
         let mut expected_without = with_turns.clone();
         expected_without.turns.clear();
         assert_eq!(without_turns, expected_without);
+
+        // Cache hit vs miss: a second true-mode read at the same revision is a
+        // hit; it must return exactly the same turns as the miss built.
+        let mut hit = thread_with_turns(Vec::new());
+        populate_projected_display_turns_cached(
+            &mut hit,
+            &arc_items,
+            Some(thread_id),
+            /*revision*/ 1,
+            /*include_turns*/ true,
+        );
+        assert_eq!(
+            hit, with_turns,
+            "cache hit must return the same content as the miss-built projection"
+        );
+    }
+
+    /// `normalize_injected_context_for_display` (whole-item shape) and
+    /// `rewrite_injected_context_kind` (mut-ref shape) must produce the same
+    /// kind for both rewrite dispositions, proving the shared helper is a safe
+    /// convergence for both parameter shapes.
+    #[test]
+    fn both_rewrite_shapes_produce_the_same_kind() {
+        for (source, expected) in [
+            (
+                protocol::items::InjectedContextKind::Initialization,
+                protocol::items::InjectedContextKind::CompactionBoundary,
+            ),
+            (
+                protocol::items::InjectedContextKind::InitializationTools,
+                protocol::items::InjectedContextKind::CompactionTools,
+            ),
+        ] {
+            let thread_id = ThreadId::new();
+            let base = completed_context_for_thread(thread_id, "id", source.clone(), Vec::new());
+
+            // Whole-item shape (used by restore_cold_read_compaction_fact).
+            let mut normalized = base.clone();
+            assert!(normalize_injected_context_for_display(&mut normalized));
+            let normalized_kind = injected_context_kind(&normalized);
+
+            // Mut-ref shape (used by the slot rewrite path).
+            let mut rewritten = base.clone();
+            rewrite_injected_context_kind(&mut rewritten, expected.clone());
+            let rewritten_kind = injected_context_kind(&rewritten);
+
+            assert_eq!(normalized_kind, Some(expected));
+            assert_eq!(
+                normalized_kind, rewritten_kind,
+                "both shapes must yield the same kind for {source:?}"
+            );
+        }
+    }
+
+    fn injected_context_kind(item: &RolloutItem) -> Option<protocol::items::InjectedContextKind> {
+        let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item else {
+            return None;
+        };
+        let protocol::items::TurnItem::InjectedContext(context) = &event.item else {
+            return None;
+        };
+        context.kind.clone()
     }
 
     #[test]
