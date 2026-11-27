@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 const { createApplicationWindow, rootContentsForWindow } = require("./applicationWindow.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { createLocalHtmlDocumentRegistry, sameLocalHtmlDocumentTarget } = require("./localHtmlDocument.cjs");
+const { browserPanelTabOwnerSurfaceIds } = require("./browserPanelSurface.cjs");
 const review = require("./reviewImagePreview.cjs");
 const output = process.env.R327_OUTPUT;
 if (!output) throw new Error("R327_OUTPUT required");
@@ -55,6 +56,7 @@ app.whenReady().then(async () => {
   const routeEnd = source.indexOf('ipcMain.handle("codex:terminal:getState"', routeStart);
   const context = vm.createContext({ ...review, ipcMain, rootContentsForWindow,
     localHtmlDocumentRegistry: registry, sameLocalHtmlDocumentTarget, reviewImageAssetRegistry: assets,
+    browserPanelTabOwnerSurfaceIds,
     browserPanelTabOwnerForWebContents: sender => {
       const tab = panel.tabs.find(tab => tab.view.webContents === sender);
       return tab ? { panel, tab } : null;

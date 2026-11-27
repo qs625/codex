@@ -411,6 +411,12 @@ test("review image host rechecks async epoch and tab and pairs every handle with
     source,
     /event\.tabId !== reviewImageActiveTabIdRef\.current[\s\S]*event\.type === "open"[\s\S]*closeIssuedHandle\(event\)/,
   );
+  // A handle belongs to the surface that owns the tab; a non-owning panel that
+  // also receives the window-level event must ignore it instead of revoking it.
+  assert.match(
+    source,
+    /event\.type === "open" &&[\s\S]*event\.surfaceId !== browserSurfaceIdRef\.current[\s\S]*return;/,
+  );
   assert.match(
     source,
     /URL\.revokeObjectURL\(preview\.objectUrl\);[\s\S]*closeIssuedHandle\(preview\)/,

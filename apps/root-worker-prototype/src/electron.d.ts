@@ -708,6 +708,7 @@ declare global {
           version: 1;
           type: "open" | "invalidate";
           tabId: string;
+          surfaceId?: string;
           requestId?: string;
           assetHandle?: string;
           alt?: string;

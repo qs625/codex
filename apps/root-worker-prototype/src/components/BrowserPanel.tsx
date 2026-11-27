@@ -762,6 +762,16 @@ export function BrowserPanel({
       }
     };
     const unsubscribe = browserApi.subscribeReviewImagePreview((event) => {
+      // The host channel is window-level, but a handle belongs to the surface
+      // that owns the tab. A non-owning panel must never revoke it, or the
+      // owning panel's later read is rejected as a stale handle.
+      if (
+        event.type === "open" &&
+        event.surfaceId &&
+        event.surfaceId !== browserSurfaceIdRef.current
+      ) {
+        return;
+      }
       if (event.tabId !== reviewImageActiveTabIdRef.current) {
         if (event.type === "open") {
           closeIssuedHandle(event);
