@@ -151,6 +151,44 @@ fn batch_canonical<'a>(
     can_project(snapshot, canonical).then_some(canonical)
 }
 
+/// Cheap pre-check for the cold-batch display projection in [`extend`].
+///
+/// `batch_facts`/`batch_canonical` only ever project a `TurnContext` whose
+/// `init_context_snapshot` still carries its full `developer_sections`/
+/// `contextual_user_sections` payload (`can_project` requires a non-empty
+/// `prepared_display_item.sections`). A resumed rollout is slimmed by
+/// `clone_resumed_display_items` *before* it reaches the display mirror, so its
+/// `TurnContext`s can never be projected. Skipping the scan there removes a
+/// full `batch_facts` pass (~90ms on a 9305-item/52MB rollout) with no change in
+/// output: when no item can project, the loop below is a no-op and the items
+/// are appended as-is either way.
+fn items_need_display_projection(items: &[RolloutItem]) -> bool {
+    items.iter().any(|item| match item {
+        RolloutItem::TurnContext(context) => context
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .is_some_and(|prepared| !prepared.sections.is_empty()),
+        _ => false,
+    })
+}
+
+/// The pre-guard cold-batch projection body, kept for the parity test so it can
+/// prove the `items_need_display_projection` skip is output-identical.
+#[cfg(test)]
+fn project_cold_batch_unconditional(items: &mut [RolloutItem]) {
+    let facts = batch_facts(items);
+    let project = items
+        .iter()
+        .map(|item| batch_canonical(item, &facts).is_some())
+        .collect::<Vec<_>>();
+    for (item, project) in items.iter_mut().zip(project) {
+        if project && let RolloutItem::TurnContext(context) = item {
+            clear_snapshot_payload(context.init_context_snapshot.as_mut().expect("proved snapshot"));
+        }
+    }
+}
+
 fn clone_projected_context(context: &TurnContextItem) -> TurnContextItem {
     let snapshot = context.init_context_snapshot.as_ref().expect("proved snapshot");
     let prepared = snapshot.prepared_display_item.as_ref().expect("proved prepared");
@@ -919,6 +957,133 @@ mod tests {
         }
     }
 
+    /// Build a display through the production `extend` (which now applies the
+    /// `items_need_display_projection` guard).
+    fn build_with_guard(items: Vec<RolloutItem>) -> DisplayRolloutItems {
+        DisplayRolloutItems::from(items)
+    }
+
+    /// Build a display through the pre-guard cold-batch path: unconditional
+    /// `batch_facts` projection before the first append.
+    fn build_without_guard(mut items: Vec<RolloutItem>) -> DisplayRolloutItems {
+        let mut display = DisplayRolloutItems::default();
+        display.record_durable_full_prepared_ids(&items);
+        if !items.is_empty() {
+            project_cold_batch_unconditional(&mut items);
+        }
+        display.append_owned_items(items);
+        display
+    }
+
+    /// A slimmed `TurnContext` shaped exactly like `clone_resumed_display_items`
+    /// output: identity kept, every section payload emptied.
+    fn slimmed_context(turn_id: &str) -> RolloutItem {
+        let canonical = canonical_initialization_item();
+        let mut context = TurnContextItem {
+            turn_id: Some(turn_id.into()),
+            trace_id: None,
+            cwd: Default::default(),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "m".into(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(snapshot_with_assembly(
+                &canonical,
+                InjectedContextEnvelope {
+                    id: canonical.id.clone(),
+                    injection_reason: canonical.injection_reason.clone(),
+                    sections: Vec::new(),
+                },
+            )),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        };
+        let snapshot = context.init_context_snapshot.as_mut().unwrap();
+        clear_snapshot_payload(snapshot);
+        RolloutItem::TurnContext(context)
+    }
+
+    #[tokio::test]
+    async fn cold_batch_projection_guard_is_output_identical_when_projectable() {
+        // Mixed batch: several already-slimmed contexts plus one genuinely
+        // projectable pair. The guard must be true here and both paths must
+        // produce identical bytes.
+        let mut items = vec![slimmed_context("slim-1"), slimmed_context("slim-2")];
+        let (context, event) = projection_fixture().await;
+        items.push(context);
+        items.push(event);
+        items.push(slimmed_context("slim-3"));
+
+        assert!(
+            items_need_display_projection(&items),
+            "a projectable context must keep the guard true"
+        );
+        let guarded = build_with_guard(items.clone()).to_vec();
+        let unconditional = build_without_guard(items).to_vec();
+        assert_eq!(
+            serde_json::to_value(&guarded).unwrap(),
+            serde_json::to_value(&unconditional).unwrap(),
+        );
+    }
+
+    #[test]
+    fn cold_batch_projection_skip_is_output_identical_when_all_slimmed() {
+        // Realistic resume batch: every context already slimmed, so nothing can
+        // project. Skipping must match the unconditional path, and the
+        // unconditional projection itself must be a no-op here.
+        let items = vec![
+            slimmed_context("slim-1"),
+            slimmed_context("slim-2"),
+            slimmed_context("slim-3"),
+        ];
+        assert!(
+            !items_need_display_projection(&items),
+            "a fully slimmed batch must let the guard skip the scan"
+        );
+        let mut unconditional_input = items.clone();
+        project_cold_batch_unconditional(&mut unconditional_input);
+        assert_eq!(
+            serde_json::to_value(&unconditional_input).unwrap(),
+            serde_json::to_value(&items).unwrap(),
+            "the unconditional projection is a no-op on slimmed items"
+        );
+        assert_eq!(
+            serde_json::to_value(build_with_guard(items.clone()).to_vec()).unwrap(),
+            serde_json::to_value(build_without_guard(items).to_vec()).unwrap(),
+        );
+    }
+
+    #[tokio::test]
+    async fn cold_batch_projection_guard_never_skips_a_projectable_batch() {
+        // Reverse: if the guard were forced false (never project) the projectable
+        // context would keep its payload and diverge. Prove the guard is true and
+        // that projection actually changes the bytes, so a false guard is wrong.
+        let (context, event) = projection_fixture().await;
+        let items = vec![context, event];
+        assert!(
+            items_need_display_projection(&items),
+            "projectable batch must not be skipped"
+        );
+        let mut projected = items.clone();
+        project_cold_batch_unconditional(&mut projected);
+        assert_ne!(
+            serde_json::to_value(&projected).unwrap(),
+            serde_json::to_value(&items).unwrap(),
+            "projection must change a projectable context; skipping it would be a bug"
+        );
+    }
+
     /// End-to-end shape check: the new write path stores no envelope section
     /// copy, and the round-tripped snapshot still projects.
     #[tokio::test]
@@ -1578,7 +1743,7 @@ impl DisplayRolloutItems {
             return;
         }
         self.record_durable_full_prepared_ids(&items);
-        if self.groups.is_empty() {
+        if self.groups.is_empty() && items_need_display_projection(&items) {
             let facts = batch_facts(&items);
             let project = items.iter().map(|item| batch_canonical(item, &facts).is_some())
                 .collect::<Vec<_>>();
