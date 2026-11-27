@@ -254,8 +254,10 @@ async fn dispatch_lifecycle_trace_records_unsupported_tool_failures() -> anyhow:
     )
     .await;
 
-    assert!(matches!(result, Err(FunctionCallError::Fatal(ref message))
-        if message.contains("legacy is not classified for missing_tool")));
+    // Unknown tool names are returned to the model so the turn can continue,
+    // rather than failing the whole turn.
+    assert!(matches!(result, Err(FunctionCallError::RespondToModel(ref message))
+        if message.contains("unknown tool `missing_tool`")));
     let replayed = rollout_trace::replay_bundle(single_bundle_dir(temp.path())?)?;
     let tool_call = &replayed.tool_calls["unsupported-call"];
     assert_eq!(tool_call.execution.status, ExecutionStatus::Failed);

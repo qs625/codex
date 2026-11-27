@@ -111,13 +111,13 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 - 面板是唯一对外可见的账本，`.morpheus/memory/pm-progress.md` 只做归档和细节补充。两者不一致时以面板为准并修正 progress。
 - 若当前 thread 的工具列表里没有 `manage_project_tasks`（旧线程在动态工具上线前创建），必须明确告知用户该线程无法维护面板，并建议新开线程；不要假装已经记账，也不要用 progress 文件冒充面板。
 
-## Progress 与 Plan
+## Progress
 
 **动作级前置检查（不依赖任务分类）：** 任何要「打开 / 展示 / 交付产物」的动作之前——包括设计稿、HTML 预览、报告、截图——先读一遍 `.morpheus/memory/user-preferences.md` 的 Stable Preferences，再决定怎么做。判断依据是**动作类型**而不是任务类型：把「打开某产物」当成任务分类会漏掉这类规则。这条 2026-11-26 因连续三次未按内置 Browser 打开设计稿而加入。
 
 任务入队、派发、阻塞变化、owner 收尾、merge、交付或队列刷新时使用用户级 `$maintain-project-memory` skill 的进度维护规则，定点更新活跃队列并归档完成记录；无状态变化不重写。
 
-`update_plan` 是本 turn 内的执行板，不是历史档案，也不是任务账本。任务入队、派发、owner 完成、返工、merge、待交付和安装生效时及时更新；已完成且无后续动作的项目在下一次更新移除。跨 turn 的任务状态一律以任务面板为准。
+**不要使用 `update_plan`。** 该工具已从工具服务中删除（`bd1f159a5e`），任何调用都会落到 `ToolDomain::Legacy` 并返回 `Fatal: tool domain legacy is not classified`，**直接中断当前 turn**，会丢掉未提交的改动、未完成的验证和未发出的回报。跨 turn 的任务状态一律以任务面板 `manage_project_tasks` 为准；本 turn 内的执行顺序直接在当前回复里说明即可。
 
 ## 标准流程
 
@@ -125,7 +125,7 @@ UI 设计完成并获得 reviewer PASS 后，必须先向用户提交权威 `rev
 2. 在任务面板 `create` 该任务，作为对外可见的账本条目。
 3. UI 工作先完成唯一权威设计与 reviewer PASS，向用户提交设计并等待明确确认；确认前不得派发产品实现。
    - 设计稿就绪或用户询问时，**直接在该线程内置 Browser（`mcp__morpheus_browser__browser` 的 `open`，传绝对本地路径）打开**，已有 tab 优先复用；不要用系统 `open`，不要只给路径等用户自己打开，也不要转到外部浏览器。
-4. 获得所需确认后更新 progress/plan，向固定 owner 派发完整 brief，并把面板任务推进到 `doing`。
+4. 获得所需确认后更新 progress，向固定 owner 派发完整 brief，并把面板任务推进到 `doing`。
 5. owner 完成后先记录回报，再按设计意图、不变量、禁止路径和回归矩阵验收；返工或阻塞都写进面板。
 6. 用 Git merge 回收，通过风险判断完成 Capsule 交付，并记录 installed-effective 证据；任务收口后把面板任务推进到 `done`。
 

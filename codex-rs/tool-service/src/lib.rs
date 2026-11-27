@@ -424,8 +424,13 @@ impl ToolService {
                     .await
                 }
                 domains::ToolDomain::Workflow => unreachable!("workflow handled above"),
-                domains::ToolDomain::Legacy => Err(FunctionCallError::Fatal(format!(
-                    "tool domain legacy is not classified for {}",
+                // An unrecognised tool name is a model mistake, not a runtime
+                // fault: returning it to the model lets the turn continue with a
+                // corrected call. Making this fatal killed whole turns whenever a
+                // prompt or cached tool list still named a removed tool (for
+                // example the plan tool deleted in bd1f159a5e).
+                domains::ToolDomain::Legacy => Err(FunctionCallError::RespondToModel(format!(
+                    "unknown tool `{}`: it is not available in this session",
                     call.tool_name
                 ))),
             }?;

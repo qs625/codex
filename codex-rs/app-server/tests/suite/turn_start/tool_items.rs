@@ -13,9 +13,10 @@ async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch(
             responses::ev_function_call("routing-call", tool, arguments),
             responses::ev_completed("routing-response"),
         ])];
-        if !unknown {
-            model_responses.push(create_final_assistant_message_sse_response("Done")?);
-        }
+        // Every case needs a follow-up response: known tools return their
+        // output to the model, and an unknown tool name is now reported back
+        // to the model instead of failing the turn.
+        model_responses.push(create_final_assistant_message_sse_response("Done")?);
         let server = create_mock_responses_server_sequence(model_responses).await;
         let codex_home = TempDir::new()?;
         let workspace = TempDir::new()?;
@@ -64,16 +65,31 @@ async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch(
             serde_json::from_value(notification.params.expect("turn/completed params"))?;
         let requests = server.received_requests().await.expect("model requests");
         if unknown {
-            assert_eq!(completed.turn.status, TurnStatus::Failed);
-            assert!(
-                completed
-                    .turn
-                    .error
-                    .expect("unknown tool is fatal")
-                    .message
-                    .contains("tool domain legacy is not classified for unknown_routing_test_tool")
+            // An unknown tool name is a model mistake, not a runtime fault:
+            // the error is returned to the model so the turn can continue
+            // instead of failing the whole turn.
+            assert_eq!(completed.turn.status, TurnStatus::Completed);
+            assert!(completed.turn.error.is_none());
+            assert_eq!(
+                requests.len(),
+                2,
+                "unknown tools must be reported back to the model"
             );
-            assert_eq!(requests.len(), 1, "fatal errors must not resample");
+            let body = requests[1].body_json::<serde_json::Value>()?;
+            let output = body["input"]
+                .as_array()
+                .expect("model input")
+                .iter()
+                .find(|item| {
+                    item["call_id"] == "routing-call"
+                        && item["type"] == "function_call_output"
+                })
+                .expect("tool response");
+            let text = output["output"].as_str().expect("text tool response");
+            assert!(
+                text.contains("unknown tool `unknown_routing_test_tool`"),
+                "unexpected unknown-tool message: {text}"
+            );
         } else {
             assert_eq!(completed.turn.status, TurnStatus::Completed);
             assert!(completed.turn.error.is_none());
@@ -91,7 +107,9 @@ async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch(
                 assert!(registry["workflows"].is_array());
                 assert!(registry["diagnostics"].is_array());
             } else {
-                assert_eq!(text, "Plan updated");
+                // `test_sync_tool` reports a plain success marker; the old
+                // "Plan updated" expectation outlived the plan tool removal.
+                assert_eq!(text, "ok");
             }
         }
     }
