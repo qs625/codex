@@ -820,19 +820,13 @@ fn suffix_end_retains_the_pair_without_crossing_protected_input() {
     );
 }
 
-/// `pair_split_boundaries` unions `FunctionCall`/`LocalShellCall` with a shared
-/// `call_id` output, matching the normalizer's pairing.
+/// `pair_split_boundaries` pairs a `LocalShellCall` with a `FunctionCallOutput`
+/// that shares its `call_id`, matching the normalizer's union. Uses only the
+/// `LocalShellCall` path so dropping that branch makes the test fail.
 #[test]
-fn function_call_and_local_shell_call_share_an_output() {
+fn local_shell_call_pairs_with_a_function_call_output() {
     let mut items = vec![
         test_message("u0"),
-        ResponseItem::FunctionCall {
-            id: None,
-            name: "f".to_string(),
-            namespace: None,
-            arguments: "{}".to_string(),
-            call_id: "shared".to_string(),
-        },
         ResponseItem::LocalShellCall {
             id: None,
             call_id: Some("shared".to_string()),
@@ -857,9 +851,14 @@ fn function_call_and_local_shell_call_share_an_output() {
     }
     items.push(test_message("current"));
     let protected = Some((67, 68));
-    // Both the FunctionCall (idx 1) and the LocalShellCall (idx 2) pair with the
-    // output at idx 3, so the merged split range is [2, 3]; no boundary may fall
-    // there.
+    // Only a `LocalShellCall` (idx 1) pairs with the `FunctionCallOutput` (idx
+    // 2): the union must produce the split range `[2, 2]`. If the LocalShellCall
+    // branch were dropped, no range would exist and this assertion fails.
+    assert_eq!(
+        pair_split_boundaries(&items),
+        vec![(2, 2)],
+        "a LocalShellCall must pair with a FunctionCallOutput by call_id"
+    );
     for trim in 0..=8 {
         let Some(plan) = suffix_trim_plan(items.len(), protected, trim) else {
             continue;
@@ -867,7 +866,7 @@ fn function_call_and_local_shell_call_share_an_output() {
         let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
         for b in [plan.prefix_start, plan.prefix_len, plan.suffix_end] {
             assert!(
-                !(b >= 2 && b <= 3),
+                b != 2,
                 "trim={trim} boundary={b} splits shared call/output pair: {plan:?}"
             );
         }

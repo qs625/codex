@@ -2473,6 +2473,38 @@ pub(crate) fn suffix_trim_plan(
     })
 }
 
+/// The `call_id` of a tool-call item, or `None` for non-call items (and for
+/// `LocalShellCall`/`ToolSearchCall` without an id, which the normalizer never
+/// pairs).
+fn response_item_call_id(item: &ResponseItem) -> Option<&str> {
+    match item {
+        ResponseItem::FunctionCall { call_id, .. }
+        | ResponseItem::CustomToolCall { call_id, .. } => Some(call_id.as_str()),
+        ResponseItem::LocalShellCall {
+            call_id: Some(call_id),
+            ..
+        }
+        | ResponseItem::ToolSearchCall {
+            call_id: Some(call_id),
+            ..
+        } => Some(call_id.as_str()),
+        _ => None,
+    }
+}
+
+/// The `call_id` of a tool-output item, or `None` for non-output items.
+fn response_item_output_call_id(item: &ResponseItem) -> Option<&str> {
+    match item {
+        ResponseItem::FunctionCallOutput { call_id, .. }
+        | ResponseItem::CustomToolCallOutput { call_id, .. } => Some(call_id.as_str()),
+        ResponseItem::ToolSearchOutput {
+            call_id: Some(call_id),
+            ..
+        } => Some(call_id.as_str()),
+        _ => None,
+    }
+}
+
 /// Inclusive index ranges `[lo, hi]` of every boundary value that would split a
 /// tool call/output pair, merged and sorted.
 ///
@@ -2485,36 +2517,23 @@ fn pair_split_boundaries(items: &[ResponseItem]) -> Vec<(usize, usize)> {
     use std::collections::HashMap;
     // The pairing the normalizer enforces: a `FunctionCallOutput` matches a
     // `FunctionCall` *or* a `LocalShellCall`, and custom/tool-search pairs match
-    // themselves. Keying purely by `call_id` reproduces that union.
+    // themselves. Keying purely by `call_id` reproduces that union. For a
+    // (corrupt) history that repeats one `call_id`, keep the *earliest* call and
+    // the *latest* output so the range spans every occurrence rather than
+    // leaving a later duplicate outside the protected range.
     let mut call_positions: HashMap<&str, usize> = HashMap::new();
     let mut output_positions: HashMap<&str, usize> = HashMap::new();
     for (index, item) in items.iter().enumerate() {
-        match item {
-            ResponseItem::FunctionCall { call_id, .. }
-            | ResponseItem::CustomToolCall { call_id, .. } => {
-                call_positions.entry(call_id.as_str()).or_insert(index);
-            }
-            ResponseItem::LocalShellCall {
-                call_id: Some(call_id),
-                ..
-            }
-            | ResponseItem::ToolSearchCall {
-                call_id: Some(call_id),
-                ..
-            } => {
-                call_positions.entry(call_id.as_str()).or_insert(index);
-            }
-            ResponseItem::FunctionCallOutput { call_id, .. }
-            | ResponseItem::CustomToolCallOutput { call_id, .. } => {
-                output_positions.entry(call_id.as_str()).or_insert(index);
-            }
-            ResponseItem::ToolSearchOutput {
-                call_id: Some(call_id),
-                ..
-            } => {
-                output_positions.entry(call_id.as_str()).or_insert(index);
-            }
-            _ => {}
+        if let Some(call_id) = response_item_call_id(item) {
+            call_positions
+                .entry(call_id)
+                .and_modify(|position| *position = (*position).min(index))
+                .or_insert(index);
+        } else if let Some(call_id) = response_item_output_call_id(item) {
+            output_positions
+                .entry(call_id)
+                .and_modify(|position| *position = (*position).max(index))
+                .or_insert(index);
         }
     }
 
@@ -2650,19 +2669,15 @@ fn snap_suffix_trim_plan_to_pairs_with_ranges(
 ///
 /// Used only as a debug invariant at the recovery slice seam.
 fn prefix_ends_with_split_call(prefix: &[ResponseItem], suffix: &[ResponseItem]) -> bool {
-    let (
-        Some(ResponseItem::FunctionCall { call_id, .. } | ResponseItem::CustomToolCall { call_id, .. }),
-        Some(next),
-    ) = (prefix.last(), suffix.first())
-    else {
+    let Some(call_id) = prefix.last().and_then(response_item_call_id) else {
         return false;
     };
-    matches!(
-        next,
-        ResponseItem::FunctionCallOutput { call_id: output, .. }
-            | ResponseItem::CustomToolCallOutput { call_id: output, .. }
-            if output == call_id
-    )
+    let Some(output_call_id) = suffix.first().and_then(response_item_output_call_id) else {
+        return false;
+    };
+    // A `FunctionCallOutput` may pair with a `LocalShellCall` as well as a
+    // `FunctionCall`, so compare by `call_id` only, matching the normalizer.
+    call_id == output_call_id
 }
 
 /// Choose how many suffix items the next recovery attempt should trim.
