@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>对话内重试状态卡</title>
+<style>
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:#292524;font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+nav{position:fixed;inset:0 auto 0 0;width:178px;overflow:auto;padding:20px 12px;border-right:1px solid #e7e5e4;background:#fcfcfb}
+nav strong{display:block;margin:0 6px 10px;font-size:13px;letter-spacing:.02em}
+nav a{display:block;padding:5px 6px;border-radius:5px;color:#44403c;text-decoration:none;font-size:12.5px}
+nav a:hover,nav a:focus-visible{background:#f5f5f4;color:#1c1917}
+main{margin-left:178px;padding:24px 30px 80px;max-width:1520px;min-width:0}
+h1{font-size:22px;line-height:1.35;margin:0 0 8px}
+h2{font-size:18px;line-height:1.4;margin:0 0 8px}
+h3{font-size:14px;margin:18px 0 6px}
+section{padding:22px 0 30px;border-bottom:1px solid #e7e5e4;scroll-margin-top:14px}
+p{margin:8px 0;max-width:100ch}
+.note{color:#78716c;font-size:12px}
+.pair{display:grid;grid-template-columns:minmax(0,3fr) minmax(220px,2fr);gap:18px;align-items:start;margin-top:12px}
+figure{margin:10px 0;min-width:0}
+figure button{display:block;width:100%;padding:0;border:1px solid #dedbd8;border-radius:8px;background:#fff;cursor:zoom-in;overflow:hidden}
+figure button:hover{border-color:#a8a29e}
+figure img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;line-height:1.5;color:#57534e;margin-top:6px}
+figcaption b{color:#292524;font-weight:600}
+a{color:#1d4ed8}
+code{font-size:12px;background:#f5f5f4;border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}
+button:focus-visible,a:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+dl{display:grid;grid-template-columns:150px minmax(0,1fr);margin:12px 0;border-top:1px solid #e7e5e4}
+dt,dd{margin:0;padding:9px 0;border-bottom:1px solid #efedeb;vertical-align:top}
+dt{font-weight:600;padding-right:14px}
+dd{overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid #e7e5e4}
+th{background:#fafaf9;font-weight:600;white-space:nowrap}
+.status{display:inline-block;padding:1px 7px;border:1px solid #d6d3d1;border-radius:999px;font-size:11px;color:#57534e}
+.gap{align-self:start;margin:10px 0;padding:12px 14px;border:1px dashed #d6d3d1;border-radius:8px;background:#fafaf9;color:#57534e;font-size:12px;line-height:1.55}
+.decide{margin:12px 0;padding:12px 14px;border:1px solid #e6d3a8;border-radius:8px;background:#fdfaf2;color:#57534e;font-size:12.5px;line-height:1.6}
+.decide b{color:#7c5a12}
+.pending{margin:12px 0;padding:14px 16px;border:1px solid #d6d3d1;border-radius:8px;background:#fafaf9;color:#44403c;font-size:12.5px;line-height:1.65}
+.pending h3{margin:0 0 8px;font-size:13.5px;color:#292524}
+.pending ol{margin:8px 0 0;padding-left:20px}
+.pending li{margin:5px 0}
+.locked{overflow:hidden}
+.review-lightbox{max-width:96vw;max-height:94vh;padding:0;border:0;border-radius:10px;background:transparent}
+.review-lightbox::backdrop{background:#000c}
+.review-lightbox__dialog{display:flex;flex-direction:column;align-items:center;justify-content:center;width:min(96vw,1500px);height:min(94vh,1000px);padding:12px;background:#fff;border-radius:10px}
+.review-lightbox__image{display:block;flex:1;min-height:0;max-width:100%;max-height:100%;object-fit:contain}
+.review-lightbox__caption{max-width:100%;margin:8px 0 0;color:#57534e;font-size:12px;text-align:center;overflow-wrap:anywhere}
+.review-lightbox__close{align-self:flex-end;margin-bottom:6px;padding:6px 14px;border:1px solid #d6d3d1;border-radius:7px;background:#fff;cursor:pointer}
+@media(max-width:860px){
+  nav{position:static;width:auto;height:auto;padding:12px;border-right:0;border-bottom:1px solid #e7e5e4}
+  nav a{display:inline-block;margin:2px}
+  main{margin:0;padding:18px 16px 60px}
+  .pair{grid-template-columns:1fr}
+  dl{grid-template-columns:1fr}
+  dt{padding-bottom:2px}
+  dd{padding-top:0;border-bottom:1px solid #e7e5e4}
+  .review-lightbox{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border-radius:0}
+  .review-lightbox__dialog{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border-radius:0;padding:10px}
+}
+</style>
+</head>
+<body>
+<nav aria-label="设计步骤">
+  <strong>重试状态卡</strong>
+  <a href="#baseline">真实 baseline</a>
+  <a href="#retry-attempt">1 · 普通重试</a>
+  <a href="#retry-limit">2 · 有上限 3/5</a>
+  <a href="#retry-last">3 · 最后一次 5/5</a>
+  <a href="#retry-after">4 · Retry-After 5 分钟</a>
+  <a href="#retry-after-hour">5 · Retry-After 1 小时</a>
+  <a href="#retry-stopping">6 · 停止中</a>
+  <a href="#retry-interrupted">7 · 已中断</a>
+  <a href="#retry-cancel-failed">8 · 取消失败</a>
+  <a href="#retry-done">9 · 重试成功</a>
+  <a href="#narrow-retry">10 · 410 重试</a>
+  <a href="#queue-pending">队列：待决策</a>
+  <a href="#contract">实现 brief</a>
+  <a href="#acceptance">验收矩阵</a>
+  <a href="#review">审查状态</a>
+</nav>
+<main>
+
+<section id="baseline" data-review-id="baseline" data-review-kind="evidence">
+  <h1>对话内重试状态卡</h1>
+  <p>请求失败进入自动重试时，在最后一条 assistant 内容之后、composer 之前插入一张<strong>暖橙状态卡</strong>：attempt、下一次等待、退避范围与次数语义。composer 保留真实 Stop，不新增第二个停止入口。</p>
+  <p class="note">本稿只覆盖重试卡。同需求下的「未消费消息队列」因产品语义待用户拍板，单独列在 <a href="#queue-pending">队列：待决策</a>，本稿不给队列出任何设计图。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-conversation.png" data-source="真实 Morpheus 运行窗口 · CGWindowID 138289 · 2x 截图裁切 · 1429×2007（逻辑 714×1003）" data-caption="当前真实 ConversationPanel：只有消息列表与 composer，没有重试卡。">
+        <img src="assets/baseline-conversation.png" alt="真实 Morpheus 对话面板基线：两条 agent 消息之后直接是 composer 输入框，没有重试状态卡">
+      </button>
+      <figcaption><b>真实 baseline。</b>保留 ConversationPanel 白底、消息间距、composer 结构与底部状态行；重试卡只插在消息与 composer 之间，不改消息渲染。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-goal-strip.png" data-source="真实 Morpheus 顶部 goal strip · 2x 截图裁切 · 1429×164" data-caption="顶部「取消」属于 Thread 目标条，不是 composer 的 Stop。">
+        <img src="assets/baseline-goal-strip.png" alt="真实 Morpheus 顶部目标条与标签栏，其中包含属于 Thread 目标的取消按钮">
+      </button>
+      <figcaption><b>必须区分：</b>顶部「取消」属于 <code>.goal-strip</code>（Thread 目标），composer 的 Stop 是 <code>.send-button.is-stop-button</code>。重试只复用 composer 那一个 Stop，<b>不新增第二个停止入口</b>，也不改顶部目标条。</figcaption>
+    </figure>
+  </div>
+  <div class="gap" role="note"><b>取证方式：</b>全部状态图用真实 <code>app.css</code> 在 714×1003 逻辑视口渲染组件，再以 DPR 2 截出 1428×2006 的纯 panel 图；底图为真实窗口同一 panel 区域的 2x 裁切。它<b>不是</b>安装态实时交互实测，后端重试投影尚未实现，实现后需按 storyboard 逐步重放。</div>
+</section>
+
+<section id="retry-attempt" data-review-id="retry-attempt" data-review-kind="story">
+  <h2>1 · 普通重试：attempt 与下一次等待</h2>
+  <p>请求失败后，重试卡原位出现：<code>Retrying · attempt 3</code>、<code>Next attempt in 8s</code>、<code>Backoff 30s → 10min · no retry limit</code>。图中 <code>8s</code> 表示这次等待已接近结束（retry 3 的完整等待区间是 108–132s），不是刚失败的瞬间。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：第 3 次请求失败，后端开始退避，画面取等待接近结束的一刻（剩 8s）。状态：重试卡位于消息之后、composer 之前，暖橙点表示等待重试。">
+        <img src="assets/story-retry.png" alt="Morpheus 对话中最后一条 assistant 内容后显示 Retrying attempt 3、Next attempt in 8s、Backoff 30s 到 10min 无重试上限，composer 显示停止按钮">
+      </button>
+      <figcaption><b>动作后。</b>attempt 与等待时间来自 typed retry 投影，不由全局 error banner 冒充；<code>role="status"</code> / <code>aria-live="polite"</code>，倒计时不逐秒播报。<br><b>下一步：</b>继续等，或点 composer Stop 立即取消。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-source="真实 DSH 已完成 turn · 状态行与 composer 密度参考 · 1280×720" data-caption="采用 turn 状态行与底部 composer 的密度关系。">
+        <img src="assets/reference-dsh-turn-details-live.png" alt="真实 DSH 对话中已完成 turn 的状态行、消息内容与底部 composer 的密度关系">
+      </button>
+      <figcaption><b>采用：</b>内联状态、不遮挡 composer 的密度。<b>拒绝：</b>其产品布局与品牌。<b>证据缺口：</b>参考没有 attempt 倒计时，不能证明自动重试能力。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-limit" data-review-id="retry-limit" data-review-kind="story">
+  <h2>2 · 配置了次数上限：显示第 3 次 / 共 5 次</h2>
+  <p>Provider 设置 <code>request_max_retries = 5</code> 时，<code>no retry limit</code> 换成 <code>retry 3 of 5</code>，用户能预期还会重试几次。同样取等待接近结束的一刻（剩 8s）。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-limit.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：Provider 配置了上限 5，第 3 次失败。状态：副标题变为 retry 3 of 5。">
+        <img src="assets/story-retry-limit.png" alt="Morpheus 对话重试卡显示 Retrying attempt 3、Next attempt in 8s、Backoff 30s 到 10min、retry 3 of 5">
+      </button>
+      <figcaption><b>动作后。</b>上限来自 <code>request_max_retries</code> / <code>stream_max_retries</code>（常量上限 100）；<code>None</code> 或显式 <code>0</code> 都表示无限，此时显示 <code>no retry limit</code>。<br><b>下一步：</b>等待剩余 2 次重试，或点 Stop 结束。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-failed-no-usage-live.png" data-source="真实 DSH 失败状态 · 持久错误参考 · 1280×720" data-caption="采用失败状态持久留在对话内的表达。">
+        <img src="assets/reference-dsh-failed-no-usage-live.png" alt="真实 DSH 对话中失败状态持久显示，带失败标记与错误码">
+      </button>
+      <figcaption><b>采用：</b>状态留在对话内、不弹 toast。<b>拒绝：</b>把 DSH 的失败红点当作重试计数证据。<b>证据缺口：</b>外部 App 没有 attempt 计数截图。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-last" data-review-id="retry-last" data-review-kind="story">
+  <h2>3 · 最后一次：5 of 5 · last attempt</h2>
+  <p>到达上限前最后一次，副标题变为 <code>retry 5 of 5 · last attempt</code>，等待已接近 cap（<code>Next attempt in 8:12</code>；retry 5 的合法区间是 432–528s）。再失败即进入终态。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-last-attempt.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：第 4 次重试也失败，进入最后一次。状态：显示 last attempt，等待已接近 10min cap。">
+        <img src="assets/story-retry-last-attempt.png" alt="Morpheus 对话重试卡显示 Next attempt in 8:12 与 retry 5 of 5 last attempt">
+      </button>
+      <figcaption><b>动作后。</b>8:12（492s）落在 retry 5 的合法区间（<code>30s × 2^4 × jitter(0.9..1.1)</code> = 432–528s），尚未触到 10min cap；触到 cap 从 retry 6 起。用户提前知道「这次不行就结束」，可现在 Stop 或继续等。<br><b>下一步：</b>等最后一次结果，或点 Stop 立即结束。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-failed-no-usage-live.png" data-source="真实 DSH 失败状态 · 持久错误参考 · 1280×720" data-caption="采用终态前置提示的克制表达。">
+        <img src="assets/reference-dsh-failed-no-usage-live.png" alt="真实 DSH 对话中的失败状态持久提示">
+      </button>
+      <figcaption><b>采用：</b>终态信息留在对话内、不消失。<b>证据缺口：</b>外部 App 没有「last attempt」文案参考。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-after" data-review-id="retry-after" data-review-kind="story">
+  <h2>4 · 429 且服务端要求等 5 分钟：Retry-After 优先</h2>
+  <p>服务端给出 Retry-After 时，卡片切为青绿色 <code>Waiting for the provider</code>，写明 <code>Server asked to wait 5 min · Retry-After takes priority over the 10min cap</code>，剩余 <code>Next attempt in 4:38</code>。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-after.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：429 响应带 Retry-After: 300。状态：卡片转青绿，显示服务端要求与剩余时间。">
+        <img src="assets/story-retry-after.png" alt="Morpheus 对话显示 Waiting for the provider，Next attempt in 4:38，说明 Retry-After 优先于 10 分钟上限，composer 提供停止">
+      </button>
+      <figcaption><b>动作后。</b>颜色从暖橙切青绿，明确「不是我们在退避，是服务端要求等」。倒计时用本地单调时钟从 <code>nextAttemptAt</code> 推导，切走再回来仍准确。<br><b>下一步：</b>等到 4:38 后自动重试，或点 Stop 放弃等待。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-failed-no-usage-live.png" data-source="真实 DSH 失败状态 · 持久错误参考 · 1280×720" data-caption="采用失败/受限状态持久留在对话内的表达。">
+        <img src="assets/reference-dsh-failed-no-usage-live.png" alt="真实 DSH 对话中的失败状态持久提示，带错误码与红色标记">
+      </button>
+      <figcaption><b>采用：</b>受限状态留在对话内、不消失。<b>拒绝：</b>把 DSH 失败图当作 Retry-After 证据。<b>证据缺口：</b>没有外部 App 的「服务端要求等待」完整截图。</figcaption>
+    </figure>
+  </div>
+  <div class="decide" role="note"><b>产品决策（需你拍板）：</b>「Retry-After 优先、不被 10min cap 截断」是<b>需要后端改动的契约</b>，不是现状。<b>现状有两处 clamp</b>：<br>① <code>transport-client/src/retry.rs:82</code> 的 <code>rate_limit_delay()</code> 结尾 <code>Some(delay.min(max_delay))</code>，测试 <code>retry_after_beyond_cap_is_clamped_to_max_delay</code>（<code>retry.rs:652</code>）断言 server 要 3600s 时被 clamp 到 600s；<br>② <code>thread-service/src/session/turn.rs:3168-3170</code> 的 <code>retry_delay()</code> 对 <code>Stream(_, Some(requested))</code> 也做 <code>(*requested_delay).min(DEFAULT_RETRY_MAX_DELAY)</code>。<br><b>推荐改后端</b>：服务端指令应优先于本地策略。改动面 = 去掉这两处 <code>min</code> + 改写 <code>retry.rs:652</code> 那条测试（否则改代码后测试会红）。<b>若你决定保留 clamp</b>：本卡与步骤 5 的「1 hour / 51:12」文案都不能出现，只能显示被截断后的实际等待（≤10 分钟），此时 UI 只说「等待中」+ 真实剩余，不暗示服务端原始要求。本稿按<b>推荐方案（改后端）</b>出图。</div>
+</section>
+
+<section id="retry-after-hour" data-review-id="retry-after-hour" data-review-kind="story">
+  <h2>5 · 服务端要求等 1 小时：仍然优先，Stop 仍在</h2>
+  <p>Retry-After 远大于 cap 时，卡片显示 <code>Server asked to wait 1 hour · Retry-After takes priority over the 10min cap</code> 与分钟级剩余 <code>Next attempt in 51:12</code>，不逐秒刷。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-after-hour.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：429 带 Retry-After: 3600。状态：小时级等待，剩余用 mm:ss，仍可 Stop。">
+        <img src="assets/story-retry-after-hour.png" alt="Morpheus 对话显示服务端要求等待 1 小时，Next attempt in 51:12，说明 Retry-After 优先于 10 分钟上限">
+      </button>
+      <figcaption><b>动作后。</b>长等待用分钟级刷新，用户知道还要等多久、知道可以停。此状态<b>依赖步骤 4 的后端改动</b>；若保留 clamp，本图不成立。<br><b>下一步：</b>继续等（可离开再回来），或点 Stop 结束。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-source="真实 DSH turn 详情 · 紧凑状态信息参考 · 1280×720" data-caption="采用紧凑状态行与低干扰密度。">
+        <img src="assets/reference-dsh-turn-details-live.png" alt="真实 DSH turn 详情中的紧凑状态行布局">
+      </button>
+      <figcaption><b>采用：</b>紧凑状态行、不抢 composer 焦点。<b>证据缺口：</b>没有外部 App 的小时级 Retry-After 截图。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-stopping" data-review-id="retry-stopping" data-review-kind="story">
+  <h2>6 · 点 composer Stop 后原位进入 Stopping</h2>
+  <p>用户点 composer 的真实 Stop，重试卡变灰点 + <code>Stopping…</code> 与 <code>Cancelling retry attempt 3.</code>；Stop 进入 disabled / <code>aria-busy</code>。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-stopping.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：用户点 composer Stop。状态：重试卡原位更新为 Stopping，composer Stop 禁用。">
+        <img src="assets/story-retry-stopping.png" alt="Morpheus 对话重试卡显示 Stopping 与 Cancelling retry attempt 3，composer 停止按钮处于禁用">
+      </button>
+      <figcaption><b>状态：</b>三个静态点、不做无限动画；保留已生成内容与草稿。取消请求未完成前不提前显示 Interrupted。<br><b>下一步：</b>等待取消返回——成功转步骤 7，失败转步骤 8。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-composer-stopping.png" data-source="真实 Morpheus composer stopping baseline · 1584×993" data-caption="采用真实 composer 的 Stop / Stopping 控件语义。">
+        <img src="assets/baseline-composer-stopping.png" alt="真实 Morpheus composer 在停止中的状态，停止按钮被禁用">
+      </button>
+      <figcaption><b>采用：</b>既有 Stop / Stopping 控件与焦点语义。<b>拒绝：</b>新增浮动停止按钮。这是真实 Morpheus baseline，不是外部参考 App。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-interrupted" data-review-id="retry-interrupted" data-review-kind="story">
+  <h2>7 · 取消完成显示 Interrupted，不伪造成功</h2>
+  <p>取消完成后，重试卡原位变灰卡 <code>Interrupted</code> 与 <code>Cancelled during retry attempt 3. Draft preserved.</code>。不出现 assistant 成功内容，草稿保留，composer 回到空闲发送箭头。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-interrupted.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：取消成功返回。状态：持久 Interrupted 卡，composer 恢复发送箭头，草稿仍在输入框。">
+        <img src="assets/story-retry-interrupted.png" alt="Morpheus 对话显示 Interrupted 与 Cancelled during retry attempt 3 Draft preserved，composer 右下是发送箭头">
+      </button>
+      <figcaption><b>完成证明：</b>状态持久留在 transcript，直到下一次用户动作；不显示「已完成」或伪造最终回答。<br><b>下一步：</b>用户可直接编辑草稿重新发送，或继续其它对话。</figcaption>
+    </figure>
+    <div class="gap" role="note"><b>证据缺口：</b>没有可核验的真实 Morpheus Interrupted 运行截图；本步骤只证明设计注入后的完整组件状态，不把 Thinking/Stop 图当证据。实现后需补真实取消完成态截图。</div>
+  </div>
+</section>
+
+<section id="retry-cancel-failed" data-review-id="retry-cancel-failed" data-review-kind="story">
+  <h2>8 · 取消失败时恢复可停止状态</h2>
+  <p>Stop 请求失败后，卡片变红边框 <code>Couldn't stop the turn</code> 与 <code>Retry attempt 3 continues. Stop is available again.</code>，composer 的 Stop 恢复可用。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-cancel-failed.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：Stop 请求返回失败。状态：红边框提示，重试继续，Stop 恢复可用。">
+        <img src="assets/story-retry-cancel-failed.png" alt="Morpheus 对话显示 Couldn't stop the turn 与 Retry attempt 3 continues Stop is available again，停止按钮恢复可用">
+      </button>
+      <figcaption><b>错误恢复：</b>失败提示只说明事实与下一步；不把取消失败写成 Interrupted，不关闭重试卡，不重复 transcript。<br><b>下一步：</b>用户可再次点 Stop 重试取消，或让它继续跑完。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-failed-no-usage-live.png" data-source="真实 DSH 失败状态 · 持久错误参考 · 1280×720" data-caption="采用失败状态的持久性与低干扰表达。">
+        <img src="assets/reference-dsh-failed-no-usage-live.png" alt="真实 DSH 对话中的失败状态持久提示">
+      </button>
+      <figcaption><b>采用：</b>失败状态留在对话内、可恢复。<b>拒绝：</b>把 DSH 失败图当作取消失败证据。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-done" data-review-id="retry-done" data-review-kind="story">
+  <h2>9 · 重试成功后卡片消失，最终内容正常出现</h2>
+  <p>请求成功后移除重试卡，最终 assistant 内容追加在 transcript 正常位置；不弹成功 toast，不重复已有消息，不保留倒计时。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-done.png" data-source="设计注入 · 真实 ConversationPanel + 真实 composer · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：第 3 次重试成功。状态：卡片消失，最终内容正常出现，composer 是空闲发送箭头。">
+        <img src="assets/story-retry-done.png" alt="Morpheus 对话重试成功，最终 assistant 内容正常出现，重试卡消失，composer 是空闲发送箭头">
+      </button>
+      <figcaption><b>完成证明：</b>最终内容与普通成功轮次一致；不新增「重试成功」横幅。<br><b>下一步：</b>用户可继续输入新消息。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-source="真实 DSH 已完成 turn · 成功内容与 composer 参考 · 1280×720" data-caption="采用成功内容原位展示与 composer 的正常密度。">
+        <img src="assets/reference-dsh-turn-details-live.png" alt="真实 DSH 已完成 turn 中成功内容与底部 composer">
+      </button>
+      <figcaption><b>采用：</b>成功内容原位展示、composer 保持稳定。<b>拒绝：</b>成功 toast 或额外状态卡。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="narrow-retry" data-review-id="narrow-retry" data-review-kind="story">
+  <h2>10 · 410px 重试：卡片换行，Stop 仍完整</h2>
+  <p>窄面板下重试卡单列换行，说明不被截断，composer 与 Stop 完整可见，无横向溢出。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/narrow-retry.png" data-source="设计注入 · 真实 ConversationPanel 410px 压力宽度 · 820×2006（逻辑 410×1003 @2x）" data-caption="动作：面板收窄到 410px。状态：重试卡单列，composer 与 Stop 完整。">
+        <img src="assets/narrow-retry.png" alt="410 像素宽 Morpheus 对话中重试卡单列显示 Retrying attempt 3 与 Backoff 说明，composer 与停止按钮完整可见">
+      </button>
+      <figcaption><b>响应式：</b>卡片单列、长说明换行；<code>scrollWidth = clientWidth</code>（实测 0 溢出）。410px 是压力测试宽度，不是产品最低宽度断言——最小宽度以真实控件完整显示为准。<br><b>下一步：</b>同宽态，等待或 Stop。</figcaption>
+    </figure>
+    <div class="gap" role="note"><b>证据缺口：</b>没有外部 App 的窄屏重试倒计时截图；窄态由真实 Morpheus 410px shell 推导。</div>
+  </div>
+</section>
+
+<section id="queue-pending" data-review-id="queue-pending" data-review-kind="decision">
+  <h2>队列：待产品决策，本稿不设图</h2>
+  <p>「未消费消息队列」当前<b>没有可用的后端事实基础</b>，因此本稿不提供任何队列设计图，避免被误读为已定方案。以下是已核实的现状与待定选项。</p>
+  <div class="pending">
+    <h3>已核实的现状</h3>
+    <ol>
+      <li><code>QueuedSubmission</code>（<code>thread-service/src/session/codex_runtime.rs:10</code>）是 <code>submission_loop</code> 的 <b>op 派发通道</b>（含 Interrupt、审批等），<b>不是</b>用户消息队列。</li>
+      <li><code>Submission.id</code> 被当作 <code>turn_id</code> 返回给客户端（<code>app-server/src/request_processors/turn_processor.rs:1182</code> 注释「Return its submission id as turn_id」，赋值在 <code>:1232</code> 的 <code>observation.turn_id = Some(turn_id.clone())</code>），<b>不能</b>复用为队列条目 id。</li>
+      <li>真正的待消费输入是 <code>idle_pending_input: Vec&lt;PendingInputItem&gt;</code>（<code>session/pending_input.rs:106-113</code>）；<code>PendingInputItem::UserMessage</code>（<code>thread-service-api/src/pending_input.rs:52-66</code>）只有 content / response_item / provenance，<b>没有 id</b>，当前无法稳定标识或精确取消。</li>
+      <li>mid-turn 再发送走 <code>handlers.rs:186-206</code> 的 <code>steer_input</code>，<b>注入当前 turn</b>；只有 <code>NoActiveTurn</code> 时才进 idle 队列。</li>
+      <li>活跃 turn 时 composer 发送键直接变 Stop（<code>Panels.tsx:2402-2419</code>），普通 Enter 换行，仅 Cmd/Ctrl+Enter 发送 —— <b>当前没有可见的「发送并排队」入口</b>。</li>
+      <li><code>app-server-protocol</code> 没有任何排队通知，<code>turn/start → turn/started</code> 是盲区。</li>
+    </ol>
+  </div>
+  <div class="decide" role="note"><b>待你拍板的产品语义（三选一）：</b><br><b>选项 1 · 只展示真正的待消费输入</b>（<code>idle_pending_input</code>）：改动最小、语义诚实；但 mid-turn 发送已被 steer 消费，用户在那时看不到「队列项」。<br><b>选项 2 · 把 mid-turn 发送也改成排队</b>（不再 steer）：这是<b>行为变更</b>——现在 mid-turn 发消息会立刻影响当前 turn，改后要等下一轮。<br><b>选项 3 · 两者都展示但分开标注</b>（「已注入当前轮」vs「等待下一轮」）：最诚实，但需后端为 steer 也发事实，UI 复杂度最高。<br>三种都需要：为条目补稳定 id、新增协议投影（added / removed，或等价）、定义可见入口（Stop 旁的排队按钮或明确快捷键提示）。</div>
+  <p class="note">队列定案后另起一版设计补入本目录，与本重试卡共用同一纵向栈（重试卡在上、队列在下）。本稿不预设队列形态。</p>
+</section>
+
+<section id="contract" data-review-id="contract" data-review-kind="implementation">
+  <h2>实现 brief（仅重试卡）</h2>
+  <p>以下为可执行边界，不表示已实现或已运行验证。默认 30s / 10min 与「保留上限、0 = 无限」已由用户确认；协议字段名由 owner 定稿，语义必须一致。</p>
+  <dl>
+    <dt>退避与上限</dt>
+    <dd><code>DEFAULT_RETRY_BASE_DELAY = 30s</code>、<code>DEFAULT_RETRY_MAX_DELAY = 10min</code>（<code>client-types/src/lib.rs</code>、<code>utils/backoff</code> 已是同值）。第 n 次失败等待为 <code>min(max, base * 2^(n-1) * jitter(0.9..1.1))</code>，jitter 后封顶；<code>thread-service</code> 的 <code>retry_delay()</code> 非 Retry-After 走 <code>capped_backoff(base, retries.min(8), max)</code>。</dd>
+    <dt>次数语义</dt>
+    <dd><code>request_max_retries()</code> / <code>stream_max_retries()</code>：<b><code>None</code> 或显式 <code>0</code> 都表示无限</b>；正数为上限（常量上限 100）。<code>RetryBudget.remaining = None</code> 表示无限，<code>try_consume</code> 才递减。UI 三态：<code>no retry limit</code> / <code>retry 3 of 5</code> / <code>retry 5 of 5 · last attempt</code>，不得断言「永远无限」。</dd>
+    <dt>倒计时文案</dt>
+    <dd>卡片右侧统一为「下一次尝试的剩余时间」：普通退避与 Retry-After 都写 <code>Next attempt in &lt;剩余&gt;</code>（如 <code>8s</code> / <code>4:38</code> / <code>8:12</code> / <code>51:12</code>），不使用 <code>left</code> 等第二种句式。剩余 = <code>nextAttemptAt - now</code>，由本地单调时钟推导；60s 内用秒（<code>8s</code>），60s 以上用 <code>m:ss</code>（<code>4:38</code> / <code>8:12</code>），1h 以上用 <code>h:mm:ss</code>（如 <code>1:02:15</code>）。</dd>
+    <dt>Retry-After（需后端改动）</dt>
+    <dd><b>现状两处 clamp</b>：① <code>transport-client/src/retry.rs:82</code> <code>rate_limit_delay()</code> 结尾 <code>Some(delay.min(max_delay))</code>，<code>retry.rs:652</code> 测试锁定 clamp 到 600s；② <code>thread-service/src/session/turn.rs:3168-3170</code> <code>retry_delay()</code> 对 <code>Stream(_, Some(requested))</code> 做 <code>(*requested_delay).min(DEFAULT_RETRY_MAX_DELAY)</code>。<b>契约</b>：Retry-After 优先、不被 10min cap 截断。<b>改动点</b>：去掉这两处 <code>min</code>，并改写 <code>retry.rs:652</code> 测试（否则改代码后测试红）。若保留 clamp，则步骤 4/5 的小时级文案必须删除，只显示真实（≤10min）剩余。</dd>
+    <dt>重试状态投影</dt>
+    <dd>客户端今天收不到重试信号：<code>ErrorNotification.will_retry</code> 只在 <code>EventMsg::StreamError</code> 分支置 true，而全仓非测试代码 0 处构造 <code>StreamErrorEvent</code>；真实重试在 <code>thread-service/src/session/turn.rs</code> 的 <code>retry_delay()</code> / <code>wait_for_retry()</code> 只写 tracing。必须新增 typed 重试投影（至少 <code>turnId</code>、<code>attempt</code>、<code>delayMs</code>、<code>nextAttemptAt</code>、<code>source</code>（<code>backoff</code> | <code>retryAfter</code>）、<code>baseDelayMs</code>、<code>maxDelayMs</code>、<code>retryAfterMs</code>、<code>limit</code>），由后端 owner 生成；<b>客户端不得把重试写进 <code>App.tsx</code> 的 <code>case "error"</code> / 全局 <code>setError</code></b>。</dd>
+    <dt>布局</dt>
+    <dd>重试卡插在 <code>.conversation-scroll</code> 之后、<code>.composer-shell</code> 之前，按 <code>turnId</code> 归属；暖橙代表等待重试、青绿代表服务端要求等待、灰代表已停止、红代表取消失败。composer 始终可见。</dd>
+    <dt>Stop 边界</dt>
+    <dd>只复用 composer 的 <code>.send-button.is-stop-button</code>，<b>不新增第二个停止入口</b>，不改顶部 <code>.goal-strip</code> 的「取消」。Stop 走现有 <code>onStopTurn</code>，<code>wait_for_retry</code> 的 <code>tokio::select!</code> 已可被 cancellation 打断。Stopping 时 Stop disabled + <code>aria-busy</code>；成功显示 Interrupted 并保留草稿；失败恢复 Stop。</dd>
+    <dt>无障碍</dt>
+    <dd>重试卡 <code>role="status"</code> / <code>aria-live="polite"</code> / <code>aria-atomic="true"</code>，仅 attempt 变化、进入 Retry-After、Stopping、Interrupted、取消失败时更新可访问文本，倒计时不逐秒播报。</dd>
+    <dt>响应式</dt>
+    <dd>410px 压力宽度下卡片单列、<code>scrollWidth = clientWidth</code>、composer 与 Stop 完整可见。410px 不是产品最低宽度断言。</dd>
+    <dt>验证</dt>
+    <dd>退避序列与 jitter 边界；上限 3/5 与 last attempt；<code>0</code>/<code>None</code> 无限；Retry-After 可超过 cap（改后端后，两处 clamp 与测试同步）；Stop 在等待中可取消；取消失败恢复；attempt 单调；typed 投影；410px 无横向溢出。</dd>
+  </dl>
+</section>
+
+<section id="acceptance" data-review-id="acceptance" data-review-kind="acceptance">
+  <h2>验收矩阵</h2>
+  <table>
+    <thead><tr><th>#</th><th>场景</th><th>预期</th><th>参考</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>普通重试</td><td>attempt、剩余时间、30s→10min 与 Stop 同屏，不遮挡 composer</td><td>DSH turn 密度</td><td><a href="#retry-attempt">步骤 1</a></td></tr>
+      <tr><td>2</td><td>有上限</td><td>显示 <code>retry 3 of 5</code>；0/None 显示 <code>no retry limit</code></td><td>证据缺口</td><td><a href="#retry-limit">步骤 2</a></td></tr>
+      <tr><td>3</td><td>最后一次</td><td>显示 <code>retry 5 of 5 · last attempt</code>，不承诺继续</td><td>证据缺口</td><td><a href="#retry-last">步骤 3</a></td></tr>
+      <tr><td>4</td><td>Retry-After 优先</td><td>等待不被 10min cap 截断；显示服务端要求与剩余（<b>依赖后端改动</b>）</td><td>DSH 失败态</td><td><a href="#retry-after">步骤 4</a></td></tr>
+      <tr><td>5</td><td>小时级 Retry-After</td><td>分钟级剩余 + Stop；切走再回来仍可见（<b>依赖后端改动</b>）</td><td>证据缺口</td><td><a href="#retry-after-hour">步骤 5</a></td></tr>
+      <tr><td>6</td><td>Stopping</td><td>卡片原位更新，Stop disabled/aria-busy，无第二停止入口</td><td>真实 composer baseline</td><td><a href="#retry-stopping">步骤 6</a></td></tr>
+      <tr><td>7</td><td>Interrupted</td><td>持久中断态、草稿保留、composer 回发送箭头，不伪造成功</td><td>证据缺口</td><td><a href="#retry-interrupted">步骤 7</a></td></tr>
+      <tr><td>8</td><td>取消失败</td><td>提示事实、恢复 Stop、不写 Interrupted</td><td>DSH 失败态</td><td><a href="#retry-cancel-failed">步骤 8</a></td></tr>
+      <tr><td>9</td><td>重试成功</td><td>卡片消失、内容正常出现、无成功横幅</td><td>DSH 已完成 turn</td><td><a href="#retry-done">步骤 9</a></td></tr>
+      <tr><td>10</td><td>410px 重试</td><td>单列、无横向溢出、composer 与 Stop 完整可见</td><td>证据缺口</td><td><a href="#narrow-retry">步骤 10</a></td></tr>
+      <tr><td>—</td><td>未消费队列</td><td><b>待产品决策</b>，本稿不验收</td><td>—</td><td><a href="#queue-pending">队列：待决策</a></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="review" data-review-id="review" data-review-kind="status">
+  <h2>审查状态</h2>
+  <p><span class="status">review_passed</span> 固定 reviewer 于第四轮对重试卡 10 步子范围明确 <code>PASS</code>。</p>
+  <p class="note"><b>PASS 范围：</b>重试卡 10 步 storyboard + baseline + 实现 brief + 验收矩阵 + 响应式/无障碍/Stop 边界。<b>不构成 runtime PASS</b>：状态图是真实 <code>app.css</code> + 真实 panel 底图的 fixture 合成；typed 重试投影、Stop 取消完成态、410 无溢出均需实现后按 storyboard 重放。<b>队列与共存不在本次 PASS 内</b>：<a href="#queue-pending">#queue-pending</a> 明确「待产品决策 / 本稿不验收」，待 PM/用户三选一后另起一版补入同一目录。</p>
+  <p class="note"><b>修订历史（下列数值均为已废弃的旧值，仅作记录）：</b>第一轮——队列因缺少后端事实基础整体移出设计图，改为「待产品决策」章节；宽图由 3592×2306 整窗重出为 1428×2006 纯 panel 图；Retry-After 决策框补齐第二处 clamp；倒计时统一句式；每步补「下一步」；验收矩阵改为 10 行。第二轮——步骤 3 原「9m 41s」与 <code>capped_backoff</code> 公式矛盾，改为合法值；<code>turn_processor.rs</code> 引用补 <code>:1232</code> 赋值行。第三轮——原「8m 12s」违反 brief 的 <code>m:ss</code> 规则，改为 <code>8:12</code> 并重出图；步骤 1/2 补充 <code>8s</code> 是「等待接近结束」的时刻说明。第四轮——PASS。</p>
+  <h3>与 retry-backoff-config 的差异</h3>
+  <table>
+    <thead><tr><th>项</th><th>retry-backoff-config（旧）</th><th>本稿</th></tr></thead>
+    <tbody>
+      <tr><td>默认退避</td><td>2s / 60s</td><td>30s / 10min</td></tr>
+      <tr><td>次数</td><td>移除上限、无限重试</td><td>保留上限；<code>None</code>/<code>0</code> = 无限；三态展示</td></tr>
+      <tr><td>配置层级</td><td>Provider 两字段 + 模型级覆盖 + 校验章节</td><td>不涉及配置页；只做对话内状态卡</td></tr>
+      <tr><td>Ark 硬编码 / 120s ceiling</td><td>作为必须移除项列入 brief</td><td>不属本需求范围，不重复</td></tr>
+      <tr><td>Retry-After</td><td>写为「已优先、不被截断」</td><td>明确现状两处 clamp，改为需后端改动的契约</td></tr>
+      <tr><td>倒计时句式</td><td>混用 <code>Next attempt in …</code> 与 <code>… left</code></td><td>统一为 <code>Next attempt in &lt;剩余&gt;</code></td></tr>
+      <tr><td>队列 / 共存</td><td>无</td><td>本轮不设图；列为待决策章节</td></tr>
+      <tr><td>窄屏</td><td>410 对话 + 410 Provider</td><td>仅 410 重试</td></tr>
+    </tbody>
+  </table>
+  <p class="note">PASS 只代表设计产物通过，不代表 runtime 已验证；真实重试投影、Stop 与 410 无溢出仍需实现后按 storyboard 重放。</p>
+</section>
+</main>
+
+<dialog class="review-lightbox" aria-label="设计图片预览" aria-describedby="review-lightbox-caption">
+  <div class="review-lightbox__dialog">
+    <button class="review-lightbox__close" type="button">关闭</button>
+    <img class="review-lightbox__image" alt="">
+    <p id="review-lightbox-caption" class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const dialog = document.querySelector('.review-lightbox');
+  const image = dialog.querySelector('.review-lightbox__image');
+  const caption = dialog.querySelector('.review-lightbox__caption');
+  const close = dialog.querySelector('.review-lightbox__close');
+  let origin = null;
+
+  const closeDialog = () => {
+    if (dialog.open) dialog.close();
+  };
+
+  document.querySelectorAll('[data-morpheus-review-image]').forEach((trigger) => {
+    trigger.addEventListener('morpheus-review-image-rejected', () => {
+      if (origin === trigger) closeDialog();
+    });
+    trigger.addEventListener('click', () => {
+      if (dialog.open || typeof dialog.showModal !== 'function') return;
+      if (trigger.hasAttribute('data-morpheus-review-image-error')) return;
+      const children = trigger.querySelectorAll('img');
+      if (children.length !== 1) return;
+      const child = children[0];
+      const marker = trigger.getAttribute('data-morpheus-review-image');
+      if (child.ownerDocument !== document || !child.complete || !child.naturalWidth) return;
+      if (marker !== child.getAttribute('src')) return;
+      origin = trigger;
+      image.src = child.currentSrc || child.src;
+      image.alt = child.alt;
+      caption.textContent = [trigger.dataset.caption || child.alt, trigger.dataset.source]
+        .filter(Boolean)
+        .join(' · ');
+      document.documentElement.classList.add('locked');
+      document.body.classList.add('locked');
+      dialog.showModal();
+      close.focus();
+    });
+  });
+
+  close.addEventListener('click', closeDialog);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog();
+  });
+  dialog.addEventListener('close', () => {
+    document.documentElement.classList.remove('locked');
+    document.body.classList.remove('locked');
+    origin?.focus();
+    origin = null;
+    image.removeAttribute('src');
+  });
+})();
+</script>
+</body>
+</html>
