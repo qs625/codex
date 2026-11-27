@@ -134,7 +134,7 @@ pub async fn load_agent_roles(
                     declared_role_files.insert(config_file);
                 }
                 if layer_roles.contains_key(&role_name) {
-                    push_agent_role_warning(
+                    push_duplicate_agent_role_warning(
                         startup_warnings,
                         std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
@@ -157,7 +157,7 @@ pub async fn load_agent_roles(
                     .await?
             {
                 if layer_roles.contains_key(&role_name) {
-                    push_agent_role_warning(
+                    push_duplicate_agent_role_warning(
                         startup_warnings,
                         std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
@@ -237,7 +237,7 @@ pub async fn merge_missing_agent_roles_from_plugin_dirs(
                 continue;
             }
             if plugin_roles.contains_key(&role_name) {
-                push_agent_role_warning(
+                push_duplicate_agent_role_warning(
                     startup_warnings,
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
@@ -280,7 +280,33 @@ async fn merge_agent_roles_from_dirs_with_precedence(
 }
 
 fn push_agent_role_warning(startup_warnings: &mut Vec<String>, err: std::io::Error) {
-    let message = format!("Ignoring malformed agent role definition: {err}");
+    // These callers drop the role instead of failing startup, so the warning has
+    // to say that the role is gone; otherwise the degradation is silent.
+    push_agent_role_warning_with_consequence(
+        startup_warnings,
+        err,
+        "the role was ignored, so any session using it falls back to the default role",
+    );
+}
+
+fn push_duplicate_agent_role_warning(startup_warnings: &mut Vec<String>, err: std::io::Error) {
+    // A duplicate drops only the later definition; the earlier one stays loaded,
+    // so claiming the role fell back to default would be wrong here.
+    // Only for callers that skip a duplicate and keep the earlier definition;
+    // paths that fail the whole role load must not reuse this wording.
+    push_agent_role_warning_with_consequence(
+        startup_warnings,
+        err,
+        "this duplicate definition was ignored; the first definition of the role stays in effect",
+    );
+}
+
+fn push_agent_role_warning_with_consequence(
+    startup_warnings: &mut Vec<String>,
+    err: std::io::Error,
+    consequence: &str,
+) {
+    let message = format!("Ignoring malformed agent role definition: {err}; {consequence}");
     tracing::warn!("{message}");
     startup_warnings.push(message);
 }
@@ -574,12 +600,13 @@ fn parse_markdown_agent_role_file_contents(
         parsed.description.as_deref(),
     )?;
     validate_agent_role_file_developer_instructions(role_file_label, Some(body), true)?;
-    if body.chars().count() > MAX_MARKDOWN_AGENT_BODY_LEN {
+    let body_len = body.chars().count();
+    if body_len > MAX_MARKDOWN_AGENT_BODY_LEN {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!(
-                "agent role file at {} body must be {MAX_MARKDOWN_AGENT_BODY_LEN} characters or fewer",
-                role_file_label.display()
+                "agent role file at {} body is {body_len} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}",
+                role_file_label.display(),
             ),
         ));
     }
@@ -1382,7 +1409,7 @@ async fn discover_agent_roles_in_dir_with_source(
             };
         let role_name = parsed_file.role_name;
         if roles.contains_key(&role_name) {
-            push_agent_role_warning(
+            push_duplicate_agent_role_warning(
                 startup_warnings,
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
@@ -1901,8 +1928,11 @@ Review carefully.
 
     #[test]
     fn markdown_agent_body_has_hard_length_limit() {
-        let body = "x".repeat(MAX_MARKDOWN_AGENT_BODY_LEN + 1);
-        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n\n{body}");
+        let body_len = MAX_MARKDOWN_AGENT_BODY_LEN + 1;
+        let body = "x".repeat(body_len);
+        // A single newline after the closing delimiter is stripped, so the body
+        // is exactly `body_len` characters.
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
 
         let err = parse_agent_role_file_contents(
             &contents,
@@ -1912,7 +1942,139 @@ Review carefully.
         )
         .expect_err("oversized body should be rejected");
 
-        assert!(err.to_string().contains("8192 characters or fewer"));
+        let message = err.to_string();
+        // The message has to name both numbers so the offending file can be
+        // trimmed without re-reading the limit from source.
+        assert!(
+            message.contains(&format!(
+                "body is {body_len} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}"
+            )),
+            "unexpected message: {message}"
+        );
+        assert!(
+            message.starts_with("agent role file at reviewer.md "),
+            "message must keep its existing prefix: {message}"
+        );
+    }
+
+    #[test]
+    fn markdown_agent_body_length_limit_is_inclusive() {
+        let body = "x".repeat(MAX_MARKDOWN_AGENT_BODY_LEN);
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
+
+        let parsed = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect("a body exactly at the limit must still load");
+        assert_eq!(parsed.role_name, "reviewer");
+
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}x");
+        let err = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect_err("one character over the limit must be rejected");
+        let over_by_one = MAX_MARKDOWN_AGENT_BODY_LEN + 1;
+        assert!(
+            err.to_string().contains(&format!(
+                "body is {over_by_one} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}"
+            )),
+            "unexpected message: {err}"
+        );
+    }
+
+    #[test]
+    fn markdown_agent_body_accepts_a_realistic_role_document() {
+        // Live role documents run to several thousand characters (the largest
+        // in-repo role is about 8_264), so the limit must stay comfortably above
+        // them. This body is a literal on purpose: deriving it from
+        // MAX_MARKDOWN_AGENT_BODY_LEN would make the test pass even if the limit
+        // were lowered to something real roles cannot fit in.
+        let body = "x".repeat(6_000);
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
+
+        let parsed = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect("a realistic role document must still load");
+        assert_eq!(parsed.role_name, "reviewer");
+    }
+
+    #[test]
+    fn markdown_agent_body_limit_counts_characters_not_bytes() {
+        // Chinese role documents are far larger in bytes than in characters.
+        // Counting bytes would reject bodies that fit the documented limit.
+        let body = "角".repeat(MAX_MARKDOWN_AGENT_BODY_LEN);
+        assert!(body.len() > MAX_MARKDOWN_AGENT_BODY_LEN * 2);
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
+
+        let parsed = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect("a multi-byte body at the character limit must load");
+        assert_eq!(parsed.role_name, "reviewer");
+    }
+
+    #[test]
+    fn agent_role_warning_states_the_role_is_ignored() {
+        let mut warnings = Vec::new();
+        push_agent_role_warning(
+            &mut warnings,
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "agent role file at project-pm.agent.md body is 8264 characters; limit is 8192",
+            ),
+        );
+
+        assert_eq!(warnings.len(), 1);
+        let message = &warnings[0];
+        assert!(
+            message.starts_with("Ignoring malformed agent role definition: "),
+            "unexpected message: {message}"
+        );
+        assert!(
+            message.contains("the role was ignored"),
+            "warning must say the role was dropped: {message}"
+        );
+        assert!(
+            message.contains("falls back to the default role"),
+            "warning must state the fallback: {message}"
+        );
+    }
+
+    #[test]
+    fn duplicate_role_warning_does_not_claim_a_default_fallback() {
+        let mut warnings = Vec::new();
+        push_duplicate_agent_role_warning(
+            &mut warnings,
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "duplicate agent role name `project-pm` declared in the same config layer",
+            ),
+        );
+
+        assert_eq!(warnings.len(), 1);
+        let message = &warnings[0];
+        // The first definition still loads, so a default fallback would be false.
+        assert!(
+            !message.contains("falls back to the default role"),
+            "duplicate warning must not claim a default fallback: {message}"
+        );
+        assert!(
+            message.contains("the first definition of the role stays in effect"),
+            "duplicate warning must explain what still applies: {message}"
+        );
     }
 
     #[test]
