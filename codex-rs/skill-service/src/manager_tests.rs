@@ -1650,6 +1650,13 @@ async fn concurrent_root_scan_matches_serial_reference() {
         "fixture must exercise several independent roots, got {}",
         roots.len()
     );
+    let scopes: Vec<_> = roots.iter().map(|root| root.scope).collect();
+    assert!(
+        scopes.contains(&SkillScope::Repo)
+            && scopes.contains(&SkillScope::User)
+            && scopes.contains(&SkillScope::System),
+        "fixture must span repo, user and system roots so scope/plugin ordering is exercised: {scopes:?}"
+    );
 
     // Serial reference: the same per-root scans, folded one root at a time with
     // the same assemble/filter/finalize steps `scan_skill_outcome` uses. Take the
@@ -1673,10 +1680,33 @@ async fn concurrent_root_scan_matches_serial_reference() {
     let roots = skill_service
         .skill_roots_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
         .await;
+    // Recompute the roots for the concurrent path and require the same ordered
+    // set, so the two sides can never scan different trees.
+    let concurrent_roots = skill_service
+        .skill_roots_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    assert_eq!(
+        concurrent_roots
+            .iter()
+            .map(|root| (root.path.clone(), root.scope, root.plugin_id.clone()))
+            .collect::<Vec<_>>(),
+        roots
+            .iter()
+            .map(|root| (root.path.clone(), root.scope, root.plugin_id.clone()))
+            .collect::<Vec<_>>(),
+        "root discovery must be deterministic between the reference and concurrent load"
+    );
     let scans_before = skill_service.root_scan_count();
     let concurrent = skill_service
         .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
         .await;
+    assert!(
+        concurrent
+            .skills
+            .iter()
+            .any(|skill| skill.plugin_id.is_some()),
+        "fixture must discover a plugin-scoped skill so plugin_id ordering is exercised"
+    );
     let scans = skill_service.root_scan_count() - scans_before;
 
     // Full structural equality: order, name, description, scope, plugin id,

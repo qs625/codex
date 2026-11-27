@@ -35,7 +35,9 @@ use skill_service_api::phase_trace_enabled;
 ///
 /// Each root is an independent directory tree, and the per-root results are
 /// folded back in input order, so this changes only wall-clock time, never the
-/// outcome. Kept modest so a cold load cannot saturate the filesystem.
+/// outcome. Kept modest so a cold load cannot saturate the filesystem; the
+/// individual reads themselves run on the blocking pool, so this only bounds how
+/// many root walks are in flight at once.
 const ROOT_SCAN_CONCURRENCY: usize = 4;
 
 enum SkillsForConfigPhase {
