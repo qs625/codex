@@ -1343,8 +1343,14 @@ async fn pre_turn_compact_triggers_on_wire_bytes_when_images_inflate_body() {
     );
 }
 
-#[tokio::test]
-async fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
+#[test]
+fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
+    run_with_runtime_stack(|| async {
+        local_malformed_call_completed_usage_keeps_projected_token_baseline_inner().await;
+    });
+}
+
+async fn local_malformed_call_completed_usage_keeps_projected_token_baseline_inner() {
     let (session, mut turn_context) = make_session_and_context().await;
     turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
     let session = Arc::new(session);
@@ -3685,8 +3691,16 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
     assert_eq!(count_text(&retry_texts, "current request"), 1);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staged_compact_reuses_owning_client_and_streams_canonical_summary() -> anyhow::Result<()> {
+#[test]
+fn staged_compact_reuses_owning_client_and_streams_canonical_summary() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = staged_compact_reuses_owning_client_and_streams_canonical_summary_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn staged_compact_reuses_owning_client_and_streams_canonical_summary_inner() -> anyhow::Result<()> {
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
