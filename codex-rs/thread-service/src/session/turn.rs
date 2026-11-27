@@ -2590,9 +2590,27 @@ fn boundary_splits_pair(boundary: usize, split_ranges: &[(usize, usize)]) -> boo
 /// `<= protected_start`.
 pub(crate) fn snap_suffix_trim_plan_to_pairs(
     items: &[ResponseItem],
-    mut plan: SuffixTrimPlan,
+    plan: SuffixTrimPlan,
 ) -> SuffixTrimPlan {
+    debug_assert!(
+        plan.protected_end <= items.len(),
+        "plan protected range {}..{} out of bounds for {} items",
+        plan.protected_start,
+        plan.protected_end,
+        items.len(),
+    );
     let split_ranges = pair_split_boundaries(items);
+    snap_suffix_trim_plan_to_pairs_with_ranges(plan, &split_ranges)
+}
+
+/// The pure snapping step, taking precomputed [`pair_split_boundaries`].
+///
+/// Split out so the byte-budget scan can compute the ranges once and snap each
+/// candidate plan without re-walking the history per step.
+fn snap_suffix_trim_plan_to_pairs_with_ranges(
+    mut plan: SuffixTrimPlan,
+    split_ranges: &[(usize, usize)],
+) -> SuffixTrimPlan {
     if split_ranges.is_empty() {
         return plan;
     }
@@ -2600,29 +2618,29 @@ pub(crate) fn snap_suffix_trim_plan_to_pairs(
     // 1. `suffix_end`: retain a trailing output rather than dropping it. If
     //    expanding to the output would cross into the protected current input,
     //    drop the whole pair instead so the boundary is still clean.
-    let expanded_end = snap_boundary_up(plan.suffix_end, &split_ranges);
+    let expanded_end = snap_boundary_up(plan.suffix_end, split_ranges);
     plan.suffix_end = if expanded_end <= plan.protected_start {
         expanded_end
     } else {
-        snap_boundary_down(plan.suffix_end, &split_ranges)
+        snap_boundary_down(plan.suffix_end, split_ranges)
     };
 
     // 2. `prefix_len`: move a call that would be sampled without its output out
     //    of the compacted prefix and into the retained suffix.
-    plan.prefix_len = snap_boundary_down(plan.prefix_len, &split_ranges);
+    plan.prefix_len = snap_boundary_down(plan.prefix_len, split_ranges);
 
     // 3. `prefix_start`: keep the whole pair instead of dropping the call while
     //    retaining its output. Snap after clamping to `prefix_len` so the final
     //    value is clean even when the clamp moved it.
-    plan.prefix_start = snap_boundary_down(plan.prefix_start.min(plan.prefix_len), &split_ranges);
+    plan.prefix_start = snap_boundary_down(plan.prefix_start.min(plan.prefix_len), split_ranges);
 
     // 4. Restore ordering; `prefix_len` is already clean, so raising
     //    `suffix_end` to it stays clean.
     plan.suffix_end = plan.suffix_end.max(plan.prefix_len);
     debug_assert!(
-        !boundary_splits_pair(plan.prefix_start, &split_ranges)
-            && !boundary_splits_pair(plan.prefix_len, &split_ranges)
-            && !boundary_splits_pair(plan.suffix_end, &split_ranges),
+        !boundary_splits_pair(plan.prefix_start, split_ranges)
+            && !boundary_splits_pair(plan.prefix_len, split_ranges)
+            && !boundary_splits_pair(plan.suffix_end, split_ranges),
         "snapped plan still splits a pair: {plan:?} ranges={split_ranges:?}"
     );
     plan
@@ -2693,11 +2711,16 @@ pub(crate) fn recovery_trim_for_byte_budget(
         wire_prefix_sum[end].saturating_sub(wire_prefix_sum[start])
     };
     let base_suffix_len = base.suffix_end.saturating_sub(base.prefix_len);
+    // Snapping to pair edges only ever *expands* the sent range (prefix_start
+    // moves down, suffix_end moves up), so estimate the bytes of the *snapped*
+    // plan — the same plan the slice will actually send — not the raw one.
+    let split_ranges = pair_split_boundaries(&history.items);
     let mut best = None;
     for trim in min_trim..=base_suffix_len {
         let Some(plan) = suffix_trim_plan(total_items, protected_range, trim) else {
             break;
         };
+        let plan = snap_suffix_trim_plan_to_pairs_with_ranges(plan, &split_ranges);
         // `[prefix_start..suffix_end]` covers the prefix and retained suffix;
         // the protected range follows it.
         let sent_bytes = range_bytes(plan.prefix_start, plan.suffix_end)

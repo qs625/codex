@@ -675,7 +675,11 @@ fn prefix_boundary_never_splits_a_custom_tool_call_from_its_output() {
 /// gap) must be retained whole rather than producing an orphan call.
 #[test]
 fn suffix_end_expands_to_retain_a_trailing_output() {
-    let mut items = vec![test_message("u0"), custom_call("c1"), custom_output("c1", "o")];
+    let mut items = vec![
+        test_message("u0"),
+        custom_call("c1"),
+        custom_output("c1", "o"),
+    ];
     while items.len() < 67 {
         items.push(test_message("history"));
     }
@@ -694,7 +698,11 @@ fn suffix_end_expands_to_retain_a_trailing_output() {
 /// kept whole instead of producing an orphan output.
 #[test]
 fn prefix_start_keeps_a_pair_whole() {
-    let mut items = vec![test_message("u0"), custom_call("c1"), custom_output("c1", "o")];
+    let mut items = vec![
+        test_message("u0"),
+        custom_call("c1"),
+        custom_output("c1", "o"),
+    ];
     while items.len() < 67 {
         items.push(test_message("history"));
     }
@@ -779,4 +787,89 @@ fn raw_split_prefix_reproduces_the_missing_output_panic() {
         codex_context_manager::ContextManager::project_prompt_items(snapped_prefix, &[])
     });
     assert!(ok.is_ok(), "snapped prefix must not split the pair");
+}
+
+/// `suffix_end` expanding to retain a trailing output must never leave the call
+/// retained without its output, and must never cross into the protected current
+/// input. Because the protected input is a single `Message`, a pair never
+/// straddles it, so expansion always lands at or before `protected_start`.
+#[test]
+fn suffix_end_retains_the_pair_without_crossing_protected_input() {
+    // call at idx 65, output at idx 66, protected current input at idx 67.
+    let mut items: Vec<ResponseItem> = (0..65).map(|_| test_message("history")).collect();
+    items.push(custom_call("c1")); // 65
+    items.push(custom_output("c1", "o")); // 66
+    items.push(test_message("current")); // 67
+    let protected = Some((67, 68));
+    // trim=1 => raw suffix_end=66: the call (65) is retained but its output (66)
+    // is dropped, which would be an orphan call. The fix must retain the output.
+    let raw = suffix_trim_plan(items.len(), protected, /*trim_suffix_items*/ 1).expect("raw plan");
+    assert_eq!(
+        raw.suffix_end, 66,
+        "fixture must reproduce the orphan-call split"
+    );
+    let plan = snap_suffix_trim_plan_to_pairs(&items, raw);
+    assert_pair_not_split(&items, plan.suffix_end, "suffix_end", 1);
+    assert!(
+        plan.suffix_end >= 67,
+        "trailing output must be retained (suffix_end covers idx 66): {plan:?}"
+    );
+    assert!(
+        plan.suffix_end <= plan.protected_start,
+        "suffix_end must not cross the protected input: {plan:?}"
+    );
+}
+
+/// `pair_split_boundaries` unions `FunctionCall`/`LocalShellCall` with a shared
+/// `call_id` output, matching the normalizer's pairing.
+#[test]
+fn function_call_and_local_shell_call_share_an_output() {
+    let mut items = vec![
+        test_message("u0"),
+        ResponseItem::FunctionCall {
+            id: None,
+            name: "f".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "shared".to_string(),
+        },
+        ResponseItem::LocalShellCall {
+            id: None,
+            call_id: Some("shared".to_string()),
+            status: protocol::models::LocalShellStatus::Completed,
+            action: protocol::models::LocalShellAction::Exec(
+                protocol::models::LocalShellExecAction {
+                    command: vec!["true".to_string()],
+                    timeout_ms: None,
+                    working_directory: None,
+                    env: None,
+                    user: None,
+                },
+            ),
+        },
+        ResponseItem::FunctionCallOutput {
+            call_id: "shared".to_string(),
+            output: FunctionCallOutputPayload::from_text("o".to_string()),
+        },
+    ];
+    while items.len() < 67 {
+        items.push(test_message("history"));
+    }
+    items.push(test_message("current"));
+    let protected = Some((67, 68));
+    // Both the FunctionCall (idx 1) and the LocalShellCall (idx 2) pair with the
+    // output at idx 3, so the merged split range is [2, 3]; no boundary may fall
+    // there.
+    for trim in 0..=8 {
+        let Some(plan) = suffix_trim_plan(items.len(), protected, trim) else {
+            continue;
+        };
+        let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
+        for b in [plan.prefix_start, plan.prefix_len, plan.suffix_end] {
+            assert!(
+                !(b >= 2 && b <= 3),
+                "trim={trim} boundary={b} splits shared call/output pair: {plan:?}"
+            );
+        }
+    }
 }
