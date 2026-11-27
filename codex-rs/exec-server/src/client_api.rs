@@ -50,8 +50,9 @@ pub(crate) enum ExecServerTransportParams {
         connect_timeout: Duration,
         initialize_timeout: Duration,
     },
-    #[allow(dead_code)]
-    StdioCommand { command: StdioExecServerCommand },
+    StdioCommand {
+        command: StdioExecServerCommand,
+    },
 }
 
 impl ExecServerTransportParams {

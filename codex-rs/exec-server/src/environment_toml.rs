@@ -129,6 +129,10 @@ fn parse_environment_toml(
             "environment `{id}` connect_timeout_sec requires url"
         )));
     }
+    // Both timeout fields are WebSocket-only. A command environment fixes its
+    // initialize timeout, so reject the field rather than silently ignoring it.
+    // These checks run before the url/program exclusivity check below, matching
+    // the existing connect_timeout ordering.
     if url.is_none() && initialize_timeout_sec.is_some() {
         return Err(ExecServerError::Protocol(format!(
             "environment `{id}` initialize_timeout_sec requires url"
