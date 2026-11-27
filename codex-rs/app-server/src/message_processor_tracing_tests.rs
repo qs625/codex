@@ -1803,19 +1803,24 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                 .collect();
             let snapshot_reads = reads.iter().filter(|event| event.name.ends_with("(full snapshot)")).count();
             // `reads.len()` counts every "Resuming rollout from …" event in this
-            // RPC trace, whatever its suffix. `[2, 1, 1]`:
-            //  - index 0 (cold): a `(full snapshot)` resume load plus the narrow
-            //    restart-history fold.
-            //  - index 1 (live, second read): only the `(loaded resume snapshot)`
-            //    read. The restart-history fold is served by the stat-keyed
-            //    cache, so the second scan is gone — this is the number the
-            //    cache is supposed to move, and a regression back to 2 shows up
-            //    here.
+            // RPC trace, whatever its suffix. `[1, 2, 1]`:
+            //  - index 0 (cold): only the `(full snapshot)` resume load. The
+            //    restart-history projection is derived from the items that parse
+            //    produced, so the cold read no longer scans the segment a second
+            //    time — a regression back to 2 (cold duplicate read) shows up
+            //    here. This is the win: opening a cold thread touches its rollout
+            //    once, not twice.
+            //  - index 1 (live, first warm read): the `(loaded resume snapshot)`
+            //    read plus the restart-history fold, which now builds and caches
+            //    here instead of during the cold read. Total scans are unchanged
+            //    versus the old `[2, 1, 1]`; the fold is deferred, not added.
             //  - index 2 (metadata only, includeTurns=false): never touches the
             //    rollout beyond the same loaded-resume snapshot read.
             // History: `[3, 2, 1]` → `[2, 2, 1]` (narrow fold replaced a full
-            // rescan) → `[2, 1, 1]` (fold now cached).
-            assert_eq!(reads.len(), [2, 1, 1][index]);
+            // rescan) → `[2, 1, 1]` (fold cached on warm reads) → `[1, 2, 1]`
+            // (cold fold derived from the resume parse; first warm read builds
+            // the cache).
+            assert_eq!(reads.len(), [1, 2, 1][index]);
             // `snapshot_reads` counts only the `(full snapshot)` variant, i.e.
             // full-history materialization. Only the cold read does that; the
             // later reads use the loaded-resume snapshot path, which streams and

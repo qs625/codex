@@ -444,8 +444,14 @@ impl ThreadRequestProcessor {
                 .await
         };
         timings.auto_resume = Some(phase_started.elapsed());
+        // A cold resume derives the restart history from the segment it parsed;
+        // the response uses it directly instead of scanning the rollout again.
+        let mut resumed_restart_history = None;
         let persisted_run_config = match resume_result {
-            Ok(run_config) => run_config,
+            Ok(refresh) => {
+                resumed_restart_history = refresh.restart_history;
+                refresh.run_config
+            }
             Err(err) if is_unknown_agent_type_resume_error(&err) => {
                 auto_resume_skipped_for_unknown_agent_role = true;
                 tracing::warn!(
@@ -511,18 +517,25 @@ impl ThreadRequestProcessor {
                         (Some(items), runtime_restart_history)
                     }
                     None => {
+                        // A cold resume already parsed the segment and handed
+                        // back the projection; use it instead of rescanning.
+                        // The phase is still reported (near zero) so the
+                        // include_turns contract stays observable.
                         let phase_started = std::time::Instant::now();
-                        let runtime_restart_history = read_live_restart_history_cached(
-                            self.thread_store.as_ref(),
-                            thread_uuid,
-                            thread.path.as_deref(),
-                        )
-                        .await
-                        .map_err(|err| {
-                            internal_error(format!(
-                                "failed to read persisted history for thread {thread_uuid}: {err}"
-                            ))
-                        })?;
+                        let runtime_restart_history = match resumed_restart_history.take() {
+                            Some(runtime_restart_history) => runtime_restart_history,
+                            None => read_live_restart_history_cached(
+                                self.thread_store.as_ref(),
+                                thread_uuid,
+                                thread.path.as_deref(),
+                            )
+                            .await
+                            .map_err(|err| {
+                                internal_error(format!(
+                                    "failed to read persisted history for thread {thread_uuid}: {err}"
+                                ))
+                            })?,
+                        };
                         timings.persisted_history = Some(phase_started.elapsed());
                         (None, runtime_restart_history)
                     }
@@ -1536,7 +1549,7 @@ fn update_effective_init_context(
     }
 }
 
-fn runtime_restart_history(
+pub(super) fn runtime_restart_history(
     items: &[RolloutItem],
 ) -> Vec<app_server_protocol::RuntimeRestartHistoryEvent> {
     use app_server_protocol::RuntimeRestartHistoryEvent;
@@ -4238,6 +4251,74 @@ mod live_restart_history_cache_tests {
             .await
             .expect("read persisted history");
         runtime_restart_history(&items)
+    }
+
+    /// The cold `thread/read` path derives restart history from the items a full
+    /// `load_rollout_snapshot` produced, while every other path folds the
+    /// segment with `read_restart_history_items`. Both must project to exactly
+    /// the same events over a rollout mixing restart events with noise
+    /// (token counts, response items, an ordinary turn abort).
+    #[tokio::test]
+    async fn full_snapshot_and_narrow_fold_project_to_the_same_restart_history() {
+        let thread_id = ThreadId::new();
+        let (_dir, store, path) = store_with_rollout(thread_id);
+        append(&path, runtime_restart_abort("turn-1"));
+        append(&path, turn_started("turn-2"));
+        append(&path, user_message("second"));
+        // Ordinary (non-runtime-restart) abort: must be dropped by both paths.
+        append(
+            &path,
+            RolloutItem::EventMsg(EventMsg::TurnAborted(TurnAbortedEvent {
+                turn_id: Some("turn-2".to_string()),
+                reason: TurnAbortReason::Interrupted,
+                completed_at: None,
+                duration_ms: None,
+            })),
+        );
+        // Noise that neither projection should surface.
+        append(
+            &path,
+            RolloutItem::EventMsg(EventMsg::TokenCount(protocol::protocol::TokenCountEvent {
+                info: None,
+                rate_limits: None,
+                cache_usage: None,
+            })),
+        );
+        append(
+            &path,
+            RolloutItem::ResponseItem(ResponseItem::Message {
+                id: None,
+                role: "assistant".to_string(),
+                content: vec![protocol::models::ContentItem::OutputText {
+                    text: "noise".to_string(),
+                }],
+                phase: None,
+            }),
+        );
+
+        let snapshot = rollout::RolloutRecorder::load_rollout_snapshot(&path)
+            .await
+            .expect("full snapshot");
+        let from_full_parse = runtime_restart_history(&snapshot.items);
+        let from_narrow_fold = uncached(&store, thread_id).await;
+
+        assert_eq!(
+            from_full_parse, from_narrow_fold,
+            "full-parse projection must equal the narrow fold"
+        );
+        // Sanity: the projection keeps the restart events and drops the noise.
+        // The fixture already seeds one user message + one turn started; the
+        // appended runtime-restart abort, turn started, and user message add
+        // three more. The ordinary abort, token count, and response item drop.
+        assert_eq!(
+            from_full_parse.len(),
+            5,
+            "seeded user+turn plus abort+turn+user"
+        );
+        assert!(matches!(
+            from_full_parse.last().expect("last").event_type,
+            app_server_protocol::RuntimeRestartHistoryEventType::UserMessage
+        ));
     }
 
     /// The cached path must produce byte-for-byte the same history the uncached

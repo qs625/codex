@@ -14,6 +14,17 @@ enum NativeResumeOutcome {
     Finished(Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError>),
 }
 
+/// Result of ensuring a thread is loaded for `thread/read`.
+///
+/// `restart_history` is `Some` only when a cold full resume parsed the segment
+/// in this call; the caller then uses it instead of scanning the rollout again.
+/// It is `None` on the warm (already-loaded) path, where the caller reads the
+/// restart history through the stat-keyed cache as before.
+pub(super) struct NativeReadRefresh {
+    pub(super) run_config: Option<protocol::protocol::ThreadRunConfig>,
+    pub(super) restart_history: Option<Vec<app_server_protocol::RuntimeRestartHistoryEvent>>,
+}
+
 async fn finish_native_read_refresh<T, E>(
     finished: Option<Result<T, E>>,
     fallback: impl Future<Output = Result<T, E>>,
@@ -1472,11 +1483,12 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         timings: &mut ThreadReadTimings,
-    ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
+    ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // A successful loaded metadata refresh uses the projected reader's
         // narrower parse diagnostics and retained-item counts. If it declines,
         // the full read still supplies the ordinary errors and diagnostics.
-        // Restart history is read separately by the caller.
+        // The cold full read below derives restart history from the items it
+        // parses and returns it, so the caller does not scan the segment again.
         let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
         let finished = if !pending_unload
             && let Ok(Some(owner)) = self.live_thread_listener.live_thread_listener_handle(thread_id).await
@@ -1523,18 +1535,26 @@ impl ThreadRequestProcessor {
             )
         };
         timings.resume_full_live_before = live_before;
-        let result = finish_native_read_refresh(
-            finished,
-            self.ensure_persisted_native_thread_loaded(
-                thread_id,
-                None,
-                Some(&mut *timings),
-                thread_service::StartupPrewarmPolicy::Defer,
-            ),
-        )
-        .await;
-        timings.projected_resume_applied = projected && result.is_ok();
-        result
+        let refresh = match finished {
+            // The projected (already-loaded) path never parsed the segment here,
+            // so it carries no restart history; the caller reads it through the
+            // stat-keyed cache as before.
+            Some(run_config) => NativeReadRefresh {
+                run_config: run_config?,
+                restart_history: None,
+            },
+            None => {
+                self.ensure_persisted_native_thread_loaded(
+                    thread_id,
+                    None,
+                    Some(&mut *timings),
+                    thread_service::StartupPrewarmPolicy::Defer,
+                )
+                .await?
+            }
+        };
+        timings.projected_resume_applied = projected;
+        Ok(refresh)
     }
 
     pub(super) async fn ensure_persisted_native_thread_loaded(
@@ -1543,7 +1563,7 @@ impl ThreadRequestProcessor {
         parent_trace: Option<W3cTraceContext>,
         timings: Option<&mut ThreadReadTimings>,
         startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
-    ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
+    ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
         let mut timings = timings.filter(|timings| timings.trace_enabled);
@@ -1568,7 +1588,19 @@ impl ThreadRequestProcessor {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), store_read_started) {
             timings.resume_full_store_read = Some(started.elapsed());
         }
-        match self
+        // `thread/read` on a cold thread resumes from a full rollout parse here,
+        // then would separately scan the same segment for runtime-restart
+        // history. Derive that projection from the items this parse already
+        // produced and hand it back, so the caller skips the second scan. This
+        // mirrors the unknown-agent-role branch, which likewise derives restart
+        // history from the items it read instead of scanning again. Deriving
+        // from the same parse also keeps the response internally consistent: the
+        // turns and the restart history describe one snapshot.
+        let restart_history = stored_thread
+            .history
+            .as_ref()
+            .map(|history| super::listing::runtime_restart_history(&history.items));
+        let run_config = match self
             .repair_or_restore_persisted_native_thread(
                 thread_id,
                 parent_trace,
@@ -1579,9 +1611,13 @@ impl ThreadRequestProcessor {
             )
             .await?
         {
-            NativeResumeOutcome::Finished(result) => result,
+            NativeResumeOutcome::Finished(result) => result?,
             NativeResumeOutcome::Declined => unreachable!("full history never declines restore"),
-        }
+        };
+        Ok(NativeReadRefresh {
+            run_config,
+            restart_history,
+        })
     }
 
     async fn repair_or_restore_persisted_native_thread(
@@ -1974,7 +2010,8 @@ impl ThreadRequestProcessor {
                         // restores with the normal schedule policy.
                         thread_service::StartupPrewarmPolicy::Defer,
                     )
-                    .await;
+                    .await
+                    .map(|refresh| refresh.run_config);
                 (thread_id, result)
             },
             |(thread_id, result)| match result {
