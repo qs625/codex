@@ -603,6 +603,14 @@ async fn compact_test_session_with_rx() -> (
     session.services.live_thread = Some(Arc::new(live_thread));
     let session = Arc::new(session);
     turn_context.session = Arc::downgrade(&session);
+    // Production always records the initial context (and thus the reference
+    // context item) during session init before any turn or compact runs. This
+    // fixture builds a session without that init path, so mirror it here;
+    // otherwise the prepared-tools audit has no stable display identity to
+    // persist and the compact dispatch fails closed.
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
     (session, Arc::new(turn_context), rx)
 }
 
@@ -704,9 +712,6 @@ async fn ordinary_compact_succeeds_when_tool_capture_is_unavailable() {
 #[tokio::test]
 async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
-    session
-        .record_initial_context_and_set_reference_context_item(&turn_context)
-        .await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
     client.compact_summary = Some(CONTAMINATED_COMPACT_SUMMARY.to_string());
@@ -860,9 +865,6 @@ async fn durable_compacted_message(session: &Session) -> Option<String> {
 #[tokio::test]
 async fn compact_retries_once_and_uses_recovered_summary() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
-    session
-        .record_initial_context_and_set_reference_context_item(&turn_context)
-        .await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
     let summary_served_count = Arc::clone(&client.summary_served_count);
@@ -918,9 +920,6 @@ async fn compact_retries_once_and_uses_recovered_summary() {
 #[tokio::test]
 async fn compact_retries_once_then_warns_when_still_contaminated() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
-    session
-        .record_initial_context_and_set_reference_context_item(&turn_context)
-        .await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
     let summary_served_count = Arc::clone(&client.summary_served_count);
@@ -976,9 +975,6 @@ async fn compact_retries_once_then_warns_when_still_contaminated() {
 #[tokio::test]
 async fn compact_does_not_retry_when_first_summary_is_usable() {
     let (session, turn_context, rx) = compact_test_session_with_rx().await;
-    session
-        .record_initial_context_and_set_reference_context_item(&turn_context)
-        .await;
     let (mut client, _request_count, _http_request_count, _fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
     let summary_served_count = Arc::clone(&client.summary_served_count);
