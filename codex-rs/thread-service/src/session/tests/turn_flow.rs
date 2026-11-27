@@ -542,6 +542,9 @@ fn empty_and_local_image_inputs_are_not_reuse_eligible() {
 pub(crate) enum RetractionPersistenceFailure {
     Append,
     Flush,
+    /// Fail appends that carry a `Tools` injected-context section (the
+    /// prepared-tools audit) so a test can prove that failure still surfaces.
+    ToolsAuditAppend,
     RestartAppend,
     RestartFlush,
     RestartShutdown,
@@ -730,6 +733,28 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
             if contains_retraction && matches!(self.failure, RetractionPersistenceFailure::Append) {
                 return Err(thread_store_api::ThreadStoreError::Internal {
                     message: "injected item retraction append failure".to_string(),
+                });
+            }
+            // Fail any append that carries a `Tools` injected-context section, so
+            // a test can prove the prepared-tools audit still surfaces a durable
+            // write failure when a live backend *is* present (it must never be
+            // silently skipped in that case).
+            let carries_tools_audit = params.items.iter().any(|item| {
+                matches!(
+                    item,
+                    RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                        if matches!(
+                            &event.item,
+                            TurnItem::InjectedContext(context)
+                                if context.sections.iter().any(|section| section.kind == "tools")
+                        )
+                )
+            });
+            if carries_tools_audit
+                && matches!(self.failure, RetractionPersistenceFailure::ToolsAuditAppend)
+            {
+                return Err(thread_store_api::ThreadStoreError::Internal {
+                    message: "injected tools audit append failure".to_string(),
                 });
             }
             self.inner.append_items(params).await?;
@@ -1318,8 +1343,14 @@ async fn pre_turn_compact_triggers_on_wire_bytes_when_images_inflate_body() {
     );
 }
 
-#[tokio::test]
-async fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
+#[test]
+fn local_malformed_call_completed_usage_keeps_projected_token_baseline() {
+    run_with_runtime_stack(|| async {
+        local_malformed_call_completed_usage_keeps_projected_token_baseline_inner().await;
+    });
+}
+
+async fn local_malformed_call_completed_usage_keeps_projected_token_baseline_inner() {
     let (session, mut turn_context) = make_session_and_context().await;
     turn_context.model_info.auto_compact_token_limit = Some(10_000_000);
     let session = Arc::new(session);
@@ -3660,8 +3691,16 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
     assert_eq!(count_text(&retry_texts, "current request"), 1);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staged_compact_reuses_owning_client_and_streams_canonical_summary() -> anyhow::Result<()> {
+#[test]
+fn staged_compact_reuses_owning_client_and_streams_canonical_summary() {
+    run_with_runtime_stack(|| async {
+        if let Err(err) = staged_compact_reuses_owning_client_and_streams_canonical_summary_inner().await {
+            panic!("{err:?}");
+        }
+    });
+}
+
+async fn staged_compact_reuses_owning_client_and_streams_canonical_summary_inner() -> anyhow::Result<()> {
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
         CodexAuth::from_api_key("Test API Key"),
         Vec::new(),
@@ -5656,6 +5695,114 @@ async fn sampling_request_does_not_continue_from_non_durable_done_item() {
         request_count.load(AtomicOrdering::SeqCst),
         1,
         "a non-durable completed item must never seed automatic continuation"
+    );
+}
+
+/// Regression for the ephemeral guardian-review production path: a session with
+/// no live persistence backend must still run an ordinary sampling turn instead
+/// of failing with `DurableCheckpointFailed("... no persistence backend for
+/// prepared-context tool audit")`. Before the fix, the first dispatch aborted
+/// every such turn.
+#[tokio::test]
+async fn ephemeral_turn_does_not_fail_on_missing_tools_audit_backend() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    assert!(
+        session.live_thread().is_none(),
+        "this test must exercise an ephemeral/no-store session"
+    );
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(
+        result.is_ok(),
+        "an ephemeral turn must not fail on the prepared-tools audit: {result:?}"
+    );
+    assert_eq!(
+        request_count.load(AtomicOrdering::SeqCst),
+        1,
+        "the ephemeral turn must actually dispatch one sampling request"
+    );
+}
+
+/// The inverse of the ephemeral fix: when a live persistence backend *is*
+/// present, a durable append failure of the prepared-tools audit must still
+/// surface as an error. This guards against the fix silently swallowing real
+/// write failures.
+#[tokio::test]
+async fn live_backend_tools_audit_append_failure_still_errors() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let store: Arc<dyn thread_store_api::ThreadStore> = Arc::new(
+        RetractionFailingThreadStore::new(RetractionPersistenceFailure::ToolsAuditAppend),
+    );
+    let (session, turn_context) = with_thread_store(session, turn_context, store).await;
+    assert!(
+        session.live_thread().is_some(),
+        "this test must exercise a session with a live persistence backend"
+    );
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(
+        matches!(&result, Err(CodexErr::DurableCheckpointFailed(message))
+            if message.contains("failed to append prepared-context tool audit")),
+        "a live backend audit append failure must still surface: {result:?}"
     );
 }
 

@@ -4998,6 +4998,16 @@ impl Session {
         prepared_tools_json: &[serde_json::Value],
         cancellation_token: &CancellationToken,
     ) -> CodexResult<()> {
+        // The tool audit is a durable record of the exact provider-facing tool
+        // definitions. A session without a live persistence backend (for
+        // example an ephemeral guardian-review session) has nowhere to write
+        // that record, and the audit is not a precondition for dispatch:
+        // failing here aborted every ordinary turn of such a session. Skip the
+        // audit entirely, which is exactly the behavior before the audit was
+        // introduced.
+        if self.live_thread().is_none() {
+            return Ok(());
+        }
         let tools_json = serde_json::to_string_pretty(prepared_tools_json).map_err(|err| {
             CodexErr::Fatal(format!(
                 "failed to serialize prepared-context tool audit: {err}"
