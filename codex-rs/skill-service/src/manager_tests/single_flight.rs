@@ -243,3 +243,50 @@ async fn cache_hit_after_load_is_fast_and_does_not_reload() {
         "cache hits must not trigger another load"
     );
 }
+
+/// A cancelled root-scan leader must not wedge waiters: the shared slot is
+/// removed on drop, a waiter becomes the new leader, and the walk completes.
+///
+/// This pins the "leader panic/cancel cannot hang waiters" invariant for the
+/// per-root single-flight specifically (not just the config-keyed one).
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn cancelled_root_scan_leader_does_not_wedge_waiters() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    write_repo_skill(&project_a, "project-a");
+    write_repo_skill(&project_b, "project-b");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let service = Arc::new(SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    ));
+    // Close the root-scan gate so the first leader parks inside its first walk.
+    let gate = service.install_test_root_scan_gate();
+
+    let leader = {
+        let service = Arc::clone(&service);
+        let stack = config_layer_stack.clone();
+        tokio::spawn(async move {
+            skills_for_config_with_stack(&service, &project_a, &stack, &[]).await
+        })
+    };
+    // Wait deterministically for the leader to register and park on the gate.
+    service.wait_for_gated_root_scans(1).await;
+    // Abort the leader mid-walk. Its single-flight slot must be cleaned up.
+    leader.abort();
+    let _ = leader.await;
+
+    // Open the gate and start a fresh load that shares the same roots. It must
+    // complete (become the new leader) rather than hang on a dead slot.
+    let _ = gate.send(true);
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        skills_for_config_with_stack(&service, &project_b, &config_layer_stack, &[]),
+    )
+    .await
+    .expect("a fresh load must not hang after the leader was cancelled");
+    assert!(outcome.skills.iter().any(|s| s.name == "project-b"));
+    assert!(outcome.skills.iter().any(|s| s.name == "shared-user-skill"));
+}

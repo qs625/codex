@@ -172,6 +172,7 @@ pub struct SkillRoot {
 /// This is the rules-independent, product-independent raw discovery result for
 /// one root. It can be cached per root and re-assembled into a full
 /// [`SkillLoadOutcome`] without re-walking the directory tree.
+#[derive(Clone)]
 pub(crate) struct RootSkillScan {
     pub skills: Vec<SkillMetadata>,
     pub errors: Vec<SkillError>,
