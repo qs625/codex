@@ -667,7 +667,10 @@ fn workspace_edits(
             return Err(invalid("A provider removal requires its original ID."));
         }
     }
-    if !params.models.is_empty() {
+    if !params.models.is_empty() || !params.catalog_models.is_empty() {
+        // Both edit kinds rewrite the same `model_options` array, so they are
+        // applied to one copy and committed with a single replace edit. Two
+        // separate edits would let the later one clobber the earlier one.
         let mut models = original.get("model_options").and_then(TomlValue::as_array).cloned().unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         let mut removals = Vec::new();
@@ -677,60 +680,76 @@ fn workspace_edits(
             if let Some(index) = change.index {
                 if !seen.insert(index) { return Err(invalid("Model entry edited more than once.")); }
                 let previous = models.get_mut(index).ok_or_else(|| conflict("Model entry source changed."))?;
-                if !previous.as_table().is_some_and(|table| table.keys().all(|key| matches!(key.as_str(), "model" | "provider" | "context_window" | "max_context_window"))) {
+                let Some(table) = previous.as_table_mut() else {
+                    return Err(unavailable("Advanced model entries must be edited in their source file."));
+                };
+                if !table.keys().all(|key| matches!(key.as_str(), "model" | "provider" | "context_window" | "max_context_window")) {
                     return Err(unavailable("Advanced model entries must be edited in their source file."));
                 }
-                if change.remove { removals.push(index); } else { *previous = value; }
+                if change.remove {
+                    removals.push(index);
+                } else {
+                    // Merge instead of replacing: a row's `context_window` and
+                    // `max_context_window` overrides must survive a
+                    // model/provider edit.
+                    table.insert("model".into(), TomlValue::String(change.model.clone()));
+                    table.insert("provider".into(), TomlValue::String(change.provider.clone()));
+                }
             } else if !change.remove { models.push(value); }
         }
         removals.sort_unstable();
         for index in removals.into_iter().rev() { models.remove(index); }
-        edits.push(edit(vec!["model_options".into()], serde_json::to_value(models)
-            .map_err(|error| invalid(error.to_string()))?));
-    }
-    if !params.catalog_models.is_empty() {
-        let mut models = original.get("model_options").and_then(TomlValue::as_array).cloned().unwrap_or_default();
-        let mut seen = std::collections::HashSet::new();
+        let mut catalog_seen = std::collections::HashSet::new();
         for change in &params.catalog_models {
             if change.provider.trim().is_empty() || change.model.trim().is_empty() {
                 return Err(invalid("A catalog override requires a provider and model."));
             }
-            if !seen.insert((change.provider.clone(), change.model.clone())) {
+            if !catalog_seen.insert((change.provider.clone(), change.model.clone())) {
                 return Err(invalid("A catalog model override was edited more than once."));
             }
-            if let Some(context_window) = change.context_window
-                && context_window <= 0
-            {
-                return Err(invalid("Context window must be a positive number of tokens."));
+            for (label, value) in [
+                ("Context window", change.context_window.flatten()),
+                ("Max context window", change.max_context_window.flatten()),
+            ] {
+                if value.is_some_and(|value| value <= 0) {
+                    return Err(invalid(format!("{label} must be a positive number of tokens.")));
+                }
+            }
+            // An edit with neither field present is a no-op; nothing to write.
+            if change.context_window.is_none() && change.max_context_window.is_none() {
+                continue;
             }
             let existing = models.iter().position(|option| {
                 option.get("provider").and_then(TomlValue::as_str) == Some(change.provider.as_str())
                     && option.get("model").and_then(TomlValue::as_str) == Some(change.model.as_str())
             });
-            match (existing, change.context_window) {
-                (Some(index), Some(context_window)) => {
-                    let table = models[index].as_table_mut()
-                        .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
-                    table.insert("context_window".into(), TomlValue::Integer(context_window));
-                }
-                (Some(index), None) => {
-                    let table = models[index].as_table_mut()
-                        .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
-                    table.remove("context_window");
-                    // Drop the entry entirely once it carries no override, so an
-                    // un-edited catalog row writes nothing.
-                    if table.keys().all(|key| matches!(key.as_str(), "model" | "provider")) {
-                        models.remove(index);
-                    }
-                }
-                (None, Some(context_window)) => {
+            let index = match existing {
+                Some(index) => index,
+                None => {
                     let mut table = toml::map::Map::new();
                     table.insert("model".into(), TomlValue::String(change.model.clone()));
                     table.insert("provider".into(), TomlValue::String(change.provider.clone()));
-                    table.insert("context_window".into(), TomlValue::Integer(context_window));
                     models.push(TomlValue::Table(table));
+                    models.len() - 1
                 }
-                (None, None) => {}
+            };
+            let table = models[index].as_table_mut()
+                .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
+            // `None` = leave as-is, `Some(None)` = clear, `Some(Some(v))` = set.
+            for (key, value) in [
+                ("context_window", change.context_window),
+                ("max_context_window", change.max_context_window),
+            ] {
+                match value {
+                    None => {}
+                    Some(Some(value)) => { table.insert(key.into(), TomlValue::Integer(value)); }
+                    Some(None) => { table.remove(key); }
+                }
+            }
+            // Drop the entry entirely once it carries no override, so an
+            // un-edited catalog row writes nothing.
+            if table.keys().all(|key| matches!(key.as_str(), "model" | "provider")) {
+                models.remove(index);
             }
         }
         edits.push(edit(vec!["model_options".into()], serde_json::to_value(models)
@@ -1170,9 +1189,7 @@ mod retry_and_catalog_tests {
             "model_provider='openai'\n[model_providers.custom]\nname='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\n",
         );
         let mut request = write_params(&path);
-        request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit {
-            provider: "openai".into(), model: "gpt-5.4".into(), context_window: Some(500_000),
-        });
+        request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit::context_window("openai".into(), "gpt-5.4".into(), Some(500_000)));
         manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
 
         let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -1186,9 +1203,7 @@ mod retry_and_catalog_tests {
 
         // Clearing removes the override entirely (no empty entry left behind).
         let mut clear = write_params(&path);
-        clear.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit {
-            provider: "openai".into(), model: "gpt-5.4".into(), context_window: None,
-        });
+        clear.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit::context_window("openai".into(), "gpt-5.4".into(), None));
         manager.workspace_write(clear, Arc::new(Runtime)).await.unwrap();
         let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert!(saved.get("model_options").is_none() || saved["model_options"].as_array().unwrap().is_empty());
@@ -1200,9 +1215,7 @@ mod retry_and_catalog_tests {
         let before = std::fs::read_to_string(&path).unwrap();
         for bad in [0i64, -5i64] {
             let mut request = write_params(&path);
-            request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit {
-                provider: "openai".into(), model: "gpt-5.4".into(), context_window: Some(bad),
-            });
+            request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit::context_window("openai".into(), "gpt-5.4".into(), Some(bad)));
             assert!(manager.workspace_write(request, Arc::new(Runtime)).await.is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
         }

@@ -12,6 +12,12 @@
  */
 export type ConfigWorkspaceCatalogModelEdit = { provider: string, model: string,
 /**
- * `None` clears the override; `Some(tokens)` sets it.
+ * `None` clears the override; `Some(tokens)` sets it. Omitted keeps the
+ * current value, so a caller can change only `max_context_window`.
  */
-contextWindow: number | null, };
+contextWindow?: number | null,
+/**
+ * Row-level maximum that overrides the catalog value (not a `min`).
+ * Omitted keeps the current value; `Some(None)` clears it.
+ */
+maxContextWindow?: number | null | undefined, };

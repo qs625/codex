@@ -144,13 +144,13 @@ fn project_model_options(
     // has it wired in (`models.rs` passes it for `model_provider_id` alone).
     // A custom active provider loads its models from its endpoint instead, so
     // listing OpenAI catalog rows under it would advertise the wrong models.
-    let catalog = active_provider
-        .filter(|provider| *provider == model_service_api::OPENAI_PROVIDER_ID)
-        .and_then(|provider| {
-            model_service::bundled_models_response()
-                .ok()
-                .map(|catalog| (provider.to_owned(), catalog))
-        });
+    // An unset `model_provider` resolves to the OpenAI provider at runtime, so
+    // treat it the same here instead of dropping every catalog row.
+    let provider = active_provider.unwrap_or(model_service_api::OPENAI_PROVIDER_ID);
+    let catalog = (provider == model_service_api::OPENAI_PROVIDER_ID)
+        .then(|| model_service::bundled_models_response().ok())
+        .flatten()
+        .map(|catalog| (provider.to_owned(), catalog));
 
     let mut rows = Vec::new();
     let mut seen = std::collections::HashSet::new();
@@ -232,10 +232,20 @@ fn project_provider(
     owned: bool,
 ) -> ConfigWorkspaceProvider {
     let simple = ConfigManager::workspace_provider_is_basic(value);
-    use app_server_protocol::ConfigWorkspaceProviderPatchField::{Id, Name, BaseUrl, WireApi, EnvKey, ApiKey};
+    use app_server_protocol::ConfigWorkspaceProviderPatchField::{
+        Id, Name, BaseUrl, WireApi, EnvKey, ApiKey, RequestMaxRetries,
+        RequestRetryBaseDelayMs, RequestRetryMaxDelayMs, StreamMaxRetries, StreamIdleTimeoutMs,
+    };
     let editable_fields = if owned && layer.disabled_reason.is_none() {
-        if simple { vec![Id, Name, BaseUrl, WireApi, EnvKey, ApiKey] }
-        else { ConfigManager::workspace_provider_patch_fields(value) }
+        if simple {
+            // Basic providers expose the whole identity plus the five integer
+            // retry/timeout fields; the write side accepts exactly this set.
+            vec![
+                Id, Name, BaseUrl, WireApi, EnvKey, ApiKey, RequestMaxRetries,
+                RequestRetryBaseDelayMs, RequestRetryMaxDelayMs, StreamMaxRetries,
+                StreamIdleTimeoutMs,
+            ]
+        } else { ConfigManager::workspace_provider_patch_fields(value) }
     } else { Vec::new() };
     let text = |key| simple.then(|| value.get(key).and_then(toml::Value::as_str).map(str::to_owned)).flatten();
     // Integers are read regardless of `simple` so an existing `0` (unlimited)

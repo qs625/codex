@@ -122,7 +122,7 @@ async fn config_workspace_uses_native_thread_context_and_keeps_original_target()
     let request = mcp.send_config_workspace_write_request(ConfigWorkspaceWriteParams {
         scope: ConfigWorkspaceScope::Thread, context: a.context, target: a.target.unwrap(),
         fields: std::collections::BTreeMap::from([("model".into(), json!("saved-A"))]),
-        providers: vec![], models: vec![],
+        providers: vec![], models: vec![], catalog_models: vec![],
     }).await?;
     let written: ConfigWriteResponse = read_response(&mut mcp, request).await?;
     assert_eq!(written.file_path.as_path(), workspace_a.path().canonicalize()?.join(".morpheus/config.toml"));

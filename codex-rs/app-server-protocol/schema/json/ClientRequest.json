@@ -669,7 +669,15 @@
       "description": "Sets or clears the `context_window` override for one catalog model.\n\nA catalog row has no `model_options` entry until it is overridden, so this edit is addressed by `(provider, model)` rather than by array index. It only ever writes that single override; `context_window = None` removes it and the row falls back to the catalog value.",
       "properties": {
         "contextWindow": {
-          "description": "`None` clears the override; `Some(tokens)` sets it.",
+          "description": "`None` clears the override; `Some(tokens)` sets it. Omitted keeps the current value, so a caller can change only `max_context_window`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxContextWindow": {
+          "description": "Row-level maximum that overrides the catalog value (not a `min`). Omitted keeps the current value; `Some(None)` clears it.",
           "format": "int64",
           "type": [
             "integer",

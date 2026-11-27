@@ -1656,6 +1656,18 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "request_retry_base_delay_ms": {
+          "description": "Base delay (in milliseconds) for the exponential retry backoff.\n\nUnset falls back to `DEFAULT_RETRY_BASE_DELAY` (30s), the shared default.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "request_retry_max_delay_ms": {
+          "description": "Maximum delay (in milliseconds) the exponential retry backoff may reach.\n\nUnset falls back to `DEFAULT_RETRY_MAX_DELAY` (10min), the shared default.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
         "requires_openai_auth": {
           "default": false,
           "description": "Does this provider require an OpenAI API Key or ChatGPT login token? If true, user is presented with login screen on first run, and login preference and token/key are stored in auth.json. If false (which is the default), login screen is skipped, and API key (if needed) comes from the \"env_key\" environment variable.",

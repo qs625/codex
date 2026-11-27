@@ -604,14 +604,44 @@ pub struct ConfigWorkspaceModelEdit {
 /// ever writes that single override; `context_window = None` removes it and the
 /// row falls back to the catalog value.
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigWorkspaceCatalogModelEdit {
     pub provider: String,
     pub model: String,
-    /// `None` clears the override; `Some(tokens)` sets it.
+    /// `None` clears the override; `Some(tokens)` sets it. Omitted keeps the
+    /// current value, so a caller can change only `max_context_window`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
-    pub context_window: Option<i64>,
+    pub context_window: Option<Option<i64>>,
+    /// Row-level maximum that overrides the catalog value (not a `min`).
+    /// Omitted keeps the current value; `Some(None)` clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null | undefined"))]
+    pub max_context_window: Option<Option<i64>>,
+}
+
+impl ConfigWorkspaceCatalogModelEdit {
+    /// Build an edit that sets (or, with `None`, clears) only `context_window`.
+    pub fn context_window(provider: String, model: String, context_window: Option<i64>) -> Self {
+        Self {
+            provider,
+            model,
+            context_window: Some(context_window),
+            max_context_window: None,
+        }
+    }
+}
+
+impl std::fmt::Debug for ConfigWorkspaceCatalogModelEdit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigWorkspaceCatalogModelEdit")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("context_window", &self.context_window)
+            .field("max_context_window", &self.max_context_window)
+            .finish()
+    }
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
