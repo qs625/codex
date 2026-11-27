@@ -555,6 +555,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 auto_compact_trigger,
                 Some(&effective_tool_specs),
                 &cancellation_token,
+                &model_context_quarantines,
             )
             .await
             {
@@ -964,6 +965,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             CompactionPhase::MidTurn,
                             Some(&effective_tool_specs),
                             &cancellation_token,
+                            &model_context_quarantines,
                         )
                         .await
                         {
@@ -1211,6 +1213,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             trim_suffix_items,
                             Some(&effective_tool_specs),
                             &cancellation_token,
+                            &model_context_quarantines,
                         )
                         .await
                         {
@@ -1518,6 +1521,7 @@ async fn run_pre_sampling_compact(
     auto_compact_trigger: Option<AutoCompactTrigger>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
+    model_context_quarantines: &ModelContextQuarantineState,
 ) -> CodexResult<()> {
     let usage_before_compaction = sess.compact_token_usage_estimate(turn_context).await;
     let _ = maybe_run_previous_model_inline_compact(
@@ -1528,6 +1532,7 @@ async fn run_pre_sampling_compact(
         auto_compact_trigger,
         effective_tool_specs,
         cancellation_token,
+        model_context_quarantines,
     )
     .await?;
     let compact_usage = sess.compact_token_usage_estimate(turn_context).await;
@@ -1555,6 +1560,7 @@ async fn run_pre_sampling_compact(
             CompactionPhase::PreTurn,
             effective_tool_specs,
             cancellation_token,
+            model_context_quarantines,
         )
         .await?;
     }
@@ -1670,6 +1676,7 @@ async fn maybe_run_previous_model_inline_compact(
     auto_compact_trigger: Option<AutoCompactTrigger>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
+    model_context_quarantines: &ModelContextQuarantineState,
 ) -> CodexResult<bool> {
     let Some(previous_turn_settings) = sess.previous_turn_settings().await else {
         return Ok(false);
@@ -1704,6 +1711,7 @@ async fn maybe_run_previous_model_inline_compact(
             CompactionPhase::PreTurn,
             effective_tool_specs,
             cancellation_token,
+            model_context_quarantines,
         )
         .await?;
         return Ok(true);
@@ -1902,13 +1910,15 @@ mod compact_trigger_trace_tests {
         model_service::initialize_provider_phase_trace(home.path());
         // No threshold means a real pre-sampling decision does not compact/log.
         let mut client = sess.services.model_client_api.create_turn_client().await.unwrap();
+        let quarantines: ModelContextQuarantineState =
+            Arc::new(tokio::sync::Mutex::new(HashSet::new()));
         run_pre_sampling_compact(
-            &sess, &tc, &mut *client, None, None, &CancellationToken::new(),
+            &sess, &tc, &mut *client, None, None, &CancellationToken::new(), &quarantines,
         ).await.unwrap();
         assert!(bytes.lock().unwrap().is_empty());
         let trigger = AutoCompactPolicy::resolve(Some(0.9)).unwrap().trigger(None, Some(500_000));
         run_pre_sampling_compact(
-            &sess, &tc, &mut *client, trigger, None, &CancellationToken::new(),
+            &sess, &tc, &mut *client, trigger, None, &CancellationToken::new(), &quarantines,
         ).await.unwrap();
         assert!(bytes.lock().unwrap().is_empty());
 
@@ -2355,6 +2365,7 @@ async fn run_auto_compact(
     phase: CompactionPhase,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
+    model_context_quarantines: &ModelContextQuarantineState,
 ) -> CodexResult<bool> {
     run_auto_compact_inner(
         sess,
@@ -2365,6 +2376,7 @@ async fn run_auto_compact(
         phase,
         effective_tool_specs,
         cancellation_token,
+        model_context_quarantines,
         /*emit_context_window_error*/ true,
     )
     .await
@@ -2379,6 +2391,7 @@ async fn run_auto_compact_inner(
     phase: CompactionPhase,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
+    model_context_quarantines: &ModelContextQuarantineState,
     emit_context_window_error: bool,
 ) -> CodexResult<bool> {
     #[cfg(test)]
@@ -2403,6 +2416,7 @@ async fn run_auto_compact_inner(
             phase,
             effective_tool_specs,
             cancellation_token.child_token(),
+            Arc::clone(model_context_quarantines),
         )
         .await?;
     } else {
@@ -2415,6 +2429,7 @@ async fn run_auto_compact_inner(
             phase,
             effective_tool_specs,
             cancellation_token.child_token(),
+            Arc::clone(model_context_quarantines),
         )
         .await?;
     }
@@ -2759,6 +2774,7 @@ async fn run_auto_compact_with_retained_suffix(
     retained_suffix: Vec<ResponseItem>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
+    model_context_quarantines: &ModelContextQuarantineState,
 ) -> CodexResult<bool> {
     #[cfg(test)]
     if let Some(result) = {
@@ -2788,6 +2804,7 @@ async fn run_auto_compact_with_retained_suffix(
         retained_suffix,
         effective_tool_specs,
         cancellation_token.child_token(),
+        Some(Arc::clone(model_context_quarantines)),
         /*emit_context_window_error*/ false,
     )
     .await?;
@@ -2803,6 +2820,7 @@ async fn run_suffix_trimmed_context_limit_compact(
     trim_suffix_items: usize,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
+    model_context_quarantines: &ModelContextQuarantineState,
 ) -> CodexResult<bool> {
     let total_items = original_history.items.len();
     let Some(plan) = suffix_trim_plan(total_items, protected_range, trim_suffix_items) else {
@@ -2883,6 +2901,7 @@ async fn run_suffix_trimmed_context_limit_compact(
         suffix,
         effective_tool_specs,
         cancellation_token,
+        model_context_quarantines,
     )
     .await
     {

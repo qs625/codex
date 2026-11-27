@@ -78,6 +78,7 @@ pub(crate) async fn run_inline_auto_compact_task(
     phase: CompactionPhase,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
+    model_context_quarantines: ModelContextQuarantineState,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_inner(
         sess,
@@ -88,6 +89,7 @@ pub(crate) async fn run_inline_auto_compact_task(
         phase,
         effective_tool_specs,
         cancellation_token,
+        Some(model_context_quarantines),
         /*emit_context_window_error*/ true,
     )
     .await
@@ -102,6 +104,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
     phase: CompactionPhase,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
+    model_context_quarantines: ModelContextQuarantineState,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_inner(
         sess,
@@ -112,6 +115,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
         phase,
         effective_tool_specs,
         cancellation_token,
+        Some(model_context_quarantines),
         /*emit_context_window_error*/ false,
     )
     .await
@@ -126,6 +130,7 @@ async fn run_inline_auto_compact_task_inner(
     phase: CompactionPhase,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
+    model_context_quarantines: Option<ModelContextQuarantineState>,
     emit_context_window_error: bool,
 ) -> CodexResult<()> {
     run_inline_auto_compact_task_with_retained_suffix(
@@ -138,6 +143,7 @@ async fn run_inline_auto_compact_task_inner(
         Vec::new(),
         effective_tool_specs,
         cancellation_token,
+        model_context_quarantines,
         emit_context_window_error,
     )
     .await
@@ -153,6 +159,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
     retained_suffix: Vec<ResponseItem>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
+    model_context_quarantines: Option<ModelContextQuarantineState>,
     emit_context_window_error: bool,
 ) -> CodexResult<()> {
     run_compact_task_inner(
@@ -168,7 +175,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
         effective_tool_specs,
         cancellation_token,
         emit_context_window_error,
-        None,
+        model_context_quarantines,
     )
     .await?;
     Ok(())

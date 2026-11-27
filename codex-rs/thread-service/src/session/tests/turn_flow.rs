@@ -1973,33 +1973,6 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
                     },
                 )));
             }
-
-            let prompt = session
-                .state
-                .try_lock()
-                .expect("session state should be available")
-                .clone_history()
-                .for_prompt(&turn_context.model_info.input_modalities);
-            assert!(
-                session
-                    .state
-                    .try_lock()
-                    .expect("session state should be available")
-                    .clone_history()
-                    .contains_model_context_quarantine(&target_for_hook),
-                "the refreshed suffix compact snapshot should retain the durable marker"
-            );
-            assert!(!prompt.iter().any(|item| matches!(
-                item,
-                ResponseItem::FunctionCall { call_id, .. }
-                    | ResponseItem::FunctionCallOutput { call_id, .. }
-                    if call_id == &target_for_hook.call_id
-            )));
-            session
-                .state
-                .try_lock()
-                .expect("session state should be available")
-                .replace_history_for_test(vec![test_user_message("compacted clean prefix")], None);
             Some(Ok(true))
         },
     ));
@@ -2031,6 +2004,22 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
 
     assert_eq!(compact_attempts.load(AtomicOrdering::SeqCst), 2);
     assert_eq!(regular_request_count.load(AtomicOrdering::SeqCst), 2);
+
+    // The auto-compact retry must carry the same durable quarantine marker the
+    // manual path records, so the poisoned transaction stays out of every later
+    // model-visible prompt instead of re-triggering validation failures.
+    let history = session.clone_history().await;
+    assert!(
+        history.contains_model_context_quarantine(&target),
+        "the retried suffix compact must retain the durable quarantine marker"
+    );
+    let prompt = history.for_prompt(&turn_context.model_info.input_modalities);
+    assert!(!prompt.iter().any(|item| matches!(
+        item,
+        ResponseItem::FunctionCall { call_id, .. }
+            | ResponseItem::FunctionCallOutput { call_id, .. }
+            if call_id == &target.call_id
+    )));
 }
 
 #[tokio::test]
