@@ -252,8 +252,16 @@ pub(crate) fn populate_projected_display_turns_cached(
         scratch.turns
     });
 
-    thread.turns = turns.as_ref().clone();
-    if !include_turns {
+    // `include_turns=false` never returns turns, and the caller derives
+    // active-command items from an already-cleared turn list either way, so
+    // only clone the (potentially large) projected turns into the response when
+    // the response actually owns them. On a hit this avoids cloning a whole
+    // history just to drop it.
+    if include_turns {
+        thread.turns = turns.as_ref().clone();
+    } else {
+        // No turns in the response: drop any pre-existing list without cloning
+        // the cached projection.
         thread.turns.clear();
     }
 }
@@ -295,6 +303,94 @@ mod tests {
         assert_eq!(builds.load(Ordering::SeqCst), 1, "same revision must hit");
         assert_eq!(first, second);
         assert_eq!(first[0].id, "first");
+    }
+
+    /// `include_turns=false` must never populate the response with turns, and
+    /// must not clone the cached projection to then drop it. The cache hit is
+    /// observable via the shared cache's test counts: priming once, then a
+    /// false-mode read, then a true-mode read must yield one build and two hits
+    /// (the false read is still a hit, not a rebuild).
+    #[test]
+    fn include_turns_false_leaves_turns_empty_and_still_hits_cache() {
+        let thread_id = ThreadId::new();
+        let items: Vec<Arc<RolloutItem>> = Vec::new();
+        let revision = 991u64;
+
+        let mut prime = thread_fixture(thread_id);
+        super::populate_projected_display_turns_cached(
+            &mut prime,
+            &items,
+            Some(thread_id),
+            revision,
+            /*include_turns*/ true,
+        );
+        let (builds_after_prime, _) = shared().test_counts(thread_id);
+
+        let mut without = thread_fixture(thread_id);
+        super::populate_projected_display_turns_cached(
+            &mut without,
+            &items,
+            Some(thread_id),
+            revision,
+            /*include_turns*/ false,
+        );
+        assert!(
+            without.turns.is_empty(),
+            "include_turns=false must return no turns"
+        );
+
+        let mut with = thread_fixture(thread_id);
+        super::populate_projected_display_turns_cached(
+            &mut with,
+            &items,
+            Some(thread_id),
+            revision,
+            /*include_turns*/ true,
+        );
+
+        let (builds, hits) = shared().test_counts(thread_id);
+        assert_eq!(
+            builds, builds_after_prime,
+            "false/true reads at the same revision must not rebuild"
+        );
+        assert!(hits >= 2, "both reads must hit the primed cache");
+        shared().remove(thread_id);
+    }
+
+    fn thread_fixture(thread_id: ThreadId) -> app_server_protocol::Thread {
+        use codex_utils_absolute_path::test_support::PathBufExt;
+        use codex_utils_absolute_path::test_support::test_path_buf;
+        app_server_protocol::Thread {
+            id: thread_id.to_string(),
+            session_id: thread_id.to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: String::new(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 0,
+            updated_at: 0,
+            lifecycle_status: app_server_protocol::ThreadLifecycleStatus::NotLoaded,
+            path: None,
+            cwd: test_path_buf("/tmp").abs(),
+            cli_version: String::new(),
+            source: app_server_protocol::SessionSource::Cli.into(),
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+        }
     }
 
     #[test]
