@@ -45,10 +45,10 @@ fn restart_history_for_refresh(
 /// resume parse.
 ///
 /// Only a read that returns turns consumes the projection; a metadata-only read
-/// discards it, so deriving it there would be pure cost. Kept as a named
-/// function so the wiring is pinned by a test: a later "just always derive"
-/// change has to delete this rather than silently regress the cold
-/// metadata-only path.
+/// discards it, so deriving it there would be pure cost. The cold-read call
+/// site must derive through this helper rather than inlining `true`: the unit
+/// test pins this helper's semantics, and it is the single place that encodes
+/// the "only for include_turns" rule.
 fn derive_restart_history_for_read(include_turns: bool) -> bool {
     include_turns
 }
