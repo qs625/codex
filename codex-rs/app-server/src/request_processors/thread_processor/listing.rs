@@ -20,7 +20,14 @@ const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 /// only touches its own status-transition lock plus read-only runtime
 /// snapshots, so distinct rows are independent; the durable boundary scan
 /// (the expensive part) is what benefits from running in parallel.
-const RESTART_RECOVERY_SCAN_CONCURRENCY: usize = 8;
+///
+/// Kept at 4: each scan first resolves the rollout path through the shared
+/// SQLite pool (`max_connections(5)`) and then `spawn_blocking`s a reverse read
+/// of the rollout file, so fanning out wider mostly adds pool/blocking-thread
+/// contention against foreground `thread/read`/`turn/start` for little extra
+/// throughput. Four is enough to turn the ~27ms/thread serial cost into a few
+/// parallel waves on a cold first `thread/list`.
+const RESTART_RECOVERY_SCAN_CONCURRENCY: usize = 4;
 
 struct ThreadListFilters {
     model_providers: Option<Vec<String>>,
@@ -2610,7 +2617,12 @@ mod tests {
                     // Only the first full wave reaches the barrier; later rows
                     // pass once the first wave drains. Sleeping in reverse order
                     // makes completion order the opposite of input order.
-                    barrier.wait().await;
+                    // Bound the wait so a regression that lowers the effective
+                    // concurrency (fewer than `limit` tasks ever overlap) fails
+                    // the assertion below instead of hanging the test.
+                    tokio::time::timeout(std::time::Duration::from_secs(5), barrier.wait())
+                        .await
+                        .expect("bounded collection must reach the configured concurrency");
                     tokio::time::sleep(std::time::Duration::from_millis(
                         (row_count - row_index) as u64,
                     ))
