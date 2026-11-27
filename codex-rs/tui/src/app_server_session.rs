@@ -1073,6 +1073,8 @@ fn model_preset_from_api_model(model: ApiModel) -> ModelPreset {
         context_window: model.context_window,
         max_context_window: model.max_context_window,
         auto_compact_token_limit: model.auto_compact_token_limit,
+        // `model/list` does not expose a byte-based compaction budget.
+        auto_compact_byte_limit: None,
     }
 }
 

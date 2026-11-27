@@ -2481,6 +2481,7 @@ async fn model_picker_hides_show_in_picker_false_models_from_cache() {
         context_window: None,
         max_context_window: None,
         auto_compact_token_limit: None,
+        auto_compact_byte_limit: None,
     };
 
     chat.open_model_popup_with_presets(vec![
@@ -2705,6 +2706,7 @@ async fn single_reasoning_option_skips_selection() {
         context_window: None,
         max_context_window: None,
         auto_compact_token_limit: None,
+        auto_compact_byte_limit: None,
     };
     chat.open_reasoning_popup(preset);
 
