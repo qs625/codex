@@ -339,7 +339,7 @@ fn parse_plugin_manifest(
                         mcp_servers.as_deref(),
                     ),
                     apps: resolve_manifest_path(plugin_root, "apps", apps.as_deref()),
-                    hooks: resolve_manifest_hooks(plugin_root, hooks),
+                    hooks: resolve_manifest_hooks(plugin_root, manifest_path, hooks),
                 },
                 interface,
             })
@@ -356,6 +356,7 @@ fn parse_plugin_manifest(
 
 fn resolve_manifest_hooks(
     plugin_root: &Path,
+    manifest_path: &Path,
     hooks: Option<RawPluginManifestHooks>,
 ) -> Option<PluginManifestHooks> {
     match hooks? {
@@ -385,12 +386,34 @@ fn resolve_manifest_hooks(
             (!files.is_empty()).then_some(PluginManifestHooks::Inline(files))
         }
         RawPluginManifestHooks::Invalid(value) => {
-            tracing::warn!(
-                "ignoring hooks: expected a string, string array, object, or object array; found {}",
-                json_value_type(&value)
-            );
+            warn_invalid_manifest_hooks(manifest_path, &value);
             None
         }
+    }
+}
+
+/// Emit one warning per manifest whose `hooks` value cannot be interpreted,
+/// deduplicated process-wide.
+///
+/// The same manifest is re-parsed many times per process (once per plugin load,
+/// and a load runs on several hot paths), so an un-deduplicated warning floods
+/// the log. The key carries the manifest path and the offending JSON type, so a
+/// distinct manifest (or a different kind of mistake in the same manifest) still
+/// surfaces once on first sight.
+fn warn_invalid_manifest_hooks(manifest_path: &Path, value: &JsonValue) {
+    let path = manifest_path.display();
+    let value_type = json_value_type(value);
+    // Path first, matching the `{manifest path}|{kind}|{detail}` shape used for
+    // skipped handlers, so per-manifest assertions can filter on the prefix.
+    let key = format!("{path}|invalid-hooks|{value_type}");
+    let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
+        format!(
+            "ignoring hooks in {path}: expected a string, string array, object, or object array; found {value_type}"
+        )
+    });
+    #[cfg(test)]
+    if emitted {
+        record_skipped_hook_warning(&key);
     }
 }
 
@@ -1002,5 +1025,153 @@ mod tests {
                 .and_then(|interface| interface.display_name.as_deref()),
             Some("Fallback Plugin")
         );
+    }
+
+    /// Count the warnings this manifest emitted, filtered by path prefix so
+    /// concurrently running tests on their own manifests cannot perturb it.
+    fn invalid_hook_warnings_for(plugin_root: &Path) -> Vec<String> {
+        let manifest_prefix = plugin_root
+            .join(".codex-plugin/plugin.json")
+            .display()
+            .to_string();
+        super::emitted_skipped_hook_warnings()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|key| key.starts_with(&manifest_prefix) && key.contains("|invalid-hooks|"))
+            .cloned()
+            .collect()
+    }
+
+    /// An uninterpretable `hooks` value must name the manifest it came from, so
+    /// the log points at a real file instead of an anonymous warning.
+    #[test]
+    fn invalid_hooks_warning_names_the_manifest_path() {
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(&plugin_root, "42");
+
+        let manifest = load_manifest(&plugin_root);
+        assert!(
+            manifest.paths.hooks.is_none(),
+            "an invalid hooks value must still resolve to no hooks"
+        );
+
+        let emitted = invalid_hook_warnings_for(&plugin_root);
+        assert_eq!(emitted.len(), 1, "exactly one warning, got {emitted:?}");
+        let manifest_path = plugin_root
+            .join(".codex-plugin/plugin.json")
+            .display()
+            .to_string();
+        assert!(
+            emitted[0].starts_with(&manifest_path),
+            "warning key must carry the manifest path, got {}",
+            emitted[0]
+        );
+        assert!(
+            emitted[0].contains("invalid-hooks") && emitted[0].contains("number"),
+            "warning key must carry the error kind and JSON type, got {}",
+            emitted[0]
+        );
+    }
+
+    /// Re-parsing the same manifest (the hot load path) must warn only once.
+    #[test]
+    fn repeated_invalid_hooks_warn_once_per_manifest() {
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(&plugin_root, "42");
+
+        for _ in 0..5 {
+            let manifest = load_manifest(&plugin_root);
+            assert!(manifest.paths.hooks.is_none());
+        }
+
+        let emitted = invalid_hook_warnings_for(&plugin_root);
+        assert_eq!(
+            emitted.len(),
+            1,
+            "the same invalid hooks must warn exactly once per process, got {emitted:?}"
+        );
+    }
+
+    /// Dedup is keyed on the manifest path, so a second manifest with the same
+    /// mistake still surfaces its own warning.
+    #[test]
+    fn distinct_manifests_each_warn_for_invalid_hooks() {
+        let tmp = tempdir().expect("tempdir");
+        let first_root = tmp.path().join("first-plugin");
+        let second_root = tmp.path().join("second-plugin");
+        write_manifest_with_hooks(&first_root, "42");
+        write_manifest_with_hooks(&second_root, "42");
+
+        assert!(load_manifest(&first_root).paths.hooks.is_none());
+        assert!(load_manifest(&second_root).paths.hooks.is_none());
+
+        assert_eq!(
+            invalid_hook_warnings_for(&first_root).len(),
+            1,
+            "the first manifest must warn once"
+        );
+        assert_eq!(
+            invalid_hook_warnings_for(&second_root).len(),
+            1,
+            "the second manifest must warn independently"
+        );
+    }
+
+    /// Valid hooks in every supported shape must keep resolving exactly as
+    /// before and must never emit the invalid-hooks warning.
+    #[test]
+    fn valid_hook_shapes_resolve_without_invalid_warning() {
+        let tmp = tempdir().expect("tempdir");
+
+        // A string path and a string array resolve to `Paths`.
+        let path_root = tmp.path().join("path-plugin");
+        fs::create_dir_all(path_root.join(".codex-plugin")).expect("create manifest dir");
+        fs::write(
+            path_root.join(".codex-plugin/plugin.json"),
+            r#"{"name": "demo-plugin", "hooks": "./hooks.json"}"#,
+        )
+        .expect("write manifest");
+        let manifest = load_manifest(&path_root);
+        let Some(super::PluginManifestHooks::Paths(paths)) = manifest.paths.hooks else {
+            panic!("a string hooks value must resolve to paths");
+        };
+        assert_eq!(paths.len(), 1);
+        assert!(invalid_hook_warnings_for(&path_root).is_empty());
+
+        // An object and an object array resolve to `Inline`.
+        let object_root = tmp.path().join("object-plugin");
+        write_manifest_with_hooks(
+            &object_root,
+            r#"{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "^Bash$", "hooks": [ { "type": "command", "command": "pre" } ] }
+    ]
+  }
+}"#,
+        );
+        let manifest = load_manifest(&object_root);
+        let Some(super::PluginManifestHooks::Inline(files)) = manifest.paths.hooks else {
+            panic!("an object hooks value must resolve inline");
+        };
+        assert_eq!(files.len(), 1);
+        assert!(invalid_hook_warnings_for(&object_root).is_empty());
+
+        let list_root = tmp.path().join("list-plugin");
+        write_manifest_with_hooks(
+            &list_root,
+            r#"[
+  { "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "done" } ] } ] } }
+]"#,
+        );
+        let manifest = load_manifest(&list_root);
+        let Some(super::PluginManifestHooks::Inline(files)) = manifest.paths.hooks else {
+            panic!("an object array hooks value must resolve inline");
+        };
+        assert_eq!(files.len(), 1);
+        assert!(invalid_hook_warnings_for(&list_root).is_empty());
     }
 }
