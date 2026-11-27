@@ -52,6 +52,7 @@ pub(crate) use self::thread_read_activity_projection::populate_projected_display
 pub(crate) use self::thread_read_activity_projection::restore_persisted_display_turns_from_rollout_items;
 pub(crate) use self::thread_read_activity_projection::compact_native_turn_resume_display_input;
 pub(crate) use self::thread_read_activity_projection::prepare_persisted_display_projection;
+pub(crate) use self::thread_read_activity_projection::prepare_persisted_display_projection_owned;
 pub(crate) use self::thread_read_activity_projection::thread_id_for_display_projection;
 use self::thread_read_activity_projection::*;
 use self::thread_turns_projection::*;

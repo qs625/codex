@@ -695,12 +695,12 @@ pub(crate) fn apply_thread_cache_usage_from_rollout_items(thread: &mut Thread, i
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
     let initialization_fact = turns.iter().find_map(|turn| {
         turn.items.iter().find_map(|item| {
-            is_initialization_boundary_item(item).then(|| (turn.clone(), item.clone()))
+            is_initialization_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
         })
     });
     let compaction_boundary_fact = turns.iter().rev().find_map(|turn| {
         turn.items.iter().find_map(|item| {
-            is_compaction_boundary_item(item).then(|| (turn.clone(), item.clone()))
+            is_compaction_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
         })
     });
     let (compaction_fact, same_compaction_boundary) =
@@ -713,7 +713,8 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
             (
                 turns.iter().rev().find_map(|turn| {
                     turn.items.iter().find_map(|item| {
-                        is_compaction_tools_item(item).then(|| (turn.clone(), item.clone()))
+                        is_compaction_tools_item(item)
+                            .then(|| (turn_metadata_shell(turn), item.clone()))
                     })
                 }),
                 is_compaction_tools_item as fn(&ThreadItem) -> bool,
@@ -807,6 +808,37 @@ fn is_compaction_tools_item(item: &ThreadItem) -> bool {
             ..
         }
     )
+}
+
+/// A `Turn` carrying every field except `items`.
+///
+/// Boundary-fact scans only need the turn's identity and metadata; cloning the
+/// whole `items` vector just to read `source_turn.id`/`status` was a large,
+/// discarded deep copy on long histories. `restore_boundary_fact` always
+/// replaces `items` with the single boundary item, so an empty shell is
+/// equivalent. Destructure exhaustively so adding a `Turn` field fails to
+/// compile instead of silently dropping it here.
+fn turn_metadata_shell(turn: &Turn) -> Turn {
+    let Turn {
+        id,
+        items: _,
+        items_view,
+        status,
+        error,
+        started_at,
+        completed_at,
+        duration_ms,
+    } = turn;
+    Turn {
+        id: id.clone(),
+        items: Vec::new(),
+        items_view: *items_view,
+        status: status.clone(),
+        error: error.clone(),
+        started_at: *started_at,
+        completed_at: *completed_at,
+        duration_ms: *duration_ms,
+    }
 }
 
 fn restore_boundary_fact(
