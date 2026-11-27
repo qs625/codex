@@ -439,9 +439,19 @@ impl ThreadRequestProcessor {
             .startup_resume_lock(thread_uuid)
             .await;
         let resume_result = {
+            let lock_wait_started = timings.trace_enabled.then(std::time::Instant::now);
             let _resume_guard = resume_lock.lock().await;
-            self.ensure_native_thread_loaded_for_read(thread_uuid, timings)
-                .await
+            if let Some(started) = lock_wait_started {
+                timings.resume_lock_wait = Some(started.elapsed());
+            }
+            let body_started = timings.trace_enabled.then(std::time::Instant::now);
+            let result = self
+                .ensure_native_thread_loaded_for_read(thread_uuid, timings)
+                .await;
+            if let Some(started) = body_started {
+                timings.resume_body = Some(started.elapsed());
+            }
+            result
         };
         timings.auto_resume = Some(phase_started.elapsed());
         let persisted_run_config = match resume_result {
