@@ -292,6 +292,8 @@ fn push_agent_role_warning(startup_warnings: &mut Vec<String>, err: std::io::Err
 fn push_duplicate_agent_role_warning(startup_warnings: &mut Vec<String>, err: std::io::Error) {
     // A duplicate drops only the later definition; the earlier one stays loaded,
     // so claiming the role fell back to default would be wrong here.
+    // Only for callers that skip a duplicate and keep the earlier definition;
+    // paths that fail the whole role load must not reuse this wording.
     push_agent_role_warning_with_consequence(
         startup_warnings,
         err,
