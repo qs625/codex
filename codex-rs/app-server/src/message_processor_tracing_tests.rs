@@ -1769,6 +1769,24 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             } else {
                 assert!(response.thread.turns.is_empty());
             }
+            // The cold read derives `runtime_restart_history` from the resume
+            // parse it already performed instead of rescanning the segment, so
+            // the scan count above can stay at 1 even if the derived projection
+            // were dropped on the floor. Pin the payload against the narrow fold
+            // of the same file so a silently-lost projection fails here.
+            if include_turns {
+                let folded = rollout::RolloutRecorder::load_restart_history_items(&path).await?;
+                let expected =
+                    crate::request_processors::runtime_restart_history(&folded);
+                assert_eq!(
+                    response.runtime_restart_history, expected,
+                    "thread/read restart history must match the narrow fold of the same segment"
+                );
+                assert!(
+                    !expected.is_empty(),
+                    "fixture must exercise a non-empty restart history"
+                );
+            }
             let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
                 |span| span_attr(span, "rpc.method") == Some("thread/read")
                     && span.span_context.trace_id() == remote.trace_id,

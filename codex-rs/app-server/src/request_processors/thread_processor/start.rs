@@ -25,27 +25,49 @@ pub(super) struct NativeReadRefresh {
     pub(super) restart_history: Option<Vec<app_server_protocol::RuntimeRestartHistoryEvent>>,
 }
 
-async fn finish_native_read_refresh<T, E>(
-    finished: Option<Result<T, E>>,
-    fallback: impl Future<Output = Result<T, E>>,
-) -> Result<T, E> {
-    match finished {
-        Some(result) => result,
-        None => fallback.await,
+/// Derive the runtime-restart history from a parsed resume, only when asked.
+///
+/// `thread/read` asks for it so it can skip a second segment scan; startup
+/// subscription restore and cold turn/start do not, so they pay no O(n)
+/// projection over the whole parsed history.
+fn restart_history_for_refresh(
+    history: Option<&thread_store_api::StoredThreadHistory>,
+    derive_restart_history: bool,
+) -> Option<Vec<app_server_protocol::RuntimeRestartHistoryEvent>> {
+    if !derive_restart_history {
+        return None;
     }
+    history.map(|history| super::listing::runtime_restart_history(&history.items))
 }
 
 #[cfg(test)]
-#[tokio::test]
-async fn native_read_refresh_only_runs_fallback_before_apply() {
-    let result = finish_native_read_refresh(Some(Err::<(), _>("apply error")), async {
-        panic!("apply failure must not replay the full path")
-    })
-    .await;
-    assert_eq!(result, Err("apply error"));
+#[test]
+fn restart_history_is_derived_only_when_requested() {
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::TurnStartedEvent;
 
-    let result = finish_native_read_refresh(None, async { Ok::<_, &str>("full path") }).await;
-    assert_eq!(result, Ok("full path"));
+    let history = thread_store_api::StoredThreadHistory {
+        thread_id: protocol::ThreadId::new(),
+        items: vec![RolloutItem::EventMsg(EventMsg::TurnStarted(
+            TurnStartedEvent {
+                turn_id: "turn-1".to_string(),
+                started_at: None,
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            },
+        ))],
+    };
+
+    // Startup subscription restore / cold turn-start pass false: no O(n)
+    // projection over the whole parsed history, and the field stays None.
+    assert_eq!(restart_history_for_refresh(Some(&history), false), None);
+    // thread/read passes true: it derives the projection from the same parse.
+    let derived = restart_history_for_refresh(Some(&history), true)
+        .expect("thread/read derives restart history");
+    assert_eq!(derived.len(), 1);
+    // No history at all (nothing parsed) yields None regardless of the flag.
+    assert_eq!(restart_history_for_refresh(None, true), None);
 }
 
 async fn consume_bounded_unordered<I, F, Fut, T, H>(
@@ -1549,6 +1571,7 @@ impl ThreadRequestProcessor {
                     None,
                     Some(&mut *timings),
                     thread_service::StartupPrewarmPolicy::Defer,
+                    /*derive_restart_history*/ true,
                 )
                 .await?
             }
@@ -1563,6 +1586,11 @@ impl ThreadRequestProcessor {
         parent_trace: Option<W3cTraceContext>,
         timings: Option<&mut ThreadReadTimings>,
         startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
+        // Whether the caller needs the runtime-restart history. `thread/read`
+        // asks for it (to avoid a second segment scan); startup subscription
+        // restore and cold turn/start only need the run config, so they skip the
+        // O(n) projection over the whole parsed history.
+        derive_restart_history: bool,
     ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
@@ -1593,13 +1621,11 @@ impl ThreadRequestProcessor {
         // history. Derive that projection from the items this parse already
         // produced and hand it back, so the caller skips the second scan. This
         // mirrors the unknown-agent-role branch, which likewise derives restart
-        // history from the items it read instead of scanning again. Deriving
-        // from the same parse also keeps the response internally consistent: the
-        // turns and the restart history describe one snapshot.
-        let restart_history = stored_thread
-            .history
-            .as_ref()
-            .map(|history| super::listing::runtime_restart_history(&history.items));
+        // history from the items it read instead of scanning again. The
+        // projection is thus taken from this resume parse of the segment rather
+        // than from a later, separate narrow scan.
+        let restart_history =
+            restart_history_for_refresh(stored_thread.history.as_ref(), derive_restart_history);
         let run_config = match self
             .repair_or_restore_persisted_native_thread(
                 thread_id,
@@ -2009,6 +2035,9 @@ impl ThreadRequestProcessor {
                         // issue a provider request; a later `turn/start`
                         // restores with the normal schedule policy.
                         thread_service::StartupPrewarmPolicy::Defer,
+                        // It only needs the run config; skip the restart-history
+                        // projection over the whole parsed segment.
+                        /*derive_restart_history*/ false,
                     )
                     .await
                     .map(|refresh| refresh.run_config);

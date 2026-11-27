@@ -1549,7 +1549,7 @@ fn update_effective_init_context(
     }
 }
 
-pub(super) fn runtime_restart_history(
+pub(crate) fn runtime_restart_history(
     items: &[RolloutItem],
 ) -> Vec<app_server_protocol::RuntimeRestartHistoryEvent> {
     use app_server_protocol::RuntimeRestartHistoryEvent;
