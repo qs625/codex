@@ -656,6 +656,8 @@ model_verbosity = "high"
         http_headers: None,
         env_http_headers: None,
         request_max_retries: Some(4),
+        request_retry_base_delay_ms: None,
+        request_retry_max_delay_ms: None,
         stream_max_retries: Some(10),
         stream_idle_timeout_ms: Some(300_000),
         websocket_connect_timeout_ms: Some(15_000),

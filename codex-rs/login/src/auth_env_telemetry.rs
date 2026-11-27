@@ -33,6 +33,8 @@ mod tests {
             http_headers: None,
             env_http_headers: None,
             request_max_retries: None,
+            request_retry_base_delay_ms: None,
+            request_retry_max_delay_ms: None,
             stream_max_retries: None,
             stream_idle_timeout_ms: None,
             websocket_connect_timeout_ms: None,
