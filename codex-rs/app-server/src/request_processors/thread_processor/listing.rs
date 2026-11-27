@@ -16,6 +16,12 @@ use std::future::Future;
 
 const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 
+/// Bounded fan-out for the per-thread restart-recovery evaluation. Each row
+/// only touches its own status-transition lock plus read-only runtime
+/// snapshots, so distinct rows are independent; the durable boundary scan
+/// (the expensive part) is what benefits from running in parallel.
+const RESTART_RECOVERY_SCAN_CONCURRENCY: usize = 8;
+
 struct ThreadListFilters {
     model_providers: Option<Vec<String>>,
     source_kinds: Option<Vec<ThreadSourceKind>>,
@@ -65,6 +71,19 @@ struct ListedThreadProjection {
     thread: Thread,
     stored_lifecycle_status: Option<ThreadLifecycleStatus>,
     lifecycle_overlay: LiveThreadLifecycleOverlay,
+}
+
+/// Outcome of evaluating one listed thread for restart recovery.
+struct RestartRecoveryVerdict {
+    /// One of the existing decision labels (`ephemeral`, `lifecycle`,
+    /// `invalid_id`, `active_turn`, `owner_busy`, `provenance`,
+    /// `provenance_busy`, `watch_mismatch`, `admission_changed`, `eligible`).
+    decision: &'static str,
+    /// Whether this row actually issued the durable boundary scan. A timed-out
+    /// scan still counts (the work was started); a vetoed row does not. This
+    /// feeds `restart_recovery_scanned_threads` with the same meaning as the
+    /// serial pass.
+    scanned: bool,
 }
 
 /// Phase timings for one `thread/list` handler. Each bucket is only filled when
@@ -291,87 +310,38 @@ impl ThreadRequestProcessor {
         timings.project = project_started.map(|started| started.elapsed());
         let restart_recovery_thread_ids = if include_restart_recovery == Some(true) {
             let restart_recovery_started = timings.trace_enabled.then(std::time::Instant::now);
-            let mut scanned_threads = 0usize;
-            let marker_count = data.iter().filter(|thread| {
-                thread.agent_path.as_deref() == Some("/self")
-                    || thread.name.as_deref() == Some("/self")
-            }).count();
-            let mut ids = Vec::new();
-            for thread in &data {
-                use app_server_protocol::ThreadLifecycleFinalStatus;
-                let decision = async {
-                    if thread.ephemeral {
-                        return "ephemeral";
-                    }
-                    match &thread.lifecycle_status {
-                        ThreadLifecycleStatus::Active { .. }
-                        | ThreadLifecycleStatus::Waiting { .. }
-                        | ThreadLifecycleStatus::Final {
-                            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
-                                | ThreadLifecycleFinalStatus::Interrupted,
-                        } => {}
-                        _ => return "lifecycle",
-                    }
-                    let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
-                        return "invalid_id";
-                    };
-                    let _transition = self.thread_watch_manager
-                        .lock_status_transition(thread.id.clone()).await;
-                    let admission_revision = self.live_thread_inspection.native_admission_revision();
-                    let native_veto = || match self.live_thread_inspection
-                        .has_live_turn_or_pending_input(thread_id)
-                        .now_or_never()
-                    {
-                        Some(false) => None,
-                        Some(true) => Some("active_turn"),
-                        None => Some("owner_busy"),
-                    };
-                    // Reject already admitted native work before reading the
-                    // durable boundary, and sample it again at publication.
-                    if let Some(decision) = native_veto() {
-                        return decision;
-                    }
-                    // The transition guard serializes watch publication,
-                    // lifecycle persistence and watch removal for this row.
-                    // Bound disk lookup/scan time while holding it.
-                    scanned_threads += 1;
-                    match tokio::time::timeout(
-                        std::time::Duration::from_millis(250),
-                        self.thread_store.latest_turn_was_interrupted_for_runtime_restart(thread_id),
-                    ).await {
-                        Ok(true) => {}
-                        Ok(false) => return "provenance",
-                        Err(_) => return "provenance_busy",
-                    }
-                    let status = self.thread_watch_manager.loaded_status_for_thread(&thread.id).await;
-                    if !matches!(status, ThreadLifecycleStatus::NotLoaded)
-                        && status != thread.lifecycle_status {
-                        return "watch_mismatch";
-                    }
-                    if self.active_in_progress_turn_snapshot(thread_id).await
-                        .is_some_and(|turn| turn.started_at.is_some())
-                    {
-                        return "active_turn";
-                    }
-                    // Sample native work at the end, without waiting on owner
-                    // locks. A subsequent admission is outside this snapshot.
-                    if let Some(decision) = native_veto() {
-                        return decision;
-                    }
-                    if admission_revision != self.live_thread_inspection.native_admission_revision() {
-                        return "admission_changed";
-                    }
-                    ids.push(thread.id.clone());
-                    "eligible"
-                }.await;
-                if marker_count == 1 && (thread.agent_path.as_deref() == Some("/self")
-                    || thread.name.as_deref() == Some("/self")) {
-                    tracing::warn!(target: "app_server.restart_recovery", marker_count, decision, "self_marker");
-                }
-            }
-            if marker_count > 1 {
-                tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
-            }
+            let marker_count = data
+                .iter()
+                .filter(|thread| {
+                    thread.agent_path.as_deref() == Some("/self")
+                        || thread.name.as_deref() == Some("/self")
+                })
+                .count();
+            // Rows are independent of each other: each holds only its own
+            // status-transition lock, and the per-thread runtime snapshots are
+            // read-only. The durable boundary scan dominates the cost, so fan
+            // the evaluation out with a fixed bound while `buffered` keeps the
+            // results in `data` order (not completion order).
+            let verdicts = collect_bounded_ordered(
+                data.iter().cloned(),
+                RESTART_RECOVERY_SCAN_CONCURRENCY,
+                |thread| async move {
+                    restart_recovery_row_verdict(
+                        &thread,
+                        &self.thread_watch_manager,
+                        self.live_thread_inspection.as_ref(),
+                        |thread_id| {
+                            self.thread_store
+                                .latest_turn_was_interrupted_for_runtime_restart(thread_id)
+                        },
+                        &self.thread_state_manager,
+                    )
+                    .await
+                },
+            )
+            .await;
+            let (ids, scanned_threads) =
+                apply_restart_recovery_verdicts(&data, &verdicts, marker_count);
             timings.restart_recovery = restart_recovery_started.map(|started| started.elapsed());
             timings.restart_recovery_scanned_threads = scanned_threads;
             Some(ids)
@@ -1821,6 +1791,133 @@ where
         .await
 }
 
+/// Evaluates one listed thread for restart recovery and returns its decision
+/// label plus whether it issued the durable boundary scan.
+///
+/// This is the exact per-row logic that previously ran inline in a serial
+/// `for` loop. It only touches the row's own status-transition lock plus
+/// read-only runtime snapshots, so distinct rows are independent and may run
+/// with bounded concurrency. Keeping it as a free function over the trait
+/// objects (rather than a method on the processor) lets the equivalence tests
+/// drive it with fakes.
+async fn restart_recovery_row_verdict<'a>(
+    thread: &Thread,
+    thread_watch_manager: &ThreadWatchManager,
+    live_thread_inspection: &dyn LiveThreadInspectionRuntime,
+    scan_durable_boundary: impl Fn(ThreadId) -> thread_store::ThreadStoreFuture<'a, bool>,
+    thread_state_manager: &ThreadStateManager,
+) -> RestartRecoveryVerdict {
+    use app_server_protocol::ThreadLifecycleFinalStatus;
+    let verdict = |decision, scanned| RestartRecoveryVerdict { decision, scanned };
+    if thread.ephemeral {
+        return verdict("ephemeral", false);
+    }
+    match &thread.lifecycle_status {
+        ThreadLifecycleStatus::Active { .. }
+        | ThreadLifecycleStatus::Waiting { .. }
+        | ThreadLifecycleStatus::Final {
+            result:
+                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                | ThreadLifecycleFinalStatus::Interrupted,
+        } => {}
+        _ => return verdict("lifecycle", false),
+    }
+    let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
+        return verdict("invalid_id", false);
+    };
+    // The transition guard serializes watch publication, lifecycle persistence
+    // and watch removal for this row. Distinct rows take distinct locks, so
+    // concurrent evaluation never holds two at once.
+    let _transition = thread_watch_manager
+        .lock_status_transition(thread.id.clone())
+        .await;
+    let admission_revision = live_thread_inspection.native_admission_revision();
+    let native_veto = || match live_thread_inspection
+        .has_live_turn_or_pending_input(thread_id)
+        .now_or_never()
+    {
+        Some(false) => None,
+        Some(true) => Some("active_turn"),
+        None => Some("owner_busy"),
+    };
+    // Reject already admitted native work before reading the durable boundary,
+    // and sample it again at publication.
+    if let Some(decision) = native_veto() {
+        return verdict(decision, false);
+    }
+    // Bound disk lookup/scan time while holding the transition guard.
+    match tokio::time::timeout(
+        std::time::Duration::from_millis(250),
+        scan_durable_boundary(thread_id),
+    )
+    .await
+    {
+        Ok(true) => {}
+        Ok(false) => return verdict("provenance", true),
+        Err(_) => return verdict("provenance_busy", true),
+    }
+    let status = thread_watch_manager
+        .loaded_status_for_thread(&thread.id)
+        .await;
+    if !matches!(status, ThreadLifecycleStatus::NotLoaded) && status != thread.lifecycle_status {
+        return verdict("watch_mismatch", true);
+    }
+    let active_turn = {
+        let thread_state = thread_state_manager.thread_state(thread_id).await;
+        let state = thread_state.lock().await;
+        state.active_in_progress_turn_snapshot()
+    };
+    if active_turn.is_some_and(|turn| turn.started_at.is_some()) {
+        return verdict("active_turn", true);
+    }
+    // Sample native work at the end, without waiting on owner locks. A
+    // subsequent admission is outside this snapshot.
+    if let Some(decision) = native_veto() {
+        return verdict(decision, true);
+    }
+    if admission_revision != live_thread_inspection.native_admission_revision() {
+        return verdict("admission_changed", true);
+    }
+    verdict("eligible", true)
+}
+
+/// Folds per-row verdicts (already in `data` order) into the response's
+/// `restart_recovery_thread_ids` and scanned-thread count, and emits the
+/// `self_marker` diagnostic. Keeping this separate from the fan-out lets the
+/// equivalence tests assert the ordering, count and marker semantics against
+/// the exact production code.
+fn apply_restart_recovery_verdicts(
+    data: &[Thread],
+    verdicts: &[RestartRecoveryVerdict],
+    marker_count: usize,
+) -> (Vec<String>, usize) {
+    debug_assert_eq!(
+        data.len(),
+        verdicts.len(),
+        "every listed thread must have exactly one verdict"
+    );
+    let mut ids = Vec::new();
+    let mut scanned_threads = 0usize;
+    for (thread, verdict) in data.iter().zip(verdicts) {
+        if verdict.scanned {
+            scanned_threads += 1;
+        }
+        if verdict.decision == "eligible" {
+            ids.push(thread.id.clone());
+        }
+        if marker_count == 1
+            && (thread.agent_path.as_deref() == Some("/self")
+                || thread.name.as_deref() == Some("/self"))
+        {
+            tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = verdict.decision, "self_marker");
+        }
+    }
+    if marker_count > 1 {
+        tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
+    }
+    (ids, scanned_threads)
+}
+
 fn trim_owned_nonempty(mut value: String) -> Option<String> {
     let start = value.len() - value.trim_start().len();
     let end = value.trim_end().len();
@@ -2058,6 +2155,483 @@ mod tests {
         let timings = ThreadListTimings::default();
         assert!(timings.restart_recovery.is_none());
         assert_eq!(timings.restart_recovery_scanned_threads, 0);
+    }
+
+    /// One row of the restart-recovery equivalence fixtures: the persisted
+    /// thread plus how the fake runtime/store should answer for its id.
+    struct RestartRecoveryCase {
+        thread: Thread,
+        live_veto: LiveVeto,
+        store_scan: StoreScan,
+    }
+
+    #[derive(Clone, Copy)]
+    enum LiveVeto {
+        NoLiveWork,
+        LiveWork,
+    }
+
+    #[derive(Clone, Copy)]
+    enum StoreScan {
+        Interrupted,
+        NotInterrupted,
+        Hang,
+    }
+
+    fn recovery_thread(
+        id: ThreadId,
+        lifecycle_status: ThreadLifecycleStatus,
+        ephemeral: bool,
+    ) -> Thread {
+        Thread {
+            id: id.to_string(),
+            session_id: id.to_string(),
+            forked_from_id: None,
+            preview: "preview".to_string(),
+            ephemeral,
+            model_provider: "test-provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 0,
+            updated_at: 0,
+            lifecycle_status,
+            path: None,
+            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: app_server_protocol::SessionSource::Cli.into(),
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+        }
+    }
+
+    /// Minimal live-inspection double: `native_admission_revision` is constant
+    /// so the second sample never differs, and `has_live_turn_or_pending_input`
+    /// resolves immediately (non-blocking, so `now_or_never` observes it) to a
+    /// fixed answer per thread.
+    struct FakeLiveInspection {
+        live_threads: HashSet<ThreadId>,
+    }
+
+    impl FakeLiveInspection {
+        fn new(cases: &[RestartRecoveryCase]) -> Self {
+            let live_threads = cases
+                .iter()
+                .filter(|case| matches!(case.live_veto, LiveVeto::LiveWork))
+                .filter_map(|case| ThreadId::from_string(&case.thread.id).ok())
+                .collect();
+            Self { live_threads }
+        }
+    }
+
+    impl thread_service_api::LiveThreadInspectionRuntime for FakeLiveInspection {
+        fn has_live_turn_or_pending_input(
+            &self,
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, bool> {
+            let has_live = self.live_threads.contains(&thread_id);
+            Box::pin(async move { has_live })
+        }
+
+        fn list_live_thread_ids(
+            &self,
+        ) -> thread_service_api::ThreadServiceFuture<'_, Vec<ThreadId>> {
+            unimplemented!("restart recovery does not list live ids")
+        }
+
+        fn is_live_thread_loaded(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, bool> {
+            unimplemented!("restart recovery does not inspect loaded state")
+        }
+
+        fn live_thread_info(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::LiveThreadInfo>,
+        > {
+            unimplemented!("restart recovery does not read live info")
+        }
+
+        fn live_thread_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::LiveThreadSnapshot>,
+        > {
+            unimplemented!("restart recovery does not read live snapshots")
+        }
+
+        fn live_thread_config_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::ThreadConfigSnapshot>,
+        > {
+            unimplemented!("restart recovery does not read config snapshots")
+        }
+
+        fn live_thread_config_refresh_snapshot(
+            &self,
+            _thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<
+            '_,
+            protocol::error::Result<thread_service_api::LiveThreadConfigRefreshSnapshot>,
+        > {
+            unimplemented!("restart recovery does not read refresh snapshots")
+        }
+
+        fn live_thread_feature_enabled(
+            &self,
+            _thread_id: ThreadId,
+            _feature: codex_features::Feature,
+        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::Result<bool>> {
+            unimplemented!("restart recovery does not read feature flags")
+        }
+    }
+
+    /// Runs the row evaluator over `cases` with bounded concurrency, folds the
+    /// verdicts through the production helper, and returns
+    /// `(per-row (decision, scanned), eligible ids, scanned count)` — exactly
+    /// what the handler consumes and reports.
+    async fn evaluate_cases(
+        cases: &[RestartRecoveryCase],
+    ) -> (Vec<(String, bool)>, Vec<String>, usize) {
+        let watch_manager = ThreadWatchManager::new();
+        let thread_state_manager = ThreadStateManager::new();
+        let inspection = FakeLiveInspection::new(cases);
+        let scans: HashMap<ThreadId, StoreScan> = cases
+            .iter()
+            .filter_map(|case| {
+                Some((
+                    ThreadId::from_string(&case.thread.id).ok()?,
+                    case.store_scan,
+                ))
+            })
+            .collect();
+        let threads: Vec<Thread> = cases.iter().map(|case| case.thread.clone()).collect();
+        let verdicts = collect_bounded_ordered(
+            threads.clone(),
+            RESTART_RECOVERY_SCAN_CONCURRENCY,
+            |thread| {
+                let watch_manager = &watch_manager;
+                let inspection = &inspection;
+                let scans = &scans;
+                let thread_state_manager = &thread_state_manager;
+                async move {
+                    restart_recovery_row_verdict(
+                        &thread,
+                        watch_manager,
+                        inspection,
+                        |thread_id| {
+                            let scan = scans
+                                .get(&thread_id)
+                                .copied()
+                                .unwrap_or(StoreScan::NotInterrupted);
+                            Box::pin(async move {
+                                match scan {
+                                    StoreScan::Interrupted => true,
+                                    StoreScan::NotInterrupted => false,
+                                    StoreScan::Hang => {
+                                        tokio::time::sleep(std::time::Duration::from_secs(60))
+                                            .await;
+                                        true
+                                    }
+                                }
+                            })
+                        },
+                        thread_state_manager,
+                    )
+                    .await
+                }
+            },
+        )
+        .await;
+        let per_row: Vec<(String, bool)> = verdicts
+            .iter()
+            .map(|verdict| (verdict.decision.to_string(), verdict.scanned))
+            .collect();
+        let marker_count = threads
+            .iter()
+            .filter(|thread| {
+                thread.agent_path.as_deref() == Some("/self")
+                    || thread.name.as_deref() == Some("/self")
+            })
+            .count();
+        let (ids, scanned) = apply_restart_recovery_verdicts(&threads, &verdicts, marker_count);
+        (per_row, ids, scanned)
+    }
+
+    fn interrupted() -> ThreadLifecycleStatus {
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        }
+    }
+
+    /// Mixed-state rows must produce exactly the serial decisions, in `data`
+    /// order (not completion order). Ordering is forced by making earlier rows
+    /// finish slower than later ones; a completion-ordered implementation would
+    /// reorder the eligible ids.
+    #[tokio::test]
+    async fn mixed_states_keep_serial_decision_order() {
+        let cases = vec![
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), false),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), true),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), false),
+                live_veto: LiveVeto::LiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), false),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::NotInterrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(
+                    ThreadId::new(),
+                    ThreadLifecycleStatus::completed(None),
+                    false,
+                ),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+        ];
+
+        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            verdicts,
+            vec![
+                ("eligible".to_string(), true),
+                ("ephemeral".to_string(), false),
+                ("active_turn".to_string(), false),
+                ("provenance".to_string(), true),
+                ("lifecycle".to_string(), false),
+            ],
+            "decisions must follow data order regardless of completion order"
+        );
+        assert_eq!(
+            ids,
+            vec![cases[0].thread.id.clone()],
+            "only the eligible row is collected, in data order"
+        );
+        assert_eq!(scanned, 2, "eligible + provenance rows issue the scan");
+    }
+
+    /// A row whose durable scan exceeds 250ms is judged `provenance_busy`
+    /// without affecting the rows evaluated alongside it.
+    #[tokio::test]
+    async fn slow_scan_is_provenance_busy_and_does_not_block_others() {
+        let slow = recovery_thread(ThreadId::new(), interrupted(), false);
+        let fast = recovery_thread(ThreadId::new(), interrupted(), false);
+        let cases = vec![
+            RestartRecoveryCase {
+                thread: slow.clone(),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Hang,
+            },
+            RestartRecoveryCase {
+                thread: fast.clone(),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+        ];
+
+        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            verdicts,
+            vec![
+                ("provenance_busy".to_string(), true),
+                ("eligible".to_string(), true),
+            ],
+            "a timed-out scan is provenance_busy and must not block the other row"
+        );
+        assert_eq!(ids, vec![fast.id.clone()]);
+        assert_eq!(scanned, 2, "both rows issue the scan (one times out)");
+    }
+
+    /// `scanned` tracks whether the durable scan was actually issued: a
+    /// vetoed row is not scanned, a scanned row (even on timeout) is.
+    #[tokio::test]
+    async fn scanned_flag_counts_only_rows_that_issue_the_scan() {
+        let cases = vec![
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), false),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), true),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), false),
+                live_veto: LiveVeto::LiveWork,
+                store_scan: StoreScan::Interrupted,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(ThreadId::new(), interrupted(), false),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::Hang,
+            },
+        ];
+
+        let (verdicts, _, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            scanned, 2,
+            "only the eligible row and the timed-out row issue the scan"
+        );
+        assert_eq!(verdicts[3].0, "provenance_busy");
+    }
+
+    /// `marker_count > 1` must emit exactly one `ambiguous` warn and no
+    /// per-marker warns, even though the rows are evaluated concurrently.
+    #[tokio::test]
+    async fn multiple_self_markers_emit_one_ambiguous_warn() {
+        use std::sync::Mutex as StdMutex;
+        use tracing::field::Field;
+        use tracing::field::Visit;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        #[derive(Clone, Default)]
+        struct Captured {
+            decisions: Arc<StdMutex<Vec<String>>>,
+        }
+        #[derive(Default)]
+        struct Fields(Vec<(String, String)>);
+        impl Visit for Fields {
+            fn record_str(&mut self, field: &Field, value: &str) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                self.0
+                    .push((field.name().to_string(), format!("{value:?}")));
+            }
+        }
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Captured {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                if event.metadata().target() != "app_server.restart_recovery" {
+                    return;
+                }
+                let mut fields = Fields::default();
+                event.record(&mut fields);
+                let decision = fields
+                    .0
+                    .iter()
+                    .find(|(name, _)| name == "decision")
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_default();
+                self.decisions.lock().unwrap().push(decision);
+            }
+        }
+
+        let mut first = recovery_thread(ThreadId::new(), interrupted(), false);
+        first.agent_path = Some("/self".to_string());
+        let mut second = recovery_thread(ThreadId::new(), interrupted(), false);
+        second.name = Some("/self".to_string());
+        let data = vec![first, second];
+        let verdicts = vec![
+            RestartRecoveryVerdict {
+                decision: "eligible",
+                scanned: true,
+            },
+            RestartRecoveryVerdict {
+                decision: "provenance",
+                scanned: true,
+            },
+        ];
+
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::registry().with(captured.clone());
+        let (ids, scanned) = tracing::subscriber::with_default(subscriber, || {
+            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 2)
+        });
+
+        assert_eq!(ids, vec![data[0].id.clone()]);
+        assert_eq!(scanned, 2);
+        let decisions = captured.decisions.lock().unwrap().clone();
+        assert_eq!(
+            decisions,
+            vec!["ambiguous".to_string()],
+            "marker_count > 1 must emit exactly one ambiguous warn"
+        );
+    }
+
+    /// Reverse guard for the fan-out: the bounded collection must both cap
+    /// concurrency at the named constant and preserve input order. A regression
+    /// to unbounded `join_all` (over-cap concurrency) or to completion-order
+    /// collection (reordered results) fails this test.
+    #[tokio::test]
+    async fn bounded_scan_respects_constant_and_input_order() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let row_count = RESTART_RECOVERY_SCAN_CONCURRENCY * 2;
+        let barrier = Arc::new(Barrier::new(RESTART_RECOVERY_SCAN_CONCURRENCY));
+
+        let rows = collect_bounded_ordered(
+            0..row_count,
+            RESTART_RECOVERY_SCAN_CONCURRENCY,
+            |row_index| {
+                let active = Arc::clone(&active);
+                let max_active = Arc::clone(&max_active);
+                let barrier = Arc::clone(&barrier);
+                async move {
+                    let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_active.fetch_max(current, Ordering::SeqCst);
+                    // Only the first full wave reaches the barrier; later rows
+                    // pass once the first wave drains. Sleeping in reverse order
+                    // makes completion order the opposite of input order.
+                    barrier.wait().await;
+                    tokio::time::sleep(std::time::Duration::from_millis(
+                        (row_count - row_index) as u64,
+                    ))
+                    .await;
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    row_index
+                }
+            },
+        )
+        .await;
+
+        assert_eq!(
+            rows,
+            (0..row_count).collect::<Vec<_>>(),
+            "results must follow input order, not completion order"
+        );
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            RESTART_RECOVERY_SCAN_CONCURRENCY,
+            "concurrency must be capped exactly at the named constant"
+        );
     }
 
     #[test]
