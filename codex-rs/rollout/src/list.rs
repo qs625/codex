@@ -1530,6 +1530,120 @@ pub(crate) async fn read_head_summary_accumulator(
     read_head_summary_accumulator_filtered(path, None).await
 }
 
+/// Whether the head window *may* contain a preview-bearing event.
+///
+/// This is a cheap superset test over exactly the same window that
+/// [`read_head_summary_accumulator_filtered`] scans (`HEAD_RECORD_LIMIT`
+/// non-empty lines, `HEAD_BYTE_LIMIT` post-`session_meta` bytes, same
+/// `BufReader`/`read_until` framing). It answers one question: could the full
+/// scan below produce a non-empty `preview` / `first_user_message`?
+///
+/// The only ways [`event_msg_preview`] yields a preview are the `event_msg`
+/// discriminators in [`EVENT_MSG_PREVIEW_DISCRIMINATORS`] (`user_message`,
+/// `thread_goal_updated`). The recorder writes lines with
+/// `serde_json::to_string`, which never escapes `_`, and the discriminator
+/// values contain no characters a serializer would escape, so those literals
+/// appear verbatim in any line that could carry a preview — regardless of
+/// whitespace, field order, or `\u` escapes elsewhere in the line.
+///
+/// Consequence for callers: if this returns `false`, a full scan would yield
+/// an empty preview and an empty first-user-message, so skipping it is exactly
+/// equivalent. If it returns `true` (including false positives from the literal
+/// appearing inside some other payload), the caller must run the full scan to
+/// stay byte-for-byte equivalent. This function never changes what a scan
+/// returns; it only lets a caller avoid a scan that is provably preview-free.
+pub async fn head_window_may_contain_preview(path: &Path) -> io::Result<bool> {
+    use tokio::io::AsyncBufReadExt;
+    use tokio::io::AsyncReadExt;
+
+    let path = if path.is_dir() {
+        crate::recorder::resolve_current_segment_path(path).await?
+    } else {
+        path.to_path_buf()
+    };
+    let file = tokio::fs::File::open(path.as_path()).await?;
+    let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+    let mut line_bytes: Vec<u8> = Vec::new();
+    let mut nonempty_lines = 0usize;
+    let mut post_meta_budget: u64 = HEAD_BYTE_LIMIT;
+    let mut saw_session_meta = false;
+
+    loop {
+        // Mirror `HeadSummaryAccumulator::wants_more` at the top of the loop so
+        // this probe stops on exactly the same line as the scan. Before the meta
+        // line the scan allows `HEAD_RECORD_LIMIT` lines; after it, up to
+        // `HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT` lines or the byte cap.
+        // The scan's additional "stop once preview AND first-user-message are
+        // both set" early exit is intentionally NOT mirrored: continuing reads
+        // *more* lines, which keeps this probe a superset of the scan.
+        if saw_session_meta {
+            if nonempty_lines >= HEAD_RECORD_LIMIT + USER_EVENT_SCAN_LIMIT
+                || post_meta_budget == 0
+            {
+                break;
+            }
+        } else if nonempty_lines >= HEAD_RECORD_LIMIT {
+            break;
+        }
+
+        line_bytes.clear();
+        let read = if saw_session_meta {
+            (&mut reader)
+                .take(post_meta_budget)
+                .read_until(b'\n', &mut line_bytes)
+                .await?
+        } else {
+            reader.read_until(b'\n', &mut line_bytes).await?
+        };
+        if read == 0 {
+            break;
+        }
+        if saw_session_meta {
+            post_meta_budget = post_meta_budget.saturating_sub(read as u64);
+        }
+        let line = String::from_utf8_lossy(&line_bytes);
+        let trimmed = line.trim();
+        // Mirror the scanner's emptiness test exactly (`line.trim().is_empty()`),
+        // including Unicode whitespace, so this probe never skips a line the scan
+        // would have counted toward `HEAD_RECORD_LIMIT`.
+        if trimmed.is_empty() {
+            continue;
+        }
+        nonempty_lines += 1;
+        // A preview can only come from a line carrying one of the preview
+        // discriminators, so check that first (cheap, no decode). This runs on
+        // every line, including any before `session_meta`, exactly as the scan
+        // processes `event_msg` lines regardless of the meta line.
+        if EVENT_MSG_PREVIEW_DISCRIMINATORS
+            .iter()
+            .any(|marker| memchr::memmem::find(&line_bytes, marker.as_bytes()).is_some())
+        {
+            return Ok(true);
+        }
+        // Detect `session_meta` the way the scanner does: only a line that
+        // actually decodes to `RolloutItem::SessionMeta` starts the post-meta
+        // byte budget. A string-prefix heuristic would start the budget on a
+        // non-meta first line, truncate a large following line at the cap, and
+        // under-read lines the scanner would still visit — the dangerous
+        // "silently drop a preview" direction. Decoding here is bounded: it runs
+        // only until the meta line is found (the first line on real rollouts).
+        // Necessary-condition prefilter before decoding (same sound prefilter
+        // `read_head_thread_id` uses): the `type` tag must appear literally, or
+        // be spelled with `\u` escapes. Failing to recognize a real
+        // `session_meta` here would keep this probe in the pre-meta window and
+        // under-read, so the prefilter errs toward decoding.
+        if !saw_session_meta
+            && (memchr::memmem::find(&line_bytes, b"session_meta").is_some()
+                || memchr::memmem::find(&line_bytes, b"\\u").is_some())
+            && let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed)
+            && matches!(rollout_line.item, RolloutItem::SessionMeta(_))
+        {
+            saw_session_meta = true;
+        }
+    }
+    Ok(false)
+}
+
 /// Upper bound on the bytes read from a rollout head *after* `session_meta`.
 ///
 /// The `session_meta` line itself is read unbounded (it is normally the first

@@ -2346,6 +2346,132 @@ fn summary_meta(uuid: Uuid) -> serde_json::Value {
     })
 }
 
+/// The preview probe must be an exact superset test for the full head scan:
+/// whenever the probe reports "no preview", the scan must yield an empty
+/// preview and first-user-message, and whenever it reports "maybe", the scan
+/// must be allowed to produce one. This drives both over a corpus that covers
+/// whitespace, field order, deep placement, and the byte/line caps.
+#[tokio::test]
+async fn preview_probe_never_under_reports_a_scannable_preview() {
+    let cases: Vec<(&str, Vec<String>)> = vec![
+        ("empty", Vec::new()),
+        ("legacy compact", vec![user_message_event("compact message")]),
+        (
+            "legacy spaced envelope",
+            vec![r#"{ "timestamp": "2025-01-03T12:00:01Z", "payload": { "message": "spaced", "kind": "plain", "type": "user_message" }, "type": "event_msg" }"#.to_string()],
+        ),
+        (
+            "goal updated",
+            vec![r#"{"timestamp":"2025-01-03T12:00:01Z","type":"event_msg","payload":{"type":"thread_goal_updated","goal":{"goal_id":"g","objective":"ship it","status":"active","tokens_used":1,"time_used_seconds":2,"created_at":"2025-01-03T12:00:01Z","updated_at":"2025-01-03T12:00:01Z"}}}"#.to_string()],
+        ),
+        (
+            "preview deep in window",
+            {
+                let mut lines: Vec<String> = (0..150).map(|i| big_turn_context(&format!("t{i}"), 100)).collect();
+                lines.push(user_message_event("deep message"));
+                lines
+            },
+        ),
+        (
+            "modern only (response_item user)",
+            vec![response_item_message("2025-01-03T12:00:09Z", "user", "modern")],
+        ),
+        (
+            "huge pad then preview",
+            {
+                let mut lines = vec![big_turn_context("huge", 400_000)];
+                lines.push(user_message_event("after huge"));
+                lines
+            },
+        ),
+    ];
+
+    for (name, lines) in cases {
+        let temp = TempDir::new().unwrap();
+        let path = temp.path().join("rollout.jsonl");
+        write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(940)), &lines);
+
+        let probe = crate::list::head_window_may_contain_preview(&path)
+            .await
+            .unwrap_or_else(|error| panic!("{name}: probe error {error}"));
+        let summary = crate::list::read_head_summary(&path)
+            .await
+            .unwrap_or_else(|error| panic!("{name}: scan error {error}"));
+        let scan_has_preview =
+            summary.preview_for_test().is_some() || summary.first_user_message_for_test().is_some();
+
+        if scan_has_preview {
+            assert!(
+                probe,
+                "{name}: scan produced a preview but the probe reported none (would drop it)"
+            );
+        }
+    }
+}
+
+/// A preview that sits beyond the head window is legitimately absent from the
+/// scan, so the probe may report "no preview" there without diverging: both the
+/// probe and the scan agree there is nothing to find inside the window.
+#[tokio::test]
+async fn preview_probe_and_scan_agree_beyond_the_window() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let mut lines: Vec<String> = (0..215).map(|i| big_turn_context(&format!("t{i}"), 50)).collect();
+    lines.push(user_message_event("too late"));
+    write_head_summary_fixture(&path, summary_meta(Uuid::from_u128(941)), &lines);
+
+    let probe = crate::list::head_window_may_contain_preview(&path)
+        .await
+        .expect("probe");
+    let summary = crate::list::read_head_summary(&path).await.expect("scan");
+    assert_eq!(
+        summary.first_user_message_for_test(),
+        None,
+        "a preview beyond the window is not scanned"
+    );
+    assert!(
+        !probe,
+        "the probe must also not report a marker outside the window"
+    );
+}
+
+/// A first line that merely *looks* like a timestamp envelope but is not
+/// `session_meta` must not make the probe start the post-meta byte budget
+/// early. If it did, a large following line would be truncated at the 6MB cap
+/// and the probe could stop before a real preview that the scan still reaches —
+/// the silent "drop a preview" direction. Both the probe and the scan must see
+/// the preview that sits after a large non-meta first line.
+#[tokio::test]
+async fn preview_probe_does_not_trust_a_timestamp_prefix_for_session_meta() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    // First line: starts with `{"timestamp"` but is a `turn_context`, not meta.
+    let fake_meta_prefix =
+        r#"{"timestamp":"2025-01-03T12:00:00Z","type":"turn_context","payload":{"cwd":"/tmp"}}"#
+            .to_string();
+    // Then a >6MB non-meta line, then the real session_meta and a preview.
+    // If the probe wrongly counted the fake line as meta, the 6MB budget would
+    // be consumed by the big line and the real meta + preview would be cut off.
+    let big = big_turn_context("big", 7 * 1024 * 1024);
+    let real_meta = format!(
+        r#"{{"timestamp":"2025-01-03T12:00:00Z","type":"session_meta","payload":{}}}"#,
+        summary_meta(Uuid::from_u128(942))
+    );
+    let body = format!(
+        "{fake_meta_prefix}\n{big}\n{real_meta}\n{}\n",
+        user_message_event("preview after fake prefix")
+    );
+    std::fs::write(&path, body).unwrap();
+
+    let probe = crate::list::head_window_may_contain_preview(&path)
+        .await
+        .expect("probe");
+    assert!(
+        probe,
+        "the probe must keep reading past a non-meta timestamp-prefixed line and find the preview"
+    );
+}
+
 #[tokio::test]
 async fn head_summary_skips_large_irrelevant_lines_without_changing_facts() {
     let temp = TempDir::new().unwrap();
