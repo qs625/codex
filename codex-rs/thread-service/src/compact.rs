@@ -53,6 +53,12 @@ pub const SUMMARIZATION_PROMPT: &str = include_str!("../templates/compact/prompt
 pub const SUMMARY_PREFIX: &str = include_str!("../templates/compact/summary_prefix.md");
 pub(crate) const DEFAULT_COMPACTED_MESSAGE: &str = "Memory-backed checkpoint recorded.";
 pub(crate) const COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE: &str = "The thread is still too large for this model's context window after automatic compaction. Reduce recent tool output or switch to a model with a larger context window, then try again.";
+pub(crate) const COMPACT_SUMMARY_UNAVAILABLE_MESSAGE: &str = "Compaction finished without a usable summary: the model returned tool-call markup instead of a plain-text handoff summary. The checkpoint was saved, but its summary is unavailable.";
+
+/// Instruction appended to the compact request when the first attempt produced
+/// output that cannot be used as a summary. This is a one-shot correction; the
+/// compact loop never retries more than once.
+pub(crate) const COMPACT_SUMMARY_RETRY_CORRECTION: &str = "Your previous response could not be used as a handoff summary because it contained tool-call markup instead of plain text. Respond again with ONLY a plain-text summary of the conversation using the requested section headings. Do not call tools, do not emit tool-call syntax, and do not include any special tokens.";
 
 /// Controls where the post-compaction context segment includes fresh initial context.
 ///
@@ -417,7 +423,10 @@ async fn run_compact_task_inner_impl(
     let skills_outcome = Some(turn_context.turn_skills.outcome.as_ref());
     let mut isolated_compacted_message = None;
     let mut sampled_compacted_message = None;
-    loop {
+    let mut summary_retry_issued = false;
+    let mut summary_placeholder_after_retry = false;
+    let mut retry_correction_input: Option<ResponseItem> = None;
+    let (compacted_message, summary_recovered) = loop {
         let mut turn_input = sess
             .clone_history()
             .await
@@ -425,9 +434,14 @@ async fn run_compact_task_inner_impl(
         if staged_recovery {
             turn_input.push(initial_input_for_turn.clone());
         }
+        // Clone (not take) so a transport-level retry within this compact
+        // attempt still carries the correction.
+        if let Some(correction) = retry_correction_input.as_ref() {
+            turn_input.push(correction.clone());
+        }
         let turn_metadata_header = turn_context.turn_metadata_state.current_header_value();
         let attempt_result = if staged_recovery {
-            match run_isolated_compact_sampling(
+            match run_isolated_compact_sampling_raw(
                 sess.as_ref(),
                 turn_context.as_ref(),
                 client_session,
@@ -478,7 +492,6 @@ async fn run_compact_task_inner_impl(
                 if result.needs_follow_up {
                     continue;
                 }
-                break;
             }
             Err(CodexErr::Interrupted) => return Err(CodexErr::Interrupted),
             Err(CodexErr::TurnAborted) => return Err(CodexErr::TurnAborted),
@@ -580,20 +593,45 @@ async fn run_compact_task_inner_impl(
                 continue;
             }
         }
-    }
+
+        // Sampling for this compact attempt completed. Decide whether the
+        // summary is usable, whether a single corrective retry is warranted, or
+        // whether to fall back to the existing placeholder.
+        let history_snapshot = sess.clone_history().await;
+        let history_items = history_snapshot.raw_items();
+        let summary_was_contaminated = compact_summary_candidate_was_contaminated(
+            isolated_compacted_message.as_deref(),
+            sampled_compacted_message.as_deref(),
+            history_items,
+            turn_context.compact_prompt(),
+        );
+        let recovered_summary = isolated_compacted_message
+            .take()
+            .filter(|message| compact_summary_is_recovered(message))
+            .or_else(|| {
+                sampled_compacted_message
+                    .take()
+                    .filter(|message| compact_summary_is_recovered(message))
+            })
+            .or_else(|| {
+                compact_turn_final_output(history_items, turn_context.compact_prompt())
+                    .filter(|message| compact_summary_is_recovered(message))
+            });
+        let summary_recovered = recovered_summary.is_some();
+        if summary_was_contaminated && !summary_retry_issued {
+            summary_retry_issued = true;
+            retry_correction_input = Some(compact_retry_correction_item());
+            continue;
+        }
+        summary_placeholder_after_retry = summary_retry_issued && !summary_recovered;
+        break (
+            recovered_summary.unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string()),
+            summary_recovered,
+        );
+    };
 
     let history_snapshot = sess.clone_history().await;
     let history_items = history_snapshot.raw_items();
-    let compacted_message = isolated_compacted_message
-        .filter(|message| compact_summary_is_usable(message))
-        .or_else(|| {
-            sampled_compacted_message.filter(|message| compact_summary_is_usable(message))
-        })
-        .or_else(|| {
-            compact_turn_final_output(history_items, turn_context.compact_prompt())
-                .filter(|message| compact_summary_is_usable(message))
-        })
-        .unwrap_or_else(|| DEFAULT_COMPACTED_MESSAGE.to_string());
 
     if let PostCompactHookOutcome::Stopped =
         run_post_compact_hooks(sess.as_ref(), turn_context.as_ref(), trigger).await
@@ -624,8 +662,12 @@ async fn run_compact_task_inner_impl(
         compacted_message.clone(),
         post_compact_response_items.clone(),
     );
+    // Only a recovered, usable summary is exposed on the marker. When the
+    // checkpoint fell back to the placeholder, the marker carries no summary so
+    // the UI shows the compaction boundary without fabricating an assistant
+    // message from the placeholder text.
     let compaction_item = ContextCompactionItem {
-        summary: Some(compacted_message.clone()),
+        summary: summary_recovered.then(|| compacted_message.clone()),
         replacement_history: Vec::new(),
         ..compaction_item
     };
@@ -697,6 +739,17 @@ async fn run_compact_task_inner_impl(
         msg: initialization_event,
     })
     .await;
+    // Surface the unusable-summary outcome only after the checkpoint has been
+    // committed, so a later failure does not emit a misleading warning.
+    if summary_placeholder_after_retry {
+        sess.send_event(
+            &turn_context,
+            EventMsg::Warning(WarningEvent {
+                message: COMPACT_SUMMARY_UNAVAILABLE_MESSAGE.to_string(),
+            }),
+        )
+        .await;
+    }
     let warning = EventMsg::Warning(WarningEvent {
         message: "Heads up: Long threads and multiple compactions can cause the model to be less accurate. Start a new thread when possible to keep threads small and targeted.".to_string(),
     });
@@ -841,7 +894,37 @@ fn compact_item_kind(item: &ResponseItem) -> Option<ModelInputItemKind> {
     }
 }
 
+// Only the isolated-sampling tests call this wrapper directly; production
+// compact sampling goes through `run_isolated_compact_sampling_raw` so it can
+// decide whether to retry on an unusable summary.
+#[cfg(test)]
 pub(crate) async fn run_isolated_compact_sampling(
+    sess: &Session,
+    turn_context: &TurnContext,
+    client_session: &mut dyn model_service_api::ModelTurnClientApi,
+    turn_metadata_header: Option<&str>,
+    input: Vec<ResponseItem>,
+    summary_display_id: &str,
+    cancellation_token: &CancellationToken,
+) -> CodexResult<String> {
+    let raw = run_isolated_compact_sampling_raw(
+        sess,
+        turn_context,
+        client_session,
+        turn_metadata_header,
+        input,
+        summary_display_id,
+        cancellation_token,
+    )
+    .await?;
+    Ok(compact_summary_or_placeholder(&raw))
+}
+
+/// Runs one isolated compact sampling request and returns the raw assistant
+/// output, even when it is not a usable summary. Callers that need to decide
+/// whether to retry use this variant; the plain [`run_isolated_compact_sampling`]
+/// keeps the historical "summary or placeholder" contract.
+pub(crate) async fn run_isolated_compact_sampling_raw(
     sess: &Session,
     turn_context: &TurnContext,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
@@ -975,7 +1058,14 @@ async fn run_isolated_compact_sampling_inner(
                     {
                         summary_stream.suppress();
                     }
-                    if !summary_started {
+                    // Announce on item-added only for usable text (non-streamed
+                    // case) or empty text (streaming deltas follow). A non-empty
+                    // unusable item (for example tool-call markup) is never
+                    // announced, so a placeholder is never projected.
+                    if !summary_started
+                        && (compact_summary_is_usable(&assistant_output)
+                            || assistant_output.trim().is_empty())
+                    {
                         let started_text = if compact_summary_is_usable(&assistant_output) {
                             assistant_output.clone()
                         } else {
@@ -1004,6 +1094,16 @@ async fn run_isolated_compact_sampling_inner(
                     && let Some(text) = raw_assistant_output_text_from_item(&item)
                 {
                     if compact_summary_is_usable(&text) {
+                        if !summary_started {
+                            emit_compact_summary_started(
+                                sess,
+                                turn_context,
+                                summary_display_id,
+                                String::new(),
+                            )
+                            .await;
+                            summary_started = true;
+                        }
                         if let Some(delta) = summary_stream.finish(&text) {
                             emit_compact_summary_delta(
                                 sess,
@@ -1014,10 +1114,32 @@ async fn run_isolated_compact_sampling_inner(
                             .await;
                         }
                         assistant_output = text;
+                        if !summary_completed {
+                            emit_compact_summary_completed(
+                                sess,
+                                turn_context,
+                                summary_display_id,
+                                assistant_output.clone(),
+                            )
+                            .await;
+                            summary_completed = true;
+                        }
                     } else {
+                        // Unusable output (for example tool-call markup) is
+                        // never projected as a summary. The caller decides
+                        // whether to retry or fall back to the placeholder; the
+                        // raw text is preserved so it can detect contamination.
                         summary_stream.suppress();
-                        assistant_output = DEFAULT_COMPACTED_MESSAGE.to_string();
                     }
+                }
+            }
+            model_service_api::ModelResponseEvent::OutputTextDelta { delta } => {
+                if !active_item_is_canonical_summary {
+                    continue;
+                }
+                assistant_output.push_str(&delta);
+                let emit = summary_stream.push(&delta);
+                if !emit.is_empty() {
                     if !summary_started {
                         emit_compact_summary_started(
                             sess,
@@ -1028,35 +1150,6 @@ async fn run_isolated_compact_sampling_inner(
                         .await;
                         summary_started = true;
                     }
-                    if !summary_completed {
-                        emit_compact_summary_completed(
-                            sess,
-                            turn_context,
-                            summary_display_id,
-                            assistant_output.clone(),
-                        )
-                        .await;
-                        summary_completed = true;
-                    }
-                }
-            }
-            model_service_api::ModelResponseEvent::OutputTextDelta { delta } => {
-                if !active_item_is_canonical_summary {
-                    continue;
-                }
-                if !summary_started {
-                    emit_compact_summary_started(
-                        sess,
-                        turn_context,
-                        summary_display_id,
-                        String::new(),
-                    )
-                    .await;
-                    summary_started = true;
-                }
-                assistant_output.push_str(&delta);
-                let emit = summary_stream.push(&delta);
-                if !emit.is_empty() {
                     emit_compact_summary_delta(
                         sess,
                         turn_context,
@@ -1077,6 +1170,16 @@ async fn run_isolated_compact_sampling_inner(
                     client_session.send_response_processed(&response_id).await;
                 }
                 if let Some(delta) = summary_stream.finish(&assistant_output) {
+                    if !summary_started {
+                        emit_compact_summary_started(
+                            sess,
+                            turn_context,
+                            summary_display_id,
+                            String::new(),
+                        )
+                        .await;
+                        summary_started = true;
+                    }
                     emit_compact_summary_delta(
                         sess,
                         turn_context,
@@ -1085,30 +1188,34 @@ async fn run_isolated_compact_sampling_inner(
                     )
                     .await;
                 }
-                let compacted_message = if compact_summary_is_usable(&assistant_output) {
-                    assistant_output
-                } else {
-                    DEFAULT_COMPACTED_MESSAGE.to_string()
-                };
-                if !summary_started {
-                    emit_compact_summary_started(
-                        sess,
-                        turn_context,
-                        summary_display_id,
-                        String::new(),
-                    )
-                    .await;
+                if compact_summary_is_usable(&assistant_output) {
+                    if !summary_started {
+                        emit_compact_summary_started(
+                            sess,
+                            turn_context,
+                            summary_display_id,
+                            String::new(),
+                        )
+                        .await;
+                        summary_started = true;
+                    }
+                    if !summary_completed {
+                        emit_compact_summary_completed(
+                            sess,
+                            turn_context,
+                            summary_display_id,
+                            assistant_output.clone(),
+                        )
+                        .await;
+                    }
+                } else if summary_started {
+                    // A partially streamed summary turned out to be unusable
+                    // (for example tool-call markup appeared after some plain
+                    // text). Retract the provisional preview so the compaction
+                    // marker alone represents the checkpoint.
+                    retract_compact_summary_display(sess, turn_context, summary_display_id).await;
                 }
-                if !summary_completed {
-                    emit_compact_summary_completed(
-                        sess,
-                        turn_context,
-                        summary_display_id,
-                        compacted_message.clone(),
-                    )
-                    .await;
-                }
-                return Ok(compacted_message);
+                return Ok(assistant_output);
             }
             model_service_api::ModelResponseEvent::ServerReasoningIncluded { included } => {
                 reasoning_included = Some(included);
@@ -1147,8 +1254,80 @@ pub(crate) fn compact_summary_is_usable(text: &str) -> bool {
     !text.trim().is_empty() && !compact_summary_contains_tool_marker(text)
 }
 
+/// Maps raw sampled output to the durable compacted message. Unusable output
+/// (including tool-call markup) becomes the existing placeholder.
+#[cfg(test)]
+pub(crate) fn compact_summary_or_placeholder(raw: &str) -> String {
+    if compact_summary_is_usable(raw) {
+        raw.to_string()
+    } else {
+        DEFAULT_COMPACTED_MESSAGE.to_string()
+    }
+}
+
+/// Like [`compact_summary_is_usable`], but also rejects the placeholder text.
+/// Used when deciding whether a compact attempt actually recovered a real
+/// handoff summary (the placeholder is usable-shaped but not a real summary).
+pub(crate) fn compact_summary_is_recovered(text: &str) -> bool {
+    text != DEFAULT_COMPACTED_MESSAGE && compact_summary_is_usable(text)
+}
+
+/// Returns the one-shot correction item appended to the retried compact
+/// request. It is a developer message so it steers the model without pretending
+/// to be user intent or a fresh conversation turn.
+pub(crate) fn compact_retry_correction_item() -> ResponseItem {
+    ResponseItem::Message {
+        id: None,
+        role: "developer".to_string(),
+        content: vec![ContentItem::InputText {
+            text: COMPACT_SUMMARY_RETRY_CORRECTION.to_string(),
+        }],
+        phase: None,
+    }
+}
+
+/// True when the compact sampling produced non-empty text that the usability
+/// guard rejects (for example a tool-call markup stream). This distinguishes a
+/// retryable "wrong shape" result from an empty/absent output.
+fn compact_summary_candidate_was_contaminated(
+    isolated_message: Option<&str>,
+    sampled_message: Option<&str>,
+    history_items: &[ResponseItem],
+    compact_prompt: &str,
+) -> bool {
+    let is_contaminated = |text: &str| !text.trim().is_empty() && !compact_summary_is_usable(text);
+    isolated_message.is_some_and(is_contaminated)
+        || sampled_message.is_some_and(is_contaminated)
+        || compact_turn_final_output(history_items, compact_prompt)
+            .as_deref()
+            .is_some_and(is_contaminated)
+}
+
 fn compact_summary_contains_tool_marker(text: &str) -> bool {
     text.contains("<｜｜") || contains_ascii_special_token(text)
+}
+
+/// Best-effort retraction of a provisional (started/streamed but not completed)
+/// compact summary preview. Used when a streamed summary ends up unusable so the
+/// compaction marker alone represents the checkpoint.
+async fn retract_compact_summary_display(
+    sess: &Session,
+    turn_context: &TurnContext,
+    summary_display_id: &str,
+) {
+    if let Err(error) = sess
+        .retract_items_durable(
+            turn_context,
+            vec![summary_display_id.to_string()],
+            /*require_persistence*/ false,
+        )
+        .await
+    {
+        warn!(
+            error = %error,
+            "failed to retract unusable compact summary display"
+        );
+    }
 }
 
 #[derive(Default)]

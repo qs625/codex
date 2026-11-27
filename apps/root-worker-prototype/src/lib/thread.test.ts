@@ -7563,6 +7563,41 @@ test("updateThreadItem splits a live compact summary into a marker and typed mes
   ]);
 });
 
+test("completed compact without a summary drops the empty summary slot", () => {
+  const started = updateThreadItemNotification(
+    {
+      ...makeThread(),
+      turns: [makeTurn("turn-compact", [])],
+    },
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  // The marker start fabricates an empty summary slot.
+  assert.deepEqual(
+    started.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "compact-1:summary"],
+  );
+
+  const completed = updateThreadItemNotification(
+    started,
+    "item/completed",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { completedAtMs: 2_000 },
+  );
+  // A summary-less completion must not leave a placeholder assistant message.
+  assert.deepEqual(
+    completed.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1"],
+  );
+  assert.deepEqual(
+    buildConversationState(completed).entries.map((entry) => entry.id),
+    ["compact-1"],
+  );
+});
+
 test("compact-triggering turn preserves pre-marker facts outside the visible projection", () => {
   const compacted = updateThreadItem(
     {
