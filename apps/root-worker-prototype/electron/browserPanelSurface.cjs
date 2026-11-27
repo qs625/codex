@@ -115,6 +115,10 @@ function forgetBrowserPanelTabFromSurfaces(panel, tabId) {
 // A tab's page content lives in exactly one surface at a time. Host events that
 // carry tab-scoped state (review image handles) must be scoped to those owners:
 // the window-level renderer broadcast reaches every mounted Browser panel.
+// Callers may rely on at most one owner: attaching a tab to a surface first
+// detaches it from every other surface. Supporting several owners at once would
+// require issuing a separate handle per surface, since revoking one shared
+// handle would invalidate the others.
 function browserPanelTabOwnerSurfaceIds(panel, tabId) {
   const surfaceIds = [];
   for (const [surfaceId, attachedTabId] of panel.attachedTabIdBySurfaceId) {
