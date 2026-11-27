@@ -1756,7 +1756,11 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             // Snapshot the segment *before* the cold request so the
             // restart-history expectation is the exact input the handler
             // parsed, not whatever the file grew into during the request.
-            let pre_request_segment = (index == 0).then(|| std::fs::read(&path)).transpose()?;
+            let pre_request_segment = if index == 0 {
+                Some(std::fs::read(&path)?)
+            } else {
+                None
+            };
             let response: ThreadReadResponse = harness.request(
                 ClientRequest::ThreadRead {
                     request_id: RequestId::Integer(30_001 + index as i64),

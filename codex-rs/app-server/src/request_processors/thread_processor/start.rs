@@ -17,9 +17,10 @@ enum NativeResumeOutcome {
 /// Result of ensuring a thread is loaded for `thread/read`.
 ///
 /// `restart_history` is `Some` only when a cold full resume parsed the segment
-/// in this call; the caller then uses it instead of scanning the rollout again.
-/// It is `None` on the warm (already-loaded) path, where the caller reads the
-/// restart history through the stat-keyed cache as before.
+/// in this call *and* the caller asked for it; the caller then uses it instead
+/// of scanning the rollout again. It is `None` on the warm (already-loaded)
+/// path, where the caller reads the restart history through the stat-keyed
+/// cache as before, and for a cold read that will not return turns.
 pub(super) struct NativeReadRefresh {
     pub(super) run_config: Option<protocol::protocol::ThreadRunConfig>,
     pub(super) restart_history: Option<Vec<app_server_protocol::RuntimeRestartHistoryEvent>>,
@@ -27,9 +28,9 @@ pub(super) struct NativeReadRefresh {
 
 /// Derive the runtime-restart history from a parsed resume, only when asked.
 ///
-/// `thread/read` asks for it so it can skip a second segment scan; startup
-/// subscription restore and cold turn/start do not, so they pay no O(n)
-/// projection over the whole parsed history.
+/// An `include_turns` `thread/read` asks for it so it can skip a second segment
+/// scan; startup subscription restore only needs the run config, so it pays no
+/// O(n) projection over the whole parsed history.
 fn restart_history_for_refresh(
     history: Option<&thread_store_api::StoredThreadHistory>,
     derive_restart_history: bool,
@@ -38,6 +39,18 @@ fn restart_history_for_refresh(
         return None;
     }
     history.map(|history| super::listing::runtime_restart_history(&history.items))
+}
+
+/// Whether a cold `thread/read` should project the restart history from its
+/// resume parse.
+///
+/// Only a read that returns turns consumes the projection; a metadata-only read
+/// discards it, so deriving it there would be pure cost. Kept as a named
+/// function so the wiring is pinned by a test: a later "just always derive"
+/// change has to delete this rather than silently regress the cold
+/// metadata-only path.
+fn derive_restart_history_for_read(include_turns: bool) -> bool {
+    include_turns
 }
 
 #[cfg(test)]
@@ -59,8 +72,8 @@ fn restart_history_is_derived_only_when_requested() {
         ))],
     };
 
-    // Startup subscription restore / cold turn-start pass false: no O(n)
-    // projection over the whole parsed history, and the field stays None.
+    // Startup subscription restore passes false: no O(n) projection over the
+    // whole parsed history, and the field stays None.
     assert_eq!(restart_history_for_refresh(Some(&history), false), None);
     // thread/read passes true: it derives the projection from the same parse.
     let derived = restart_history_for_refresh(Some(&history), true)
@@ -68,6 +81,15 @@ fn restart_history_is_derived_only_when_requested() {
     assert_eq!(derived.len(), 1);
     // No history at all (nothing parsed) yields None regardless of the flag.
     assert_eq!(restart_history_for_refresh(None, true), None);
+}
+
+#[cfg(test)]
+#[test]
+fn restart_history_is_not_derived_for_a_metadata_only_read() {
+    // The cold-read wiring passes `derive_restart_history_for_read(include_turns)`
+    // here; pin that a metadata-only read derives nothing.
+    assert!(!derive_restart_history_for_read(false));
+    assert!(derive_restart_history_for_read(true));
 }
 
 async fn consume_bounded_unordered<I, F, Fut, T, H>(
@@ -1505,6 +1527,8 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         timings: &mut ThreadReadTimings,
+        // Whether the read returns turns. Only an `include_turns` read consumes
+        // the restart history, so a metadata-only read skips projecting it.
         include_turns: bool,
     ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // A successful loaded metadata refresh uses the projected reader's
@@ -1575,7 +1599,7 @@ impl ThreadRequestProcessor {
                     // Only an include_turns read consumes the restart history;
                     // a metadata-only read discards it, so don't project it.
                     /*derive_restart_history*/
-                    include_turns,
+                    derive_restart_history_for_read(include_turns),
                 )
                 .await?
             }
@@ -1592,8 +1616,8 @@ impl ThreadRequestProcessor {
         startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
         // Whether the caller needs the runtime-restart history. `thread/read`
         // asks for it (to avoid a second segment scan); startup subscription
-        // restore and cold turn/start only need the run config, so they skip the
-        // O(n) projection over the whole parsed history.
+        // restore only needs the run config, so it skips the O(n) projection
+        // over the whole parsed history.
         derive_restart_history: bool,
     ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
