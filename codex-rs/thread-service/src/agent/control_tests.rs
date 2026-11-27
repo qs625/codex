@@ -2144,12 +2144,14 @@ async fn agent_path_scan_skips_rows_with_a_different_persisted_path_body() {
         .expect("the owning thread must still pass the uniqueness check");
     let visited_after = restarted_control.agent_path_scan_rows_visited();
     let visited = visited_after - visited_before;
-    // Exactly one row owns this path, so the pre-filter leaves at most that row
-    // (plus any path-less row a future harness fixture might add). Without the
-    // pre-filter every one of the three persisted rows is visited.
+    // Exactly one row owns this path, so the pre-filter leaves at least that
+    // row and fewer than all three (a future harness fixture may add a
+    // path-less row). Both bounds matter: `>= 1` catches a pre-filter that also
+    // skips the owner (which would silently make the uniqueness check a no-op),
+    // and `< threads.len()` catches removal of the pre-filter.
     assert!(
-        visited < threads.len(),
-        "rows with a different persisted path must be skipped before any per-row lookup; \
+        visited >= 1 && visited < threads.len(),
+        "the owning row must be visited while rows with a different persisted path are skipped; \
          visited {visited} of {} rows",
         threads.len()
     );

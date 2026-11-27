@@ -1576,6 +1576,10 @@ pub(crate) fn take_head_cache_hits() -> usize {
 // Counts rollout records decoded by `read_head_for_summary`. Lets a test prove
 // that `read_session_meta_line` stops at the leading record instead of decoding
 // the rest of the head window.
+//
+// Like `HEAD_BYTES_READ` this is thread-local, so the assertions that read it
+// rely on the `#[tokio::test]` current-thread runtime keeping the read and the
+// take on one thread.
 #[cfg(test)]
 thread_local! {
     static HEAD_RECORDS_DECODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
