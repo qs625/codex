@@ -189,6 +189,47 @@ async fn build_metadata_only_thread(
     include_archived: bool,
     thread_id: protocol::ThreadId,
 ) -> StoredThread {
+    // Fast path: when the rollout head window provably contains no preview
+    // marker, the full rollout read below can only ever produce an empty
+    // `preview`, which makes `usable` false, so its result is discarded in favor
+    // of the SQLite projection anyway. Probing the same window for the
+    // preview-only discriminators lets us skip that ~60ms scan and return the
+    // identical SQLite projection directly. A probe hit (including a false
+    // positive) falls through to the full read, so the result is byte-identical.
+    // On any probe error we also fall through, preserving the old behavior.
+    #[cfg(test)]
+    let probe_negative = store
+        .force_preview_probe_negative
+        .load(std::sync::atomic::Ordering::Relaxed)
+        || matches!(
+            rollout::head_window_may_contain_preview(metadata.rollout_path.as_path()).await,
+            Ok(false)
+        );
+    #[cfg(not(test))]
+    let probe_negative =
+        matches!(
+            rollout::head_window_may_contain_preview(metadata.rollout_path.as_path()).await,
+            Ok(false)
+        );
+    if probe_negative {
+        // Reuse the same projection the unusable-summary branch below returns,
+        // reading `forked_from_id` from the cheap leading `session_meta` record
+        // (not a head scan) exactly as the full read would have supplied it.
+        let forked_from_id = read_session_meta_line(metadata.rollout_path.as_path())
+            .await
+            .ok()
+            .and_then(|meta_line| meta_line.meta.forked_from_id);
+        return stored_thread_from_sqlite_metadata_with_forked_from_id(
+            store,
+            metadata,
+            forked_from_id,
+        )
+        .await;
+    }
+    #[cfg(test)]
+    store
+        .metadata_only_full_head_reads
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let rollout_thread = read_thread_from_rollout_path(store, metadata.rollout_path.clone())
         .await
         .ok();
@@ -1817,6 +1858,217 @@ mod tests {
                 .load(std::sync::atomic::Ordering::Relaxed),
             0,
             "the rollout read already scanned the head, so no fallback scan is needed"
+        );
+    }
+
+    /// Writes a modern-style rollout: `session_meta`, then `pad_lines` large
+    /// `turn_context` lines, then (optionally) a `response_item` role=user
+    /// message. Modern rollouts never write a legacy `event_msg user_message`,
+    /// so a preview probe over the head window must find no marker.
+    fn write_modern_rollout(
+        root: &std::path::Path,
+        uuid: Uuid,
+        pad_lines: usize,
+        pad_bytes: usize,
+        include_response_user: bool,
+    ) -> std::path::PathBuf {
+        let day = root.join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).unwrap();
+        let path = day.join(format!("rollout-2025-01-03T12-04-00-{uuid}.jsonl"));
+        let meta = serde_json::json!({
+            "timestamp": "2025-01-03T12:04:00Z", "type": "session_meta",
+            "payload": {"id": uuid, "timestamp": "2025-01-03T12:04:00Z",
+                "cwd": root, "originator": "test", "cli_version": "test", "source": "cli"}
+        });
+        let mut lines = vec![meta.to_string()];
+        for _ in 0..pad_lines {
+            let ctx = serde_json::json!({
+                "timestamp": "2025-01-03T12:04:01Z", "type": "turn_context",
+                "payload": {"cwd": ".", "pad": "x".repeat(pad_bytes)}
+            });
+            lines.push(ctx.to_string());
+        }
+        if include_response_user {
+            let user = serde_json::json!({
+                "timestamp": "2025-01-03T12:04:02Z", "type": "response_item",
+                "payload": {"type": "message", "role": "user",
+                    "content": [{"type": "input_text", "text": "real first user message"}]}
+            });
+            lines.push(user.to_string());
+        }
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        path
+    }
+
+    /// A modern rollout with no legacy `event_msg user_message` must skip the
+    /// full head scan entirely, and return exactly the SQLite projection (the
+    /// same value the scan would have been discarded in favor of).
+    #[tokio::test]
+    async fn metadata_only_read_skips_full_scan_for_preview_free_modern_rollout() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(251);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        // Far past the 210-line / 6MB window, so the old path would pay the full scan.
+        let rollout_path = write_modern_rollout(home.path(), uuid, 400, 8 * 1024, true);
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, rollout_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.preview = Some("sqlite real preview".to_string());
+        runtime.upsert_thread(&metadata).await.expect("upsert");
+        store
+            .metadata_only_full_head_reads
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+
+        assert_eq!(
+            thread.preview, "sqlite real preview",
+            "the SQLite preview must be used verbatim"
+        );
+        assert_eq!(
+            store
+                .metadata_only_full_head_reads
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "a preview-free head must skip the full rollout scan"
+        );
+    }
+
+    /// Reverse guard for the probe's failure direction: a preview that exists
+    /// only in a *non-canonical* (spaced, reordered) `event_msg` line must still
+    /// be found. The probe matches the bare discriminator, so it must not miss
+    /// `{ "type": "user_message" }`; the full scan then supplies the preview.
+    #[tokio::test]
+    async fn metadata_only_read_keeps_preview_from_spaced_event_msg_line() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(252);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let day = home.path().join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).unwrap();
+        let rollout_path = day.join(format!("rollout-2025-01-03T12-05-00-{uuid}.jsonl"));
+        let meta = serde_json::json!({
+            "timestamp": "2025-01-03T12:05:00Z", "type": "session_meta",
+            "payload": {"id": uuid, "timestamp": "2025-01-03T12:05:00Z",
+                "cwd": home.path(), "originator": "test", "cli_version": "test", "source": "cli"}
+        });
+        // Spaced + reordered envelope: a compact `"type":"user_message"` probe
+        // would miss this, so the bare-discriminator probe is what keeps it.
+        let spaced_user = r#"{ "timestamp": "2025-01-03T12:05:01Z", "payload": { "message": "spaced head message", "kind": "plain", "type": "user_message" }, "type": "event_msg" }"#;
+        std::fs::write(
+            &rollout_path,
+            format!("{meta}\n{spaced_user}\n"),
+        )
+        .unwrap();
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, rollout_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        // A stale SQLite preview must NOT mask the rollout's spaced preview:
+        // the probe hit forces the full scan, whose usable preview wins.
+        metadata.preview = Some("stale sqlite preview".to_string());
+        runtime.upsert_thread(&metadata).await.expect("upsert");
+        store
+            .metadata_only_full_head_reads
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+
+        assert_eq!(
+            thread.preview, "spaced head message",
+            "a spaced event_msg user_message must be detected by the probe and \
+             surfaced by the full scan"
+        );
+        assert_eq!(
+            store
+                .metadata_only_full_head_reads
+                .load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "a probe hit must run the full scan"
+        );
+    }
+
+    /// Reverse guard: force the probe negative on a rollout that *does* carry a
+    /// preview. The preview must be lost — proving the fast path is load-bearing
+    /// and that an under-reporting probe would be caught here, not silently.
+    #[tokio::test]
+    async fn metadata_only_read_forced_probe_negative_loses_legacy_preview() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(253);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let rollout_path =
+            write_session_file(home.path(), "2025-01-03T12-06-00", uuid).expect("session file");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, rollout_path, Utc::now(), SessionSource::Cli);
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        builder.cwd = home.path().to_path_buf();
+        builder.cli_version = Some("test_version".to_string());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.preview = Some("stale sqlite preview".to_string());
+        runtime.upsert_thread(&metadata).await.expect("upsert");
+
+        store
+            .force_preview_probe_negative
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect("read thread");
+        store
+            .force_preview_probe_negative
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+
+        assert_eq!(
+            thread.preview, "stale sqlite preview",
+            "with the probe forced negative the real rollout preview \
+             ('Hello from user') must be dropped, proving the fast path is \
+             load-bearing and this guard would catch a silently under-reporting probe"
         );
     }
 

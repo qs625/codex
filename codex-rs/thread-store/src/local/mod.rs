@@ -82,6 +82,18 @@ pub struct LocalThreadStore {
     /// metadata-only projection; zero means it reused the rollout read's scan.
     #[cfg(test)]
     pub(crate) session_meta_line_scans: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-store count of full rollout head reads (`read_thread_from_rollout_path`)
+    /// performed by `build_metadata_only_thread`. A modern rollout with no
+    /// preview marker must leave this at zero: the preview-free fast path skips
+    /// the ~60ms scan entirely.
+    #[cfg(test)]
+    pub(crate) metadata_only_full_head_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// Test-only kill switch that makes `build_metadata_only_thread` treat the
+    /// preview probe as a negative. Lets a test prove the fast path is
+    /// load-bearing: with the switch on, a rollout that *does* carry a preview
+    /// must lose it (the guard that catches a silently under-reporting probe).
+    #[cfg(test)]
+    pub(crate) force_preview_probe_negative: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     pub(crate) provider_facts_bytes_read: Arc<std::sync::atomic::AtomicUsize>,
     state_db: Option<StateDbHandle>,
@@ -136,6 +148,10 @@ impl LocalThreadStore {
             subscription_rollout_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             session_meta_line_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            metadata_only_full_head_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            force_preview_probe_negative: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(test)]
             provider_facts_bytes_read: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             state_db,
