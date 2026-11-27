@@ -1150,8 +1150,7 @@ export type RightPanelView =
   | "browser"
   | "terminal"
   | "workflow"
-  | "context-inspector"
-  | "project-task-board";
+  | "context-inspector";
 
 export type ProjectTaskStatus = "todo" | "doing" | "done";
 

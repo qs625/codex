@@ -1,6 +1,5 @@
 import React, {
   useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -12,26 +11,22 @@ import React, {
 import { useI18n } from "../i18n/react";
 // Side-effect import: registers the `projectTasks` namespace for this module.
 import "../i18n/catalogs/projectTasks";
+import { projectTasksText } from "../i18n/catalogs/projectTasks";
 import { MarkdownContent } from "../lib/markdown";
 import {
-  buildProjectTaskColumns,
-  buildProjectTaskMessage,
   beginProjectTaskComposerSubmit,
-  createProjectTaskIdempotencyKey,
+  createProjectTask,
   deliverProjectTaskMessage,
   finishProjectTaskComposerSubmit,
   initialProjectTaskComposerState,
   projectTaskAgentParts,
-  projectTaskBadgeCount,
   projectTaskCardSummary,
   projectTaskComposerCanSubmit,
   projectTaskDecisionHeadline,
   projectTaskInlineText,
   projectTaskStatusGlyph,
   projectTaskTimelineEntries,
-  projectTaskTotal,
   updateProjectTaskComposerText,
-  type ProjectTaskBoardState,
   type ProjectTaskComposerState,
 } from "../lib/projectTaskBoard";
 import type { ProjectTask, ProjectTaskStatus } from "../types";
@@ -47,265 +42,6 @@ import {
   projectTaskStatusCounts,
   reduceProjectTaskListSelection,
 } from "../lib/projectTaskList";
-
-type ProjectTaskBoardPanelProps = {
-  cwd: string | null;
-  /** Whether this panel is the active right-panel view. */
-  active: boolean;
-  onRequestCreate: () => void;
-  createFormOpen: boolean;
-  onCloseCreate: () => void;
-  onTaskCreated: (task: ProjectTask) => void;
-  /** Reports the current task total so the rail badge can stay in sync. */
-  onTaskCountChange: (count: number) => void;
-  /**
-   * Sends the plain user message that announces a new task. Rejects on
-   * failure; the panel keeps the task and offers a one-line retry.
-   */
-  onSendTaskMessage?: (text: string) => Promise<void>;
-  /** Registers a refresh callback so the panel can be reloaded externally. */
-  onRegisterRefresh?: (refresh: () => void) => void;
-};
-
-export function ProjectTaskBoardPanel({
-  cwd,
-  active,
-  onRequestCreate,
-  createFormOpen,
-  onCloseCreate,
-  onTaskCreated,
-  onTaskCountChange,
-  onSendTaskMessage,
-  onRegisterRefresh,
-}: ProjectTaskBoardPanelProps) {
-  const { t } = useI18n("projectTasks");
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const { state, hasProject, syncError, refresh } = useProjectTaskSnapshot({
-    cwd,
-    active,
-  });
-  // Holds the message body that failed to send, so retry re-sends the same
-  // text without re-creating the task.
-  const [undeliveredMessage, setUndeliveredMessage] = useState<string | null>(
-    null,
-  );
-  const boardScrollRef = useRef(0);
-
-  // A detail view is scoped to one project; leaving the project closes it.
-  useLayoutEffect(() => {
-    setSelectedTaskId(null);
-  }, [cwd]);
-
-  useEffect(() => {
-    onRegisterRefresh?.(() => {
-      void refresh();
-    });
-  }, [onRegisterRefresh, refresh]);
-
-  const taskCount = state.status === "loading" ? 0 : projectTaskTotal(state.tasks);
-  useLayoutEffect(() => {
-    onTaskCountChange(taskCount);
-  }, [onTaskCountChange, taskCount]);
-
-  const columns = useMemo(
-    () => (state.status === "loading" ? [] : buildProjectTaskColumns(state.tasks)),
-    [state],
-  );
-  const selectedTask =
-    selectedTaskId && state.status !== "loading"
-      ? state.tasks.find((task) => task.id === selectedTaskId) ?? null
-      : null;
-
-  const handleCreateTask = useCallback(
-    async (input: { title: string; description: string }) => {
-      if (!cwd) {
-        return { ok: false as const, error: "No project selected." };
-      }
-      const client = getProjectTaskClient();
-      if (!client) {
-        return { ok: false as const, error: "Task storage is unavailable." };
-      }
-      const result = (await client.create({
-        cwd,
-        title: input.title,
-        description: input.description,
-        idempotencyKey: createProjectTaskIdempotencyKey(),
-      })) as
-        | { ok: true; task: ProjectTask }
-        | { ok: false; error: { message: string } };
-      if (!result?.ok) {
-        return {
-          ok: false as const,
-          error: result?.error?.message ?? t("createFailed", { error: "" }),
-        };
-      }
-      // Whole-snapshot refetch: never optimistically insert a local card.
-      await refresh();
-      onTaskCreated(result.task);
-      const text = buildProjectTaskMessage(result.task);
-      setUndeliveredMessage(null);
-      // The task is already persisted. A send failure (including "no sender
-      // available") never rolls it back; it only surfaces a one-line retry.
-      const { delivered } = await deliverProjectTaskMessage(
-        onSendTaskMessage,
-        text,
-      );
-      if (!delivered) {
-        setUndeliveredMessage(text);
-      }
-      return { ok: true as const };
-    },
-    [cwd, onSendTaskMessage, onTaskCreated, refresh, t],
-  );
-
-  return (
-    <div className="skills-panel project-task-panel">
-      <header className="panel-content-header project-task-header">
-        <div className="panel-content-copy">
-          <h2>{t("title")}</h2>
-          <span className="project-task-scope" title={cwd ?? undefined}>
-            {cwd ?? t("scope")}
-          </span>
-        </div>
-        <div className="project-task-header-actions">
-          <button
-            type="button"
-            className="project-task-action project-task-new-task"
-            // A chat thread has no project, so create would fail with
-            // "No project selected." Hide the dead control instead of
-            // letting it open a form that can never submit.
-            disabled={!hasProject}
-            aria-label={t("newTask")}
-            onClick={onRequestCreate}
-          >
-            <span aria-hidden="true" className="project-task-new-task-icon">
-              +
-            </span>
-            <span className="project-task-new-task-label">{t("newTask")}</span>
-          </button>
-        </div>
-      </header>
-
-      {undeliveredMessage ? (
-        <div className="project-task-note project-task-note-warn" role="status">
-          <span>{t("messageFailed")}</span>
-          <button
-            type="button"
-            className="project-task-link"
-            // Without a sender the retry cannot succeed, so disable it rather
-            // than offer a button that silently does nothing.
-            disabled={!onSendTaskMessage}
-            onClick={async () => {
-              if (!onSendTaskMessage || !undeliveredMessage) {
-                return;
-              }
-              const { delivered } = await deliverProjectTaskMessage(
-                onSendTaskMessage,
-                undeliveredMessage,
-              );
-              if (delivered) {
-                setUndeliveredMessage(null);
-              }
-            }}
-          >
-            {t("retry")}
-          </button>
-        </div>
-      ) : null}
-      {syncError ? (
-        <div className="project-task-note project-task-note-warn" role="status">
-          <span>{syncError}</span>
-          <button type="button" className="project-task-link" onClick={() => void refresh()}>
-            {t("syncRetry")}
-          </button>
-        </div>
-      ) : null}
-
-      {/* A chat thread has no project, so a form opened in a project thread
-          must not survive the switch and offer a submit that can only fail. */}
-      {createFormOpen && hasProject ? (
-        <CreateTaskForm
-          onCancel={onCloseCreate}
-          onSubmit={handleCreateTask}
-        />
-      ) : null}
-
-      {!hasProject ? (
-        <div className="project-task-empty">
-          <h3>{t("noProjectTitle")}</h3>
-        </div>
-      ) : state.status === "loading" ? (
-        <div className="project-task-empty">{t("loading")}</div>
-      ) : selectedTask ? (
-        <TaskDetail
-          task={selectedTask}
-          onBack={() => setSelectedTaskId(null)}
-          onSendTaskMessage={onSendTaskMessage}
-        />
-      ) : state.status === "ready" ? (
-        <div
-          className="project-task-board"
-          ref={(node) => {
-            if (node) {
-              node.scrollLeft = boardScrollRef.current;
-            }
-          }}
-          onScroll={(event) => {
-            boardScrollRef.current = event.currentTarget.scrollLeft;
-          }}
-        >
-          {columns.map((column) => (
-            <section
-              key={column.status}
-              className={`project-task-column ${column.status}`}
-            >
-              <header className="project-task-column-header">
-                <span className="project-task-column-label">
-                  <span aria-hidden="true" className="project-task-status-glyph">
-                    {projectTaskStatusGlyph(column.status)}
-                  </span>
-                  {t(column.titleKey)}
-                </span>
-                <span className="project-task-column-count">
-                  {column.tasks.length}
-                </span>
-              </header>
-              <div className="project-task-column-body">
-                {column.tasks.length === 0 ? (
-                  <p className="project-task-column-empty">
-                    {t("columnEmpty")}
-                  </p>
-                ) : (
-                  column.tasks.map((task) => {
-                    return (
-                      <ProjectTaskCard
-                        key={task.id}
-                        task={task}
-                        onSelect={() => {
-                          boardScrollRef.current =
-                            boardScrollRef.current ?? 0;
-                          setSelectedTaskId(task.id);
-                        }}
-                      />
-                    );
-                  })
-                )}
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : (
-        <div className="project-task-empty">
-          <h3>
-            {state.status === "uninitialized"
-              ? t("uninitializedTitle")
-              : t("emptyTitle")}
-          </h3>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /**
  * One card in a status column.
@@ -734,21 +470,13 @@ function TaskDescription({ text }: { text: string }) {
   );
 }
 
-export function projectTaskMessageForCreate(task: ProjectTask) {
-  return buildProjectTaskMessage(task);
-}
-
-export function projectTaskRailBadge(state: ProjectTaskBoardState) {
-  return projectTaskBadgeCount(state);
-}
-
 /**
  * Pure view for the task list inside Thread analysis.
  *
  * Split from the container so the tab/count/hide rules can be asserted from
  * static markup: the container only owns the snapshot and the selected ids.
- * Renders nothing when `tab` is null (the caller's signal that every status is
- * empty), so an empty analysis panel never carries a dead block.
+ * When `tab` is null (every status empty) it still renders the section header
+ * so the create entry stays reachable, and shows the empty-project copy.
  */
 export function ProjectTaskListView({
   tasks,
@@ -760,6 +488,8 @@ export function ProjectTaskListView({
   onSendTaskMessage,
   page,
   onSelectPage,
+  headerActions,
+  belowHeader,
 }: {
   tasks: ProjectTask[];
   tab: ProjectTaskStatus | null;
@@ -770,6 +500,10 @@ export function ProjectTaskListView({
   onSendTaskMessage?: (text: string) => Promise<void>;
   page: number;
   onSelectPage: (page: number) => void;
+  /** Rendered at the right of the section header (create + refresh controls). */
+  headerActions?: React.ReactNode;
+  /** Rendered inside the card, directly under the header (the create form). */
+  belowHeader?: React.ReactNode;
 }) {
   const { t } = useI18n("projectTasks");
   const counts = projectTaskStatusCounts(tasks);
@@ -778,23 +512,46 @@ export function ProjectTaskListView({
       ? tasks.find((task) => task.id === selectedTaskId) ?? null
       : null;
 
-  if (!tab) {
-    return null;
-  }
-
   const panelId = "project-task-list-panel";
+  const header = (
+    <div className="context-section-header">
+      <h3 className="analysis-section-title">{t("listTitle")}</h3>
+      {headerActions ? (
+        <div className="project-task-list-header-actions">{headerActions}</div>
+      ) : null}
+    </div>
+  );
 
+  // A selected task always has a status, so its detail is reachable even when
+  // the remembered tab was cleared by a data change.
   if (selectedTask) {
     return (
       <section
         className="context-section-card project-task-list-card"
         aria-label={t("listTitle")}
       >
+        {header}
+        {belowHeader}
         <TaskDetail
           task={selectedTask}
           onBack={onBack}
           onSendTaskMessage={onSendTaskMessage}
         />
+      </section>
+    );
+  }
+
+  // No status has a task: keep the section (and its create entry) visible so a
+  // project with zero tasks can still create its first one.
+  if (!tab) {
+    return (
+      <section
+        className="context-section-card project-task-list-card"
+        aria-label={t("listTitle")}
+      >
+        {header}
+        {belowHeader}
+        <p className="project-task-list-empty">{t("emptyTitle")}</p>
       </section>
     );
   }
@@ -812,9 +569,8 @@ export function ProjectTaskListView({
       className="context-section-card project-task-list-card"
       aria-label={t("listTitle")}
     >
-      <div className="context-section-header">
-        <h3 className="analysis-section-title">{t("listTitle")}</h3>
-      </div>
+      {header}
+      {belowHeader}
       <div
         className="project-task-list-tabs"
         role="tablist"
@@ -890,9 +646,9 @@ export function ProjectTaskListView({
 /**
  * The task list shown inside Thread analysis.
  *
- * Reads the same snapshot as the task board, then hands it to the pure view.
- * The section hides itself while loading and when the project has no tasks at
- * all, so the analysis panel does not flicker or show three empty panes.
+ * Reads the same snapshot as the (removed) task board did, then hands it to the
+ * pure view. The section hides itself only while loading; a project with zero
+ * tasks still renders its header so the create entry is reachable.
  */
 export function ProjectTaskListSection({
   cwd,
@@ -904,11 +660,12 @@ export function ProjectTaskListSection({
   active: boolean;
   onSendTaskMessage?: (text: string) => Promise<void>;
 }) {
-  const { state } = useProjectTaskSnapshot({ cwd, active });
+  const { state, syncError, refresh } = useProjectTaskSnapshot({ cwd, active });
   const [selection, dispatch] = useReducer(
     reduceProjectTaskListSelection,
     initialProjectTaskListSelection,
   );
+  const [createOpen, setCreateOpen] = useState(false);
   const tasks = state.status === "loading" ? [] : state.tasks;
   // A remembered tab can go empty when the data moves (the last in-progress
   // task is completed). Fall back instead of rendering an empty pane the user
@@ -924,21 +681,85 @@ export function ProjectTaskListSection({
     dispatch({ type: "reset" });
   }, [cwd]);
 
-  if (state.status === "loading") {
+  // A chat thread has no project to create tasks in, and leaving the project
+  // while the create form is open must not leave a submit that can only fail.
+  useLayoutEffect(() => {
+    setCreateOpen(false);
+  }, [cwd]);
+
+  const handleCreateTask = useCallback(
+    async (input: { title: string; description: string }) => {
+      const result = await createProjectTask(
+        { cwd, title: input.title, description: input.description },
+        {
+          client: getProjectTaskClient(),
+          refresh,
+          sendTaskMessage: onSendTaskMessage,
+          fallbackError: projectTasksText()("createFailed", { error: "" }),
+        },
+      );
+      if (result.ok) {
+        setCreateOpen(false);
+        return { ok: true as const };
+      }
+      return { ok: false as const, error: result.error };
+    },
+    [cwd, onSendTaskMessage, refresh],
+  );
+
+  // Loading and chat threads (no project) hide the whole section: there is no
+  // create entry to offer and a loading skeleton would only flicker.
+  if (state.status === "loading" || !cwd) {
     return null;
   }
 
+  const headerActions = (
+    <>
+      <button
+        type="button"
+        className="project-task-link"
+        onClick={() => void refresh()}
+      >
+        {projectTasksText()("syncRetry")}
+      </button>
+      <button
+        type="button"
+        className="project-task-action project-task-list-new-task"
+        aria-label={projectTasksText()("newTask")}
+        onClick={() => setCreateOpen((open) => !open)}
+      >
+        {projectTasksText()("newTask")}
+      </button>
+    </>
+  );
+
   return (
-    <ProjectTaskListView
-      tasks={tasks}
-      tab={tab}
-      selectedTaskId={selection.taskId}
-      onSelectTab={(status) => dispatch({ type: "select-tab", tab: status })}
-      onSelectTask={(taskId) => dispatch({ type: "select-task", taskId })}
-      onBack={() => dispatch({ type: "back" })}
-      onSendTaskMessage={onSendTaskMessage}
-      page={selection.page}
-      onSelectPage={(page) => dispatch({ type: "select-page", page })}
-    />
+    <div className="project-task-list-section">
+      {syncError ? (
+        <div className="project-task-note project-task-note-warn" role="status">
+          <span>{syncError}</span>
+        </div>
+      ) : null}
+      <ProjectTaskListView
+        tasks={tasks}
+        tab={tab}
+        selectedTaskId={selection.taskId}
+        onSelectTab={(status) => dispatch({ type: "select-tab", tab: status })}
+        onSelectTask={(taskId) => dispatch({ type: "select-task", taskId })}
+        onBack={() => dispatch({ type: "back" })}
+        onSendTaskMessage={onSendTaskMessage}
+        page={selection.page}
+        onSelectPage={(page) => dispatch({ type: "select-page", page })}
+        headerActions={headerActions}
+        belowHeader={
+          createOpen ? (
+            <CreateTaskForm
+              onCancel={() => setCreateOpen(false)}
+              onSubmit={handleCreateTask}
+            />
+          ) : null
+        }
+      />
+    </div>
   );
 }

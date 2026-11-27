@@ -6,12 +6,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   ProjectTaskCard,
-  ProjectTaskBoardPanel,
+  ProjectTaskListSection,
   ProjectTaskListView,
   TaskDetail,
-  projectTaskMessageForCreate,
 } from "./ProjectTaskBoardPanel";
-import { isChatCompatCwd } from "../lib/chatCompat";
 import {
   clampProjectTaskTab,
   initialProjectTaskListSelection,
@@ -25,92 +23,6 @@ import {
 import type { ProjectTask } from "../types";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
-
-// The panel reads snapshots over IPC; with no bridge it renders the loading
-// state, which is enough to assert the static header/controls contract.
-function renderPanel(overrides: Partial<Parameters<typeof ProjectTaskBoardPanel>[0]> = {}) {
-  return renderToStaticMarkup(
-    <ProjectTaskBoardPanel
-      cwd="/work/project"
-      active={false}
-      onRequestCreate={() => {}}
-      createFormOpen={false}
-      onCloseCreate={() => {}}
-      onTaskCreated={() => {}}
-      onTaskCountChange={() => {}}
-      {...overrides}
-    />,
-  );
-}
-
-test("board header keeps the new-task action but no widen action", () => {
-  const html = renderPanel();
-  // Title and scope come from the projectTasks catalog.
-  assert.match(html, /Project tasks/);
-  assert.match(html, /\/work\/project/);
-  // The header's create entry stays; the temporary widen control is gone.
-  assert.match(html, /New task/);
-  assert.doesNotMatch(html, /Temporarily widen task board/);
-  assert.doesNotMatch(html, /Restore task board width/);
-  // No widen toggle (which carried aria-pressed) in the header.
-  const headerBlock = html.slice(
-    html.indexOf("project-task-header-actions"),
-    html.indexOf("</header>"),
-  );
-  assert.doesNotMatch(headerBlock, /aria-pressed/);
-});
-
-test("the uninitialized empty state no longer offers a create button", () => {
-  // renderToStaticMarkup with no bridge renders "loading"; drive the empty
-  // branch by pinning the source contract: the uninitialized/empty block must
-  // not render a create button, while the header still does.
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const formStart = source.indexOf("function CreateTaskForm");
-  // Anchor on the last empty-state container before the form: that is the
-  // uninitialized/empty branch, not the loading or no-project ones.
-  const emptyStart = source.lastIndexOf("project-task-empty", formStart);
-  const emptyBlock = source.slice(emptyStart, formStart);
-  assert.doesNotMatch(emptyBlock, /onRequestCreate/);
-  // The empty branch still renders its title/body; only the button is gone.
-  assert.match(emptyBlock, /uninitializedTitle/);
-  assert.doesNotMatch(emptyBlock, /t\("newTask"\)/);
-  // Header still wires the create entry.
-  const headerBlock = source.slice(
-    source.indexOf("project-task-header-actions"),
-    source.indexOf("</header>"),
-  );
-  assert.match(headerBlock, /onClick=\{onRequestCreate\}/);
-});
-
-test("create form renders title and optional description fields", () => {
-  const html = renderPanel({ createFormOpen: true });
-  assert.match(html, /Task title/);
-  assert.match(html, /Description \(optional\)/);
-  assert.match(html, /Create task/);
-  // Submit is disabled while the required title is empty.
-  assert.match(html, /disabled/);
-});
-
-test("auto message body has no prefix and no auto marker", () => {
-  // SSR does not run effects, so the count effect is covered by the pure
-  // helper tests; here we pin the message contract at the component boundary.
-  const text = projectTaskMessageForCreate({
-    id: "t1",
-    title: "Fix login",
-    description: "SSO path",
-    status: "todo",
-    needsDecision: false,
-    decisionPrompt: null,
-    createdAt: 1,
-    updatedAt: 1,
-    progress: [],
-  });
-  assert.equal(text, "Fix login\n\nSSO path");
-  assert.doesNotMatch(text, /新建任务|New task|auto/i);
-});
 
 test("a task with a decision prompt renders the warning text, not just color", () => {
   const task: ProjectTask = {
@@ -162,59 +74,6 @@ test("detail view with no progress shows no body copy and an unassigned agent", 
   assert.match(html, /Unassigned/);
   // No decision block when the overlay is clear.
   assert.doesNotMatch(html, /Needs your decision/);
-});
-
-test("a chat thread (no project cwd) renders the noProject empty state", () => {
-  // RightPanel passes null for chat-compat cwds, so the panel must show the
-  // dedicated empty state rather than a perpetual "Loading".
-  const html = renderPanel({ cwd: null });
-  assert.match(html, /No project selected/);
-  assert.doesNotMatch(html, /Loading tasks/);
-});
-
-test("a create form opened in a project thread is not shown after switching to chat", () => {
-  // Without the project gate the form survives the switch and its submit can
-  // only fail with "No project selected." — the dead control this task fixes.
-  const html = renderPanel({ cwd: null, createFormOpen: true });
-  assert.doesNotMatch(html, /Task title/);
-  assert.doesNotMatch(html, /Create task/);
-  // The header action stays disabled rather than becoming a dead entry point.
-  assert.match(html, /project-task-new-task[^>]*disabled/);
-});
-
-test("chat-compat cwd is filtered before reaching the board", () => {
-  // The board itself receives null for chat threads; this pins the helper the
-  // RightPanel call site uses so the internal chat directory is never a scope.
-  assert.equal(
-    isChatCompatCwd("/Users/me/.my-codex-root-worker-chat-cwd"),
-    true,
-  );
-  assert.equal(isChatCompatCwd("/Users/me/project"), false);
-  const scopeCwd =
-    "/Users/me/.my-codex-root-worker-chat-cwd";
-  const boardCwd = isChatCompatCwd(scopeCwd) ? null : scopeCwd;
-  assert.equal(boardCwd, null);
-});
-
-test("RightPanel never passes a chat-compat cwd to the task board", () => {
-  // Pin the call site: a regression here would silently scope tasks to the
-  // internal chat directory.
-  const source = readFileSync(
-    new URL("./RightPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  // The scope is computed once and shared by the board and the analysis list.
-  const scopeAssignment = source.slice(
-    source.indexOf("const threadProjectTaskCwd ="),
-    source.indexOf("const threadProjectTaskCwd =") + 300,
-  );
-  assert.match(scopeAssignment, /isChatCompatCwd\(thread\.cwd\)/);
-  const boardBlock = source.slice(
-    source.indexOf("<ProjectTaskBoardPanel"),
-    source.indexOf("<ProjectTaskBoardPanel") + 300,
-  );
-  assert.match(boardBlock, /cwd=\{threadProjectTaskCwd\}/);
-  assert.doesNotMatch(boardBlock, /cwd=\{thread\?\.cwd \?\? null\}/);
 });
 
 test("the no-project branch invalidates the refresh gate", () => {
@@ -288,32 +147,6 @@ test("detail composer ignores Enter that confirms an IME candidate", () => {
     source,
     /onKeyDown=\{\(event\) => \{\s+\/\/[^\n]*\n\s+\/\/[^\n]*\n\s+if \(event\.nativeEvent\.isComposing\) \{\s+return;/,
   );
-});
-
-test("RightPanel scopes the task board by agent path, not the dev cwd", () => {
-  // Pin the call site: a sub-agent's cwd is its dev checkout, but its board is
-  // its parent project. A regression to raw thread.cwd would split the board.
-  const source = readFileSync(
-    new URL("./RightPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const scopeAssignment = source.slice(
-    source.indexOf("const threadProjectTaskCwd ="),
-    source.indexOf("const threadProjectTaskCwd =") + 300,
-  );
-  assert.match(
-    scopeAssignment,
-    /resolveProjectTaskScope\(thread\.agentPath, thread\.cwd\)/,
-  );
-});
-
-test("header scope shows only the project path, no authority copy", () => {
-  const html = renderPanel();
-  const headerBlock = html.slice(html.indexOf("project-task-scope"), html.indexOf("</header>"));
-  assert.match(headerBlock, /\/work\/project/);
-  // The "client-owned store · live snapshot" explanatory suffix is gone.
-  assert.doesNotMatch(html, /Client-owned store/);
-  assert.doesNotMatch(html, /live snapshot/);
 });
 
 test("detail badge carries a decorative status glyph and the current agent", () => {
@@ -466,29 +299,6 @@ function ruleTouchesCard(selector: string) {
     new RegExp(`\\.${name}(?![\\w-])`).test(selector),
   );
 }
-
-test("chat thread with no project disables the header create button", () => {
-  const html = renderPanel({ cwd: null });
-  const headerBlock = html.slice(
-    html.indexOf("project-task-header-actions"),
-    html.indexOf("</header>"),
-  );
-  // The dead control must be disabled so it can no longer open a form that
-  // fails with "No project selected."
-  assert.match(headerBlock, /<button[^>]*disabled[^>]*>/);
-  assert.match(headerBlock, /aria-label="New task"/);
-  assert.match(headerBlock, /project-task-new-task-label[^>]*>New task</);
-});
-
-test("project thread keeps the header create button enabled", () => {
-  const html = renderPanel({ cwd: "/work/project" });
-  const headerBlock = html.slice(
-    html.indexOf("project-task-header-actions"),
-    html.indexOf("</header>"),
-  );
-  assert.match(headerBlock, /project-task-new-task-label[^>]*>New task</);
-  assert.doesNotMatch(headerBlock, /<button[^>]*disabled/);
-});
 
 test("detail timeline is newest-first, carries actor and time, and marks the latest node", () => {
   const task = makeTask({
@@ -853,39 +663,6 @@ test("the card never substitutes a status word for the assignee", () => {
   assert.doesNotMatch(done, /Completed/);
 });
 
-test("an empty column renders its own copy instead of nothing", () => {
-  const source = readFileSync(
-    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const emptyBranch = source.slice(
-    source.indexOf("column.tasks.length === 0"),
-    source.indexOf("column.tasks.map"),
-  );
-  // The design requires every column to carry its own empty copy, not a
-  // silently blank body.
-  assert.match(emptyBranch, /project-task-column-empty/);
-  assert.match(emptyBranch, /t\("columnEmpty"\)/);
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  const rule = css.slice(
-    css.indexOf(".project-task-column-empty {"),
-    css.indexOf("}", css.indexOf(".project-task-column-empty {")),
-  );
-  // 11px secondary text still has to clear 4.5:1 on the panel background.
-  assert.match(rule, /color:\s*#78716c/);
-});
-
-test("the header collapses to the plus icon only below the default panel width", () => {
-  const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-  const query = /@container project-task-panel \(max-width: (\d+)px\)/.exec(css);
-  assert.ok(query, "missing container query for the narrow header action");
-  const threshold = Number(query[1]);
-  // 1440 viewport at the default 31% panel leaves ~400px of content, so the
-  // label must survive there and only collapse at the 271px minimum.
-  assert.ok(threshold < 400, `threshold ${threshold}px would hide the label at the default width`);
-  assert.ok(threshold > 271, `threshold ${threshold}px would not collapse at the 271px minimum`);
-});
-
 // --- Task list inside Thread analysis -------------------------------------
 
 function renderList(
@@ -971,12 +748,18 @@ test("the list falls back to the first non-empty tab when nothing is in progress
   assert.doesNotMatch(html, /data-task-id="b"/);
 });
 
-test("the list hides itself when every status is empty", () => {
+test("an empty project still renders its section header and empty copy", () => {
   assert.equal(resolveProjectTaskTab([]), null);
   assert.equal(projectTaskListTab([], null), null);
   assert.equal(projectTaskListTab([], "doing"), null);
-  assert.equal(renderList([]), "");
-  assert.equal(renderList([], "done"), "");
+  // Zero tasks must keep the section (and its create entry) reachable instead
+  // of vanishing, so a project with no tasks can still create the first one.
+  const html = renderList([]);
+  assert.match(html, /project-task-list-card/);
+  assert.match(html, /project-task-list-empty/);
+  assert.match(html, /No tasks in this project yet/);
+  assert.doesNotMatch(html, /project-task-list-tabs/);
+  assert.equal(renderList([], "done"), html);
 });
 
 test("a remembered tab that empties out falls back to the first non-empty one", () => {
@@ -1031,6 +814,49 @@ test("the list row is title + assignee only, even for a described task", () => {
   assert.match(html, /project-task-card doing compact/);
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(css, /\.project-task-card\.compact\s*\{[^}]*padding: 8px 10px;/);
+});
+
+test("the analysis list section exposes a create entry and a refresh control", () => {
+  // The section owns the snapshot hook, so it cannot be rendered without a live
+  // bridge; pin the create/refresh contract at the source instead. A regression
+  // that drops the create entry (the whole point of moving it here) fails this.
+  const source = readFileSync(
+    new URL("./ProjectTaskBoardPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const section = source.slice(
+    source.indexOf("export function ProjectTaskListSection"),
+  );
+  // Create entry: a button that toggles the form open, labelled from the
+  // existing catalog key, wired to the shared create helper.
+  assert.match(section, /setCreateOpen/);
+  assert.match(section, /projectTasksText\(\)\("newTask"\)/);
+  assert.match(section, /createProjectTask\(/);
+  assert.match(section, /<CreateTaskForm/);
+  // Refresh control next to it, always enabled, calling the snapshot refresh.
+  assert.match(section, /void refresh\(\)/);
+  assert.match(section, /projectTasksText\(\)\("syncRetry"\)/);
+  // Both live in the header actions passed to the pure view.
+  assert.match(section, /headerActions=\{headerActions\}/);
+  assert.match(source, /project-task-list-header-actions/);
+});
+
+test("the list view renders the header actions it is given", () => {
+  const html = renderToStaticMarkup(
+    <ProjectTaskListView
+      tasks={[]}
+      tab={null}
+      selectedTaskId={null}
+      onSelectTab={() => {}}
+      onSelectTask={() => {}}
+      onBack={() => {}}
+      page={1}
+      onSelectPage={() => {}}
+      headerActions={<button type="button">New task</button>}
+    />,
+  );
+  assert.match(html, /project-task-list-header-actions/);
+  assert.match(html, /New task/);
 });
 
 test("the list container closes an open detail when the project changes", () => {

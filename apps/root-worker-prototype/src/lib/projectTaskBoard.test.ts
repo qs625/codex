@@ -6,6 +6,7 @@ import {
   buildProjectTaskColumns,
   buildProjectTaskMessage,
   createProjectTaskIdempotencyKey,
+  createProjectTask,
   createProjectTaskRefreshGate,
   deliverProjectTaskMessage,
   finishProjectTaskComposerSubmit,
@@ -231,6 +232,166 @@ test("message delivery failure never throws and reports not-delivered", async ()
 
   const unavailable = await deliverProjectTaskMessage(undefined, "hello");
   assert.deepEqual(unavailable, { delivered: false });
+});
+
+const createFixtureTask: ProjectTask = {
+  id: "t1",
+  title: "Fix login",
+  description: "SSO path",
+  status: "todo",
+  needsDecision: false,
+  decisionPrompt: null,
+  createdAt: 1,
+  updatedAt: 1,
+  progress: [],
+};
+
+test("createProjectTask refetches on success and announces the new task", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  let refreshed = 0;
+  const sent: string[] = [];
+  const result = await createProjectTask(
+    { cwd: "/work/project", title: "Fix login", description: "SSO path" },
+    {
+      client: {
+        create: async (payload) => {
+          calls.push(payload);
+          return { ok: true, version: 2, task: createFixtureTask };
+        },
+      },
+      refresh: async () => {
+        refreshed += 1;
+      },
+      sendTaskMessage: async (text) => {
+        sent.push(text);
+      },
+      createIdempotencyKey: () => "project-task-key-1",
+      fallbackError: "boom",
+    },
+  );
+  assert.deepEqual(result, { ok: true });
+  // Exactly one create, with the resolved scope and a generated key.
+  assert.deepEqual(calls, [
+    {
+      cwd: "/work/project",
+      title: "Fix login",
+      description: "SSO path",
+      idempotencyKey: "project-task-key-1",
+    },
+  ]);
+  // The list is refetched from the server (no optimistic insert), then the
+  // plain new-task message is delivered once.
+  assert.equal(refreshed, 1);
+  assert.deepEqual(sent, ["Fix login\n\nSSO path"]);
+});
+
+test("createProjectTask surfaces the backend error and does not refetch", async () => {
+  let refreshed = 0;
+  let sent = 0;
+  const result = await createProjectTask(
+    { cwd: "/work/project", title: "x", description: "" },
+    {
+      client: {
+        create: async () => ({
+          ok: false,
+          error: { code: "denied", message: "permission denied" },
+        }),
+      },
+      refresh: async () => {
+        refreshed += 1;
+      },
+      sendTaskMessage: async () => {
+        sent += 1;
+      },
+      createIdempotencyKey: () => "k",
+      fallbackError: "fallback message",
+    },
+  );
+  assert.deepEqual(result, { ok: false, error: "permission denied" });
+  assert.equal(refreshed, 0);
+  assert.equal(sent, 0);
+});
+
+test("createProjectTask falls back to the provided error when the backend omits one", async () => {
+  const result = await createProjectTask(
+    { cwd: "/work/project", title: "x", description: "" },
+    {
+      client: { create: async () => ({ ok: false }) },
+      refresh: async () => {},
+      createIdempotencyKey: () => "k",
+      fallbackError: "Could not create the task: ",
+    },
+  );
+  assert.deepEqual(result, { ok: false, error: "Could not create the task: " });
+});
+
+test("createProjectTask turns a rejected create into a visible error", async () => {
+  let refreshed = 0;
+  let sent = 0;
+  const result = await createProjectTask(
+    { cwd: "/work/project", title: "x", description: "" },
+    {
+      client: {
+        create: async () => {
+          throw new Error("ipc invoke failed");
+        },
+      },
+      refresh: async () => {
+        refreshed += 1;
+      },
+      sendTaskMessage: async () => {
+        sent += 1;
+      },
+      createIdempotencyKey: () => "k",
+      fallbackError: "fallback",
+    },
+  );
+  // A rejected IPC call must surface a retryable error, not throw and wedge the
+  // submit button in "pending".
+  assert.deepEqual(result, { ok: false, error: "ipc invoke failed" });
+  assert.equal(refreshed, 0);
+  assert.equal(sent, 0);
+});
+
+test("createProjectTask fails visibly with no project or no client", async () => {
+  const noProject = await createProjectTask(
+    { cwd: null, title: "x", description: "" },
+    {
+      client: { create: async () => ({ ok: true }) },
+      refresh: async () => {},
+      fallbackError: "e",
+    },
+  );
+  assert.deepEqual(noProject, { ok: false, error: "No project selected." });
+
+  const noClient = await createProjectTask(
+    { cwd: "/work/project", title: "x", description: "" },
+    { client: null, refresh: async () => {}, fallbackError: "e" },
+  );
+  assert.deepEqual(noClient, {
+    ok: false,
+    error: "Task storage is unavailable.",
+  });
+});
+
+test("createProjectTask generates a fresh idempotency key per call", async () => {
+  const keys: string[] = [];
+  const deps = {
+    client: {
+      create: async (payload: { idempotencyKey: string }) => {
+        keys.push(payload.idempotencyKey);
+        return { ok: true, version: 1, task: createFixtureTask };
+      },
+    },
+    refresh: async () => {},
+    fallbackError: "e",
+  };
+  await createProjectTask({ cwd: "/p", title: "a", description: "" }, deps);
+  await createProjectTask({ cwd: "/p", title: "b", description: "" }, deps);
+  assert.equal(keys.length, 2);
+  // The default key generator mints a distinct key each call, so two submits
+  // are two distinct creates rather than one deduplicated write.
+  assert.notEqual(keys[0], keys[1]);
 });
 
 test("refresh gate fires once per active/cwd and ignores repeat renders", () => {

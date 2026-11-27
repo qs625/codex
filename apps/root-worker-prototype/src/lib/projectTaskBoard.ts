@@ -1,5 +1,6 @@
 import type {
   ProjectTask,
+  ProjectTaskCreateResult,
   ProjectTaskProgress,
   ProjectTaskSnapshotResult,
   ProjectTaskStatus,
@@ -376,6 +377,84 @@ export async function deliverProjectTaskMessage(
   } catch {
     return { delivered: false };
   }
+}
+
+/**
+ * Create one task from the Thread analysis list and announce it.
+ *
+ * Extracted from the component so the create contract is testable without a
+ * DOM: the caller supplies the already-resolved project scope, the task client
+ * and the refresh/message effects. Behaviour mirrors the former task board:
+ * - A missing scope or client is a visible failure, not a silent no-op.
+ * - The idempotency key is generated per call, so a retried submit of the same
+ *   draft reuses the caller's key only if the caller passes one; a fresh call
+ *   always gets a fresh key and cannot double-create.
+ * - On success the list is refetched from the server (no optimistic insert),
+ *   then the plain "new task" message is delivered best-effort; a send failure
+ *   never rolls the task back.
+ */
+export async function createProjectTask(
+  input: {
+    cwd: string | null;
+    title: string;
+    description: string;
+  },
+  deps: {
+    client:
+      | {
+          create: (payload: {
+            cwd: string;
+            title: string;
+            description: string;
+            idempotencyKey: string;
+          }) => Promise<unknown>;
+        }
+      | null;
+    refresh: () => Promise<void>;
+    sendTaskMessage?: (text: string) => Promise<void>;
+    createIdempotencyKey?: () => string;
+    fallbackError: string;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { cwd, title, description } = input;
+  if (!cwd) {
+    return { ok: false, error: "No project selected." };
+  }
+  if (!deps.client) {
+    return { ok: false, error: "Task storage is unavailable." };
+  }
+  const makeKey = deps.createIdempotencyKey ?? createProjectTaskIdempotencyKey;
+  let result: ProjectTaskCreateResult;
+  try {
+    result = (await deps.client.create({
+      cwd,
+      title,
+      description,
+      idempotencyKey: makeKey(),
+    })) as ProjectTaskCreateResult;
+  } catch (error) {
+    // An IPC invoke can reject (handler missing, serialization failure, …)
+    // instead of returning `{ok:false}`. Surface it as a visible, retryable
+    // error rather than letting the caller's submit stay stuck pending.
+    return {
+      ok: false,
+      error: error instanceof Error && error.message ? error.message : deps.fallbackError,
+    };
+  }
+  if (!result?.ok) {
+    return {
+      ok: false,
+      error: result?.error?.message || deps.fallbackError,
+    };
+  }
+  // Whole-snapshot refetch: never optimistically insert a local card.
+  await deps.refresh();
+  // The task is already persisted; a send failure must not roll it back.
+  await deliverProjectTaskMessage(
+    deps.sendTaskMessage,
+    buildProjectTaskMessage(result.task),
+  );
+  return { ok: true };
 }
 
 /**
