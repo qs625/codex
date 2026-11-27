@@ -1915,6 +1915,21 @@ test("right panel keeps file terminal and browser entry points by default", () =
   assert.doesNotMatch(markup, /aria-label="Artifacts"/);
 });
 
+test("the removed project task board no longer renders a rail button", () => {
+  const markup = renderRightPanel(makeThread([]), "skills", {
+    preview: makePreview(),
+    workspaceTabsEnabled: true,
+  });
+  // The standalone board view and its rail entry were deleted; the task list
+  // now lives only inside Thread analysis.
+  assert.doesNotMatch(markup, /aria-label="Project task board"/);
+  assert.doesNotMatch(markup, /project-task-board/);
+  // Exactly the remaining rail views: Thread Analysis, Init, File Preview,
+  // Git Changes, Browser, Terminal, Workflow (7 buttons).
+  const railButtons = markup.match(/class="panel-rail-button[^"]*"/g) ?? [];
+  assert.equal(railButtons.length, 7);
+});
+
 test("renders browser panel and rail button", () => {
   const markup = renderRightPanel(makeThread([]), "browser");
 

@@ -38,6 +38,15 @@ test("readStoredRightPanelView falls back for invalid stored values", () => {
   assert.equal(readStoredRightPanelView(makeStorage(null)), "skills");
 });
 
+test("the removed project-task-board view falls back to skills", () => {
+  // The standalone task board was deleted; a stored preference that still
+  // points at it must resolve to the default view instead of a blank panel.
+  assert.equal(
+    readStoredRightPanelView(makeStorage("project-task-board")),
+    "skills",
+  );
+});
+
 test("readStoredRightPanelView falls back when localStorage is unavailable", () => {
   assert.equal(readStoredRightPanelView(), "skills");
 });
