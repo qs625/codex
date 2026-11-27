@@ -98,11 +98,14 @@ struct ThreadReadTimings {
     /// Projected-path only: the `read_loaded_resume_thread` disk read (its own
     /// `resume_projected_read_phases` event breaks it down further).
     resume_projected_read: Option<std::time::Duration>,
-    /// Projected-path only: `live_thread_config_refresh_snapshot` (live session
-    /// layers used to reconcile the run config).
+    /// Projected-path only: the first `is_live_thread_loaded` probe plus
+    /// `live_thread_config_refresh_snapshot` (live session layers used to
+    /// reconcile the run config).
     resume_live_config_refresh: Option<std::time::Duration>,
-    /// Projected-path only: the two `is_live_thread_loaded` probes plus owner
-    /// revalidation around the apply step.
+    /// Projected-path only: the second `is_live_thread_loaded` probe plus owner
+    /// revalidation around the apply step (the first probe is part of
+    /// `resume_live_config_refresh`). `None` if that probe declines or the read
+    /// falls back to the full path.
     resume_owner_recheck: Option<std::time::Duration>,
     /// Buckets for the cold (non-projected) full-resume path only. `None`
     /// whenever the read took the projected path or tracing is off.
@@ -134,6 +137,20 @@ impl ThreadReadTimings {
         self.resume_projected_read = None;
         self.resume_live_config_refresh = None;
         self.resume_owner_recheck = None;
+    }
+
+    /// `auto_resume` is the parent lap of `resume_lock_wait` + `resume_body`.
+    /// Guard the decomposition so a future move of the `phase_started` marker
+    /// or the body timer is caught instead of silently double-counting.
+    fn assert_auto_resume_decomposition(&self) {
+        if let (Some(total), Some(wait), Some(body)) =
+            (self.auto_resume, self.resume_lock_wait, self.resume_body)
+        {
+            debug_assert!(
+                wait + body <= total,
+                "resume_lock_wait ({wait:?}) + resume_body ({body:?}) exceeds auto_resume ({total:?})"
+            );
+        }
     }
 }
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
@@ -362,12 +379,11 @@ mod thread_read_timings_tests {
         assert_eq!(timings.resume_full_live_before, Some(true));
     }
 
-    /// With the provider-phase gate off, a fresh timings struct must not carry
-    /// any lock/body/projected lap. The new laps are only ever set behind
-    /// `trace_enabled.then(...)` at their call sites, so a default struct keeps
-    /// them `None` and no clock is read on a normal install.
+    /// A default timings struct starts with every lap unset, including the new
+    /// lock/body/projected laps, so a request that never enables tracing emits
+    /// no timing fields.
     #[test]
-    fn gate_off_keeps_resume_lock_and_projected_laps_unset() {
+    fn default_timings_are_unset() {
         let timings = ThreadReadTimings::default();
         assert!(!timings.trace_enabled);
         assert_eq!(timings.resume_lock_wait, None);
@@ -376,6 +392,32 @@ mod thread_read_timings_tests {
         assert_eq!(timings.resume_live_config_refresh, None);
         assert_eq!(timings.resume_owner_recheck, None);
         assert_eq!(timings.auto_resume, None);
+    }
+
+    /// The lock wait and body must partition the parent `auto_resume` lap.
+    #[test]
+    fn auto_resume_decomposition_holds() {
+        let timings = ThreadReadTimings {
+            trace_enabled: true,
+            auto_resume: Some(Duration::from_millis(10)),
+            resume_lock_wait: Some(Duration::from_millis(7)),
+            resume_body: Some(Duration::from_millis(3)),
+            ..ThreadReadTimings::default()
+        };
+        timings.assert_auto_resume_decomposition();
+    }
+
+    #[test]
+    #[should_panic(expected = "exceeds auto_resume")]
+    fn auto_resume_decomposition_rejects_overflow() {
+        let timings = ThreadReadTimings {
+            trace_enabled: true,
+            auto_resume: Some(Duration::from_millis(10)),
+            resume_lock_wait: Some(Duration::from_millis(7)),
+            resume_body: Some(Duration::from_millis(5)),
+            ..ThreadReadTimings::default()
+        };
+        timings.assert_auto_resume_decomposition();
     }
 }
 
@@ -1869,6 +1911,7 @@ impl ThreadRequestProcessor {
             ..ThreadReadTimings::default()
         };
         let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;
+        phases.assert_auto_resume_decomposition();
         let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
         let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
         macro_rules! summary {

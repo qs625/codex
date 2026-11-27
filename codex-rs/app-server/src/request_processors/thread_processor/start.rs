@@ -1778,7 +1778,10 @@ impl ThreadRequestProcessor {
             run_config = Some(persisted_run_config);
         }
 
-        let live_config_refresh_started = timings.as_ref().map(|_| std::time::Instant::now());
+        let live_config_refresh_started = timings
+            .as_ref()
+            .filter(|timings| timings.trace_enabled)
+            .map(|_| std::time::Instant::now());
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
             Some(self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id)
                 .await.map_err(|err| internal_error(format!("failed to read live config for thread {thread_id}: {err}")))?)
@@ -1814,7 +1817,10 @@ impl ThreadRequestProcessor {
                 timings.resume_full_config_load = Some(elapsed);
             }
         }
-        let owner_recheck_started = timings.as_ref().map(|_| std::time::Instant::now());
+        let owner_recheck_started = timings
+            .as_ref()
+            .filter(|timings| timings.trace_enabled)
+            .map(|_| std::time::Instant::now());
         if self
             .live_thread_inspection
             .is_live_thread_loaded(thread_id)
