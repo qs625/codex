@@ -1266,7 +1266,10 @@ async fn distinct_cwds_reuse_shared_root_scans_and_keep_repo_skills() {
     let project_b = tempfile::tempdir().expect("tempdir");
     write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
     let config_layer_stack = config_stack(&codex_home, "");
-    let skill_service = SkillService::new(codex_home.path().abs(), /*bundled_skills_enabled*/ true);
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
     write_repo_skill(&project_a, "project-a");
     write_repo_skill(&project_b, "project-b");
 
@@ -1590,4 +1593,115 @@ async fn full_clear_still_drops_all_entries() {
         4,
         "an explicit full clear must still invalidate every entry"
     );
+}
+
+/// Bounded-concurrency root scanning must produce exactly the serial result.
+///
+/// `scan_skill_outcome` walks independent roots with `buffered`, which yields in
+/// input order. This compares a real concurrent load against a serial reference
+/// built from the same roots (walk one at a time, then assemble/filter/finalize
+/// with the same helpers), so any ordering, dedupe, or assembly divergence
+/// fails here. `buffered` is also asserted to touch each root exactly once.
+#[tokio::test]
+async fn concurrent_root_scan_matches_serial_reference() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    write_user_skill(&codex_home, "zeta", "zeta-user-skill", "zeta");
+    write_repo_skill(&project, "project-a");
+    write_repo_skill(&project, "project-b");
+    let plugin_skill = write_plugin_skill(
+        &codex_home,
+        "test-marketplace",
+        "test-plugin",
+        "plugin-dir",
+        "plugin-skill",
+        "from plugin",
+    );
+    let plugin_root = plugin_skill
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("plugin skill has a root")
+        .to_path_buf();
+    let config_layer_stack = config_stack(&codex_home, "");
+    let skill_service = SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    );
+    let plugin_roots = vec![AbsolutePathBuf::try_from(plugin_root).unwrap()];
+    let input = SkillsLoadInput::new(
+        project.path().abs(),
+        plugin_roots
+            .iter()
+            .cloned()
+            .map(|path| PluginSkillRoot {
+                path,
+                plugin_id: "test-plugin@test".to_string(),
+            })
+            .collect(),
+        skill_stack(&config_layer_stack),
+        bundled_skills_enabled_from_config_stack(&config_layer_stack),
+    );
+    let roots = skill_service
+        .skill_roots_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    assert!(
+        roots.len() >= 3,
+        "fixture must exercise several independent roots, got {}",
+        roots.len()
+    );
+
+    // Serial reference: the same per-root scans, folded one root at a time with
+    // the same assemble/filter/finalize steps `scan_skill_outcome` uses. Take the
+    // roots by value here; the concurrent load below recomputes them.
+    let mut serial_scanned = Vec::new();
+    for root in roots {
+        let scan = Arc::new(crate::loader::scan_skill_root(&root).await);
+        serial_scanned.push((root, scan));
+    }
+    let serial = {
+        let outcome = crate::filter_skill_load_outcome_for_product(
+            crate::loader::assemble_skill_outcome(serial_scanned),
+            skill_service.restriction_product,
+        );
+        let rules =
+            crate::config_rules::skill_config_rules_from_stack(&input.discovery_layer_stack());
+        let disabled = crate::config_rules::resolve_disabled_skill_paths(&outcome.skills, &rules);
+        finalize_skill_outcome(outcome, disabled)
+    };
+
+    let roots = skill_service
+        .skill_roots_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    let scans_before = skill_service.root_scan_count();
+    let concurrent = skill_service
+        .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+        .await;
+    let scans = skill_service.root_scan_count() - scans_before;
+
+    // Full structural equality: order, name, description, scope, plugin id,
+    // source path, errors and load context all have to match.
+    assert_eq!(
+        concurrent.skills, serial.skills,
+        "skill list must match exactly"
+    );
+    assert_eq!(
+        concurrent.errors, serial.errors,
+        "errors must match exactly"
+    );
+    assert_eq!(concurrent.disabled_paths, serial.disabled_paths);
+    assert_eq!(
+        concurrent.skill_roots(),
+        serial.skill_roots(),
+        "load context must match exactly"
+    );
+    assert_eq!(
+        scans,
+        roots.len(),
+        "every root must be walked exactly once (no duplicate or skipped scan)"
+    );
+    // Guard the fixture itself: the roots must be distinct, or the scan-count
+    // assertion above would not prove dedupe.
+    let unique: HashSet<_> = roots.iter().map(|root| root.path.clone()).collect();
+    assert_eq!(unique.len(), roots.len(), "fixture roots must be unique");
 }

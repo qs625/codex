@@ -8,6 +8,7 @@ use std::sync::RwLock;
 use codex_async_utils::single_flight::SingleFlight;
 use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
+use futures::StreamExt;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use tracing::info;
@@ -29,6 +30,13 @@ use skill_service_api::build_implicit_skill_path_indexes;
 use skill_service_api::bundled_skills_enabled_from_stack;
 use skill_service_api::config_rules::SkillConfigRules;
 use skill_service_api::phase_trace_enabled;
+
+/// How many skill roots are walked at once during a cold load.
+///
+/// Each root is an independent directory tree, and the per-root results are
+/// folded back in input order, so this changes only wall-clock time, never the
+/// outcome. Kept modest so a cold load cannot saturate the filesystem.
+const ROOT_SCAN_CONCURRENCY: usize = 4;
 
 enum SkillsForConfigPhase {
     SkillRootsForConfig,
@@ -378,29 +386,39 @@ impl SkillService {
         // the walk of every root it shares with an earlier load. Assembly below
         // runs over the same ordered roots, so the outcome is identical to
         // walking every root fresh.
-        let mut scanned = Vec::with_capacity(roots.len());
-        for root in roots {
-            let key = RootScanCacheKey::cacheable(&root);
-            let cached = if refresh_roots {
-                None
-            } else {
-                key.as_ref().and_then(|key| self.cached_root_scan(key))
-            };
-            let scan = match cached {
-                Some(scan) => scan,
-                None => {
-                    let scan = Arc::new(scan_skill_root(&root).await);
-                    #[cfg(any(test, feature = "test-support"))]
-                    self.root_scan_count
-                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    if let Some(key) = key {
-                        self.store_root_scan(key, Arc::clone(&scan));
+        //
+        // Roots are independent, so their walks run with bounded concurrency.
+        // `buffered` yields in input order, so assembly still sees the exact
+        // serial root order and the outcome is byte-identical to walking one
+        // root at a time. On a cold load this turns a sum of per-root walks into
+        // roughly the slowest root; the user-level and plugin roots are
+        // unrelated directory trees, so their walks overlap instead of queueing.
+        let scanned: Vec<(SkillRoot, Arc<RootSkillScan>)> = futures::stream::iter(roots)
+            .map(|root| async move {
+                let key = RootScanCacheKey::cacheable(&root);
+                let cached = if refresh_roots {
+                    None
+                } else {
+                    key.as_ref().and_then(|key| self.cached_root_scan(key))
+                };
+                let scan = match cached {
+                    Some(scan) => scan,
+                    None => {
+                        let scan = Arc::new(scan_skill_root(&root).await);
+                        #[cfg(any(test, feature = "test-support"))]
+                        self.root_scan_count
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if let Some(key) = key {
+                            self.store_root_scan(key, Arc::clone(&scan));
+                        }
+                        scan
                     }
-                    scan
-                }
-            };
-            scanned.push((root, scan));
-        }
+                };
+                (root, scan)
+            })
+            .buffered(ROOT_SCAN_CONCURRENCY)
+            .collect()
+            .await;
         let outcome = crate::filter_skill_load_outcome_for_product(
             assemble_skill_outcome(scanned),
             self.restriction_product,
