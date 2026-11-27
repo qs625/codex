@@ -3045,8 +3045,8 @@ async fn read_session_meta_line_stops_after_the_leading_record() {
 }
 
 /// Equivalence: the optimized first-record read returns exactly what the old
-/// `read_head_for_summary(..).first()` projection produced, including for
-/// leading non-meta records that must be skipped.
+/// `read_head_for_summary(..).first()` projection produced for a canonical
+/// rollout whose first line is `session_meta`.
 #[tokio::test]
 async fn read_session_meta_line_matches_head_first_record() {
     let temp = TempDir::new().unwrap();
@@ -3096,6 +3096,44 @@ async fn read_session_meta_line_rejects_leading_response_item() {
             .to_string()
             .contains("does not start with session metadata"),
         "unexpected error: {error}"
+    );
+}
+
+/// Legacy/foreign rollouts can carry non-meta records before `session_meta`.
+/// The optimized reader must skip them exactly like the old head projection and
+/// still return the meta line.
+#[tokio::test]
+async fn read_session_meta_line_skips_leading_non_meta_records() {
+    let temp = TempDir::new().unwrap();
+    let path = temp.path().join("rollout.jsonl");
+    let uuid = Uuid::from_u128(936);
+    let mut file = File::create(&path).unwrap();
+    writeln!(file, "{}", big_turn_context("leading-context", 64)).unwrap();
+    writeln!(file).unwrap();
+    writeln!(file, "{}", user_message_event("leading message")).unwrap();
+    writeln!(
+        file,
+        r#"{{"timestamp":"2025-01-03T12:00:00Z","type":"session_meta","payload":{}}}"#,
+        summary_meta(uuid)
+    )
+    .unwrap();
+    drop(file);
+
+    let reference = crate::list::reference_head_for_summary_for_tests(&path)
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .expect("reference head must contain session_meta");
+    let reference: protocol::protocol::SessionMetaLine =
+        serde_json::from_value(reference).expect("reference first kept record is session_meta");
+    let optimized = crate::list::read_session_meta_line(&path)
+        .await
+        .expect("leading non-meta records must be skipped");
+    assert_eq!(
+        serde_json::to_value(optimized).unwrap(),
+        serde_json::to_value(reference).unwrap(),
+        "skipping leading non-meta records must not change the returned meta line"
     );
 }
 

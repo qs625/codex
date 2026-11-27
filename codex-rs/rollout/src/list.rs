@@ -2315,12 +2315,14 @@ pub async fn read_session_meta_line(path: &Path) -> io::Result<SessionMetaLine> 
     let mut line = String::new();
     loop {
         line.clear();
-        if reader.read_line(&mut line).await? == 0 {
+        let read = reader.read_line(&mut line).await?;
+        if read == 0 {
             return Err(io::Error::other(format!(
                 "rollout at {} is empty",
                 path.display()
             )));
         }
+        record_head_bytes(read);
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -2328,6 +2330,7 @@ pub async fn read_session_meta_line(path: &Path) -> io::Result<SessionMetaLine> 
         if is_skippable_head_envelope(trimmed) {
             continue;
         }
+        record_head_record_decoded();
         let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) else {
             continue;
         };

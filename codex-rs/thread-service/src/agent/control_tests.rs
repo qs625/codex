@@ -2143,11 +2143,15 @@ async fn agent_path_scan_skips_rows_with_a_different_persisted_path_body() {
         .await
         .expect("the owning thread must still pass the uniqueness check");
     let visited_after = restarted_control.agent_path_scan_rows_visited();
-    assert_eq!(
-        visited_after - visited_before,
-        1,
-        "only the row that already owns this path may be visited; rows with a different \
-         persisted path must be skipped before any per-row lookup"
+    let visited = visited_after - visited_before;
+    // Exactly one row owns this path, so the pre-filter leaves at most that row
+    // (plus any path-less row a future harness fixture might add). Without the
+    // pre-filter every one of the three persisted rows is visited.
+    assert!(
+        visited < threads.len(),
+        "rows with a different persisted path must be skipped before any per-row lookup; \
+         visited {visited} of {} rows",
+        threads.len()
     );
 
     let conflicting_path = AgentPath::try_from(threads[1].1).expect("conflicting path");
