@@ -1573,6 +1573,31 @@ pub(crate) fn take_head_cache_hits() -> usize {
     HEAD_CACHE_HITS.with(|hits| hits.replace(0))
 }
 
+// Counts rollout records decoded by `read_head_for_summary`. Lets a test prove
+// that `read_session_meta_line` stops at the leading record instead of decoding
+// the rest of the head window.
+//
+// Like `HEAD_BYTES_READ` this is thread-local, so the assertions that read it
+// rely on the `#[tokio::test]` current-thread runtime keeping the read and the
+// take on one thread.
+#[cfg(test)]
+thread_local! {
+    static HEAD_RECORDS_DECODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_head_records_decoded() -> usize {
+    HEAD_RECORDS_DECODED.with(|records| records.replace(0))
+}
+
+#[cfg(not(test))]
+fn record_head_record_decoded() {}
+
+#[cfg(test)]
+fn record_head_record_decoded() {
+    HEAD_RECORDS_DECODED.with(|records| records.set(records.get() + 1));
+}
+
 #[cfg(test)]
 pub(crate) fn clear_head_summary_cache() {
     if let Ok(mut cache) = head_summary_cache().lock() {
@@ -2112,9 +2137,11 @@ pub async fn read_head_for_summary(path: &Path) -> io::Result<Vec<serde_json::Va
 
     while head.len() < HEAD_RECORD_LIMIT {
         line.clear();
-        if reader.read_line(&mut line).await? == 0 {
+        let read = reader.read_line(&mut line).await?;
+        if read == 0 {
             break;
         }
+        record_head_bytes(read);
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -2130,6 +2157,7 @@ pub async fn read_head_for_summary(path: &Path) -> io::Result<Vec<serde_json::Va
         {
             continue;
         }
+        record_head_record_decoded();
         if let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) {
             match rollout_line.item {
                 RolloutItem::SessionMeta(session_meta_line) => {
@@ -2267,20 +2295,62 @@ fn event_msg_preview(event: &EventMsg) -> Option<String> {
 
 /// Read the SessionMetaLine from the head of a rollout file for reuse by
 /// callers that need the session metadata (e.g. to derive a cwd for config).
+///
+/// Stops at the first kept record instead of collecting `HEAD_RECORD_LIMIT` of
+/// them. `read_head_for_summary(..).first()` used to be decoded here, which made
+/// this call parse up to nine more records after `session_meta`; on a large
+/// rollout those are multi-megabyte conversation bodies, and the cold resume
+/// path reads this head several times per request.
+///
+/// The accepted/rejected set is unchanged: `turn_context`/`compacted` envelopes
+/// are skipped without decoding, other non-kept records are skipped after
+/// decoding, and a leading `response_item` still fails exactly like the old
+/// `first()`-must-be-`session_meta` check.
 pub async fn read_session_meta_line(path: &Path) -> io::Result<SessionMetaLine> {
-    let head = read_head_for_summary(path).await?;
-    let Some(first) = head.first() else {
-        return Err(io::Error::other(format!(
-            "rollout at {} is empty",
-            path.display()
-        )));
+    use tokio::io::AsyncBufReadExt;
+
+    let path = if path.is_dir() {
+        crate::recorder::resolve_current_segment_path(path).await?
+    } else {
+        path.to_path_buf()
     };
-    serde_json::from_value::<SessionMetaLine>(first.clone()).map_err(|_| {
-        io::Error::other(format!(
-            "rollout at {} does not start with session metadata",
-            path.display()
-        ))
-    })
+    let file = tokio::fs::File::open(path.as_path()).await?;
+    let mut reader = tokio::io::BufReader::with_capacity(64 * 1024, file);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let read = reader.read_line(&mut line).await?;
+        if read == 0 {
+            return Err(io::Error::other(format!(
+                "rollout at {} is empty",
+                path.display()
+            )));
+        }
+        record_head_bytes(read);
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if is_skippable_head_envelope(trimmed) {
+            continue;
+        }
+        record_head_record_decoded();
+        let Ok(rollout_line) = serde_json::from_str::<RolloutLine>(trimmed) else {
+            continue;
+        };
+        match rollout_line.item {
+            RolloutItem::SessionMeta(session_meta_line) => return Ok(session_meta_line),
+            RolloutItem::ResponseItem(_) => {
+                return Err(io::Error::other(format!(
+                    "rollout at {} does not start with session metadata",
+                    path.display()
+                )));
+            }
+            RolloutItem::Compacted(_) | RolloutItem::TurnContext(_) | RolloutItem::EventMsg(_) => {
+                continue;
+            }
+        }
+    }
 }
 
 async fn file_modified_time(path: &Path) -> io::Result<Option<OffsetDateTime>> {

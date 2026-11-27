@@ -193,6 +193,11 @@ pub(crate) struct AgentControl {
     global_directory_scan_attempts: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     exact_directory_metadata_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// Rows a global agent-path scan visits after the cheap pre-filters and
+    /// before any per-row lookup. Test-only: proves rows with a different
+    /// persisted path are skipped instead of paying those lookups.
+    #[cfg(test)]
+    agent_path_scan_rows_visited: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 #[cfg(test)]
@@ -4821,6 +4826,23 @@ impl AgentControl {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
+                // A row that already persisted a different global path can never
+                // match `agent_path`: `persisted_target_matches_agent_path`
+                // rejects any non-equal `metadata.agent_path` outright, and
+                // `materialize_legacy_chat_agent_path` only writes for rows with
+                // no path yet. Skipping here avoids the per-row
+                // `is_agent_unavailable` and spawn-root lookups for the vast
+                // majority of an agent directory.
+                if metadata
+                    .agent_path
+                    .as_deref()
+                    .is_some_and(|persisted| persisted != agent_path.as_str())
+                {
+                    continue;
+                }
+                #[cfg(test)]
+                self.agent_path_scan_rows_visited
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if self.is_agent_unavailable(metadata.id).await {
                     continue;
                 }
@@ -6357,6 +6379,11 @@ impl AgentControl {
 
     pub(crate) fn exact_directory_metadata_reads(&self) -> usize {
         self.exact_directory_metadata_reads
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn agent_path_scan_rows_visited(&self) -> usize {
+        self.agent_path_scan_rows_visited
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
