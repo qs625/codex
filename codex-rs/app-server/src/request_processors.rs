@@ -693,6 +693,14 @@ pub(crate) fn apply_thread_cache_usage_from_rollout_items(thread: &mut Thread, i
 }
 
 pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
+    prune_turns_impl(turns, /*skip_compaction_free_turns*/ true);
+}
+
+/// `skip_compaction_free_turns` is the only behavior switch: when true, turns
+/// with no compaction marker or `:summary` message are not rebuilt, because
+/// `normalize_compaction_display_items` and `dedupe_compaction_display_pairs_impl`
+/// would return them byte-identical anyway. The reference path passes false.
+fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
     let initialization_fact = turns.iter().find_map(|turn| {
         turn.items.iter().find_map(|item| {
             is_initialization_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
@@ -721,9 +729,16 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
             )
         };
     for turn in turns.iter_mut() {
-        turn.items = normalize_compaction_display_items(&turn.items);
+        // A turn with no compaction marker or `:summary` message comes out of
+        // `normalize_compaction_display_items` byte-identical, so skip the
+        // full-item deep clone it would otherwise perform. On a large thread
+        // only the compacted turn carries these facts; every later turn was
+        // being cloned for nothing.
+        if !skip_compaction_free_turns || turn_has_compaction_facts(turn) {
+            turn.items = normalize_compaction_display_items(&turn.items);
+        }
     }
-    dedupe_compaction_display_pairs(turns);
+    dedupe_compaction_display_pairs_impl(turns, skip_compaction_free_turns);
     let latest_compaction = turns
         .iter()
         .enumerate()
@@ -775,6 +790,27 @@ pub(crate) fn prune_turns_to_latest_compaction_boundary(turns: &mut Vec<Turn>) {
         restore_boundary_fact(turns, initialization_fact, is_initialization_boundary_item);
     }
     restore_boundary_fact(turns, compaction_fact, same_compaction_boundary);
+}
+
+/// Pre-optimization prune (unconditional normalize + dedupe). Test-only so a
+/// parity test can prove the compaction-free-turn fast path is identical.
+#[cfg(test)]
+pub(crate) fn prune_turns_reference(turns: &mut Vec<Turn>) {
+    prune_turns_impl(turns, /*skip_compaction_free_turns*/ false);
+}
+
+/// Whether a turn can be affected by the compaction-display normalization.
+///
+/// `normalize_compaction_display_items` and `dedupe_compaction_display_pairs_impl`
+/// only rewrite a turn's items when it holds a `ContextCompaction` marker or a
+/// `:summary` agent message. A turn with neither is returned unchanged, so the
+/// deep clone both stages perform can be skipped.
+fn turn_has_compaction_facts(turn: &Turn) -> bool {
+    turn.items.iter().any(|item| match item {
+        ThreadItem::ContextCompaction { .. } => true,
+        ThreadItem::AgentMessage { id, .. } => id.ends_with(":summary"),
+        _ => false,
+    })
 }
 
 fn is_initialization_boundary_item(item: &ThreadItem) -> bool {
@@ -897,7 +933,10 @@ fn retain_committed_compaction_head_and_continuation(
     retained
 }
 
-fn dedupe_compaction_display_pairs(turns: &mut [Turn]) {
+/// `skip_compaction_free_turns` is a pure fast-path switch: when true, turns
+/// without compaction facts are left untouched (they would be rebuilt to an
+/// identical value anyway). The reference path passes false.
+fn dedupe_compaction_display_pairs_impl(turns: &mut [Turn], skip_compaction_free_turns: bool) {
     let mut latest_marker_positions = HashMap::new();
     let mut summary_items = HashMap::new();
     for (turn_index, turn) in turns.iter().enumerate() {
@@ -926,6 +965,11 @@ fn dedupe_compaction_display_pairs(turns: &mut [Turn]) {
         .collect::<HashSet<_>>();
 
     for (turn_index, turn) in turns.iter_mut().enumerate() {
+        // Compaction-free turns pass through unchanged; skip rebuilding (and
+        // deep-cloning) their items.
+        if skip_compaction_free_turns && !turn_has_compaction_facts(turn) {
+            continue;
+        }
         let mut items = Vec::new();
         for (item_index, item) in turn.items.iter().enumerate() {
             match item {
@@ -1230,6 +1274,127 @@ mod build_api_turns_from_rollout_items_tests {
                 structured: None,
             }],
         }
+    }
+
+    #[test]
+    fn prune_leaves_compaction_free_turns_byte_identical() {
+        // Turns with no compaction marker or `:summary` message are skipped by
+        // the normalization/dedupe fast path. They must survive prune unchanged
+        // (including large, unusual items), so skipping the deep clone cannot
+        // change the response.
+        let bulky = |id: &str| ThreadItem::AgentMessage {
+            id: id.into(),
+            text: "x".repeat(4096),
+            phase: None,
+            memory_citation: None,
+        };
+        let free_a = completed_turn(
+            "free-a",
+            vec![bulky("a1"), agent_message("a2", "answer"), bulky("a3")],
+        );
+        let free_b = completed_turn("free-b", vec![bulky("b1"), bulky("b2")]);
+        // Compaction-free turns AFTER the boundary are the real-world case: on
+        // a long thread the compaction turn is early and every later turn has
+        // no compaction facts. Turns before the boundary are dropped by prune.
+        let mut turns = vec![
+            completed_turn(
+                "compact-turn",
+                vec![
+                    agent_message("pre-compact", "pre compact"),
+                    context_compaction("compact-1"),
+                    agent_message("compact-1:summary", "summary"),
+                    injected_context("ctx-1"),
+                ],
+            ),
+            free_a.clone(),
+            free_b.clone(),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        // Prune may reorder the compaction turn, so locate by id.
+        let by_id = |id: &str| {
+            turns
+                .iter()
+                .find(|turn| turn.id == id)
+                .unwrap_or_else(|| panic!("turn {id} missing"))
+                .clone()
+        };
+        assert_eq!(by_id("free-a"), free_a);
+        assert_eq!(by_id("free-b"), free_b);
+    }
+
+    /// The compaction-free-turn fast path must produce exactly the same turns
+    /// as the pre-optimization unconditional normalize+dedupe over a realistic
+    /// history (compaction turn plus large untouched turns).
+    #[test]
+    fn optimized_prune_matches_reference_on_mixed_history() {
+        let bulky = |id: &str| ThreadItem::AgentMessage {
+            id: id.into(),
+            text: "y".repeat(2048),
+            phase: None,
+            memory_citation: None,
+        };
+        let history = || {
+            vec![
+                completed_turn("free-a", vec![bulky("a1"), agent_message("a2", "x")]),
+                completed_turn(
+                    "compact-turn",
+                    vec![
+                        agent_message("pre-compact", "pre compact"),
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", "summary text"),
+                        injected_context("ctx-1"),
+                        agent_message("suffix-agent", "after compact suffix"),
+                    ],
+                ),
+                completed_turn("free-b", vec![bulky("b1"), bulky("b2")]),
+                completed_turn("free-c", vec![agent_message("c1", "c")]),
+            ]
+        };
+        let mut optimized = history();
+        prune_turns_to_latest_compaction_boundary(&mut optimized);
+        let mut reference = history();
+        super::prune_turns_reference(&mut reference);
+        assert_eq!(optimized, reference);
+    }
+
+    /// Cross-turn coupling: a turn that holds only a `:summary` message (no
+    /// local marker) is dropped via the global compaction ids, so it must not be
+    /// skipped. A repeated compaction id in a later turn must also survive the
+    /// skip. Both must match the reference exactly.
+    #[test]
+    fn optimized_prune_matches_reference_on_cross_turn_summary_and_duplicate_marker() {
+        let history = || {
+            vec![
+                completed_turn(
+                    "compact-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", "summary"),
+                        injected_context("ctx-1"),
+                    ],
+                ),
+                // No local marker, only a `:summary` for an existing compaction id.
+                completed_turn(
+                    "summary-only-turn",
+                    vec![agent_message("compact-1:summary", "duplicate summary")],
+                ),
+                // The same compaction id repeated in a later turn.
+                completed_turn(
+                    "duplicate-marker-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("after", "after duplicate"),
+                    ],
+                ),
+            ]
+        };
+        let mut optimized = history();
+        prune_turns_to_latest_compaction_boundary(&mut optimized);
+        let mut reference = history();
+        super::prune_turns_reference(&mut reference);
+        assert_eq!(optimized, reference);
     }
 
     #[test]
