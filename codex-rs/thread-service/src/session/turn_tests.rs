@@ -574,3 +574,209 @@ fn retry_budget_unlimited_never_exhausts() {
         assert!(budget.try_consume());
     }
 }
+
+fn custom_call(call_id: &str) -> ResponseItem {
+    ResponseItem::CustomToolCall {
+        id: None,
+        status: None,
+        call_id: call_id.to_string(),
+        name: "custom".to_string(),
+        input: "{}".to_string(),
+    }
+}
+
+fn custom_output(call_id: &str, text: &str) -> ResponseItem {
+    ResponseItem::CustomToolCallOutput {
+        call_id: call_id.to_string(),
+        name: None,
+        output: FunctionCallOutputPayload::from_text(text.to_string()),
+    }
+}
+
+fn test_message(text: &str) -> ResponseItem {
+    ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText {
+            text: text.to_string(),
+        }],
+        phase: None,
+    }
+}
+
+/// Asserts that boundary `b` does not fall strictly inside a call/output pair.
+fn assert_pair_not_split(items: &[ResponseItem], b: usize, boundary: &str, trim: usize) {
+    if b == 0 || b >= items.len() {
+        return;
+    }
+    let split = matches!(
+        (&items[b - 1], &items[b]),
+        (
+            ResponseItem::CustomToolCall { call_id: a, .. },
+            ResponseItem::CustomToolCallOutput { call_id: c, .. }
+        ) if a == c
+    ) || matches!(
+        (&items[b - 1], &items[b]),
+        (
+            ResponseItem::CustomToolCallOutput { call_id: a, .. },
+            ResponseItem::CustomToolCall { call_id: c, .. }
+        ) if a == c
+    );
+    assert!(
+        !split,
+        "trim={trim} {boundary}={b} splits custom tool call/output"
+    );
+}
+
+/// Builds a history where the naive plan splits a custom tool call (idx 2) from
+/// its output (idx 3): `prefix_len = protected_start - min(protected_start + 1,
+/// 64)`, so a protected current input at index 67 yields `prefix_len == 3`.
+fn split_fixture() -> Vec<ResponseItem> {
+    let mut items = vec![
+        test_message("u0"),
+        test_message("u1"),
+        custom_call("c1"),
+        custom_output("c1", "real output"),
+    ];
+    while items.len() < 67 {
+        items.push(test_message("history"));
+    }
+    items.push(test_message("current")); // index 67
+    items
+}
+
+/// Reproduction for the chronic `Custom tool call output is missing` ERROR.
+///
+/// `suffix_trim_plan` slices by raw index, so `prefix_len` can land *between* a
+/// `CustomToolCall` and its `CustomToolCallOutput`. The compact request samples
+/// only the prefix (`items[..prefix_len]`), so `for_prompt` sees the call with
+/// no output and, in debug builds, `error_or_panic`s (release: inserts a
+/// synthetic "aborted" output, silently dropping the real result). Snapping must
+/// keep the pair whole on all three slice boundaries.
+#[test]
+fn prefix_boundary_never_splits_a_custom_tool_call_from_its_output() {
+    let items = split_fixture();
+    let protected = Some((67, 68));
+    let raw = suffix_trim_plan(items.len(), protected, /*trim_suffix_items*/ 0).expect("raw plan");
+    assert_eq!(raw.prefix_len, 3, "fixture must reproduce the split");
+
+    for trim in 0..=4 {
+        let Some(plan) = suffix_trim_plan(items.len(), protected, trim) else {
+            continue;
+        };
+        let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
+        assert_pair_not_split(&items, plan.prefix_start, "prefix_start", trim);
+        assert_pair_not_split(&items, plan.prefix_len, "prefix_len", trim);
+        assert_pair_not_split(&items, plan.suffix_end, "suffix_end", trim);
+    }
+}
+
+/// A pair that straddles `suffix_end` (call retained, output in the dropped
+/// gap) must be retained whole rather than producing an orphan call.
+#[test]
+fn suffix_end_expands_to_retain_a_trailing_output() {
+    let mut items = vec![test_message("u0"), custom_call("c1"), custom_output("c1", "o")];
+    while items.len() < 67 {
+        items.push(test_message("history"));
+    }
+    items.push(test_message("current"));
+    let protected = Some((67, 68));
+    for trim in 0..=8 {
+        let Some(plan) = suffix_trim_plan(items.len(), protected, trim) else {
+            continue;
+        };
+        let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
+        assert_pair_not_split(&items, plan.suffix_end, "suffix_end", trim);
+    }
+}
+
+/// A pair that straddles `prefix_start` (call dropped, output retained) must be
+/// kept whole instead of producing an orphan output.
+#[test]
+fn prefix_start_keeps_a_pair_whole() {
+    let mut items = vec![test_message("u0"), custom_call("c1"), custom_output("c1", "o")];
+    while items.len() < 67 {
+        items.push(test_message("history"));
+    }
+    items.push(test_message("current"));
+    let protected = Some((67, 68));
+    for trim in 0..=8 {
+        let Some(plan) = suffix_trim_plan(items.len(), protected, trim) else {
+            continue;
+        };
+        let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
+        assert_pair_not_split(&items, plan.prefix_start, "prefix_start", trim);
+    }
+}
+
+/// Interleaved parallel calls (`call_a, call_b, out_a, out_b`) form one merged
+/// split range; every boundary must clear the whole cluster.
+#[test]
+fn interleaved_parallel_calls_are_not_split() {
+    let mut items = vec![
+        test_message("u0"),
+        custom_call("a"),
+        custom_call("b"),
+        custom_output("a", "oa"),
+        custom_output("b", "ob"),
+    ];
+    while items.len() < 67 {
+        items.push(test_message("history"));
+    }
+    items.push(test_message("current"));
+    let protected = Some((67, 68));
+    for trim in 0..=8 {
+        let Some(plan) = suffix_trim_plan(items.len(), protected, trim) else {
+            continue;
+        };
+        let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
+        for b in [plan.prefix_start, plan.prefix_len, plan.suffix_end] {
+            for (call_idx, out_idx) in [(1usize, 3usize), (2, 4)] {
+                let splits = b > call_idx && b <= out_idx;
+                assert!(
+                    !splits,
+                    "trim={trim} boundary={b} splits call@{call_idx} from output@{out_idx}: {plan:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Reverse validation: the *unfixed* raw plan splits the pair, and projecting
+/// its prefix for the prompt (what the compact request does) reproduces the
+/// chronic `Custom tool call output is missing` panic. The snapped plan must
+/// not.
+#[test]
+fn raw_split_prefix_reproduces_the_missing_output_panic() {
+    let items = split_fixture();
+    let protected = Some((67, 68));
+    let raw = suffix_trim_plan(items.len(), protected, /*trim_suffix_items*/ 0).expect("raw plan");
+    assert_eq!(raw.prefix_len, 3, "raw plan must split the pair");
+
+    let prefix = items[raw.prefix_start..raw.prefix_len].to_vec();
+    let projected = std::panic::catch_unwind(|| {
+        codex_context_manager::ContextManager::project_prompt_items(prefix, &[])
+    });
+    let panicked_with_missing = match projected {
+        Ok(_) => false,
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<String>()
+                .map(String::as_str)
+                .or_else(|| payload.downcast_ref::<&str>().copied())
+                .unwrap_or("");
+            msg.contains("Custom tool call output is missing")
+        }
+    };
+    assert!(
+        panicked_with_missing,
+        "the raw split prefix must reproduce the chronic missing-output error"
+    );
+
+    let snapped = snap_suffix_trim_plan_to_pairs(&items, raw);
+    let snapped_prefix = items[snapped.prefix_start..snapped.prefix_len].to_vec();
+    let ok = std::panic::catch_unwind(|| {
+        codex_context_manager::ContextManager::project_prompt_items(snapped_prefix, &[])
+    });
+    assert!(ok.is_ok(), "snapped prefix must not split the pair");
+}

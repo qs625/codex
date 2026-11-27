@@ -2473,6 +2473,180 @@ pub(crate) fn suffix_trim_plan(
     })
 }
 
+/// Inclusive index ranges `[lo, hi]` of every boundary value that would split a
+/// tool call/output pair, merged and sorted.
+///
+/// A pair whose endpoints sit at `min` and `max` (`min < max`) is split by any
+/// boundary `b` with `min < b <= max`, i.e. `b` in `[min + 1, max]`. Interleaved
+/// parallel calls (`call_a, call_b, out_a, out_b`) produce overlapping ranges
+/// that merge into one, so a single snap moves the boundary clear of every pair
+/// it would otherwise cut.
+fn pair_split_boundaries(items: &[ResponseItem]) -> Vec<(usize, usize)> {
+    use std::collections::HashMap;
+    // The pairing the normalizer enforces: a `FunctionCallOutput` matches a
+    // `FunctionCall` *or* a `LocalShellCall`, and custom/tool-search pairs match
+    // themselves. Keying purely by `call_id` reproduces that union.
+    let mut call_positions: HashMap<&str, usize> = HashMap::new();
+    let mut output_positions: HashMap<&str, usize> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        match item {
+            ResponseItem::FunctionCall { call_id, .. }
+            | ResponseItem::CustomToolCall { call_id, .. } => {
+                call_positions.entry(call_id.as_str()).or_insert(index);
+            }
+            ResponseItem::LocalShellCall {
+                call_id: Some(call_id),
+                ..
+            }
+            | ResponseItem::ToolSearchCall {
+                call_id: Some(call_id),
+                ..
+            } => {
+                call_positions.entry(call_id.as_str()).or_insert(index);
+            }
+            ResponseItem::FunctionCallOutput { call_id, .. }
+            | ResponseItem::CustomToolCallOutput { call_id, .. } => {
+                output_positions.entry(call_id.as_str()).or_insert(index);
+            }
+            ResponseItem::ToolSearchOutput {
+                call_id: Some(call_id),
+                ..
+            } => {
+                output_positions.entry(call_id.as_str()).or_insert(index);
+            }
+            _ => {}
+        }
+    }
+
+    let mut intervals: Vec<(usize, usize)> = call_positions
+        .iter()
+        .filter_map(|(call_id, &call_index)| {
+            let &output_index = output_positions.get(call_id)?;
+            let (min, max) = (call_index.min(output_index), call_index.max(output_index));
+            (min < max).then_some((min + 1, max))
+        })
+        .collect();
+    intervals.sort_unstable();
+
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(intervals.len());
+    for (lo, hi) in intervals {
+        match merged.last_mut() {
+            // `lo <= last.hi + 1` merges overlapping and adjacent ranges; an
+            // adjacent range has no clean boundary between them anyway.
+            Some(last) if lo <= last.1 + 1 => last.1 = last.1.max(hi),
+            _ => merged.push((lo, hi)),
+        }
+    }
+    merged
+}
+
+/// Largest boundary `<= boundary` that does not split a pair.
+fn snap_boundary_down(boundary: usize, split_ranges: &[(usize, usize)]) -> usize {
+    for &(lo, hi) in split_ranges {
+        if boundary >= lo && boundary <= hi {
+            // `lo >= 1`, so `lo - 1` is a valid (and clean) boundary.
+            return lo - 1;
+        }
+    }
+    boundary
+}
+
+/// Smallest boundary `>= boundary` that does not split a pair.
+fn snap_boundary_up(boundary: usize, split_ranges: &[(usize, usize)]) -> usize {
+    for &(lo, hi) in split_ranges {
+        if boundary >= lo && boundary <= hi {
+            return hi + 1;
+        }
+    }
+    boundary
+}
+
+fn boundary_splits_pair(boundary: usize, split_ranges: &[(usize, usize)]) -> bool {
+    split_ranges
+        .iter()
+        .any(|&(lo, hi)| boundary >= lo && boundary <= hi)
+}
+
+/// Adjust a raw [`suffix_trim_plan`] so none of its three slice boundaries
+/// splits a tool call from its output.
+///
+/// The compact-recovery slice is `prefix = items[prefix_start..prefix_len]`,
+/// `suffix = items[prefix_len..suffix_end] + items[protected_start..protected_end]`,
+/// and everything else is dropped. Each boundary can cut a pair:
+///
+/// * `prefix_len` — the call lands in the sampled prefix with its output in the
+///   retained suffix, so `for_prompt` reports a missing output (the chronic
+///   `Custom tool call output is missing` error).
+/// * `suffix_end` — the call is retained but its output falls in the dropped
+///   gap, so the next turn's prompt sees an orphan call.
+/// * `prefix_start` — the call is dropped but its output is retained, so the
+///   prompt sees an orphan output.
+///
+/// The snaps keep real data instead of fabricating or dropping it:
+/// `suffix_end` expands up to retain a trailing output, and `prefix_start` /
+/// `prefix_len` shrink down so the pair stays whole in the retained suffix (the
+/// smaller sampled prefix is also what recovery wants). The protected current
+/// input is a single message and never straddles a pair, so `suffix_end` stays
+/// `<= protected_start`.
+pub(crate) fn snap_suffix_trim_plan_to_pairs(
+    items: &[ResponseItem],
+    mut plan: SuffixTrimPlan,
+) -> SuffixTrimPlan {
+    let split_ranges = pair_split_boundaries(items);
+    if split_ranges.is_empty() {
+        return plan;
+    }
+
+    // 1. `suffix_end`: retain a trailing output rather than dropping it. If
+    //    expanding to the output would cross into the protected current input,
+    //    drop the whole pair instead so the boundary is still clean.
+    let expanded_end = snap_boundary_up(plan.suffix_end, &split_ranges);
+    plan.suffix_end = if expanded_end <= plan.protected_start {
+        expanded_end
+    } else {
+        snap_boundary_down(plan.suffix_end, &split_ranges)
+    };
+
+    // 2. `prefix_len`: move a call that would be sampled without its output out
+    //    of the compacted prefix and into the retained suffix.
+    plan.prefix_len = snap_boundary_down(plan.prefix_len, &split_ranges);
+
+    // 3. `prefix_start`: keep the whole pair instead of dropping the call while
+    //    retaining its output. Snap after clamping to `prefix_len` so the final
+    //    value is clean even when the clamp moved it.
+    plan.prefix_start = snap_boundary_down(plan.prefix_start.min(plan.prefix_len), &split_ranges);
+
+    // 4. Restore ordering; `prefix_len` is already clean, so raising
+    //    `suffix_end` to it stays clean.
+    plan.suffix_end = plan.suffix_end.max(plan.prefix_len);
+    debug_assert!(
+        !boundary_splits_pair(plan.prefix_start, &split_ranges)
+            && !boundary_splits_pair(plan.prefix_len, &split_ranges)
+            && !boundary_splits_pair(plan.suffix_end, &split_ranges),
+        "snapped plan still splits a pair: {plan:?} ranges={split_ranges:?}"
+    );
+    plan
+}
+
+/// Whether the last prefix item is a tool call whose output begins the suffix.
+///
+/// Used only as a debug invariant at the recovery slice seam.
+fn prefix_ends_with_split_call(prefix: &[ResponseItem], suffix: &[ResponseItem]) -> bool {
+    let (
+        Some(ResponseItem::FunctionCall { call_id, .. } | ResponseItem::CustomToolCall { call_id, .. }),
+        Some(next),
+    ) = (prefix.last(), suffix.first())
+    else {
+        return false;
+    };
+    matches!(
+        next,
+        ResponseItem::FunctionCallOutput { call_id: output, .. }
+            | ResponseItem::CustomToolCallOutput { call_id: output, .. }
+            if output == call_id
+    )
+}
+
 /// Choose how many suffix items the next recovery attempt should trim.
 ///
 /// `min_trim` is the monotonic floor the caller advances past the previously
@@ -2595,6 +2769,12 @@ async fn run_suffix_trimmed_context_limit_compact(
     let Some(plan) = suffix_trim_plan(total_items, protected_range, trim_suffix_items) else {
         return Err(CodexErr::ContextWindowExceeded);
     };
+    // The plan is pure index math and can land a boundary between a tool call
+    // and its output. Snap the boundaries to pair edges so the sampled prefix
+    // never carries an orphan call (which `for_prompt` would turn into a
+    // synthetic "aborted" output) and the retained suffix never carries an
+    // orphan call/output.
+    let plan = snap_suffix_trim_plan_to_pairs(&original_history.items, plan);
 
     trace_context_window_recovery(sess, turn_context, trim_suffix_items).await;
 
@@ -2607,6 +2787,15 @@ async fn run_suffix_trimmed_context_limit_compact(
         original_history.items[plan.protected_start..plan.protected_end]
             .iter()
             .cloned(),
+    );
+    // The snapped plan must not hand the compact request a prefix whose final
+    // item is a tool call whose output lives in the retained suffix: that is
+    // exactly the split `for_prompt` turns into a synthetic "aborted" output.
+    debug_assert!(
+        !prefix_ends_with_split_call(&prefix, &suffix),
+        "snapped recovery prefix ends mid-pair: prefix_len={} suffix_end={}",
+        plan.prefix_len,
+        plan.suffix_end,
     );
     // Diagnostic-only: a real recovery loop ran 17 times without the sent
     // request shrinking, so record what each attempt actually sends.
