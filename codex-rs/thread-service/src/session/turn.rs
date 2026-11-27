@@ -2517,32 +2517,33 @@ fn pair_split_boundaries(items: &[ResponseItem]) -> Vec<(usize, usize)> {
     use std::collections::HashMap;
     // The pairing the normalizer enforces: a `FunctionCallOutput` matches a
     // `FunctionCall` *or* a `LocalShellCall`, and custom/tool-search pairs match
-    // themselves. Keying purely by `call_id` reproduces that union. For a
-    // (corrupt) history that repeats one `call_id`, keep the *earliest* call and
-    // the *latest* output so the range spans every occurrence rather than
-    // leaving a later duplicate outside the protected range.
-    let mut call_positions: HashMap<&str, usize> = HashMap::new();
-    let mut output_positions: HashMap<&str, usize> = HashMap::new();
+    // themselves. Keying purely by `call_id` reproduces that union.
+    //
+    // For a (corrupt) history that repeats one `call_id`, track the minimum and
+    // maximum index across *every* call and output with that id, so the range
+    // spans all occurrences in either order (an output can precede a duplicate
+    // call). The `bool` is whether the id was seen as a call and as an output.
+    let mut spans: HashMap<&str, (usize, usize, bool, bool)> = HashMap::new();
     for (index, item) in items.iter().enumerate() {
         if let Some(call_id) = response_item_call_id(item) {
-            call_positions
-                .entry(call_id)
-                .and_modify(|position| *position = (*position).min(index))
-                .or_insert(index);
+            let entry = spans.entry(call_id).or_insert((index, index, false, false));
+            entry.0 = entry.0.min(index);
+            entry.1 = entry.1.max(index);
+            entry.2 = true;
         } else if let Some(call_id) = response_item_output_call_id(item) {
-            output_positions
-                .entry(call_id)
-                .and_modify(|position| *position = (*position).max(index))
-                .or_insert(index);
+            let entry = spans.entry(call_id).or_insert((index, index, false, false));
+            entry.0 = entry.0.min(index);
+            entry.1 = entry.1.max(index);
+            entry.3 = true;
         }
     }
 
-    let mut intervals: Vec<(usize, usize)> = call_positions
+    let mut intervals: Vec<(usize, usize)> = spans
         .iter()
-        .filter_map(|(call_id, &call_index)| {
-            let &output_index = output_positions.get(call_id)?;
-            let (min, max) = (call_index.min(output_index), call_index.max(output_index));
-            (min < max).then_some((min + 1, max))
+        .filter_map(|(_, &(min, max, saw_call, saw_output))| {
+            // Only ids seen as both a call and an output form a pair; a lone
+            // call (missing output) or lone output (orphan) needs no range.
+            (saw_call && saw_output && min < max).then_some((min + 1, max))
         })
         .collect();
     intervals.sort_unstable();

@@ -864,6 +864,14 @@ fn local_shell_call_pairs_with_a_function_call_output() {
             continue;
         };
         let plan = snap_suffix_trim_plan_to_pairs(&items, plan);
+        if trim == 2 {
+            // `trim=2` is the only plan whose raw `prefix_start` (2) lands on
+            // the pair; the snap must move it down to keep the pair whole.
+            assert_eq!(
+                plan.prefix_start, 1,
+                "trim=2 must snap prefix_start off the pair: {plan:?}"
+            );
+        }
         for b in [plan.prefix_start, plan.prefix_len, plan.suffix_end] {
             assert!(
                 b != 2,
@@ -871,4 +879,35 @@ fn local_shell_call_pairs_with_a_function_call_output() {
             );
         }
     }
+}
+
+/// A (corrupt) history that repeats one `call_id` with an output *before* a
+/// later duplicate call must still yield a range spanning every occurrence, so
+/// no boundary can split the pair apart.
+#[test]
+fn duplicate_call_id_spans_all_occurrences_regardless_of_order() {
+    // out@1, out@9, call@5, all id "dup"; plus padding and a protected current
+    // input at 67.
+    let mut items: Vec<ResponseItem> = vec![
+        test_message("u0"),
+        custom_output("dup", "early output"), // 1
+    ];
+    while items.len() < 5 {
+        items.push(test_message("history"));
+    }
+    items.push(custom_call("dup")); // 5
+    while items.len() < 9 {
+        items.push(test_message("history"));
+    }
+    items.push(custom_output("dup", "late output")); // 9
+    while items.len() < 67 {
+        items.push(test_message("history"));
+    }
+    items.push(test_message("current")); // 67
+
+    assert_eq!(
+        pair_split_boundaries(&items),
+        vec![(2, 9)],
+        "duplicate call_id must span min..=max over all occurrences"
+    );
 }
