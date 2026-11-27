@@ -489,7 +489,9 @@ impl ThreadRequestProcessor {
         listener_result?;
 
         let phase_started = std::time::Instant::now();
-        let view_result = self.read_thread_view(thread_uuid, include_turns).await;
+        let view_result = self
+            .read_thread_view(thread_uuid, include_turns, timings)
+            .await;
         timings.view = Some(phase_started.elapsed());
         let ThreadReadView {
             mut thread,
@@ -846,6 +848,7 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         include_turns: bool,
+        timings: &mut ThreadReadTimings,
     ) -> Result<ThreadReadView, ThreadReadViewError> {
         let live_snapshot = self
             .live_thread_inspection
@@ -886,7 +889,7 @@ impl ThreadRequestProcessor {
                     effective_init_context,
                 }
             } else if let Some(view) = self
-                .load_persisted_thread_for_read(thread_id, include_turns)
+                .load_persisted_thread_for_read(thread_id, include_turns, timings)
                 .await?
             {
                 // Unloaded thread with turns: load metadata and history together
@@ -910,7 +913,7 @@ impl ThreadRequestProcessor {
                 effective_init_context,
             }
         } else if let Some(view) = self
-            .load_persisted_thread_for_read(thread_id, include_turns)
+            .load_persisted_thread_for_read(thread_id, include_turns, timings)
             .await?
         {
             // Unloaded metadata-only read: recover from persisted durable state.
@@ -921,6 +924,7 @@ impl ThreadRequestProcessor {
             )));
         };
 
+        let lifecycle_started = timings.trace_enabled.then(std::time::Instant::now);
         let LiveThreadLifecycleOverlay {
             status,
             has_live_in_progress_turn,
@@ -933,15 +937,22 @@ impl ThreadRequestProcessor {
             status,
             has_live_in_progress_turn,
         );
+        if let Some(started) = lifecycle_started {
+            timings.view_lifecycle_overlay = Some(started.elapsed());
+        }
         // Covers the persisted (not-loaded) path too: with no live thread the
         // live runtime reports no running commands, so a stale in-progress item
         // is dropped rather than shown as running.
+        let reconcile_started = timings.trace_enabled.then(std::time::Instant::now);
         reconcile_active_command_items_with_live_processes(
             self.live_thread_inspection.as_ref(),
             thread_id,
             &mut view.thread,
         )
         .await;
+        if let Some(started) = reconcile_started {
+            timings.view_reconcile_commands = Some(started.elapsed());
+        }
         Ok(view)
     }
 
@@ -1046,8 +1057,10 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         include_turns: bool,
+        timings: &mut ThreadReadTimings,
     ) -> Result<Option<ThreadReadView>, ThreadReadViewError> {
         let fallback_provider = self.config.model_provider_id.as_str();
+        let store_read_started = timings.trace_enabled.then(std::time::Instant::now);
         match self
             .thread_store
             .read_thread(StoreReadThreadParams {
@@ -1060,6 +1073,10 @@ impl ThreadRequestProcessor {
             .await
         {
             Ok(stored_thread) => {
+                if let Some(started) = store_read_started {
+                    timings.view_store_read = Some(started.elapsed());
+                }
+                let from_stored_started = timings.trace_enabled.then(std::time::Instant::now);
                 let stored_lifecycle_status = stored_thread.thread_status.clone();
                 let (mut thread, mut history) =
                     thread_from_stored_thread(stored_thread, fallback_provider, &self.config.cwd);
@@ -1074,11 +1091,15 @@ impl ThreadRequestProcessor {
                 let effective_init_context = history
                     .as_ref()
                     .and_then(|history| effective_init_context_from_display_items(&history.items));
+                if let Some(started) = from_stored_started {
+                    timings.view_thread_from_stored = Some(started.elapsed());
+                }
                 thread.lifecycle_status = cold_thread_lifecycle_status(
                     stored_lifecycle_status
                         .as_ref()
                         .unwrap_or(&thread.lifecycle_status),
                 );
+                let subscriptions_started = timings.trace_enabled.then(std::time::Instant::now);
                 let subscriptions = self
                     .thread_store
                     .read_thread_subscriptions_with_history(
@@ -1096,7 +1117,11 @@ impl ThreadRequestProcessor {
                 thread.active_subscription_items = Some(
                     active_subscription_items_from_rollout_items(&subscriptions, &[]),
                 );
+                if let Some(started) = subscriptions_started {
+                    timings.view_subscriptions = Some(started.elapsed());
+                }
                 if include_turns && let Some(history) = history.as_ref() {
+                    let recover_started = timings.trace_enabled.then(std::time::Instant::now);
                     let recovered_compaction = if let Some(path) = thread.path.as_deref() {
                         recover_cold_read_compaction_fact(&history.items, path, thread_id)
                             .await
@@ -1108,7 +1133,19 @@ impl ThreadRequestProcessor {
                     } else {
                         None
                     };
-                    populate_thread_turns_for_persisted_read(&mut thread, &history.items);
+                    if let Some(started) = recover_started {
+                        timings.view_recover_compaction = Some(started.elapsed());
+                    }
+                    let populate_started = timings.trace_enabled.then(std::time::Instant::now);
+                    populate_thread_turns_for_persisted_read_timed(
+                        &mut thread,
+                        &history.items,
+                        Some(&mut *timings),
+                    );
+                    if let Some(started) = populate_started {
+                        timings.view_populate_turns = Some(started.elapsed());
+                    }
+                    let restore_started = timings.trace_enabled.then(std::time::Instant::now);
                     if let Some(compaction) = recovered_compaction.as_ref() {
                         restore_cold_read_compaction_fact(&mut thread, compaction);
                     }
@@ -1122,6 +1159,9 @@ impl ThreadRequestProcessor {
                             .as_ref()
                             .map(|context| context.effective_from_turn_id.as_str()),
                     );
+                    if let Some(started) = restore_started {
+                        timings.view_restore_facts = Some(started.elapsed());
+                    }
                 }
                 set_thread_status_and_interrupt_stale_turns(
                     &mut thread,

@@ -88,6 +88,25 @@ struct ThreadReadTimings {
     resume_body: Option<std::time::Duration>,
     listener: Option<std::time::Duration>,
     view: Option<std::time::Duration>,
+    /// Sub-laps of `view` for the cold (persisted) `thread/read` path. Each is
+    /// `None` unless tracing is enabled, so no clock is read on a normal
+    /// install, and stays `None` on the live path where the step does not run.
+    view_store_read: Option<std::time::Duration>,
+    view_thread_from_stored: Option<std::time::Duration>,
+    view_subscriptions: Option<std::time::Duration>,
+    view_recover_compaction: Option<std::time::Duration>,
+    view_populate_turns: Option<std::time::Duration>,
+    /// Sub-laps of `view_populate_turns`.
+    view_projection: Option<std::time::Duration>,
+    view_build_turns: Option<std::time::Duration>,
+    view_merge_tools: Option<std::time::Duration>,
+    view_runtime_activity: Option<std::time::Duration>,
+    view_prune: Option<std::time::Duration>,
+    view_place_init: Option<std::time::Duration>,
+    view_restore_facts: Option<std::time::Duration>,
+    /// Tail steps that run on both the live and persisted paths.
+    view_lifecycle_overlay: Option<std::time::Duration>,
+    view_reconcile_commands: Option<std::time::Duration>,
     persisted_history: Option<std::time::Duration>,
     /// Sub-laps of `auto_resume`, filled in by
     /// `repair_or_restore_persisted_native_thread`. All `None` unless tracing is
@@ -394,6 +413,23 @@ mod thread_read_timings_tests {
         assert_eq!(timings.resume_live_config_refresh, None);
         assert_eq!(timings.resume_owner_recheck, None);
         assert_eq!(timings.auto_resume, None);
+        // Cold `thread/read` view sub-laps: unset until tracing fills them, so
+        // a normal install never reads their clocks.
+        assert_eq!(timings.view, None);
+        assert_eq!(timings.view_store_read, None);
+        assert_eq!(timings.view_thread_from_stored, None);
+        assert_eq!(timings.view_subscriptions, None);
+        assert_eq!(timings.view_recover_compaction, None);
+        assert_eq!(timings.view_populate_turns, None);
+        assert_eq!(timings.view_projection, None);
+        assert_eq!(timings.view_build_turns, None);
+        assert_eq!(timings.view_merge_tools, None);
+        assert_eq!(timings.view_runtime_activity, None);
+        assert_eq!(timings.view_prune, None);
+        assert_eq!(timings.view_place_init, None);
+        assert_eq!(timings.view_restore_facts, None);
+        assert_eq!(timings.view_lifecycle_overlay, None);
+        assert_eq!(timings.view_reconcile_commands, None);
     }
 
     /// The lock wait and body must partition the parent `auto_resume` lap.
@@ -420,6 +456,32 @@ mod thread_read_timings_tests {
             ..ThreadReadTimings::default()
         };
         timings.assert_auto_resume_decomposition();
+    }
+
+    /// With tracing off, the timed projection builder must leave every view
+    /// sub-lap unset (no clock read) and return exactly the untimed result.
+    #[test]
+    fn timed_projection_reads_no_clock_when_tracing_is_off() {
+        use super::thread_read_activity_projection::build_display_turns_from_rollout_items_for_thread;
+        use super::thread_read_activity_projection::build_display_turns_from_rollout_items_for_thread_timed;
+        use super::RolloutItem;
+        use protocol::ThreadId;
+
+        let items: Vec<RolloutItem> = Vec::new();
+        let thread_id = ThreadId::new();
+        let mut timings = ThreadReadTimings::default();
+        assert!(!timings.trace_enabled);
+
+        let timed =
+            build_display_turns_from_rollout_items_for_thread_timed(&items, thread_id, Some(&mut timings));
+        let untimed = build_display_turns_from_rollout_items_for_thread(&items, thread_id);
+
+        // Identical output: instrumentation must not change the result.
+        assert_eq!(timed, untimed);
+        // No clock was read, so every view sub-lap stays unset.
+        assert_eq!(timings.view_projection, None);
+        assert_eq!(timings.view_build_turns, None);
+        assert_eq!(timings.view_merge_tools, None);
     }
 }
 
@@ -1962,6 +2024,35 @@ impl ThreadRequestProcessor {
                     resume_full_live_before = phases.resume_full_live_before,
                     listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
                     view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `view_ms` for the cold persisted path; `None`
+                    // on the live path or when tracing is off.
+                    view_store_read_ms =
+                        phases.view_store_read.map(|d| d.as_secs_f64() * 1000.0),
+                    view_thread_from_stored_ms =
+                        phases.view_thread_from_stored.map(|d| d.as_secs_f64() * 1000.0),
+                    view_subscriptions_ms =
+                        phases.view_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    view_recover_compaction_ms =
+                        phases.view_recover_compaction.map(|d| d.as_secs_f64() * 1000.0),
+                    view_populate_turns_ms =
+                        phases.view_populate_turns.map(|d| d.as_secs_f64() * 1000.0),
+                    view_projection_ms =
+                        phases.view_projection.map(|d| d.as_secs_f64() * 1000.0),
+                    view_build_turns_ms =
+                        phases.view_build_turns.map(|d| d.as_secs_f64() * 1000.0),
+                    view_merge_tools_ms =
+                        phases.view_merge_tools.map(|d| d.as_secs_f64() * 1000.0),
+                    view_runtime_activity_ms =
+                        phases.view_runtime_activity.map(|d| d.as_secs_f64() * 1000.0),
+                    view_prune_ms = phases.view_prune.map(|d| d.as_secs_f64() * 1000.0),
+                    view_place_init_ms =
+                        phases.view_place_init.map(|d| d.as_secs_f64() * 1000.0),
+                    view_restore_facts_ms =
+                        phases.view_restore_facts.map(|d| d.as_secs_f64() * 1000.0),
+                    view_lifecycle_overlay_ms =
+                        phases.view_lifecycle_overlay.map(|d| d.as_secs_f64() * 1000.0),
+                    view_reconcile_commands_ms =
+                        phases.view_reconcile_commands.map(|d| d.as_secs_f64() * 1000.0),
                     persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),
                     projected_resume_applied = phases.projected_resume_applied,
                     failed = result.is_err(),
