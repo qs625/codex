@@ -177,11 +177,11 @@ fn assert_no_projected_compact_summary<T: Borrow<RolloutItem>>(
     }
 }
 
-fn compact_summary_display_id_from_snapshot(items: &[RolloutItem]) -> String {
+fn compact_summary_display_id_from_snapshot<T: Borrow<RolloutItem>>(items: &[T]) -> String {
     items
         .iter()
         .rev()
-        .find_map(|item| match item {
+        .find_map(|item| match item.borrow() {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
                 TurnItem::ContextCompaction(compaction) => {
                     Some(format!("{}:summary", compaction.id))
