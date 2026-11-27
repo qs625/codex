@@ -4461,15 +4461,44 @@ async fn try_run_sampling_request_observed(
                 } else {
                     previously_active_item_used_projection
                 };
+                let compact_summary_display_usable = assistant_message_display_id.is_none()
+                    || raw_assistant_output_text_from_item(&item)
+                        .is_none_or(|text| crate::compact::compact_summary_is_usable(&text));
+                // A compact summary that is not usable (for example tool-call
+                // markup) must not be projected as an assistant message. The
+                // compaction marker alone represents the checkpoint.
                 let suppress_assistant_message_display = assistant_message_display_id.is_some()
                     && matches!(
                         &item,
                         ResponseItem::Message { role, .. } if role == "assistant"
                     )
-                    && !item_uses_assistant_message_projection;
-                let compact_summary_display_usable = assistant_message_display_id.is_none()
-                    || raw_assistant_output_text_from_item(&item)
-                        .is_none_or(|text| crate::compact::compact_summary_is_usable(&text));
+                    && (!item_uses_assistant_message_projection
+                        || !compact_summary_display_usable);
+                // A streamed compact summary that turns out to be unusable (for
+                // example tool-call markup) already announced an empty started
+                // preview from its initial empty item-added event. Retract that
+                // provisional preview so the compaction marker alone represents
+                // the checkpoint instead of a dangling empty assistant message.
+                // Non-streamed summaries never emit a started preview, so this
+                // only fires for the streamed manual-compact path.
+                if !compact_summary_display_usable
+                    && let Some(display_id) = assistant_message_display_id.as_deref()
+                    && previously_streamed_item_id.as_deref() == Some(display_id)
+                {
+                    if let Err(error) = sess
+                        .retract_items_durable(
+                            &turn_context,
+                            vec![display_id.to_string()],
+                            /*require_persistence*/ false,
+                        )
+                        .await
+                    {
+                        warn!(
+                            %error,
+                            "failed to retract unusable compact summary display"
+                        );
+                    }
+                }
                 let projected_display_id = item_uses_assistant_message_projection
                     .then(|| assistant_message_display_id.clone())
                     .flatten();
@@ -4696,6 +4725,11 @@ async fn try_run_sampling_request_observed(
                 {
                     let mut turn_item = turn_item;
                     let is_agent_message = matches!(turn_item, TurnItem::AgentMessage(_));
+                    let compact_summary_item_usable = compact_summary_stream.is_none()
+                        || raw_assistant_output_text_from_item(&item).is_none_or(|text| {
+                            text.trim().is_empty()
+                                || crate::compact::compact_summary_is_usable(&text)
+                        });
                     if let Some(guard) = compact_summary_stream.as_mut()
                         && is_agent_message
                         && let Some(text) = raw_assistant_output_text_from_item(&item)
@@ -4721,7 +4755,7 @@ async fn try_run_sampling_request_observed(
                     }
                     let stream_item_to_client =
                         if assistant_message_display_id.is_some() && is_agent_message {
-                            use_assistant_message_projection
+                            use_assistant_message_projection && compact_summary_item_usable
                         } else {
                             !defer_streamed_turn_items_for_contributors
                         };

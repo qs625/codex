@@ -1185,9 +1185,37 @@ export function updateThreadItemNotification(
   if (method !== "item/completed" || item.type !== "contextCompaction") {
     return updated;
   }
+  // When compaction completes without a usable summary, drop the empty
+  // summary slot the UI fabricates on marker start so the UI does not render a
+  // placeholder "…" assistant message for a summary that does not exist.
+  if (!item.summary?.trim()) {
+    const summaryId = `${item.id}:summary`;
+    const withoutEmptySummary = removeEmptyCompactSummary(updated, summaryId);
+    return pruneThreadToLatestCommittedCompaction(
+      recordCompletedCompactionStat(thread, withoutEmptySummary),
+    );
+  }
   return pruneThreadToLatestCommittedCompaction(
     recordCompletedCompactionStat(thread, updated),
   );
+}
+
+function removeEmptyCompactSummary(thread: Thread, summaryId: string): Thread {
+  let changed = false;
+  const turns = thread.turns.map((turn) => {
+    const items = turn.items.filter((candidate) => {
+      const isEmptySummary =
+        candidate.type === "agentMessage" &&
+        candidate.id === summaryId &&
+        !candidate.text.trim();
+      if (isEmptySummary) {
+        changed = true;
+      }
+      return !isEmptySummary;
+    });
+    return items.length === turn.items.length ? turn : { ...turn, items };
+  });
+  return changed ? { ...thread, turns } : thread;
 }
 
 function recordCompletedCompactionStat(

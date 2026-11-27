@@ -7563,6 +7563,121 @@ test("updateThreadItem splits a live compact summary into a marker and typed mes
   ]);
 });
 
+test("completed compact without a summary drops the empty summary slot", () => {
+  const started = updateThreadItemNotification(
+    {
+      ...makeThread(),
+      turns: [makeTurn("turn-compact", [])],
+    },
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  // The marker start fabricates an empty summary slot.
+  assert.deepEqual(
+    started.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "compact-1:summary"],
+  );
+
+  const completed = updateThreadItemNotification(
+    started,
+    "item/completed",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { completedAtMs: 2_000 },
+  );
+  // A summary-less completion must not leave a placeholder assistant message.
+  assert.deepEqual(
+    completed.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1"],
+  );
+  assert.deepEqual(
+    buildConversationState(completed).entries.map((entry) => entry.id),
+    ["compact-1"],
+  );
+});
+
+test("completed compact with a summary keeps the summary slot", () => {
+  const started = updateThreadItemNotification(
+    {
+      ...makeThread(),
+      turns: [makeTurn("turn-compact", [])],
+    },
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+
+  const summaryCompleted = updateThreadItemNotification(
+    started,
+    "item/completed",
+    "turn-compact",
+    makeAgentMessage("compact-1:summary", "usable handoff summary"),
+    { completedAtMs: 1_500 },
+  );
+  const completed = updateThreadItemNotification(
+    summaryCompleted,
+    "item/completed",
+    "turn-compact",
+    makeCompactItem("compact-1", "usable handoff summary"),
+    { completedAtMs: 2_000 },
+  );
+  // A real summary must survive completion; only empty summaries are dropped.
+  assert.deepEqual(
+    completed.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "compact-1:summary"],
+  );
+  assert.deepEqual(
+    buildConversationState(completed).entries.map((entry) => entry.id),
+    ["compact-1", "compact-1:summary"],
+  );
+});
+
+test("completed compact without a summary leaves unrelated empty agent items untouched", () => {
+  const started = updateThreadItemNotification(
+    {
+      ...makeThread(),
+      turns: [makeTurn("turn-compact", [])],
+    },
+    "item/started",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { startedAtMs: 1_000 },
+  );
+  // A continuation context after the marker plus an unrelated empty agent
+  // message survive compaction pruning, isolating the id-scoped removal in
+  // `removeEmptyCompactSummary`.
+  const withContinuation = updateThreadItemNotification(
+    updateThreadItemNotification(
+      started,
+      "item/completed",
+      "turn-compact",
+      makeCompactionInitContextItem("ctx-1"),
+      { completedAtMs: 1_100 },
+    ),
+    "item/completed",
+    "turn-compact",
+    makeAgentMessage("other-empty", ""),
+    { completedAtMs: 1_200 },
+  );
+
+  const completed = updateThreadItemNotification(
+    withContinuation,
+    "item/completed",
+    "turn-compact",
+    makeCompactItem("compact-1"),
+    { completedAtMs: 2_000 },
+  );
+  // Only the fabricated compact summary slot is dropped; an empty agent
+  // message with a different id must remain.
+  assert.deepEqual(
+    completed.turns.flatMap((turn) => turn.items.map((item) => item.id)),
+    ["compact-1", "ctx-1", "other-empty"],
+  );
+});
+
 test("compact-triggering turn preserves pre-marker facts outside the visible projection", () => {
   const compacted = updateThreadItem(
     {

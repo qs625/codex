@@ -158,6 +158,41 @@ fn assert_no_contaminated_summary_delta<T: Borrow<RolloutItem>>(items: &[T]) {
     }
 }
 
+/// Asserts that no `AgentMessage` item was projected for the compact summary.
+fn assert_no_projected_compact_summary<T: Borrow<RolloutItem>>(
+    items: &[T],
+    summary_display_id: &str,
+) {
+    for item in items {
+        if let RolloutItem::EventMsg(
+            EventMsg::ItemStarted(protocol::protocol::ItemStartedEvent { item, .. })
+            | EventMsg::ItemCompleted(protocol::protocol::ItemCompletedEvent { item, .. }),
+        ) = item.borrow()
+        {
+            assert!(
+                !matches!(item, TurnItem::AgentMessage(message) if message.id == summary_display_id),
+                "compact summary must not be projected as an agent message"
+            );
+        }
+    }
+}
+
+fn compact_summary_display_id_from_snapshot<T: Borrow<RolloutItem>>(items: &[T]) -> String {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item.borrow() {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+                TurnItem::ContextCompaction(compaction) => {
+                    Some(format!("{}:summary", compaction.id))
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("compact snapshot should contain a completed compaction marker")
+}
+
 struct CompactFallbackTurnClient {
     request_count: Arc<AtomicUsize>,
     http_request_count: Arc<AtomicUsize>,
@@ -170,6 +205,13 @@ struct CompactFallbackTurnClient {
     always_switch_transport: bool,
     implicit_fallback_on_first_request: bool,
     compact_summary: Option<String>,
+    /// When set, each compact request consumes the next summary by request
+    /// index, so a retry can return a different result than the first attempt.
+    compact_summaries: Option<Vec<String>>,
+    /// Counts how many responses actually served a compact summary. Unlike
+    /// `request_count` this is unaffected by transport/retry bookkeeping, so it
+    /// directly measures the number of compact sampling attempts.
+    summary_served_count: Arc<AtomicUsize>,
     stream_compact_summary: bool,
     /// When set, `stream_responses` never resolves, standing in for an isolated
     /// sampling request stuck inside a long HTTP retry backoff.
@@ -219,7 +261,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         '_,
         Result<model_service_api::ModelResponseStream, model_service_api::ModelRequestError>,
     > {
-        self.request_count.fetch_add(1, Ordering::SeqCst);
+        let request_index = self.request_count.fetch_add(1, Ordering::SeqCst);
         if self.implicit_fallback_on_first_request && !self.http_fallback_active {
             self.http_fallback_active = true;
         }
@@ -229,7 +271,12 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
         let permanent_error = self.permanent_error.take();
         let always_retryable_error = self.always_retryable_error;
         let http_request_count = Arc::clone(&self.http_request_count);
-        let compact_summary = self.compact_summary.clone();
+        let compact_summary = self
+            .compact_summaries
+            .as_ref()
+            .and_then(|summaries| summaries.get(request_index).cloned())
+            .or_else(|| self.compact_summary.clone());
+        let summary_served_count = Arc::clone(&self.summary_served_count);
         let stream_compact_summary = self.stream_compact_summary;
         let pending_stream = self.pending_stream;
         Box::pin(async move {
@@ -276,6 +323,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
             }
             let mut events = Vec::new();
             if let Some(summary) = compact_summary {
+                summary_served_count.fetch_add(1, Ordering::SeqCst);
                 let item = ResponseItem::Message {
                     id: Some("compact-summary".to_string()),
                     role: "assistant".to_string(),
@@ -397,6 +445,8 @@ fn compact_fallback_client(
             always_switch_transport: false,
             implicit_fallback_on_first_request: false,
             compact_summary: None,
+            compact_summaries: None,
+            summary_served_count: Arc::new(AtomicUsize::new(0)),
             stream_compact_summary: false,
             pending_stream: false,
         },
@@ -680,9 +730,12 @@ async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
         },
         _ => None,
     });
-    assert_eq!(display_summary.as_deref(), Some(DEFAULT_COMPACTED_MESSAGE));
+    // The placeholder is no longer exposed as a summary on the marker.
+    assert_eq!(display_summary, None);
     assert_no_contaminated_agent_message(&snapshot.items);
     assert_no_contaminated_summary_delta(&snapshot.items);
+    let summary_display_id = compact_summary_display_id_from_snapshot(&snapshot.items);
+    assert_no_projected_compact_summary(&snapshot.items, &summary_display_id);
 
     let history = session
         .live_thread()
@@ -702,6 +755,12 @@ async fn compact_falls_back_when_sampled_summary_contains_tool_markers() {
 
     let failures = drain_visible_compact_failures(&rx);
     assert!(failures.errors.is_empty());
+    assert_eq!(
+        count_warnings_containing(&failures, "usable summary"),
+        1,
+        "a retried-but-still-unusable summary should warn exactly once: {:?}",
+        failures.warnings
+    );
     assert!(failures.stream_errors.is_empty());
     assert!(failures.retracted_item_ids.is_empty());
 }
@@ -727,6 +786,8 @@ async fn isolated_compact_falls_back_when_summary_contains_tool_markers() {
     let snapshot = session.live_display_snapshot().await;
     assert_no_contaminated_agent_message(&snapshot.items);
     assert_no_contaminated_summary_delta(&snapshot.items);
+    let summary_display_id = compact_summary_display_id_from_snapshot(&snapshot.items);
+    assert_no_projected_compact_summary(&snapshot.items, &summary_display_id);
     let failures = drain_visible_compact_failures(&rx);
     assert!(failures.errors.is_empty());
     assert!(failures.stream_errors.is_empty());
@@ -755,8 +816,199 @@ async fn isolated_compact_falls_back_when_streamed_summary_contains_tool_markers
     let snapshot = session.live_display_snapshot().await;
     assert_no_contaminated_agent_message(&snapshot.items);
     assert_no_contaminated_summary_delta(&snapshot.items);
+    let summary_display_id = compact_summary_display_id_from_snapshot(&snapshot.items);
+    assert_no_projected_compact_summary(&snapshot.items, &summary_display_id);
     let failures = drain_visible_compact_failures(&rx);
     assert!(failures.errors.is_empty());
+    assert!(failures.stream_errors.is_empty());
+    // The streamed contaminated preview is retracted before the retry; only
+    // summary previews may be retracted.
+    for retracted in &failures.retracted_item_ids {
+        assert!(
+            retracted.iter().all(|id| id.ends_with(":summary")),
+            "only summary previews may be retracted: {retracted:?}"
+        );
+    }
+}
+
+fn count_warnings_containing(failures: &VisibleCompactFailures, needle: &str) -> usize {
+    failures
+        .warnings
+        .iter()
+        .filter(|warning| warning.contains(needle))
+        .count()
+}
+
+const USABLE_RETRY_SUMMARY: &str = "## Current Goal\nRecovered handoff summary.\n\n## Next Steps\nContinue.";
+
+async fn durable_compacted_message(session: &Session) -> Option<String> {
+    session
+        .live_thread()
+        .expect("compact test session should be durable")
+        .load_history(/*include_archived*/ false)
+        .await
+        .expect("load durable compact history")
+        .items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            RolloutItem::Compacted(compacted) => Some(compacted.message.clone()),
+            _ => None,
+        })
+}
+
+#[tokio::test]
+async fn compact_retries_once_and_uses_recovered_summary() {
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let (mut client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    let summary_served_count = Arc::clone(&client.summary_served_count);
+    client.implicit_fallback_on_first_request = true;
+    client.compact_summaries = Some(vec![
+        CONTAMINATED_COMPACT_SUMMARY.to_string(),
+        USABLE_RETRY_SUMMARY.to_string(),
+    ]);
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+    )
+    .await
+    .expect("staged compact should succeed with a recovered summary");
+
+    assert_eq!(result, USABLE_RETRY_SUMMARY);
+    assert_eq!(
+        summary_served_count.load(Ordering::SeqCst),
+        2,
+        "the compact summary should be sampled exactly twice"
+    );
+    assert_eq!(
+        durable_compacted_message(&session).await.as_deref(),
+        Some(USABLE_RETRY_SUMMARY)
+    );
+    let snapshot = session.live_display_snapshot().await;
+    assert_no_contaminated_agent_message(&snapshot.items);
+    assert_no_contaminated_summary_delta(&snapshot.items);
+
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert_eq!(
+        count_warnings_containing(&failures, "usable summary"),
+        0,
+        "a recovered summary must not warn: {:?}",
+        failures.warnings
+    );
+    assert!(failures.stream_errors.is_empty());
+    // The first (contaminated) attempt's empty preview is retracted before the
+    // retry; that is expected and must not leak as a summary.
+    for retracted in &failures.retracted_item_ids {
+        assert!(
+            retracted.iter().all(|id| id.ends_with(":summary")),
+            "only summary previews may be retracted: {retracted:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn compact_retries_once_then_warns_when_still_contaminated() {
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let (mut client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    let summary_served_count = Arc::clone(&client.summary_served_count);
+    client.implicit_fallback_on_first_request = true;
+    client.compact_summaries = Some(vec![
+        CONTAMINATED_COMPACT_SUMMARY.to_string(),
+        CONTAMINATED_COMPACT_SUMMARY.to_string(),
+    ]);
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        vec![user_message("protected current request")],
+        client,
+    )
+    .await
+    .expect("staged compact should still commit a checkpoint after a failed retry");
+
+    assert_eq!(result, DEFAULT_COMPACTED_MESSAGE);
+    assert_eq!(
+        summary_served_count.load(Ordering::SeqCst),
+        2,
+        "the retry must happen exactly once"
+    );
+    assert_eq!(
+        durable_compacted_message(&session).await.as_deref(),
+        Some(DEFAULT_COMPACTED_MESSAGE)
+    );
+    let snapshot = session.live_display_snapshot().await;
+    let summary_display_id = compact_summary_display_id_from_snapshot(&snapshot.items);
+    assert_no_projected_compact_summary(&snapshot.items, &summary_display_id);
+    assert_no_contaminated_agent_message(&snapshot.items);
+    assert_no_contaminated_summary_delta(&snapshot.items);
+
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert_eq!(
+        count_warnings_containing(&failures, "usable summary"),
+        1,
+        "exactly one unusable-summary warning is expected: {:?}",
+        failures.warnings
+    );
+    assert!(failures.stream_errors.is_empty());
+    for retracted in &failures.retracted_item_ids {
+        assert!(
+            retracted.iter().all(|id| id.ends_with(":summary")),
+            "only summary previews may be retracted: {retracted:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn compact_does_not_retry_when_first_summary_is_usable() {
+    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let (mut client, _request_count, _http_request_count, _fallback_activations) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    let summary_served_count = Arc::clone(&client.summary_served_count);
+    client.implicit_fallback_on_first_request = true;
+    client.compact_summary = Some(USABLE_RETRY_SUMMARY.to_string());
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Manual,
+        Vec::new(),
+        client,
+    )
+    .await
+    .expect("compact should succeed on the first attempt");
+
+    assert_eq!(result, USABLE_RETRY_SUMMARY);
+    assert_eq!(
+        summary_served_count.load(Ordering::SeqCst),
+        1,
+        "a usable first summary must not trigger a retry"
+    );
+    let failures = drain_visible_compact_failures(&rx);
+    assert!(failures.errors.is_empty());
+    assert_eq!(
+        count_warnings_containing(&failures, "usable summary"),
+        0,
+        "a usable summary must not warn: {:?}",
+        failures.warnings
+    );
     assert!(failures.stream_errors.is_empty());
     assert!(failures.retracted_item_ids.is_empty());
 }
