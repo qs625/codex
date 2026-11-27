@@ -1753,6 +1753,14 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             let trace_id = format!("{:032x}", 30_001 + index);
             let parent_id = format!("{:016x}", 40_001 + index);
             let remote = RemoteTrace::new(&trace_id, &parent_id);
+            // Snapshot the segment *before* the cold request so the
+            // restart-history expectation is the exact input the handler
+            // parsed, not whatever the file grew into during the request.
+            let pre_request_segment = if index == 0 {
+                Some(std::fs::read(&path)?)
+            } else {
+                None
+            };
             let response: ThreadReadResponse = harness.request(
                 ClientRequest::ThreadRead {
                     request_id: RequestId::Integer(30_001 + index as i64),
@@ -1768,6 +1776,38 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                 }), "measurement must preserve the complete response text");
             } else {
                 assert!(response.thread.turns.is_empty());
+            }
+            // The cold read derives `runtime_restart_history` from the resume
+            // parse it already performed instead of rescanning the segment, so
+            // the scan count below can stay at 1 even if the derived projection
+            // were dropped on the floor. Pin the cold payload against the narrow
+            // fold of the same pre-request bytes so a silently-lost projection
+            // fails here. (Warm reads are pinned by the cache's own tests; their
+            // expected value would race with any append during the request.)
+            if index == 0 {
+                let snapshot_dir = tempfile::tempdir()?;
+                let snapshot_path = snapshot_dir.path().join("segment.jsonl");
+                std::fs::write(&snapshot_path, pre_request_segment.expect("segment snapshot"))?;
+                let folded =
+                    rollout::RolloutRecorder::load_restart_history_items(&snapshot_path).await?;
+                let expected = crate::request_processors::runtime_restart_history(&folded);
+                assert_eq!(
+                    response.runtime_restart_history, expected,
+                    "thread/read restart history must match the narrow fold of the same segment"
+                );
+                assert!(
+                    !expected.is_empty(),
+                    "fixture must exercise a non-empty restart history"
+                );
+            } else if include_turns {
+                assert!(
+                    !response.runtime_restart_history.is_empty(),
+                    "a warm include_turns read must still return the restart history"
+                );
+            } else {
+                // A metadata-only read discards the restart history, so it must
+                // neither project nor return it (see the flag unit test).
+                assert!(response.runtime_restart_history.is_empty());
             }
             let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
                 |span| span_attr(span, "rpc.method") == Some("thread/read")
@@ -1803,19 +1843,24 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                 .collect();
             let snapshot_reads = reads.iter().filter(|event| event.name.ends_with("(full snapshot)")).count();
             // `reads.len()` counts every "Resuming rollout from …" event in this
-            // RPC trace, whatever its suffix. `[2, 1, 1]`:
-            //  - index 0 (cold): a `(full snapshot)` resume load plus the narrow
-            //    restart-history fold.
-            //  - index 1 (live, second read): only the `(loaded resume snapshot)`
-            //    read. The restart-history fold is served by the stat-keyed
-            //    cache, so the second scan is gone — this is the number the
-            //    cache is supposed to move, and a regression back to 2 shows up
-            //    here.
+            // RPC trace, whatever its suffix. `[1, 2, 1]`:
+            //  - index 0 (cold): only the `(full snapshot)` resume load. The
+            //    restart-history projection is derived from the items that parse
+            //    produced, so the cold read no longer scans the segment a second
+            //    time — a regression back to 2 (cold duplicate read) shows up
+            //    here. This is the win: opening a cold thread touches its rollout
+            //    once, not twice.
+            //  - index 1 (live, first warm read): the `(loaded resume snapshot)`
+            //    read plus the restart-history fold, which now builds and caches
+            //    here instead of during the cold read. Total scans are unchanged
+            //    versus the old `[2, 1, 1]`; the fold is deferred, not added.
             //  - index 2 (metadata only, includeTurns=false): never touches the
             //    rollout beyond the same loaded-resume snapshot read.
             // History: `[3, 2, 1]` → `[2, 2, 1]` (narrow fold replaced a full
-            // rescan) → `[2, 1, 1]` (fold now cached).
-            assert_eq!(reads.len(), [2, 1, 1][index]);
+            // rescan) → `[2, 1, 1]` (fold cached on warm reads) → `[1, 2, 1]`
+            // (cold fold derived from the resume parse; first warm read builds
+            // the cache).
+            assert_eq!(reads.len(), [1, 2, 1][index]);
             // `snapshot_reads` counts only the `(full snapshot)` variant, i.e.
             // full-history materialization. Only the cold read does that; the
             // later reads use the loaded-resume snapshot path, which streams and

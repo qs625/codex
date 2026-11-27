@@ -14,27 +14,82 @@ enum NativeResumeOutcome {
     Finished(Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError>),
 }
 
-async fn finish_native_read_refresh<T, E>(
-    finished: Option<Result<T, E>>,
-    fallback: impl Future<Output = Result<T, E>>,
-) -> Result<T, E> {
-    match finished {
-        Some(result) => result,
-        None => fallback.await,
+/// Result of ensuring a thread is loaded for `thread/read`.
+///
+/// `restart_history` is `Some` only when a cold full resume parsed the segment
+/// in this call *and* the caller asked for it; the caller then uses it instead
+/// of scanning the rollout again. It is `None` on the warm (already-loaded)
+/// path, where the caller reads the restart history through the stat-keyed
+/// cache as before, and for a cold read that will not return turns.
+pub(super) struct NativeReadRefresh {
+    pub(super) run_config: Option<protocol::protocol::ThreadRunConfig>,
+    pub(super) restart_history: Option<Vec<app_server_protocol::RuntimeRestartHistoryEvent>>,
+}
+
+/// Derive the runtime-restart history from a parsed resume, only when asked.
+///
+/// An `include_turns` `thread/read` asks for it so it can skip a second segment
+/// scan; startup subscription restore only needs the run config, so it pays no
+/// O(n) projection over the whole parsed history.
+fn restart_history_for_refresh(
+    history: Option<&thread_store_api::StoredThreadHistory>,
+    derive_restart_history: bool,
+) -> Option<Vec<app_server_protocol::RuntimeRestartHistoryEvent>> {
+    if !derive_restart_history {
+        return None;
     }
+    history.map(|history| super::listing::runtime_restart_history(&history.items))
+}
+
+/// Whether a cold `thread/read` should project the restart history from its
+/// resume parse.
+///
+/// Only a read that returns turns consumes the projection; a metadata-only read
+/// discards it, so deriving it there would be pure cost. The cold-read call
+/// site must derive through this helper rather than inlining `true`: the unit
+/// test pins this helper's semantics, and it is the single place that encodes
+/// the "only for include_turns" rule.
+fn derive_restart_history_for_read(include_turns: bool) -> bool {
+    include_turns
 }
 
 #[cfg(test)]
-#[tokio::test]
-async fn native_read_refresh_only_runs_fallback_before_apply() {
-    let result = finish_native_read_refresh(Some(Err::<(), _>("apply error")), async {
-        panic!("apply failure must not replay the full path")
-    })
-    .await;
-    assert_eq!(result, Err("apply error"));
+#[test]
+fn restart_history_is_derived_only_when_requested() {
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::TurnStartedEvent;
 
-    let result = finish_native_read_refresh(None, async { Ok::<_, &str>("full path") }).await;
-    assert_eq!(result, Ok("full path"));
+    let history = thread_store_api::StoredThreadHistory {
+        thread_id: protocol::ThreadId::new(),
+        items: vec![RolloutItem::EventMsg(EventMsg::TurnStarted(
+            TurnStartedEvent {
+                turn_id: "turn-1".to_string(),
+                started_at: None,
+                model_context_window: None,
+                collaboration_mode_kind: Default::default(),
+            },
+        ))],
+    };
+
+    // Startup subscription restore passes false: no O(n) projection over the
+    // whole parsed history, and the field stays None.
+    assert_eq!(restart_history_for_refresh(Some(&history), false), None);
+    // thread/read passes true: it derives the projection from the same parse.
+    let derived = restart_history_for_refresh(Some(&history), true)
+        .expect("thread/read derives restart history");
+    assert_eq!(derived.len(), 1);
+    // No history at all (nothing parsed) yields None regardless of the flag.
+    assert_eq!(restart_history_for_refresh(None, true), None);
+}
+
+#[cfg(test)]
+#[test]
+fn restart_history_is_not_derived_for_a_metadata_only_read() {
+    // The cold-read wiring passes `derive_restart_history_for_read(include_turns)`
+    // here; pin that a metadata-only read derives nothing.
+    assert!(!derive_restart_history_for_read(false));
+    assert!(derive_restart_history_for_read(true));
 }
 
 async fn consume_bounded_unordered<I, F, Fut, T, H>(
@@ -1472,11 +1527,15 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         timings: &mut ThreadReadTimings,
-    ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
+        // Whether the read returns turns. Only an `include_turns` read consumes
+        // the restart history, so a metadata-only read skips projecting it.
+        include_turns: bool,
+    ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // A successful loaded metadata refresh uses the projected reader's
         // narrower parse diagnostics and retained-item counts. If it declines,
         // the full read still supplies the ordinary errors and diagnostics.
-        // Restart history is read separately by the caller.
+        // The cold full read below derives restart history from the items it
+        // parses and returns it, so the caller does not scan the segment again.
         let pending_unload = self.pending_thread_unloads.lock().await.contains(&thread_id);
         let finished = if !pending_unload
             && let Ok(Some(owner)) = self.live_thread_listener.live_thread_listener_handle(thread_id).await
@@ -1527,18 +1586,30 @@ impl ThreadRequestProcessor {
             )
         };
         timings.resume_full_live_before = live_before;
-        let result = finish_native_read_refresh(
-            finished,
-            self.ensure_persisted_native_thread_loaded(
-                thread_id,
-                None,
-                Some(&mut *timings),
-                thread_service::StartupPrewarmPolicy::Defer,
-            ),
-        )
-        .await;
-        timings.projected_resume_applied = projected && result.is_ok();
-        result
+        let refresh = match finished {
+            // The projected (already-loaded) path never parsed the segment here,
+            // so it carries no restart history; the caller reads it through the
+            // stat-keyed cache as before.
+            Some(run_config) => NativeReadRefresh {
+                run_config: run_config?,
+                restart_history: None,
+            },
+            None => {
+                self.ensure_persisted_native_thread_loaded(
+                    thread_id,
+                    None,
+                    Some(&mut *timings),
+                    thread_service::StartupPrewarmPolicy::Defer,
+                    // Only an include_turns read consumes the restart history;
+                    // a metadata-only read discards it, so don't project it.
+                    /*derive_restart_history*/
+                    derive_restart_history_for_read(include_turns),
+                )
+                .await?
+            }
+        };
+        timings.projected_resume_applied = projected;
+        Ok(refresh)
     }
 
     pub(super) async fn ensure_persisted_native_thread_loaded(
@@ -1547,7 +1618,12 @@ impl ThreadRequestProcessor {
         parent_trace: Option<W3cTraceContext>,
         timings: Option<&mut ThreadReadTimings>,
         startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
-    ) -> Result<Option<protocol::protocol::ThreadRunConfig>, JSONRPCErrorError> {
+        // Whether the caller needs the runtime-restart history. `thread/read`
+        // asks for it (to avoid a second segment scan); startup subscription
+        // restore only needs the run config, so it skips the O(n) projection
+        // over the whole parsed history.
+        derive_restart_history: bool,
+    ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
         let mut timings = timings.filter(|timings| timings.trace_enabled);
@@ -1572,7 +1648,19 @@ impl ThreadRequestProcessor {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), store_read_started) {
             timings.resume_full_store_read = Some(started.elapsed());
         }
-        match self
+        // `thread/read` on a cold thread resumes from a full rollout parse here,
+        // then would separately scan the same segment for runtime-restart
+        // history. Derive that projection from the items this parse already
+        // produced and hand it back, so the caller skips the second scan. This
+        // mirrors the unknown-agent-role branch, which likewise derives restart
+        // history from the items it read instead of scanning again. The
+        // projection is thus taken from this resume parse of the segment rather
+        // than from a later, separate narrow scan. It reflects the segment as
+        // parsed *before* restore; restore must not append restart-history
+        // events (it currently doesn't), or the response would omit them.
+        let restart_history =
+            restart_history_for_refresh(stored_thread.history.as_ref(), derive_restart_history);
+        let run_config = match self
             .repair_or_restore_persisted_native_thread(
                 thread_id,
                 parent_trace,
@@ -1583,9 +1671,13 @@ impl ThreadRequestProcessor {
             )
             .await?
         {
-            NativeResumeOutcome::Finished(result) => result,
+            NativeResumeOutcome::Finished(result) => result?,
             NativeResumeOutcome::Declined => unreachable!("full history never declines restore"),
-        }
+        };
+        Ok(NativeReadRefresh {
+            run_config,
+            restart_history,
+        })
     }
 
     async fn repair_or_restore_persisted_native_thread(
@@ -1999,8 +2091,12 @@ impl ThreadRequestProcessor {
                         // issue a provider request; a later `turn/start`
                         // restores with the normal schedule policy.
                         thread_service::StartupPrewarmPolicy::Defer,
+                        // It only needs the run config; skip the restart-history
+                        // projection over the whole parsed segment.
+                        /*derive_restart_history*/ false,
                     )
-                    .await;
+                    .await
+                    .map(|refresh| refresh.run_config);
                 (thread_id, result)
             },
             |(thread_id, result)| match result {

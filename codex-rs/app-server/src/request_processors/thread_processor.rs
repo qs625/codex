@@ -29,6 +29,8 @@ pub(crate) mod turn_projection_cache;
 
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
 use self::listing::ThreadListTimings;
+#[cfg(test)]
+pub(crate) use self::listing::runtime_restart_history;
 pub(super) use self::ops::external_thread_startup_config;
 pub(super) use self::ops::unsupported_external_root_active_op;
 pub(crate) use self::runtime::thread_processor_new_thread;
