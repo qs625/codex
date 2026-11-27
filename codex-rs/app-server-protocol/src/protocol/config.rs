@@ -342,6 +342,24 @@ pub struct ConfigWorkspaceProvider {
     pub base_url: Option<String>,
     pub wire_api: Option<String>,
     pub env_key: Option<String>,
+    /// Retry counts/timeouts as stored (integers). `0` is preserved verbatim:
+    /// for the retry counts it means "unlimited", so it must not read back as
+    /// empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub request_max_retries: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub request_retry_base_delay_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub request_retry_max_delay_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub stream_max_retries: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub stream_idle_timeout_ms: Option<u64>,
     pub origin: Option<ConfigLayerMetadata>,
     pub readonly_reason: Option<String>,
     #[serde(default)]
@@ -357,13 +375,27 @@ pub enum ConfigWorkspaceProviderPatchField {
     BaseUrl,
     WireApi,
     EnvKey,
+    /// Integer retry count; `0` means unlimited and must round-trip as `0`.
+    RequestMaxRetries,
+    /// Integer backoff base delay in milliseconds.
+    RequestRetryBaseDelayMs,
+    /// Integer backoff max delay in milliseconds.
+    RequestRetryMaxDelayMs,
+    /// Integer stream reconnect retry count; `0` means unlimited.
+    StreamMaxRetries,
+    /// Integer stream idle timeout in milliseconds.
+    StreamIdleTimeoutMs,
     /// Write-only API credential: absent keeps it, null clears it, nonempty sets it.
     ApiKey,
 }
 
 #[cfg(feature = "schema-export")]
 fn provider_patch_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
-    let mut schema = <Option<BTreeMap<ConfigWorkspaceProviderPatchField, Option<String>>> as JsonSchema>::json_schema(generator);
+    // Each field carries its own JSON type: the string fields accept a string
+    // (or null to clear), the retry fields accept an integer (or null to
+    // clear). A single string-only value type would reject `request_max_retries
+    // = 0`, so the patch map is typed per key.
+    let mut schema = <Option<BTreeMap<ConfigWorkspaceProviderPatchField, Option<JsonValue>>> as JsonSchema>::json_schema(generator);
     if let schemars::schema::Schema::Object(object) = &mut schema {
         let validation = object.object.get_or_insert_with(Default::default);
         validation.property_names =
@@ -377,6 +409,22 @@ fn provider_patch_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> sc
             }));
         }
         validation.properties.insert("apiKey".into(), credential);
+        let mut retry_count = <Option<u64> as JsonSchema>::json_schema(generator);
+        if let schemars::schema::Schema::Object(value) = &mut retry_count {
+            value.metadata = Some(Box::new(schemars::schema::Metadata {
+                description: Some("Integer retry count. `0` means unlimited; omit to keep, null to clear.".into()),
+                ..Default::default()
+            }));
+        }
+        for key in [
+            "requestMaxRetries",
+            "requestRetryBaseDelayMs",
+            "requestRetryMaxDelayMs",
+            "streamMaxRetries",
+            "streamIdleTimeoutMs",
+        ] {
+            validation.properties.insert(key.into(), retry_count.clone());
+        }
     }
     schema
 }
@@ -385,10 +433,45 @@ fn provider_patch_schema(generator: &mut schemars::r#gen::SchemaGenerator) -> sc
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigWorkspaceModelOption {
-    pub index: usize,
+    /// Index into the layer's `model_options` array, or `None` for a catalog
+    /// row that has no entry yet (addressed by `(provider, model)` instead).
+    pub index: Option<usize>,
     pub model: String,
     pub provider: String,
+    /// Where this row came from: a configured `model_options` entry or the
+    /// provider's built-in catalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ConfigWorkspaceModelSource>,
+    /// Catalog default context window (tokens), when this is a catalog row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub catalog_context_window: Option<i64>,
+    /// Catalog max context window (tokens), when this is a catalog row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub catalog_max_context_window: Option<i64>,
+    /// Effective upper bound: the row's `max_context_window` overrides the
+    /// catalog value when present (it is not a `min`), else the catalog max.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub effective_max_context_window: Option<i64>,
+    /// The row's configured `context_window` override, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub context_window: Option<i64>,
     pub readonly_reason: Option<String>,
+}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfigWorkspaceModelSource {
+    /// A configured `model_options` entry.
+    Configured,
+    /// A provider catalog model with no override.
+    Catalog,
+    /// A provider catalog model carrying a configured context override.
+    Override,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -460,6 +543,21 @@ pub struct ConfigWorkspaceProviderFields {
     pub base_url: String,
     pub wire_api: String,
     pub env_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub request_max_retries: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub request_retry_base_delay_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub request_retry_max_delay_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub stream_max_retries: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub stream_idle_timeout_ms: Option<u64>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -475,7 +573,7 @@ pub struct ConfigWorkspaceProviderEdit {
     /// clearing it removes only the directly stored credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", schemars(schema_with = "provider_patch_schema"))]
-    pub patch: Option<std::collections::BTreeMap<ConfigWorkspaceProviderPatchField, Option<String>>>,
+    pub patch: Option<std::collections::BTreeMap<ConfigWorkspaceProviderPatchField, Option<JsonValue>>>,
 }
 
 impl std::fmt::Debug for ConfigWorkspaceProviderEdit {
@@ -499,6 +597,23 @@ pub struct ConfigWorkspaceModelEdit {
     pub remove: bool,
 }
 
+/// Sets or clears the `context_window` override for one catalog model.
+///
+/// A catalog row has no `model_options` entry until it is overridden, so this
+/// edit is addressed by `(provider, model)` rather than by array index. It only
+/// ever writes that single override; `context_window = None` removes it and the
+/// row falls back to the catalog value.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigWorkspaceCatalogModelEdit {
+    pub provider: String,
+    pub model: String,
+    /// `None` clears the override; `Some(tokens)` sets it.
+    #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
+    pub context_window: Option<i64>,
+}
+
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -509,6 +624,8 @@ pub struct ConfigWorkspaceWriteParams {
     pub fields: BTreeMap<String, JsonValue>,
     pub providers: Vec<ConfigWorkspaceProviderEdit>,
     pub models: Vec<ConfigWorkspaceModelEdit>,
+    #[serde(default)]
+    pub catalog_models: Vec<ConfigWorkspaceCatalogModelEdit>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

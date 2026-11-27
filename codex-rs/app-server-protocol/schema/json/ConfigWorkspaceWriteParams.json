@@ -5,6 +5,30 @@
       "description": "A path that is guaranteed to be absolute and normalized (though it is not guaranteed to be canonicalized or exist on the filesystem).\n\nIMPORTANT: When deserializing an `AbsolutePathBuf`, a base path must be set using [AbsolutePathBufGuard::new]. If no base path is set, the deserialization will fail unless the path being deserialized is already absolute.",
       "type": "string"
     },
+    "ConfigWorkspaceCatalogModelEdit": {
+      "description": "Sets or clears the `context_window` override for one catalog model.\n\nA catalog row has no `model_options` entry until it is overridden, so this edit is addressed by `(provider, model)` rather than by array index. It only ever writes that single override; `context_window = None` removes it and the row falls back to the catalog value.",
+      "properties": {
+        "contextWindow": {
+          "description": "`None` clears the override; `Some(tokens)` sets it.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
     "ConfigWorkspaceContext": {
       "description": "An owner-verified disk preview context, not a historical loaded snapshot.",
       "properties": {
@@ -83,12 +107,7 @@
           ]
         },
         "patch": {
-          "additionalProperties": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
+          "additionalProperties": true,
           "description": "Safe field edits; absent keys are untouched, null clears a key. apiKey is write-only and may accompany basic/new provider metadata. Setting it replaces this provider's environment credential source; clearing it removes only the directly stored credential.",
           "properties": {
             "apiKey": {
@@ -98,6 +117,51 @@
                 "null"
               ],
               "writeOnly": true
+            },
+            "requestMaxRetries": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "requestRetryBaseDelayMs": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "requestRetryMaxDelayMs": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "streamIdleTimeoutMs": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "streamMaxRetries": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "propertyNames": {
@@ -139,6 +203,46 @@
         "name": {
           "type": "string"
         },
+        "requestMaxRetries": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryBaseDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryMaxDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamIdleTimeoutMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamMaxRetries": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "wireApi": {
           "type": "string"
         }
@@ -160,6 +264,41 @@
             "baseUrl",
             "wireApi",
             "envKey"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer retry count; `0` means unlimited and must round-trip as `0`.",
+          "enum": [
+            "requestMaxRetries"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer backoff base delay in milliseconds.",
+          "enum": [
+            "requestRetryBaseDelayMs"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer backoff max delay in milliseconds.",
+          "enum": [
+            "requestRetryMaxDelayMs"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer stream reconnect retry count; `0` means unlimited.",
+          "enum": [
+            "streamMaxRetries"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer stream idle timeout in milliseconds.",
+          "enum": [
+            "streamIdleTimeoutMs"
           ],
           "type": "string"
         },
@@ -212,6 +351,13 @@
     }
   },
   "properties": {
+    "catalogModels": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/ConfigWorkspaceCatalogModelEdit"
+      },
+      "type": "array"
+    },
     "context": {
       "$ref": "#/definitions/ConfigWorkspaceContext"
     },

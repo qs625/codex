@@ -5428,6 +5428,30 @@
       ],
       "type": "object"
     },
+    "ConfigWorkspaceCatalogModelEdit": {
+      "description": "Sets or clears the `context_window` override for one catalog model.\n\nA catalog row has no `model_options` entry until it is overridden, so this edit is addressed by `(provider, model)` rather than by array index. It only ever writes that single override; `context_window = None` removes it and the row falls back to the catalog value.",
+      "properties": {
+        "contextWindow": {
+          "description": "`None` clears the override; `Some(tokens)` sets it.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
     "ConfigWorkspaceCompactPreview": {
       "properties": {
         "path": {
@@ -5536,10 +5560,46 @@
     },
     "ConfigWorkspaceModelOption": {
       "properties": {
+        "catalogContextWindow": {
+          "description": "Catalog default context window (tokens), when this is a catalog row.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "catalogMaxContextWindow": {
+          "description": "Catalog max context window (tokens), when this is a catalog row.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "contextWindow": {
+          "description": "The row's configured `context_window` override, if any.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effectiveMaxContextWindow": {
+          "description": "Effective upper bound: the row's `max_context_window` overrides the catalog value when present (it is not a `min`), else the catalog max.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "index": {
+          "description": "Index into the layer's `model_options` array, or `None` for a catalog row that has no entry yet (addressed by `(provider, model)` instead).",
           "format": "uint",
           "minimum": 0.0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "model": {
           "type": "string"
@@ -5552,14 +5612,49 @@
             "string",
             "null"
           ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigWorkspaceModelSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where this row came from: a configured `model_options` entry or the provider's built-in catalog."
         }
       },
       "required": [
-        "index",
         "model",
         "provider"
       ],
       "type": "object"
+    },
+    "ConfigWorkspaceModelSource": {
+      "oneOf": [
+        {
+          "description": "A configured `model_options` entry.",
+          "enum": [
+            "configured"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A provider catalog model with no override.",
+          "enum": [
+            "catalog"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A provider catalog model carrying a configured context override.",
+          "enum": [
+            "override"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ConfigWorkspaceProvider": {
       "description": "Only safe editable provider fields cross this boundary. Unknown/secret fields are represented by a readonly reason, never copied into the response.",
@@ -5608,6 +5703,47 @@
             "null"
           ]
         },
+        "requestMaxRetries": {
+          "description": "Retry counts/timeouts as stored (integers). `0` is preserved verbatim: for the retry counts it means \"unlimited\", so it must not read back as empty.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryBaseDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryMaxDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamIdleTimeoutMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamMaxRetries": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "wireApi": {
           "type": [
             "string",
@@ -5629,12 +5765,7 @@
           ]
         },
         "patch": {
-          "additionalProperties": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
+          "additionalProperties": true,
           "description": "Safe field edits; absent keys are untouched, null clears a key. apiKey is write-only and may accompany basic/new provider metadata. Setting it replaces this provider's environment credential source; clearing it removes only the directly stored credential.",
           "properties": {
             "apiKey": {
@@ -5644,6 +5775,51 @@
                 "null"
               ],
               "writeOnly": true
+            },
+            "requestMaxRetries": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "requestRetryBaseDelayMs": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "requestRetryMaxDelayMs": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "streamIdleTimeoutMs": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "streamMaxRetries": {
+              "description": "Integer retry count. `0` means unlimited; omit to keep, null to clear.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
             }
           },
           "propertyNames": {
@@ -5685,6 +5861,46 @@
         "name": {
           "type": "string"
         },
+        "requestMaxRetries": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryBaseDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryMaxDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamIdleTimeoutMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamMaxRetries": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "wireApi": {
           "type": "string"
         }
@@ -5706,6 +5922,41 @@
             "baseUrl",
             "wireApi",
             "envKey"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer retry count; `0` means unlimited and must round-trip as `0`.",
+          "enum": [
+            "requestMaxRetries"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer backoff base delay in milliseconds.",
+          "enum": [
+            "requestRetryBaseDelayMs"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer backoff max delay in milliseconds.",
+          "enum": [
+            "requestRetryMaxDelayMs"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer stream reconnect retry count; `0` means unlimited.",
+          "enum": [
+            "streamMaxRetries"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer stream idle timeout in milliseconds.",
+          "enum": [
+            "streamIdleTimeoutMs"
           ],
           "type": "string"
         },
@@ -5914,6 +6165,13 @@
     },
     "ConfigWorkspaceWriteParams": {
       "properties": {
+        "catalogModels": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/ConfigWorkspaceCatalogModelEdit"
+          },
+          "type": "array"
+        },
         "context": {
           "$ref": "#/definitions/ConfigWorkspaceContext"
         },

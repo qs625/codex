@@ -8,4 +8,10 @@ import type { ConfigLayerMetadata } from "./v2/ConfigLayerMetadata";
  * Only safe editable provider fields cross this boundary. Unknown/secret
  * fields are represented by a readonly reason, never copied into the response.
  */
-export type ConfigWorkspaceProvider = { id: string, name: string | null, baseUrl: string | null, wireApi: string | null, envKey: string | null, origin: ConfigLayerMetadata | null, readonlyReason: string | null, editableFields: Array<ConfigWorkspaceProviderPatchField>, };
+export type ConfigWorkspaceProvider = { id: string, name: string | null, baseUrl: string | null, wireApi: string | null, envKey: string | null,
+/**
+ * Retry counts/timeouts as stored (integers). `0` is preserved verbatim:
+ * for the retry counts it means "unlimited", so it must not read back as
+ * empty.
+ */
+requestMaxRetries?: number | null, requestRetryBaseDelayMs?: number | null, requestRetryMaxDelayMs?: number | null, streamMaxRetries?: number | null, streamIdleTimeoutMs?: number | null, origin: ConfigLayerMetadata | null, readonlyReason: string | null, editableFields: Array<ConfigWorkspaceProviderPatchField>, };

@@ -1011,6 +1011,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn workspace_model_options_include_active_provider_catalog_rows_and_effective_limit() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceModelSource, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        let temp = tempfile::tempdir()?;
+        // `gpt-5.4` has catalog max 1000000; the row's own max (2000000) must
+        // override it verbatim rather than being clamped to a `min`.
+        std::fs::write(config_path(&temp), r#"
+model_provider = "openai"
+[[model_options]]
+model = "gpt-5.4"
+provider = "openai"
+context_window = 900000
+max_context_window = 2000000
+[[model_options]]
+model = "hand-made"
+provider = "openai"
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+
+        let catalog_row = response.model_options.iter()
+            .find(|row| row.model == "gpt-5.4").expect("catalog row for gpt-5.4");
+        assert_eq!(catalog_row.provider, "openai");
+        assert_eq!(catalog_row.source, Some(ConfigWorkspaceModelSource::Override));
+        assert_eq!(catalog_row.catalog_max_context_window, Some(1_000_000));
+        assert_eq!(catalog_row.catalog_context_window, Some(272_000));
+        // Row max overrides the catalog max (2000000 > 1000000), never a min.
+        assert_eq!(catalog_row.effective_max_context_window, Some(2_000_000));
+        assert_eq!(catalog_row.context_window, Some(900_000));
+
+        // A catalog model with no override is still listed, sourced as Catalog.
+        let plain_catalog = response.model_options.iter()
+            .find(|row| row.model == "gpt-5.5").expect("unconfigured catalog row");
+        assert_eq!(plain_catalog.source, Some(ConfigWorkspaceModelSource::Catalog));
+        assert_eq!(plain_catalog.context_window, None);
+        assert_eq!(plain_catalog.effective_max_context_window, Some(272_000));
+
+        // The hand-made option keeps its configured source and has no catalog.
+        let hand_made = response.model_options.iter()
+            .find(|row| row.model == "hand-made").expect("hand-made row");
+        assert_eq!(hand_made.source, Some(ConfigWorkspaceModelSource::Configured));
+        assert_eq!(hand_made.catalog_max_context_window, None);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn workspace_model_options_omit_catalog_rows_for_inactive_provider() -> anyhow::Result<()> {
+        use app_server_protocol::{ConfigWorkspaceModelSource, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        let temp = tempfile::tempdir()?;
+        std::fs::write(config_path(&temp), r#"
+model_provider = "custom"
+[model_providers.custom]
+name = "Custom"
+base_url = "https://example.test/v1"
+wire_api = "responses"
+[[model_options]]
+model = "gpt-5.4"
+provider = "custom"
+"#)?;
+        let (processor, _) = test_processor(&temp)?;
+        let response = processor.workspace_read(ConfigWorkspaceReadParams {
+            thread_id: None, scope: ConfigWorkspaceScope::User,
+        }).await.map_err(|error| anyhow::anyhow!(error.message))?;
+        // Only the configured row exists; no catalog rows are injected for a
+        // non-active provider, and it has no catalog numbers.
+        assert_eq!(response.model_options.len(), 1);
+        let row = &response.model_options[0];
+        assert_eq!(row.model, "gpt-5.4");
+        assert_eq!(row.provider, "custom");
+        assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Configured));
+        assert_eq!(row.catalog_context_window, None);
+        assert_eq!(row.effective_max_context_window, None);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn workspace_provider_projection_never_serializes_advanced_or_url_secrets() -> anyhow::Result<()> {
         let temp = tempfile::tempdir()?;
         std::fs::write(config_path(&temp), r#"
@@ -1077,7 +1154,7 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
             let write_error = processor.workspace_write(ConfigWorkspaceWriteParams {
                 scope: ConfigWorkspaceScope::User, context: baseline.context, target,
                 fields: BTreeMap::from([("model".into(), serde_json::json!("changed"))]),
-                providers: vec![], models: vec![],
+                providers: vec![], models: vec![], catalog_models: vec![],
             }).await.unwrap_err();
             assert!(!serde_json::to_string(&write_error)?.contains("credential-sentinel"));
             assert_eq!(std::fs::read_to_string(config_path(&temp))?, invalid);
@@ -1101,12 +1178,12 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
         assert!(row.editable_fields.contains(&ConfigWorkspaceProviderPatchField::ApiKey));
         let edit = ConfigWorkspaceProviderEdit {
             original_id: Some("custom".into()), value: None,
-            patch: Some(BTreeMap::from([(ConfigWorkspaceProviderPatchField::ApiKey, Some(fake.into()))])),
+            patch: Some(BTreeMap::from([(ConfigWorkspaceProviderPatchField::ApiKey, Some(serde_json::Value::String(fake.into())))])),
         };
         assert!(!format!("{edit:?}").contains(fake));
         let request = app_server_protocol::ConfigWorkspaceWriteParams {
             scope: ConfigWorkspaceScope::User, context: response.context,
-            target: response.target.unwrap(), fields: BTreeMap::new(), providers: vec![edit], models: vec![],
+            target: response.target.unwrap(), fields: BTreeMap::new(), providers: vec![edit], models: vec![], catalog_models: vec![],
         };
         assert!(!format!("{request:?}").contains(fake));
         let client: app_server_protocol::ClientRequest = serde_json::from_value(serde_json::json!({
@@ -1145,7 +1222,7 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
                 scope: ConfigWorkspaceScope::User, context: response.context,
                 target: response.target.unwrap(),
                 fields: BTreeMap::from([("model".into(), serde_json::json!("saved base"))]),
-                providers: vec![], models: vec![],
+                providers: vec![], models: vec![], catalog_models: vec![],
             }).await.map_err(|error| anyhow::anyhow!(error.message))?;
             let saved: toml::Value = toml::from_str(&std::fs::read_to_string(base)?)?;
             assert_eq!(saved["model"].as_str(), Some("saved base"));

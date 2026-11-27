@@ -32,8 +32,9 @@ pub fn model_provider_info_to_api_provider(
         // This is the shared HTTP request budget, including 5xx/transport.
         // `0` (or unset) resolves to `None`, meaning unlimited retries.
         max_attempts: provider.request_max_retries(),
-        base_delay: transport_client_types::DEFAULT_RETRY_BASE_DELAY,
-        max_delay: Some(transport_client_types::DEFAULT_RETRY_MAX_DELAY),
+        // Per-provider backoff, falling back to the shared 30s/10min defaults.
+        base_delay: provider.request_retry_base_delay(),
+        max_delay: Some(provider.request_retry_max_delay()),
         retry_429: true,
         retry_5xx: true,
         retry_transport: true,
@@ -81,6 +82,38 @@ fn build_header_map(provider: &ModelProviderInfo) -> HeaderMap {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn configured_backoff_delays_override_the_shared_defaults() {
+        let provider = ModelProviderInfo {
+            name: "custom".into(),
+            base_url: Some("https://example.test/v1".into()),
+            request_retry_base_delay_ms: Some(500),
+            request_retry_max_delay_ms: Some(4_000),
+            ..Default::default()
+        };
+        let api = model_provider_info_to_api_provider(&provider, None);
+        assert_eq!(api.retry.base_delay, Duration::from_millis(500));
+        assert_eq!(api.retry.max_delay, Some(Duration::from_millis(4_000)));
+    }
+
+    #[test]
+    fn unset_or_zero_backoff_delays_fall_back_to_the_shared_defaults() {
+        for (base, max) in [(None, None), (Some(0), Some(0))] {
+            let provider = ModelProviderInfo {
+                name: "custom".into(),
+                base_url: Some("https://example.test/v1".into()),
+                request_retry_base_delay_ms: base,
+                request_retry_max_delay_ms: max,
+                ..Default::default()
+            };
+            let api = model_provider_info_to_api_provider(&provider, None);
+            // A zero delay would collapse the backoff into a busy loop, so it
+            // resolves to the shared 30s/10min defaults instead.
+            assert_eq!(api.retry.base_delay, Duration::from_secs(30));
+            assert_eq!(api.retry.max_delay, Some(Duration::from_secs(600)));
+        }
+    }
 
     #[test]
     fn unlimited_or_explicit_budget_and_uniform_backoff_for_every_provider() {
