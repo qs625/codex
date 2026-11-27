@@ -424,12 +424,23 @@ export async function createProjectTask(
     return { ok: false, error: "Task storage is unavailable." };
   }
   const makeKey = deps.createIdempotencyKey ?? createProjectTaskIdempotencyKey;
-  const result = (await deps.client.create({
-    cwd,
-    title,
-    description,
-    idempotencyKey: makeKey(),
-  })) as ProjectTaskCreateResult;
+  let result: ProjectTaskCreateResult;
+  try {
+    result = (await deps.client.create({
+      cwd,
+      title,
+      description,
+      idempotencyKey: makeKey(),
+    })) as ProjectTaskCreateResult;
+  } catch (error) {
+    // An IPC invoke can reject (handler missing, serialization failure, …)
+    // instead of returning `{ok:false}`. Surface it as a visible, retryable
+    // error rather than letting the caller's submit stay stuck pending.
+    return {
+      ok: false,
+      error: error instanceof Error && error.message ? error.message : deps.fallbackError,
+    };
+  }
   if (!result?.ok) {
     return {
       ok: false,

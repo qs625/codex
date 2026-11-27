@@ -325,6 +325,34 @@ test("createProjectTask falls back to the provided error when the backend omits 
   assert.deepEqual(result, { ok: false, error: "Could not create the task: " });
 });
 
+test("createProjectTask turns a rejected create into a visible error", async () => {
+  let refreshed = 0;
+  let sent = 0;
+  const result = await createProjectTask(
+    { cwd: "/work/project", title: "x", description: "" },
+    {
+      client: {
+        create: async () => {
+          throw new Error("ipc invoke failed");
+        },
+      },
+      refresh: async () => {
+        refreshed += 1;
+      },
+      sendTaskMessage: async () => {
+        sent += 1;
+      },
+      createIdempotencyKey: () => "k",
+      fallbackError: "fallback",
+    },
+  );
+  // A rejected IPC call must surface a retryable error, not throw and wedge the
+  // submit button in "pending".
+  assert.deepEqual(result, { ok: false, error: "ipc invoke failed" });
+  assert.equal(refreshed, 0);
+  assert.equal(sent, 0);
+});
+
 test("createProjectTask fails visibly with no project or no client", async () => {
   const noProject = await createProjectTask(
     { cwd: null, title: "x", description: "" },

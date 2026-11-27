@@ -10625,7 +10625,9 @@ button.input-fact-content {
 .project-task-list-header-actions {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
