@@ -440,7 +440,7 @@ impl ThreadRequestProcessor {
             .await;
         let resume_result = {
             let _resume_guard = resume_lock.lock().await;
-            self.ensure_native_thread_loaded_for_read(thread_uuid, timings)
+            self.ensure_native_thread_loaded_for_read(thread_uuid, timings, include_turns)
                 .await
         };
         timings.auto_resume = Some(phase_started.elapsed());

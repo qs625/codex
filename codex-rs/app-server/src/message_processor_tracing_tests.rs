@@ -1753,6 +1753,10 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             let trace_id = format!("{:032x}", 30_001 + index);
             let parent_id = format!("{:016x}", 40_001 + index);
             let remote = RemoteTrace::new(&trace_id, &parent_id);
+            // Snapshot the segment *before* the cold request so the
+            // restart-history expectation is the exact input the handler
+            // parsed, not whatever the file grew into during the request.
+            let pre_request_segment = (index == 0).then(|| std::fs::read(&path)).transpose()?;
             let response: ThreadReadResponse = harness.request(
                 ClientRequest::ThreadRead {
                     request_id: RequestId::Integer(30_001 + index as i64),
@@ -1771,13 +1775,18 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
             }
             // The cold read derives `runtime_restart_history` from the resume
             // parse it already performed instead of rescanning the segment, so
-            // the scan count above can stay at 1 even if the derived projection
-            // were dropped on the floor. Pin the payload against the narrow fold
-            // of the same file so a silently-lost projection fails here.
-            if include_turns {
-                let folded = rollout::RolloutRecorder::load_restart_history_items(&path).await?;
-                let expected =
-                    crate::request_processors::runtime_restart_history(&folded);
+            // the scan count below can stay at 1 even if the derived projection
+            // were dropped on the floor. Pin the cold payload against the narrow
+            // fold of the same pre-request bytes so a silently-lost projection
+            // fails here. (Warm reads are pinned by the cache's own tests; their
+            // expected value would race with any append during the request.)
+            if index == 0 {
+                let snapshot_dir = tempfile::tempdir()?;
+                let snapshot_path = snapshot_dir.path().join("segment.jsonl");
+                std::fs::write(&snapshot_path, pre_request_segment.expect("segment snapshot"))?;
+                let folded =
+                    rollout::RolloutRecorder::load_restart_history_items(&snapshot_path).await?;
+                let expected = crate::request_processors::runtime_restart_history(&folded);
                 assert_eq!(
                     response.runtime_restart_history, expected,
                     "thread/read restart history must match the narrow fold of the same segment"
@@ -1786,6 +1795,15 @@ fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
                     !expected.is_empty(),
                     "fixture must exercise a non-empty restart history"
                 );
+            } else if include_turns {
+                assert!(
+                    !response.runtime_restart_history.is_empty(),
+                    "a warm include_turns read must still return the restart history"
+                );
+            } else {
+                // A metadata-only read discards the restart history, so it must
+                // neither project nor return it (see the flag unit test).
+                assert!(response.runtime_restart_history.is_empty());
             }
             let spans = wait_for_exported_spans(harness.tracing, |spans| spans.iter().any(
                 |span| span_attr(span, "rpc.method") == Some("thread/read")

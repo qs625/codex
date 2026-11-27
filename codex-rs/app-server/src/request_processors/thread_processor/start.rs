@@ -1505,6 +1505,7 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         timings: &mut ThreadReadTimings,
+        include_turns: bool,
     ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // A successful loaded metadata refresh uses the projected reader's
         // narrower parse diagnostics and retained-item counts. If it declines,
@@ -1571,7 +1572,10 @@ impl ThreadRequestProcessor {
                     None,
                     Some(&mut *timings),
                     thread_service::StartupPrewarmPolicy::Defer,
-                    /*derive_restart_history*/ true,
+                    // Only an include_turns read consumes the restart history;
+                    // a metadata-only read discards it, so don't project it.
+                    /*derive_restart_history*/
+                    include_turns,
                 )
                 .await?
             }
@@ -1623,7 +1627,9 @@ impl ThreadRequestProcessor {
         // mirrors the unknown-agent-role branch, which likewise derives restart
         // history from the items it read instead of scanning again. The
         // projection is thus taken from this resume parse of the segment rather
-        // than from a later, separate narrow scan.
+        // than from a later, separate narrow scan. It reflects the segment as
+        // parsed *before* restore; restore must not append restart-history
+        // events (it currently doesn't), or the response would omit them.
         let restart_history =
             restart_history_for_refresh(stored_thread.history.as_ref(), derive_restart_history);
         let run_config = match self
