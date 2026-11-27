@@ -4914,9 +4914,14 @@ mod restore_persisted_injected_context_turns_tests {
     /// still restore a legacy initialization fact from before the latest
     /// boundary, exactly as before. Mirrors the proven fixture shape.
     ///
-    /// The source turn's items are all dropped, so it is re-inserted from the
-    /// captured metadata shell. Non-default metadata below is asserted on the
-    /// re-inserted turn, so a shell that stops copying any field fails here.
+    /// The source turn's items are all dropped and its status is not
+    /// `InProgress`, so prune deletes the turn entirely; `restore_boundary_fact`
+    /// then rebuilds it from the captured metadata shell. These assertions only
+    /// have teeth while that deletion happens: if prune ever keeps an empty
+    /// non-`InProgress` turn, the existing turn's own metadata is reused and
+    /// this test would no longer detect a lossy shell. Non-default metadata
+    /// below is a probe (e.g. `Summary` view with one item is not a reachable
+    /// production combination), asserted on the rebuilt turn.
     #[test]
     fn pruning_metadata_shell_still_restores_legacy_initialization() {
         let turn = |id: &str, items: Vec<ThreadItem>| Turn {
