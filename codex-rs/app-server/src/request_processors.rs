@@ -1359,6 +1359,44 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(optimized, reference);
     }
 
+    /// Cross-turn coupling: a turn that holds only a `:summary` message (no
+    /// local marker) is dropped via the global compaction ids, so it must not be
+    /// skipped. A repeated compaction id in a later turn must also survive the
+    /// skip. Both must match the reference exactly.
+    #[test]
+    fn optimized_prune_matches_reference_on_cross_turn_summary_and_duplicate_marker() {
+        let history = || {
+            vec![
+                completed_turn(
+                    "compact-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", "summary"),
+                        injected_context("ctx-1"),
+                    ],
+                ),
+                // No local marker, only a `:summary` for an existing compaction id.
+                completed_turn(
+                    "summary-only-turn",
+                    vec![agent_message("compact-1:summary", "duplicate summary")],
+                ),
+                // The same compaction id repeated in a later turn.
+                completed_turn(
+                    "duplicate-marker-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("after", "after duplicate"),
+                    ],
+                ),
+            ]
+        };
+        let mut optimized = history();
+        prune_turns_to_latest_compaction_boundary(&mut optimized);
+        let mut reference = history();
+        super::prune_turns_reference(&mut reference);
+        assert_eq!(optimized, reference);
+    }
+
     #[test]
     fn prunes_display_turns_to_latest_compaction_boundary() {
         let mut turns = vec![
