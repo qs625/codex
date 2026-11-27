@@ -1514,7 +1514,7 @@ fn normalize_adds_missing_output_for_function_call() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(
         h.raw_items(),
@@ -1546,7 +1546,7 @@ fn normalize_adds_missing_output_for_custom_tool_call() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(
         h.raw_items(),
@@ -1584,7 +1584,7 @@ fn normalize_adds_missing_output_for_local_shell_call_with_id() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(
         h.raw_items(),
@@ -1618,7 +1618,7 @@ fn normalize_removes_orphan_function_call_output() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(h.raw_items(), vec![]);
 }
@@ -1633,7 +1633,7 @@ fn normalize_removes_orphan_custom_tool_call_output() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(h.raw_items(), vec![]);
 }
@@ -1679,7 +1679,7 @@ fn normalize_mixed_inserts_and_removals() {
     ];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(
         h.raw_items(),
@@ -1737,7 +1737,7 @@ fn normalize_adds_missing_output_for_function_call_inserts_output() {
         call_id: "call-x".to_string(),
     }];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
     assert_eq!(
         h.raw_items(),
         vec![
@@ -1767,7 +1767,7 @@ fn normalize_adds_missing_output_for_tool_search_call() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(
         h.raw_items(),
@@ -1785,6 +1785,78 @@ fn normalize_adds_missing_output_for_tool_search_call() {
                 execution: "client".to_string(),
                 tools: Vec::new(),
             },
+        ]
+    );
+}
+
+/// Regression for the in-flight call window: an auxiliary scan of live history
+/// (used while a turn is still running, e.g. to forward tool images in a
+/// followup) must not synthesize an `aborted` output for a call whose output
+/// has not arrived yet. `for_prompt` is the model-request projection and keeps
+/// its existing normalization for settled history.
+#[test]
+fn model_visible_items_for_scan_keeps_in_flight_call_without_output() {
+    let call = ResponseItem::CustomToolCall {
+        id: None,
+        status: Some("completed".to_string()),
+        call_id: "exec-in-flight".to_string(),
+        name: "exec".to_string(),
+        input: "{}".to_string(),
+    };
+    let history = create_history_with_items(vec![call.clone()]);
+
+    let scanned = history.model_visible_items_for_scan(&default_input_modalities());
+
+    // The pending call survives verbatim; no `aborted` output is inserted.
+    assert_eq!(scanned, vec![call]);
+}
+
+#[test]
+fn model_visible_items_for_scan_filters_quarantined_items() {
+    let target = ModelInputItemReference {
+        kind: ModelInputItemKind::FunctionCall,
+        call_id: "call-quarantined".to_string(),
+    };
+    let items = vec![
+        ResponseItem::FunctionCall {
+            id: None,
+            name: "do_it".to_string(),
+            namespace: None,
+            arguments: "{}".to_string(),
+            call_id: "call-quarantined".to_string(),
+        },
+        ResponseItem::FunctionCallOutput {
+            call_id: "call-quarantined".to_string(),
+            output: FunctionCallOutputPayload::from_text("untrusted".to_string()),
+        },
+        ResponseItem::ModelContextQuarantine {
+            target: target.into(),
+            reason: "provider rejected transaction".to_string(),
+            error_code: None,
+            error_param: None,
+        },
+        user_input_text_msg("keep me"),
+    ];
+    let history = create_history_with_items(items);
+
+    let scanned = history.model_visible_items_for_scan(&default_input_modalities());
+
+    // The quarantined call/output pair is dropped; the quarantine marker itself
+    // and the unrelated user message remain.
+    assert_eq!(
+        scanned,
+        vec![
+            ResponseItem::ModelContextQuarantine {
+                target: ModelInputItemReference {
+                    kind: ModelInputItemKind::FunctionCall,
+                    call_id: "call-quarantined".to_string(),
+                }
+                .into(),
+                reason: "provider rejected transaction".to_string(),
+                error_code: None,
+                error_param: None,
+            },
+            user_input_text_msg("keep me"),
         ]
     );
 }
@@ -2226,7 +2298,7 @@ fn normalize_adds_missing_output_for_custom_tool_call_panics_in_debug() {
         input: "{}".to_string(),
     }];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 }
 
 #[cfg(debug_assertions)]
@@ -2246,7 +2318,7 @@ fn normalize_adds_missing_output_for_local_shell_call_with_id_panics_in_debug() 
         }),
     }];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 }
 
 #[cfg(debug_assertions)]
@@ -2258,7 +2330,7 @@ fn normalize_removes_orphan_function_call_output_panics_in_debug() {
         output: FunctionCallOutputPayload::from_text("ok".to_string()),
     }];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 }
 
 #[cfg(debug_assertions)]
@@ -2271,7 +2343,7 @@ fn normalize_removes_orphan_custom_tool_call_output_panics_in_debug() {
         output: FunctionCallOutputPayload::from_text("ok".to_string()),
     }];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 }
 
 #[cfg(not(debug_assertions))]
@@ -2285,7 +2357,7 @@ fn normalize_removes_orphan_client_tool_search_output() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(h.raw_items(), vec![]);
 }
@@ -2301,7 +2373,7 @@ fn normalize_removes_orphan_client_tool_search_output_panics_in_debug() {
         tools: Vec::new(),
     }];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 }
 
 #[test]
@@ -2314,7 +2386,7 @@ fn normalize_keeps_server_tool_search_output_without_matching_call() {
     }];
     let mut h = create_history_with_items(items);
 
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 
     assert_eq!(
         h.raw_items(),
@@ -2364,7 +2436,7 @@ fn normalize_mixed_inserts_and_removals_panics_in_debug() {
         },
     ];
     let mut h = create_history_with_items(items);
-    h.normalize_history(&default_input_modalities());
+    h.normalize_history(&default_input_modalities(), true);
 }
 
 #[test]

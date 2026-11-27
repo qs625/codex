@@ -8898,6 +8898,77 @@ async fn followup_task_current_tool_image_delivers_to_child_without_cross_thread
     assert!(error.to_string().contains("not visible in the parent thread"));
 }
 
+/// Reproduces the in-flight window seen in production: a code-mode `exec`
+/// call is already recorded in the sender's history but its output has not
+/// arrived yet, and a nested `followup_task` runs inside that same cell. The
+/// followup's auxiliary image-attachment scan must not treat the pending `exec`
+/// call as a missing output (which would synthesize `aborted` and trip
+/// `error_or_panic`, panicking in debug builds).
+#[tokio::test]
+async fn followup_task_while_own_exec_call_is_in_flight_does_not_require_output() {
+    let harness = Box::pin(AgentControlHarness::new()).await;
+    let (root_id, root) = Box::pin(harness.start_thread()).await;
+    let child_id = Box::pin(harness.control.spawn_agent(
+        harness.config.clone(),
+        text_input("inspect"),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: root_id,
+            depth: 1,
+            agent_path: Some(AgentPath::root().join("worker").unwrap()),
+            agent_nickname: None,
+            agent_role: None,
+        })),
+    ))
+    .await
+    .unwrap();
+    let turn = root.codex.session.new_default_turn().await;
+    assert!(turn.supports_image_input());
+    // The in-flight `exec` custom-tool call: recorded, no output yet.
+    let in_flight_exec: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "custom_tool_call",
+        "status": "completed",
+        "call_id": "call-exec-in-flight",
+        "name": "exec",
+        "input": "await tools.followup_task({target: \"worker\"})"
+    }))
+    .unwrap();
+    root.codex
+        .session
+        .record_conversation_items(&turn, std::slice::from_ref(&in_flight_exec))
+        .await;
+    // Pre-fix this projection saw the pending call with no output and
+    // synthesized an `aborted` output via `error_or_panic`.
+    Box::pin(crate::agent::multi_agent::followup_task_tool(
+        Arc::clone(&root.codex.session),
+        Arc::clone(&turn),
+        "nested-followup".to_string(),
+        child_id.to_string(),
+        "hello from inside exec".to_string(),
+        Vec::new(),
+    ))
+    .await
+    .expect("nested followup must not fail because the exec call is still in flight");
+    // The pending call must remain output-less in the source history; no
+    // synthetic `aborted` output was inserted.
+    let stored = root.codex.session.clone_history().await;
+    assert!(
+        stored.raw_items().iter().any(|item| matches!(
+            item,
+            ResponseItem::CustomToolCall { call_id, .. } if call_id == "call-exec-in-flight"
+        )),
+        "in-flight exec call should still be in history"
+    );
+    assert!(
+        !stored.raw_items().iter().any(|item| matches!(
+            item,
+            ResponseItem::CustomToolCallOutput { call_id, output, .. }
+                if call_id == "call-exec-in-flight"
+                    && output == &protocol::models::FunctionCallOutputPayload::from_text("aborted".to_string())
+        )),
+        "no synthetic aborted output should be inserted for the in-flight call"
+    );
+}
+
 #[tokio::test]
 async fn followup_task_by_thread_id_restores_persisted_child_after_restart() {
     let harness = AgentControlHarness::new().await;

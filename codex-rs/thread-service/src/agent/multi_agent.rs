@@ -148,10 +148,18 @@ pub(crate) async fn followup_task_tool(
     let execution = turn.into();
     let turn = Arc::clone(&execution.authority);
     let visible_attachments = if turn.supports_image_input() {
+        // This is an auxiliary scan of already-recorded history, not a request
+        // we send to the model. A followup can run inside a code-mode `exec`
+        // cell whose own call is still in flight (no output yet), so a full
+        // `for_prompt` projection here would misclassify that pending call as
+        // missing and synthesize an `aborted` output. The scan projection applies
+        // the same quarantine filtering and image stripping as `for_prompt` but
+        // leaves unsettled calls untouched, so the sender's model-visible image
+        // authority is unchanged.
         let model_history = session
             .clone_history()
             .await
-            .for_prompt(&turn.model_info.input_modalities);
+            .model_visible_items_for_scan(&turn.model_info.input_modalities);
         visible_image_attachments_from_history(&model_history)
     } else {
         // Forwarded inter-agent images also require an image-capable sender;
