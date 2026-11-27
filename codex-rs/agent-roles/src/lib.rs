@@ -134,7 +134,7 @@ pub async fn load_agent_roles(
                     declared_role_files.insert(config_file);
                 }
                 if layer_roles.contains_key(&role_name) {
-                    push_agent_role_warning(
+                    push_duplicate_agent_role_warning(
                         startup_warnings,
                         std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
@@ -157,7 +157,7 @@ pub async fn load_agent_roles(
                     .await?
             {
                 if layer_roles.contains_key(&role_name) {
-                    push_agent_role_warning(
+                    push_duplicate_agent_role_warning(
                         startup_warnings,
                         std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
@@ -237,7 +237,7 @@ pub async fn merge_missing_agent_roles_from_plugin_dirs(
                 continue;
             }
             if plugin_roles.contains_key(&role_name) {
-                push_agent_role_warning(
+                push_duplicate_agent_role_warning(
                     startup_warnings,
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidInput,
@@ -280,12 +280,31 @@ async fn merge_agent_roles_from_dirs_with_precedence(
 }
 
 fn push_agent_role_warning(startup_warnings: &mut Vec<String>, err: std::io::Error) {
-    // Every caller skips the role instead of failing startup, so the warning has
+    // These callers drop the role instead of failing startup, so the warning has
     // to say that the role is gone; otherwise the degradation is silent.
-    let message = format!(
-        "Ignoring malformed agent role definition: {err}; the role was ignored, \
-         so any session using it falls back to the default role"
+    push_agent_role_warning_with_consequence(
+        startup_warnings,
+        err,
+        "the role was ignored, so any session using it falls back to the default role",
     );
+}
+
+fn push_duplicate_agent_role_warning(startup_warnings: &mut Vec<String>, err: std::io::Error) {
+    // A duplicate drops only the later definition; the earlier one stays loaded,
+    // so claiming the role fell back to default would be wrong here.
+    push_agent_role_warning_with_consequence(
+        startup_warnings,
+        err,
+        "this duplicate definition was ignored; the first definition of the role stays in effect",
+    );
+}
+
+fn push_agent_role_warning_with_consequence(
+    startup_warnings: &mut Vec<String>,
+    err: std::io::Error,
+    consequence: &str,
+) {
+    let message = format!("Ignoring malformed agent role definition: {err}; {consequence}");
     tracing::warn!("{message}");
     startup_warnings.push(message);
 }
@@ -1388,7 +1407,7 @@ async fn discover_agent_roles_in_dir_with_source(
             };
         let role_name = parsed_file.role_name;
         if roles.contains_key(&role_name) {
-            push_agent_role_warning(
+            push_duplicate_agent_role_warning(
                 startup_warnings,
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
@@ -1969,10 +1988,11 @@ Review carefully.
 
     #[test]
     fn markdown_agent_body_accepts_a_realistic_role_document() {
-        // Live role documents run to several thousand characters, so the limit
-        // must stay comfortably above them. This body is a literal on purpose:
-        // deriving it from MAX_MARKDOWN_AGENT_BODY_LEN would make the test pass
-        // even if the limit were lowered to something real roles cannot fit in.
+        // Live role documents run to several thousand characters (the largest
+        // in-repo role is about 8_264), so the limit must stay comfortably above
+        // them. This body is a literal on purpose: deriving it from
+        // MAX_MARKDOWN_AGENT_BODY_LEN would make the test pass even if the limit
+        // were lowered to something real roles cannot fit in.
         let body = "x".repeat(6_000);
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
 
@@ -1983,6 +2003,24 @@ Review carefully.
             /*role_name_hint*/ None,
         )
         .expect("a realistic role document must still load");
+        assert_eq!(parsed.role_name, "reviewer");
+    }
+
+    #[test]
+    fn markdown_agent_body_limit_counts_characters_not_bytes() {
+        // Chinese role documents are far larger in bytes than in characters.
+        // Counting bytes would reject bodies that fit the documented limit.
+        let body = "角".repeat(MAX_MARKDOWN_AGENT_BODY_LEN);
+        assert!(body.len() > MAX_MARKDOWN_AGENT_BODY_LEN * 2);
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
+
+        let parsed = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect("a multi-byte body at the character limit must load");
         assert_eq!(parsed.role_name, "reviewer");
     }
 
@@ -2010,6 +2048,30 @@ Review carefully.
         assert!(
             message.contains("falls back to the default role"),
             "warning must state the fallback: {message}"
+        );
+    }
+
+    #[test]
+    fn duplicate_role_warning_does_not_claim_a_default_fallback() {
+        let mut warnings = Vec::new();
+        push_duplicate_agent_role_warning(
+            &mut warnings,
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "duplicate agent role name `project-pm` declared in the same config layer",
+            ),
+        );
+
+        assert_eq!(warnings.len(), 1);
+        let message = &warnings[0];
+        // The first definition still loads, so a default fallback would be false.
+        assert!(
+            !message.contains("falls back to the default role"),
+            "duplicate warning must not claim a default fallback: {message}"
+        );
+        assert!(
+            message.contains("the first definition of the role stays in effect"),
+            "duplicate warning must explain what still applies: {message}"
         );
     }
 
