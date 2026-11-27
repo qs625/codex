@@ -31,14 +31,28 @@ use skill_service_api::bundled_skills_enabled_from_stack;
 use skill_service_api::config_rules::SkillConfigRules;
 use skill_service_api::phase_trace_enabled;
 
-/// How many skill roots are walked at once during a cold load.
+/// How many skill roots are walked at once across the whole process.
 ///
 /// Each root is an independent directory tree, and the per-root results are
 /// folded back in input order, so this changes only wall-clock time, never the
-/// outcome. Kept modest so a cold load cannot saturate the filesystem; the
-/// individual reads themselves run on the blocking pool, so this only bounds how
-/// many root walks are in flight at once.
-const ROOT_SCAN_CONCURRENCY: usize = 4;
+/// outcome. The bound is process-global rather than per load: several
+/// `SkillService` instances (one per session) can cold-load at once, and a
+/// per-load bound would multiply into `bound × concurrent loads` directory
+/// walks. A single global permit pool keeps the total walk concurrency flat no
+/// matter how many sessions miss the cache together. Kept modest so a cold load
+/// cannot saturate the filesystem; the individual reads run on the blocking
+/// pool, so this only bounds how many root walks are in flight at once.
+const ROOT_SCAN_GLOBAL_CONCURRENCY: usize = 4;
+
+/// Process-wide bound on concurrent root directory walks.
+///
+/// Lazily initialised so tests and production share the same pool without a
+/// constructor argument. `Semaphore` is `Send + Sync`, so a `static` handle is
+/// safe to share across every `SkillService` instance and task.
+fn root_scan_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEMAPHORE: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEMAPHORE.get_or_init(|| tokio::sync::Semaphore::new(ROOT_SCAN_GLOBAL_CONCURRENCY))
+}
 
 enum SkillsForConfigPhase {
     SkillRootsForConfig,
@@ -137,6 +151,11 @@ pub struct SkillService {
     // Coalesces concurrent cold config-keyed loads so parallel first-time
     // readers run the full skill scan once instead of each scanning the roots.
     in_flight_config_loads: SingleFlight<ConfigSkillsCacheKey, SkillLoadOutcome, ()>,
+    // Coalesces concurrent walks of the same root across *different* full cache
+    // keys (for example distinct cwds that share the user/system/plugin roots).
+    // Without this, N cold loads that miss the per-root cache each walk every
+    // shared root, so a shared root is traversed up to N times at once.
+    in_flight_root_scans: SingleFlight<RootScanCacheKey, RootSkillScan, ()>,
     // Counts real cold config-keyed loads so tests can prove concurrency
     // coalescing. Compiled only for tests, so it adds no production cost.
     #[cfg(any(test, feature = "test-support"))]
@@ -145,10 +164,26 @@ pub struct SkillService {
     // reused cached roots instead of re-walking them.
     #[cfg(any(test, feature = "test-support"))]
     root_scan_count: std::sync::atomic::AtomicUsize,
+    // Live and peak counts of concurrent root walks, so tests can prove the
+    // process-wide semaphore actually bounds in-flight walks. Test-only.
+    #[cfg(any(test, feature = "test-support"))]
+    root_scan_in_flight: std::sync::atomic::AtomicUsize,
+    #[cfg(any(test, feature = "test-support"))]
+    root_scan_peak: std::sync::atomic::AtomicUsize,
     // When set, `load_config_outcome` blocks until the gate flips to `true`.
     // Test-only; no production cost.
     #[cfg(test)]
     test_load_gate: RwLock<Option<tokio::sync::watch::Receiver<bool>>>,
+    // When set, `scan_root_bounded` blocks until the gate flips to `true`.
+    // Lets a test force two loads to overlap inside the walk so single-flight
+    // coalescing is provable rather than timing-dependent. Test-only.
+    #[cfg(test)]
+    test_root_scan_gate: RwLock<Option<tokio::sync::watch::Receiver<bool>>>,
+    // Number of walks currently parked on `test_root_scan_gate`. Lets a test
+    // wait deterministically for the desired overlap instead of sleeping.
+    // Test-only.
+    #[cfg(test)]
+    test_root_scan_gated_waiters: std::sync::atomic::AtomicUsize,
 }
 
 /// A cwd-keyed cached load plus the roots it scanned.
@@ -179,12 +214,21 @@ impl SkillService {
             cache_by_config: RwLock::new(HashMap::new()),
             root_scans: RwLock::new(HashMap::new()),
             in_flight_config_loads: SingleFlight::default(),
+            in_flight_root_scans: SingleFlight::default(),
             #[cfg(any(test, feature = "test-support"))]
             load_config_outcome_count: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(any(test, feature = "test-support"))]
             root_scan_count: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            root_scan_in_flight: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            root_scan_peak: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             test_load_gate: RwLock::new(None),
+            #[cfg(test)]
+            test_root_scan_gate: RwLock::new(None),
+            #[cfg(test)]
+            test_root_scan_gated_waiters: std::sync::atomic::AtomicUsize::new(0),
         };
         if !bundled_skills_enabled {
             // The loader caches bundled skills under `skills/.system`. Clearing that directory is
@@ -395,6 +439,17 @@ impl SkillService {
         // root at a time. On a cold load this turns a sum of per-root walks into
         // roughly the slowest root; the user-level and plugin roots are
         // unrelated directory trees, so their walks overlap instead of queueing.
+        //
+        // Two bounds sit behind `buffered`:
+        // - A per-root single-flight coalesces concurrent walks of the *same*
+        //   root across different loads. Distinct cold loads share the
+        //   user/system/plugin roots, so without it each would walk those roots
+        //   again, N times over.
+        // - A process-wide semaphore caps the total number of directory walks
+        //   in flight across every load, so N concurrent cold loads cannot
+        //   multiply the per-root bound into N × bound walks.
+        // `buffered` is kept for ordering; it is no longer the effective
+        // concurrency ceiling.
         let scanned: Vec<(SkillRoot, Arc<RootSkillScan>)> = futures::stream::iter(roots)
             .map(|root| async move {
                 let key = RootScanCacheKey::cacheable(&root);
@@ -405,20 +460,27 @@ impl SkillService {
                 };
                 let scan = match cached {
                     Some(scan) => scan,
-                    None => {
-                        let scan = Arc::new(scan_skill_root(&root).await);
-                        #[cfg(any(test, feature = "test-support"))]
-                        self.root_scan_count
-                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        if let Some(key) = key {
+                    None => match key {
+                        // Cacheable root: coalesce concurrent walks of the same
+                        // root. The leader stores the scan in the per-root cache
+                        // before publishing it.
+                        Some(key) if !refresh_roots => self.scan_root_coalesced(&root, key).await,
+                        // A forced refresh must re-read the disk, so it bypasses
+                        // the single-flight and walks directly, then refreshes
+                        // the cache entry with the new scan.
+                        Some(key) => {
+                            let scan = self.scan_root_bounded(&root).await;
                             self.store_root_scan(key, Arc::clone(&scan));
+                            scan
                         }
-                        scan
-                    }
+                        // Non-cacheable (non-local) root: walk directly, never
+                        // store, and never share its result.
+                        None => self.scan_root_bounded(&root).await,
+                    },
                 };
                 (root, scan)
             })
-            .buffered(ROOT_SCAN_CONCURRENCY)
+            .buffered(ROOT_SCAN_GLOBAL_CONCURRENCY)
             .collect()
             .await;
         let outcome = crate::filter_skill_load_outcome_for_product(
@@ -442,6 +504,72 @@ impl SkillService {
             Err(err) => err.into_inner(),
         };
         cache.insert(key, scan);
+    }
+
+    /// Walk one cacheable root, coalescing concurrent walks of the same key.
+    ///
+    /// The leader holds a global scan permit while it walks; waiters only await
+    /// the shared result and never take a permit, so a slow leader cannot
+    /// deadlock waiters against the same permit pool. After the walk the result
+    /// is stored in the per-root cache before the single-flight publishes it, so
+    /// every waiter and later caller sees the same value the cache will hold.
+    async fn scan_root_coalesced(
+        &self,
+        root: &SkillRoot,
+        key: RootScanCacheKey,
+    ) -> Arc<RootSkillScan> {
+        let loaded = self
+            .in_flight_root_scans
+            .run(key.clone(), || async {
+                let scan = self.scan_root_bounded(root).await;
+                self.store_root_scan(key.clone(), Arc::clone(&scan));
+                Ok::<_, ()>((*scan).clone())
+            })
+            .await;
+        // `scan_root_bounded` never returns `Err`, so the `E = ()` result is
+        // always `Ok`.
+        loaded.expect("root scan never returns Err")
+    }
+
+    /// Walk one root while holding a process-wide scan permit.
+    ///
+    /// This bounds the config-keyed cold-load walk path; the permit is released
+    /// as soon as the walk returns, before any assembly work runs. (The separate
+    /// plugin-skill loader path is not routed through this permit; it is serial
+    /// and out of scope here.)
+    async fn scan_root_bounded(&self, root: &SkillRoot) -> Arc<RootSkillScan> {
+        // Test-only gate: block *before* taking a permit so a parked test never
+        // holds a global permit and cannot starve other tests sharing the pool.
+        #[cfg(test)]
+        {
+            let mut gate = match self.test_root_scan_gate.read() {
+                Ok(gate) => gate.clone(),
+                Err(err) => err.into_inner().clone(),
+            };
+            if let Some(gate_rx) = gate.as_mut() {
+                // Wait until the test opens the gate; a dropped sender also
+                // releases the walk so a test cannot hang the suite.
+                self.test_root_scan_gated_waiters
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = gate_rx.wait_for(|open| *open).await;
+                self.test_root_scan_gated_waiters
+                    .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let _permit = root_scan_semaphore()
+            .acquire()
+            .await
+            .expect("root scan semaphore is never closed");
+        // Counted after the permit is held so the peak reflects concurrent
+        // walks; the guard decrements on drop, so a panic mid-walk cannot leak
+        // the counter (test-only observation).
+        #[cfg(any(test, feature = "test-support"))]
+        let _in_flight = self.begin_root_scan_in_flight();
+        let scan = Arc::new(scan_skill_root(root).await);
+        #[cfg(any(test, feature = "test-support"))]
+        self.root_scan_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        scan
     }
 
     pub fn clear_cache(&self) {
@@ -594,6 +722,74 @@ impl SkillService {
     pub fn root_scan_count(&self) -> usize {
         self.root_scan_count
             .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Peak number of root walks that ran concurrently, as observed through
+    /// this instance. Test-only; proves the process-wide semaphore bound.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn root_scan_peak(&self) -> usize {
+        self.root_scan_peak
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Increment the in-flight walk counter and return a guard that decrements
+    /// it on drop. Using a guard keeps the counter correct even if the walk
+    /// panics or is cancelled. Test-only.
+    #[cfg(any(test, feature = "test-support"))]
+    fn begin_root_scan_in_flight(&self) -> RootScanInFlightGuard<'_> {
+        use std::sync::atomic::Ordering;
+        let current = self.root_scan_in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.root_scan_peak.fetch_max(current, Ordering::SeqCst);
+        RootScanInFlightGuard {
+            counter: &self.root_scan_in_flight,
+        }
+    }
+
+    /// Install a gate that blocks every root walk until the returned sender is
+    /// flipped to `true` (or dropped). Test-only; forces two loads to overlap
+    /// inside the walk so single-flight coalescing is provable.
+    #[cfg(test)]
+    fn install_test_root_scan_gate(&self) -> tokio::sync::watch::Sender<bool> {
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let mut gate = match self.test_root_scan_gate.write() {
+            Ok(gate) => gate,
+            Err(err) => err.into_inner(),
+        };
+        *gate = Some(rx);
+        tx
+    }
+
+    /// Wait until at least `count` walks are parked on the test gate, so a test
+    /// can prove overlap without a fixed sleep. Test-only.
+    #[cfg(test)]
+    async fn wait_for_gated_root_scans(&self, count: usize) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while self
+            .test_root_scan_gated_waiters
+            .load(std::sync::atomic::Ordering::SeqCst)
+            < count
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for {count} gated root scans"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    }
+}
+
+/// Decrements the in-flight root-walk counter on drop so a panic or cancelled
+/// walk cannot leak the test-only observation. Test-only.
+#[cfg(any(test, feature = "test-support"))]
+struct RootScanInFlightGuard<'a> {
+    counter: &'a std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for RootScanInFlightGuard<'_> {
+    fn drop(&mut self) {
+        self.counter
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 

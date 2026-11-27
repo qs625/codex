@@ -1735,3 +1735,175 @@ async fn concurrent_root_scan_matches_serial_reference() {
     let unique: HashSet<_> = roots.iter().map(|root| root.path.clone()).collect();
     assert_eq!(unique.len(), roots.len(), "fixture roots must be unique");
 }
+
+/// Two distinct cold loads that share the user/system roots must walk each
+/// shared root only once even when they overlap inside the walk.
+///
+/// The gate holds both leaders inside their first root walk, so the second load
+/// is guaranteed to reach the shared roots while the first is still walking
+/// them. Without per-root single-flight the shared user/system roots would be
+/// walked twice (once per load); with it the `root_scan_count` grows by exactly
+/// the number of distinct roots across both loads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn concurrent_distinct_keys_share_root_single_flight() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let project_a = tempfile::tempdir().expect("tempdir");
+    let project_b = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    write_repo_skill(&project_a, "project-a");
+    write_repo_skill(&project_b, "project-b");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let service = Arc::new(SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    ));
+    let gate = service.install_test_root_scan_gate();
+
+    // Compute each load's distinct roots up front (before the `TempDir`s move
+    // into the spawned tasks) so the scan-count expectation is known.
+    let roots_a = service
+        .skill_roots_for_config(
+            &SkillsLoadInput::new(
+                project_a.path().abs(),
+                Vec::new(),
+                skill_stack(&config_layer_stack),
+                bundled_skills_enabled_from_config_stack(&config_layer_stack),
+            ),
+            Some(Arc::clone(&LOCAL_FS)),
+        )
+        .await;
+    let roots_b = service
+        .skill_roots_for_config(
+            &SkillsLoadInput::new(
+                project_b.path().abs(),
+                Vec::new(),
+                skill_stack(&config_layer_stack),
+                bundled_skills_enabled_from_config_stack(&config_layer_stack),
+            ),
+            Some(Arc::clone(&LOCAL_FS)),
+        )
+        .await;
+    // Identify roots by the same identity `RootScanCacheKey` uses (path +
+    // scope rank + plugin id), so the expectation tracks the real key rather
+    // than assuming a path is unique across scopes.
+    let distinct: HashSet<_> = roots_a
+        .iter()
+        .chain(roots_b.iter())
+        .map(|root| {
+            (
+                root.path.clone(),
+                scope_rank(root.scope),
+                root.plugin_id.clone(),
+            )
+        })
+        .collect();
+
+    let a = {
+        let service = Arc::clone(&service);
+        let stack = config_layer_stack.clone();
+        tokio::spawn(async move {
+            skills_for_config_with_stack(&service, &project_a, &stack, &[]).await
+        })
+    };
+    let b = {
+        let service = Arc::clone(&service);
+        let stack = config_layer_stack.clone();
+        tokio::spawn(async move {
+            skills_for_config_with_stack(&service, &project_b, &stack, &[]).await
+        })
+    };
+
+    // Both loads park on their (distinct) repo root walk; wait deterministically
+    // for both to arrive so the overlap is proven, not slept for.
+    service.wait_for_gated_root_scans(2).await;
+    // Open the gate; all blocked leaders resume and the shared roots coalesce.
+    let _ = gate.send(true);
+
+    let outcome_a = a.await.expect("load a joins");
+    let outcome_b = b.await.expect("load b joins");
+    assert!(outcome_a.skills.iter().any(|s| s.name == "project-a"));
+    assert!(outcome_b.skills.iter().any(|s| s.name == "project-b"));
+    assert!(
+        outcome_a
+            .skills
+            .iter()
+            .any(|s| s.name == "shared-user-skill")
+    );
+    assert!(
+        outcome_b
+            .skills
+            .iter()
+            .any(|s| s.name == "shared-user-skill")
+    );
+
+    // Distinct full keys: two config loads.
+    assert_eq!(service.config_load_count(), 2);
+
+    // Every root must be walked exactly once across both loads: the shared
+    // user/system roots are coalesced, and each project's repo root is unique to
+    // its load.
+    assert_eq!(
+        service.root_scan_count(),
+        distinct.len(),
+        "shared roots must be walked once across concurrent loads (got {} scans for {} distinct roots)",
+        service.root_scan_count(),
+        distinct.len(),
+    );
+}
+
+/// The process-wide semaphore must bound concurrent root walks even when
+/// several distinct cold loads scan at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 16)]
+async fn concurrent_loads_respect_global_root_scan_bound() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    write_user_skill(&codex_home, "shared", "shared-user-skill", "shared");
+    let config_layer_stack = config_stack(&codex_home, "");
+    let service = Arc::new(SkillService::new(
+        codex_home.path().abs(),
+        /*bundled_skills_enabled*/ true,
+    ));
+    // Each project has its own repo root, so the loads share the user/system
+    // roots but each adds a distinct root: enough independent roots to exceed
+    // the global bound if it were not enforced.
+    let projects: Vec<TempDir> = (0..8)
+        .map(|index| {
+            let project = tempfile::tempdir().expect("tempdir");
+            write_repo_skill(&project, &format!("project-{index}"));
+            project
+        })
+        .collect();
+
+    let mut handles = Vec::new();
+    for project in &projects {
+        let service = Arc::clone(&service);
+        let stack = config_layer_stack.clone();
+        let cwd = project.path().abs();
+        handles.push(tokio::spawn(async move {
+            let input = SkillsLoadInput::new(
+                cwd,
+                Vec::new(),
+                skill_stack(&stack),
+                bundled_skills_enabled_from_config_stack(&stack),
+            );
+            service
+                .skills_for_config(&input, Some(Arc::clone(&LOCAL_FS)))
+                .await
+        }));
+    }
+    for handle in handles {
+        handle.await.expect("load joins");
+    }
+
+    assert!(
+        service.root_scan_peak() <= ROOT_SCAN_GLOBAL_CONCURRENCY,
+        "concurrent root walks ({}) must never exceed the global bound ({})",
+        service.root_scan_peak(),
+        ROOT_SCAN_GLOBAL_CONCURRENCY,
+    );
+    // No lower-bound sanity here: the semaphore is process-wide and shared with
+    // other parallel tests, so this instance's peak can legitimately stay low
+    // under cross-test contention. The `<= bound` invariant is the real
+    // guarantee and still fails loudly if the semaphore is removed (verified
+    // separately by a reverse check), while the overlap itself is proven
+    // deterministically in `concurrent_distinct_keys_share_root_single_flight`.
+}
