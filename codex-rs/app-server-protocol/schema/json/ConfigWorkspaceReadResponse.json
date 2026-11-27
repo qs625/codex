@@ -265,10 +265,46 @@
     },
     "ConfigWorkspaceModelOption": {
       "properties": {
+        "catalogContextWindow": {
+          "description": "Catalog default context window (tokens), when this is a catalog row.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "catalogMaxContextWindow": {
+          "description": "Catalog max context window (tokens), when this is a catalog row.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "contextWindow": {
+          "description": "The row's configured `context_window` override, if any.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effectiveMaxContextWindow": {
+          "description": "Effective upper bound: the row's `max_context_window` overrides the catalog value when present (it is not a `min`), else the catalog max.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "index": {
+          "description": "Index into the layer's `model_options` array, or `None` for a catalog row that has no entry yet (addressed by `(provider, model)` instead).",
           "format": "uint",
           "minimum": 0.0,
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "model": {
           "type": "string"
@@ -281,14 +317,49 @@
             "string",
             "null"
           ]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ConfigWorkspaceModelSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where this row came from: a configured `model_options` entry or the provider's built-in catalog."
         }
       },
       "required": [
-        "index",
         "model",
         "provider"
       ],
       "type": "object"
+    },
+    "ConfigWorkspaceModelSource": {
+      "oneOf": [
+        {
+          "description": "A configured `model_options` entry.",
+          "enum": [
+            "configured"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A provider catalog model with no override.",
+          "enum": [
+            "catalog"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A provider catalog model carrying a configured context override.",
+          "enum": [
+            "override"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ConfigWorkspaceProvider": {
       "description": "Only safe editable provider fields cross this boundary. Unknown/secret fields are represented by a readonly reason, never copied into the response.",
@@ -337,6 +408,47 @@
             "null"
           ]
         },
+        "requestMaxRetries": {
+          "description": "Retry counts/timeouts as stored (integers). `0` is preserved verbatim: for the retry counts it means \"unlimited\", so it must not read back as empty.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryBaseDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "requestRetryMaxDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamIdleTimeoutMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "streamMaxRetries": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "wireApi": {
           "type": [
             "string",
@@ -358,6 +470,41 @@
             "baseUrl",
             "wireApi",
             "envKey"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer retry count; `0` means unlimited and must round-trip as `0`.",
+          "enum": [
+            "requestMaxRetries"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer backoff base delay in milliseconds.",
+          "enum": [
+            "requestRetryBaseDelayMs"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer backoff max delay in milliseconds.",
+          "enum": [
+            "requestRetryMaxDelayMs"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer stream reconnect retry count; `0` means unlimited.",
+          "enum": [
+            "streamMaxRetries"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Integer stream idle timeout in milliseconds.",
+          "enum": [
+            "streamIdleTimeoutMs"
           ],
           "type": "string"
         },

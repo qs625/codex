@@ -18,6 +18,8 @@ use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
+use transport_client_types::DEFAULT_RETRY_BASE_DELAY;
+use transport_client_types::DEFAULT_RETRY_MAX_DELAY;
 
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS: u64 = 300_000;
 const OPENAI_ACTOR_AUTHORIZATION_HEADER: &str = "x-openai-actor-authorization";
@@ -162,6 +164,14 @@ pub struct ModelProviderInfo {
     pub env_http_headers: Option<HashMap<String, String>>,
     /// Maximum number of times to retry a failed HTTP request to this provider.
     pub request_max_retries: Option<u64>,
+    /// Base delay (in milliseconds) for the exponential retry backoff.
+    ///
+    /// Unset falls back to `DEFAULT_RETRY_BASE_DELAY` (30s), the shared default.
+    pub request_retry_base_delay_ms: Option<u64>,
+    /// Maximum delay (in milliseconds) the exponential retry backoff may reach.
+    ///
+    /// Unset falls back to `DEFAULT_RETRY_MAX_DELAY` (10min), the shared default.
+    pub request_retry_max_delay_ms: Option<u64>,
     /// Number of times to retry reconnecting a dropped streaming response before failing.
     pub stream_max_retries: Option<u64>,
     /// Idle timeout (in milliseconds) to wait for activity on a streaming response before treating
@@ -386,6 +396,27 @@ impl ModelProviderInfo {
         effective_retry_limit(self.stream_max_retries, MAX_STREAM_MAX_RETRIES)
     }
 
+    /// Base delay for the exponential retry backoff.
+    ///
+    /// Falls back to the shared default when unset; `0` is treated as unset so a
+    /// zero delay can never collapse the backoff to a busy loop.
+    pub fn request_retry_base_delay(&self) -> Duration {
+        self.request_retry_base_delay_ms
+            .filter(|value| *value > 0)
+            .map(Duration::from_millis)
+            .unwrap_or(DEFAULT_RETRY_BASE_DELAY)
+    }
+
+    /// Maximum delay the exponential retry backoff may reach.
+    ///
+    /// Falls back to the shared default when unset; `0` is treated as unset.
+    pub fn request_retry_max_delay(&self) -> Duration {
+        self.request_retry_max_delay_ms
+            .filter(|value| *value > 0)
+            .map(Duration::from_millis)
+            .unwrap_or(DEFAULT_RETRY_MAX_DELAY)
+    }
+
     /// Effective idle timeout for streaming responses.
     pub fn stream_idle_timeout(&self) -> Duration {
         self.stream_idle_timeout_ms
@@ -429,6 +460,8 @@ impl ModelProviderInfo {
             ),
             // Use global defaults for retry/timeout unless overridden in config.toml.
             request_max_retries: None,
+            request_retry_base_delay_ms: None,
+            request_retry_max_delay_ms: None,
             stream_max_retries: None,
             stream_idle_timeout_ms: None,
             websocket_connect_timeout_ms: None,
@@ -460,6 +493,8 @@ impl ModelProviderInfo {
             )])),
             env_http_headers: None,
             request_max_retries: None,
+            request_retry_base_delay_ms: None,
+            request_retry_max_delay_ms: None,
             stream_max_retries: None,
             stream_idle_timeout_ms: None,
             websocket_connect_timeout_ms: None,
@@ -680,6 +715,8 @@ pub fn create_oss_provider_with_base_url(base_url: &str, wire_api: WireApi) -> M
         http_headers: None,
         env_http_headers: None,
         request_max_retries: None,
+        request_retry_base_delay_ms: None,
+        request_retry_max_delay_ms: None,
         stream_max_retries: None,
         stream_idle_timeout_ms: None,
         websocket_connect_timeout_ms: None,

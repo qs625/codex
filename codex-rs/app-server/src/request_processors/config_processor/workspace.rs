@@ -85,6 +85,128 @@ pub(super) async fn thread_context(
     Ok(context)
 }
 
+/// Project the selected layer's `model_options` plus the active provider's
+/// catalog rows into the read response.
+///
+/// Catalog rows are only produced for the active provider: the built-in
+/// catalog is only wired to that provider elsewhere (`models.rs`), so showing
+/// catalog values for other providers would advertise numbers that do not
+/// apply. A catalog row that already has a `model_options` entry is merged into
+/// that configured row instead of being listed twice.
+fn project_model_options(
+    selected_layer: Option<&ConfigLayerEntry>,
+    active_provider: Option<&str>,
+    readonly_reason: Option<String>,
+    user_scope: bool,
+) -> Vec<app_server_protocol::ConfigWorkspaceModelOption> {
+    use app_server_protocol::{ConfigWorkspaceModelOption, ConfigWorkspaceModelSource};
+
+    struct ConfiguredRow {
+        index: usize,
+        model: String,
+        provider: String,
+        context_window: Option<i64>,
+        max_context_window: Option<i64>,
+        readonly_reason: Option<String>,
+    }
+
+    // Configured `model_options` entries, in array order.
+    let configured: Vec<ConfiguredRow> = selected_layer
+        .and_then(|layer| layer.config.get("model_options"))
+        .and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, option)| {
+            let model = option.get("model")?.as_str()?.to_owned();
+            let provider = option.get("provider")?.as_str()?.to_owned();
+            let simple = option.as_table().is_some_and(|table| table.keys()
+                .all(|key| matches!(key.as_str(), "model" | "provider" | "context_window" | "max_context_window")));
+            let reason = if !user_scope {
+                Some("Model entries in this source are read-only here.".into())
+            } else if simple {
+                readonly_reason.clone()
+            } else {
+                Some("Advanced or sensitive model configuration; edit the source file.".into())
+            };
+            Some(ConfiguredRow {
+                index,
+                model,
+                provider,
+                context_window: option.get("context_window").and_then(toml::Value::as_integer),
+                max_context_window: option.get("max_context_window").and_then(toml::Value::as_integer),
+                readonly_reason: reason,
+            })
+        })
+        .collect();
+
+    // The bundled catalog is the OpenAI catalog, and only the active provider
+    // has it wired in (`models.rs` passes it for `model_provider_id` alone).
+    // A custom active provider loads its models from its endpoint instead, so
+    // listing OpenAI catalog rows under it would advertise the wrong models.
+    let catalog = active_provider
+        .filter(|provider| *provider == model_service_api::OPENAI_PROVIDER_ID)
+        .and_then(|provider| {
+            model_service::bundled_models_response()
+                .ok()
+                .map(|catalog| (provider.to_owned(), catalog))
+        });
+
+    let mut rows = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    // Emit catalog rows first so an unconfigured catalog model is visible even
+    // though it has no `model_options` entry yet. A configured entry for the
+    // same `(provider, model)` is folded into this row.
+    if let Some((provider, catalog)) = &catalog {
+        for model in &catalog.models {
+            let key = (provider.clone(), model.slug.clone());
+            let configured_override = configured
+                .iter()
+                .find(|row| &row.provider == provider && row.model == model.slug);
+            // The row's own `max_context_window` overrides the catalog value;
+            // it is never a `min`, so an over-limit value is reported verbatim.
+            let effective_max = configured_override
+                .and_then(|row| row.max_context_window)
+                .or(model.max_context_window);
+            seen.insert(key);
+            rows.push(ConfigWorkspaceModelOption {
+                index: configured_override.map(|row| row.index),
+                model: model.slug.clone(),
+                provider: provider.clone(),
+                source: Some(if configured_override.is_some() {
+                    ConfigWorkspaceModelSource::Override
+                } else {
+                    ConfigWorkspaceModelSource::Catalog
+                }),
+                catalog_context_window: model.context_window,
+                catalog_max_context_window: model.max_context_window,
+                effective_max_context_window: effective_max,
+                context_window: configured_override.and_then(|row| row.context_window),
+                readonly_reason: configured_override
+                    .map(|row| row.readonly_reason.clone())
+                    .unwrap_or_else(|| readonly_reason.clone()),
+            });
+        }
+    }
+    for row in configured {
+        if seen.contains(&(row.provider.clone(), row.model.clone())) {
+            continue;
+        }
+        rows.push(ConfigWorkspaceModelOption {
+            index: Some(row.index),
+            model: row.model,
+            provider: row.provider,
+            source: Some(ConfigWorkspaceModelSource::Configured),
+            catalog_context_window: None,
+            catalog_max_context_window: None,
+            effective_max_context_window: None,
+            context_window: row.context_window,
+            readonly_reason: row.readonly_reason,
+        });
+    }
+    rows
+}
+
 fn form_values(value: &toml::Value) -> BTreeMap<String, serde_json::Value> {
     FORM_FIELDS.iter().filter_map(|key| {
         let value = value.get(*key)?;
@@ -116,11 +238,20 @@ fn project_provider(
         else { ConfigManager::workspace_provider_patch_fields(value) }
     } else { Vec::new() };
     let text = |key| simple.then(|| value.get(key).and_then(toml::Value::as_str).map(str::to_owned)).flatten();
+    // Integers are read regardless of `simple` so an existing `0` (unlimited)
+    // round-trips as `0` instead of reading back as empty.
+    let integer = |key| value.get(key).and_then(toml::Value::as_integer)
+        .and_then(|number| u64::try_from(number).ok());
     ConfigWorkspaceProvider {
         id: id.into(),
         name: if editable_fields.contains(&Name) { value.get("name").and_then(toml::Value::as_str).map(str::to_owned) } else { text("name") },
         base_url: if editable_fields.contains(&BaseUrl) { value.get("base_url").and_then(toml::Value::as_str).map(str::to_owned) } else { text("base_url") },
         wire_api: text("wire_api"), env_key: text("env_key"),
+        request_max_retries: integer("request_max_retries"),
+        request_retry_base_delay_ms: integer("request_retry_base_delay_ms"),
+        request_retry_max_delay_ms: integer("request_retry_max_delay_ms"),
+        stream_max_retries: integer("stream_max_retries"),
+        stream_idle_timeout_ms: integer("stream_idle_timeout_ms"),
         editable_fields,
         origin: Some(app_server_protocol::ConfigLayerMetadata {
             name: layer.name.clone(), version: layer.version.clone(),
@@ -289,6 +420,8 @@ impl ConfigRequestProcessor {
         for (id, provider) in &builtins {
             providers.insert(id.clone(), ConfigWorkspaceProvider {
                 id: id.clone(), name: Some(provider.name.clone()), base_url: None, wire_api: None, env_key: None,
+                request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None,
+                stream_max_retries: None, stream_idle_timeout_ms: None,
                 origin: None, readonly_reason: Some("Built-in provider".into()),
                 editable_fields: Vec::new(),
             });
@@ -312,6 +445,8 @@ impl ConfigRequestProcessor {
                 providers.insert(option.provider.clone(), ConfigWorkspaceProvider {
                     id: option.provider.clone(), name: Some(option.provider.clone()),
                     base_url: None, wire_api: None, env_key: None,
+                    request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None,
+                    stream_max_retries: None, stream_idle_timeout_ms: None,
                     origin: layers.origins().get("model_options").cloned(),
                     readonly_reason: Some("Provider derived from inline model configuration.".into()),
                     editable_fields: Vec::new(),
@@ -332,21 +467,12 @@ impl ConfigRequestProcessor {
                 } else { provider_rows.push(row); }
             }
         }
-        let model_options = selected_layer.and_then(|layer| layer.config.get("model_options"))
-            .and_then(toml::Value::as_array)
-            .into_iter().flatten().enumerate().filter_map(|(index, option)| {
-                let model = option.get("model")?.as_str()?.to_owned();
-                let provider = option.get("provider")?.as_str()?.to_owned();
-                let simple = option.as_table().is_some_and(|table| table.keys()
-                    .all(|key| matches!(key.as_str(), "model" | "provider")));
-                Some(app_server_protocol::ConfigWorkspaceModelOption {
-                    index, model, provider,
-                    readonly_reason: if params.scope != ConfigWorkspaceScope::User {
-                        Some("Model entries in this source are read-only here.".into())
-                    } else if simple { target.as_ref().and_then(|target| target.readonly_reason.clone()) }
-                        else { Some("Advanced or sensitive model configuration; edit the source file.".into()) },
-                })
-            }).collect();
+        let model_options = project_model_options(
+            selected_layer,
+            cfg.model_provider.as_deref(),
+            target.as_ref().and_then(|target| target.readonly_reason.clone()),
+            params.scope == ConfigWorkspaceScope::User,
+        );
         let compact_cfg: ConfigToml = if params.scope == ConfigWorkspaceScope::User {
             config_service::ConfigLayerStack::new(
                 layers.get_layers(ConfigLayerStackOrdering::LowestPrecedenceFirst, true)

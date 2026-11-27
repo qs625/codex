@@ -11,6 +11,15 @@ const FIELDS: &[&str] = &[
 ];
 const PROVIDER_FIELDS: &[&str] = &["name", "base_url", "wire_api", "env_key"];
 
+/// The five provider retry/timeout fields that are stored as integers.
+const PROVIDER_INTEGER_FIELDS: &[&str] = &[
+    "request_max_retries",
+    "request_retry_base_delay_ms",
+    "request_retry_max_delay_ms",
+    "stream_max_retries",
+    "stream_idle_timeout_ms",
+];
+
 fn conflict(message: &str) -> ConfigManagerError {
     ConfigManagerError::write(ConfigWriteErrorCode::ConfigVersionConflict, message)
 }
@@ -67,7 +76,7 @@ mod tests {
                 version: ConfigLayerEntry::new(source, value).version,
                 exists: path.exists(), identity: None, readonly_reason: None,
             },
-            fields: BTreeMap::new(), providers: Vec::new(), models: Vec::new(),
+            fields: BTreeMap::new(), providers: Vec::new(), models: Vec::new(), catalog_models: Vec::new(),
         }
     }
 
@@ -94,6 +103,8 @@ wire_api = "responses"
             value: Some(ConfigWorkspaceProviderFields {
                 id: "custom.two".into(), name: "Renamed".into(),
                 base_url: "https://example.test/v1".into(), wire_api: "responses".into(), env_key: None,
+                request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None,
+                stream_max_retries: None, stream_idle_timeout_ms: None,
             }),
         });
         let before = std::fs::read_to_string(&path).unwrap();
@@ -150,7 +161,7 @@ wire_api = "responses"
             request
         };
         let fake = "fixture-direct-token-not-restricted-to-sk";
-        let set = request(BTreeMap::from([(ApiKey, Some(fake.into()))]));
+        let set = request(BTreeMap::from([(ApiKey, Some(JsonValue::String(fake.into())))]));
         assert!(!format!("{set:?}").contains(fake));
         assert!(serde_json::to_string(&set).unwrap().contains(fake));
         manager.workspace_write(set, runtime(no_thread(), None)).await.unwrap();
@@ -165,11 +176,11 @@ wire_api = "responses"
         assert!(info.env_key.is_none());
         let auth = model_service_api::resolve_provider_auth(None, &info).unwrap();
         assert!(auth.to_auth_headers().get("authorization").unwrap() == format!("Bearer {fake}").as_str());
-        manager.workspace_write(request(BTreeMap::from([(Name, Some("Renamed".into()))])), runtime(no_thread(), None)).await.unwrap();
+        manager.workspace_write(request(BTreeMap::from([(Name, Some(JsonValue::String("Renamed".into())))])), runtime(no_thread(), None)).await.unwrap();
         assert!(load()["experimental_bearer_token"].as_str() == Some(fake));
         let before = std::fs::read_to_string(&path).unwrap();
         let invalid_key = format!("{fake}\n");
-        let error = manager.workspace_write(request(BTreeMap::from([(ApiKey, Some(invalid_key.clone()))])), runtime(no_thread(), None)).await.unwrap_err();
+        let error = manager.workspace_write(request(BTreeMap::from([(ApiKey, Some(JsonValue::String(invalid_key.clone())))])), runtime(no_thread(), None)).await.unwrap_err();
         assert!(!error.to_string().contains(fake));
         assert!(std::fs::read_to_string(&path).unwrap() == before);
         manager.workspace_write(request(BTreeMap::from([(ApiKey, None)])), runtime(no_thread(), None)).await.unwrap();
@@ -194,9 +205,9 @@ wire_api = "responses"
             original_id: None,
             value: Some(ConfigWorkspaceProviderFields {
                 id: "custom".into(), name: "Custom".into(), base_url: "https://example.test/v1".into(),
-                wire_api: "responses".into(), env_key: None,
+                wire_api: "responses".into(), env_key: None, request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None, stream_max_retries: None, stream_idle_timeout_ms: None,
             }),
-            patch: Some(BTreeMap::from([(ApiKey, Some("fixture-new-provider-token".into()))])),
+            patch: Some(BTreeMap::from([(ApiKey, Some(JsonValue::String("fixture-new-provider-token".into())))])),
         });
         let edits = workspace_edits(&request, &TomlValue::Table(Default::default())).unwrap();
         assert!(edits.iter().any(|edit| edit.value.get("experimental_bearer_token").is_some()));
@@ -235,7 +246,7 @@ wire_api = "responses"
         let mut change = request();
         change.providers.push(ConfigWorkspaceProviderEdit {
             original_id: Some("custom.one".into()), value: None,
-            patch: Some(BTreeMap::from([(Name, Some("After".into()))])),
+            patch: Some(BTreeMap::from([(Name, Some(JsonValue::String("After".into())))])),
         });
         let stale = change.clone();
         manager.workspace_write(change, runtime(no_thread(), None)).await.unwrap();
@@ -280,7 +291,10 @@ wire_api = "responses"
 
     #[test]
     fn workspace_provider_url_boundaries_preserve_projection_capabilities() {
-        use app_server_protocol::ConfigWorkspaceProviderPatchField::{ApiKey, BaseUrl, Name};
+        use app_server_protocol::ConfigWorkspaceProviderPatchField::{
+            ApiKey, BaseUrl, Name, RequestMaxRetries, RequestRetryBaseDelayMs,
+            RequestRetryMaxDelayMs, StreamIdleTimeoutMs, StreamMaxRetries,
+        };
         for (source, safe) in [
             ("name='Custom'", true),
             ("name='Custom'\nbase_url='http://example.test/v1'", true),
@@ -296,8 +310,17 @@ wire_api = "responses"
         ] {
             let value: TomlValue = toml::from_str(source).unwrap();
             assert_eq!(ConfigManager::workspace_provider_is_basic(&value), safe);
+            // A basic provider also exposes the five retry/timeout fields.
+            let retry = [
+                RequestMaxRetries, RequestRetryBaseDelayMs, RequestRetryMaxDelayMs,
+                StreamMaxRetries, StreamIdleTimeoutMs,
+            ];
             assert_eq!(ConfigManager::workspace_provider_patch_fields(&value),
-                if safe { vec![Name, BaseUrl, ApiKey] } else { vec![Name] });
+                if safe {
+                    let mut fields = vec![Name, BaseUrl, ApiKey];
+                    fields.extend(retry);
+                    fields
+                } else { vec![Name] });
         }
         let non_provider = TomlValue::Integer(7);
         assert!(!ConfigManager::workspace_provider_is_basic(&non_provider));
@@ -322,7 +345,7 @@ wire_api = "responses"
                         value: has_value.then(|| ConfigWorkspaceProviderFields {
                             id: if has_original { "custom" } else { "new" }.into(),
                             name: "Custom".into(), base_url: "https://example.test".into(),
-                            wire_api: "responses".into(), env_key: None,
+                            wire_api: "responses".into(), env_key: None, request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None, stream_max_retries: None, stream_idle_timeout_ms: None,
                         }),
                         patch: has_patch.then(|| BTreeMap::from([(ApiKey, None)])),
                     });
@@ -352,7 +375,7 @@ wire_api = "responses"
                 original_id: None, patch: None,
                 value: Some(ConfigWorkspaceProviderFields {
                     id: "new".into(), name: "Custom".into(), base_url: base_url.into(),
-                    wire_api: "responses".into(), env_key: None,
+                    wire_api: "responses".into(), env_key: None, request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None, stream_max_retries: None, stream_idle_timeout_ms: None,
                 }),
             });
             assert_eq!(workspace_edits(&input, &original).err().expect("invalid URL must fail").to_string(), message);
@@ -474,7 +497,16 @@ fn edit(segments: Vec<String>, value: JsonValue) -> ConfigWriteEdit {
 
 fn basic_provider(value: &TomlValue) -> bool {
     value.as_table().is_some_and(|table| table.iter().all(|(key, value)| {
-        PROVIDER_FIELDS.contains(&key.as_str()) && value.as_str().is_some()
+        if PROVIDER_FIELDS.contains(&key.as_str()) {
+            value.as_str().is_some()
+        } else if PROVIDER_INTEGER_FIELDS.contains(&key.as_str()) {
+            // Retry/timeout fields are integers, so the historical
+            // "every value is a string" test would demote a provider that has
+            // them to non-basic and make it read-only.
+            value.as_integer().is_some()
+        } else {
+            false
+        }
     })) && value.get("base_url").and_then(TomlValue::as_str).is_none_or(safe_provider_url)
         && value.get("env_key").and_then(TomlValue::as_str).is_none_or(valid_env_key)
 }
@@ -491,7 +523,10 @@ fn safe_provider_url(base: &str) -> bool {
 }
 
 fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::ConfigWorkspaceProviderPatchField> {
-    use app_server_protocol::ConfigWorkspaceProviderPatchField::{ApiKey, BaseUrl, Name};
+    use app_server_protocol::ConfigWorkspaceProviderPatchField::{
+        ApiKey, BaseUrl, Name, RequestMaxRetries, RequestRetryBaseDelayMs,
+        RequestRetryMaxDelayMs, StreamIdleTimeoutMs, StreamMaxRetries,
+    };
     let Some(table) = value.as_table() else { return Vec::new(); };
     let safe_base_url = table.get("base_url").is_none_or(|value| value.as_str().is_some_and(safe_provider_url));
     let mut fields = Vec::new();
@@ -502,6 +537,22 @@ fn safe_provider_patch_fields(value: &TomlValue) -> Vec<app_server_protocol::Con
         && !table.contains_key("http_headers") && !table.contains_key("env_http_headers")
         && safe_base_url
     { fields.push(ApiKey); }
+    // The five retry/timeout fields are plain integers. They are exposed for
+    // basic providers only: the readonly judgment for non-basic providers
+    // (auth/aws/headers) must stay exactly as before.
+    if basic_provider(value) {
+        for (key, field) in [
+            ("request_max_retries", RequestMaxRetries),
+            ("request_retry_base_delay_ms", RequestRetryBaseDelayMs),
+            ("request_retry_max_delay_ms", RequestRetryMaxDelayMs),
+            ("stream_max_retries", StreamMaxRetries),
+            ("stream_idle_timeout_ms", StreamIdleTimeoutMs),
+        ] {
+            if table.get(key).is_none_or(|value| value.as_integer().is_some_and(|number| number >= 0)) {
+                fields.push(field);
+            }
+        }
+    }
     fields
 }
 
@@ -518,7 +569,9 @@ fn workspace_edits(
         }
         edits.push(edit(vec![field.clone()], value.clone()));
     }
-    if params.scope != ConfigWorkspaceScope::User && (!params.providers.is_empty() || !params.models.is_empty()) {
+    if params.scope != ConfigWorkspaceScope::User
+        && (!params.providers.is_empty() || !params.models.is_empty() || !params.catalog_models.is_empty())
+    {
         return Err(unavailable("Provider and model registries are owned by User configuration."));
     }
     let builtin = model_service_api::built_in_model_providers(None);
@@ -535,22 +588,17 @@ fn workspace_edits(
                 let allowed = safe_provider_patch_fields(previous);
                 for (field, value) in patch {
                     if !allowed.contains(field) { return Err(unavailable("Provider field is not safely editable.")); }
-                    let key = match field {
-                        app_server_protocol::ConfigWorkspaceProviderPatchField::Name => "name",
-                        app_server_protocol::ConfigWorkspaceProviderPatchField::BaseUrl => "base_url",
-                        app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey => {
-                            append_provider_key_edits(&mut edits, id, value)?;
-                            continue;
-                        }
-                        _ => return Err(invalid("Only name and base URL support field patches.")),
-                    };
-                    if let Some(value) = value {
-                        if key == "name" && value.trim().is_empty() { return Err(invalid("Provider display name is required.")); }
-                        if key == "base_url" && !safe_provider_url(value) {
-                            return Err(invalid("Base URL must be HTTP(S) without credentials or query parameters."));
-                        }
+                    if *field == app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey {
+                        let key_value = match value {
+                            None => None,
+                            Some(JsonValue::String(key)) => Some(key.clone()),
+                            Some(_) => return Err(invalid("API key must be a string.")),
+                        };
+                        append_provider_key_edits(&mut edits, id, &key_value)?;
+                        continue;
                     }
-                    edits.push(edit(vec!["model_providers".into(), id.clone(), key.into()], serde_json::to_value(value).map_err(|_| invalid("Invalid provider patch."))?));
+                    let (key, edit_value) = provider_patch_edit(*field, value)?;
+                    edits.push(edit(vec!["model_providers".into(), id.clone(), key.into()], edit_value));
                 }
                 continue;
             }
@@ -589,16 +637,29 @@ fn workspace_edits(
                 "name": value.name, "base_url": value.base_url, "wire_api": value.wire_api,
             });
             if let Some(key) = &value.env_key { entry["env_key"] = JsonValue::String(key.clone()); }
+            for (key, number) in [
+                ("request_max_retries", value.request_max_retries),
+                ("request_retry_base_delay_ms", value.request_retry_base_delay_ms),
+                ("request_retry_max_delay_ms", value.request_retry_max_delay_ms),
+                ("stream_max_retries", value.stream_max_retries),
+                ("stream_idle_timeout_ms", value.stream_idle_timeout_ms),
+            ] {
+                if let Some(number) = number { entry[key] = JsonValue::from(number); }
+            }
             if let Some(patch) = &provider.patch {
-                if patch.keys().any(|field| *field != app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey) {
-                    return Err(invalid("Only the API key can accompany provider metadata."));
-                }
-                if let Some(key) = patch.get(&app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey) {
-                    if let Some(key) = key {
-                        validate_provider_key(key)?;
-                        entry["experimental_bearer_token"] = JsonValue::String(key.clone());
-                        entry.as_object_mut().expect("provider object").remove("env_key");
+                // With a whole-provider value, the patch may carry the write-only
+                // API key and the integer retry fields; both land in the entry.
+                for (field, patch_value) in patch {
+                    if *field == app_server_protocol::ConfigWorkspaceProviderPatchField::ApiKey {
+                        if let Some(key) = patch_value.as_ref().and_then(JsonValue::as_str) {
+                            validate_provider_key(key)?;
+                            entry["experimental_bearer_token"] = JsonValue::String(key.to_owned());
+                            entry.as_object_mut().expect("provider object").remove("env_key");
+                        }
+                        continue;
                     }
+                    let (key, edit_value) = provider_patch_edit(*field, patch_value)?;
+                    if !edit_value.is_null() { entry[key] = edit_value; }
                 }
             }
             edits.push(edit(vec!["model_providers".into(), id.clone()], entry));
@@ -616,7 +677,7 @@ fn workspace_edits(
             if let Some(index) = change.index {
                 if !seen.insert(index) { return Err(invalid("Model entry edited more than once.")); }
                 let previous = models.get_mut(index).ok_or_else(|| conflict("Model entry source changed."))?;
-                if !previous.as_table().is_some_and(|table| table.keys().all(|key| matches!(key.as_str(), "model" | "provider"))) {
+                if !previous.as_table().is_some_and(|table| table.keys().all(|key| matches!(key.as_str(), "model" | "provider" | "context_window" | "max_context_window"))) {
                     return Err(unavailable("Advanced model entries must be edited in their source file."));
                 }
                 if change.remove { removals.push(index); } else { *previous = value; }
@@ -627,7 +688,101 @@ fn workspace_edits(
         edits.push(edit(vec!["model_options".into()], serde_json::to_value(models)
             .map_err(|error| invalid(error.to_string()))?));
     }
+    if !params.catalog_models.is_empty() {
+        let mut models = original.get("model_options").and_then(TomlValue::as_array).cloned().unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        for change in &params.catalog_models {
+            if change.provider.trim().is_empty() || change.model.trim().is_empty() {
+                return Err(invalid("A catalog override requires a provider and model."));
+            }
+            if !seen.insert((change.provider.clone(), change.model.clone())) {
+                return Err(invalid("A catalog model override was edited more than once."));
+            }
+            if let Some(context_window) = change.context_window
+                && context_window <= 0
+            {
+                return Err(invalid("Context window must be a positive number of tokens."));
+            }
+            let existing = models.iter().position(|option| {
+                option.get("provider").and_then(TomlValue::as_str) == Some(change.provider.as_str())
+                    && option.get("model").and_then(TomlValue::as_str) == Some(change.model.as_str())
+            });
+            match (existing, change.context_window) {
+                (Some(index), Some(context_window)) => {
+                    let table = models[index].as_table_mut()
+                        .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
+                    table.insert("context_window".into(), TomlValue::Integer(context_window));
+                }
+                (Some(index), None) => {
+                    let table = models[index].as_table_mut()
+                        .ok_or_else(|| unavailable("Advanced model entries must be edited in their source file."))?;
+                    table.remove("context_window");
+                    // Drop the entry entirely once it carries no override, so an
+                    // un-edited catalog row writes nothing.
+                    if table.keys().all(|key| matches!(key.as_str(), "model" | "provider")) {
+                        models.remove(index);
+                    }
+                }
+                (None, Some(context_window)) => {
+                    let mut table = toml::map::Map::new();
+                    table.insert("model".into(), TomlValue::String(change.model.clone()));
+                    table.insert("provider".into(), TomlValue::String(change.provider.clone()));
+                    table.insert("context_window".into(), TomlValue::Integer(context_window));
+                    models.push(TomlValue::Table(table));
+                }
+                (None, None) => {}
+            }
+        }
+        edits.push(edit(vec!["model_options".into()], serde_json::to_value(models)
+            .map_err(|error| invalid(error.to_string()))?));
+    }
     Ok(edits)
+}
+
+/// Map a safe provider patch field to its TOML key and the value to write.
+///
+/// A `null` patch value clears the key. String fields accept only a string;
+/// integer fields accept only a non-negative integer, preserving an explicit
+/// `0` (which means "unlimited" for the retry counts) instead of coercing it.
+fn provider_patch_edit(
+    field: app_server_protocol::ConfigWorkspaceProviderPatchField,
+    value: &Option<JsonValue>,
+) -> Result<(&'static str, JsonValue), ConfigManagerError> {
+    use app_server_protocol::ConfigWorkspaceProviderPatchField as Field;
+    let key = match field {
+        Field::Name => "name",
+        Field::BaseUrl => "base_url",
+        Field::RequestMaxRetries => "request_max_retries",
+        Field::RequestRetryBaseDelayMs => "request_retry_base_delay_ms",
+        Field::RequestRetryMaxDelayMs => "request_retry_max_delay_ms",
+        Field::StreamMaxRetries => "stream_max_retries",
+        Field::StreamIdleTimeoutMs => "stream_idle_timeout_ms",
+        Field::Id | Field::WireApi | Field::EnvKey | Field::ApiKey => {
+            return Err(invalid("Only name, base URL, and retry fields support field patches."));
+        }
+    };
+    let Some(value) = value else {
+        return Ok((key, JsonValue::Null));
+    };
+    match key {
+        "name" => {
+            let value = value.as_str().ok_or_else(|| invalid("Provider display name must be a string."))?;
+            if value.trim().is_empty() { return Err(invalid("Provider display name is required.")); }
+            Ok((key, JsonValue::String(value.to_owned())))
+        }
+        "base_url" => {
+            let value = value.as_str().ok_or_else(|| invalid("Base URL must be a string."))?;
+            if !safe_provider_url(value) {
+                return Err(invalid("Base URL must be HTTP(S) without credentials or query parameters."));
+            }
+            Ok((key, JsonValue::String(value.to_owned())))
+        }
+        _ => {
+            let value = value.as_u64()
+                .ok_or_else(|| invalid("Provider retry and timeout fields must be non-negative integers."))?;
+            Ok((key, JsonValue::from(value)))
+        }
+    }
 }
 
 fn validate_provider_key(value: &str) -> Result<(), ConfigManagerError> {
@@ -827,5 +982,241 @@ impl ConfigManager {
         }
         drop(user_lock);
         Ok(ConfigWriteResponse { status: WriteStatus::Ok, version, file_path: path, overridden_metadata: None })
+    }
+}
+
+#[cfg(test)]
+mod retry_and_catalog_tests {
+    use super::*;
+    use app_server_protocol::ConfigWorkspaceProviderPatchField as Field;
+    use app_server_protocol::{ConfigWorkspaceContext, ConfigWorkspaceProviderEdit, ConfigWorkspaceTarget};
+    use std::collections::BTreeMap;
+
+    struct Runtime;
+    impl ConfigReloadRuntime for Runtime {
+        fn config_workspace_context(
+            &self,
+            _: String,
+        ) -> futures::future::BoxFuture<'_, Result<ConfigWorkspaceContext, app_server_protocol::JSONRPCErrorError>> {
+            Box::pin(async { Ok(no_thread()) })
+        }
+        fn refresh_live_threads_runtime_config(&self, _: thread_service::config::Config) -> futures::future::BoxFuture<'_, ()> {
+            Box::pin(async {})
+        }
+        fn queue_best_effort_mcp_refresh_for_current_config<'a>(&'a self, _: &'a ConfigManager) -> futures::future::BoxFuture<'a, ()> {
+            Box::pin(async {})
+        }
+    }
+
+    fn no_thread() -> ConfigWorkspaceContext {
+        ConfigWorkspaceContext {
+            thread_id: None, cwd: None, cwd_identity: None, filesystem: None,
+            unavailable_reason: Some("No thread selected.".into()),
+        }
+    }
+
+    /// A user config with a basic provider and a `model_options` entry.
+    fn fixture(contents: &str) -> (tempfile::TempDir, ConfigManager, std::path::PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let path = home.join("config.toml");
+        std::fs::write(&path, contents).unwrap();
+        (temp, ConfigManager::without_managed_config_for_tests(home), path)
+    }
+
+    fn write_params(path: &std::path::Path) -> ConfigWorkspaceWriteParams {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let value = if text.is_empty() { TomlValue::Table(Default::default()) } else { toml::from_str(&text).unwrap() };
+        ConfigWorkspaceWriteParams {
+            scope: ConfigWorkspaceScope::User,
+            context: no_thread(),
+            target: ConfigWorkspaceTarget {
+                path: AbsolutePathBuf::from_absolute_path(path).unwrap(),
+                version: ConfigLayerEntry::new(ConfigLayerSource::User {
+                    file: AbsolutePathBuf::from_absolute_path(path).unwrap(), profile: None,
+                }, value).version,
+                exists: path.exists(), identity: None, readonly_reason: None,
+            },
+            fields: BTreeMap::new(),
+            providers: Vec::new(),
+            models: Vec::new(),
+            catalog_models: Vec::new(),
+        }
+    }
+
+    fn provider(id: &str) -> app_server_protocol::ConfigWorkspaceProviderFields {
+        app_server_protocol::ConfigWorkspaceProviderFields {
+            id: id.into(), name: "Custom".into(), base_url: "https://example.test/v1".into(),
+            wire_api: "responses".into(), env_key: None,
+            request_max_retries: None, request_retry_base_delay_ms: None, request_retry_max_delay_ms: None,
+            stream_max_retries: None, stream_idle_timeout_ms: None,
+        }
+    }
+
+    fn retry_patch() -> BTreeMap<Field, Option<JsonValue>> {
+        BTreeMap::from([
+            (Field::RequestMaxRetries, Some(JsonValue::from(0u64))),
+            (Field::RequestRetryBaseDelayMs, Some(JsonValue::from(500u64))),
+            (Field::RequestRetryMaxDelayMs, Some(JsonValue::from(4000u64))),
+            (Field::StreamMaxRetries, Some(JsonValue::from(3u64))),
+            (Field::StreamIdleTimeoutMs, Some(JsonValue::from(300000u64))),
+        ])
+    }
+
+    #[tokio::test]
+    async fn basic_provider_retry_patch_persists_zero_verbatim_and_stays_editable() {
+        let (_temp, manager, path) = fixture(
+            "[model_providers.custom]\nname='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\n",
+        );
+        let mut request = write_params(&path);
+        request.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("custom".into()), value: None, patch: Some(retry_patch()),
+        });
+        manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
+
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let provider = &saved["model_providers"]["custom"];
+        // `0` must land as an integer, not be dropped or stringified.
+        assert_eq!(provider["request_max_retries"].as_integer(), Some(0));
+        assert_eq!(provider["request_retry_base_delay_ms"].as_integer(), Some(500));
+        assert_eq!(provider["request_retry_max_delay_ms"].as_integer(), Some(4000));
+        assert_eq!(provider["stream_max_retries"].as_integer(), Some(3));
+        assert_eq!(provider["stream_idle_timeout_ms"].as_integer(), Some(300000));
+        // The provider must remain editable, not demoted to "advanced".
+        assert!(ConfigManager::workspace_provider_is_basic(provider));
+
+        // A second save succeeds: it is still a basic provider.
+        let mut second = write_params(&path);
+        second.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("custom".into()), value: None,
+            patch: Some(BTreeMap::from([(Field::RequestMaxRetries, Some(JsonValue::from(7u64)))])),
+        });
+        manager.workspace_write(second, Arc::new(Runtime)).await.unwrap();
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved["model_providers"]["custom"]["request_max_retries"].as_integer(), Some(7));
+    }
+
+    #[tokio::test]
+    async fn clearing_a_retry_field_deletes_the_key() {
+        let (_temp, manager, path) = fixture(
+            "[model_providers.custom]\nname='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\nrequest_max_retries=0\nstream_max_retries=2\n",
+        );
+        let mut request = write_params(&path);
+        request.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: Some("custom".into()), value: None,
+            patch: Some(BTreeMap::from([
+                (Field::RequestMaxRetries, None),
+                (Field::StreamMaxRetries, None),
+            ])),
+        });
+        manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
+
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let provider = &saved["model_providers"]["custom"];
+        assert!(provider.get("request_max_retries").is_none(), "cleared key must be removed, not written as 0");
+        assert!(provider.get("stream_max_retries").is_none());
+        // Falls back to the shared default once the key is gone.
+        let info: model_service_api::ModelProviderInfo = provider.clone().try_into().unwrap();
+        // Shared defaults (30s base / 10min cap) apply once the keys are gone.
+        assert_eq!(info.request_retry_base_delay(), std::time::Duration::from_secs(30));
+        assert_eq!(info.request_retry_max_delay(), std::time::Duration::from_secs(600));
+    }
+
+    #[tokio::test]
+    async fn new_provider_with_retry_fields_saves_successfully() {
+        let (_temp, manager, path) = fixture("");
+        let mut request = write_params(&path);
+        let mut value = provider("fresh");
+        value.request_max_retries = Some(0);
+        value.request_retry_base_delay_ms = Some(250);
+        value.request_retry_max_delay_ms = Some(8000);
+        value.stream_max_retries = Some(1);
+        value.stream_idle_timeout_ms = Some(120000);
+        request.providers.push(ConfigWorkspaceProviderEdit {
+            original_id: None, value: Some(value), patch: None,
+        });
+        manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
+
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let saved_provider = &saved["model_providers"]["fresh"];
+        assert_eq!(saved_provider["request_max_retries"].as_integer(), Some(0));
+        assert_eq!(saved_provider["request_retry_max_delay_ms"].as_integer(), Some(8000));
+        assert_eq!(saved_provider["stream_idle_timeout_ms"].as_integer(), Some(120000));
+    }
+
+    #[tokio::test]
+    async fn retry_patch_rejects_string_and_negative_values() {
+        let (_temp, manager, path) = fixture(
+            "[model_providers.custom]\nname='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\n",
+        );
+        let before = std::fs::read_to_string(&path).unwrap();
+        for bad in [JsonValue::from("5"), JsonValue::from(-1i64), JsonValue::from(1.5f64)] {
+            let mut request = write_params(&path);
+            request.providers.push(ConfigWorkspaceProviderEdit {
+                original_id: Some("custom".into()), value: None,
+                patch: Some(BTreeMap::from([(Field::RequestMaxRetries, Some(bad.clone()))])),
+            });
+            assert!(
+                manager.workspace_write(request, Arc::new(Runtime)).await.is_err(),
+                "{bad:?} must be rejected"
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_override_writes_only_that_entry_and_clearing_removes_it() {
+        let (_temp, manager, path) = fixture(
+            "model_provider='openai'\n[model_providers.custom]\nname='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\n",
+        );
+        let mut request = write_params(&path);
+        request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit {
+            provider: "openai".into(), model: "gpt-5.4".into(), context_window: Some(500_000),
+        });
+        manager.workspace_write(request, Arc::new(Runtime)).await.unwrap();
+
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let options = saved["model_options"].as_array().unwrap();
+        assert_eq!(options.len(), 1, "only the edited catalog row is written");
+        assert_eq!(options[0]["model"].as_str(), Some("gpt-5.4"));
+        assert_eq!(options[0]["provider"].as_str(), Some("openai"));
+        assert_eq!(options[0]["context_window"].as_integer(), Some(500_000));
+        // The provider registry is untouched.
+        assert!(saved["model_providers"]["custom"].get("model_options").is_none());
+
+        // Clearing removes the override entirely (no empty entry left behind).
+        let mut clear = write_params(&path);
+        clear.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit {
+            provider: "openai".into(), model: "gpt-5.4".into(), context_window: None,
+        });
+        manager.workspace_write(clear, Arc::new(Runtime)).await.unwrap();
+        let saved: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(saved.get("model_options").is_none() || saved["model_options"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn catalog_override_rejects_non_positive_context_window() {
+        let (_temp, manager, path) = fixture("model_provider='openai'\n");
+        let before = std::fs::read_to_string(&path).unwrap();
+        for bad in [0i64, -5i64] {
+            let mut request = write_params(&path);
+            request.catalog_models.push(app_server_protocol::ConfigWorkspaceCatalogModelEdit {
+                provider: "openai".into(), model: "gpt-5.4".into(), context_window: Some(bad),
+            });
+            assert!(manager.workspace_write(request, Arc::new(Runtime)).await.is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn basic_provider_accepts_integer_retry_fields() {
+        let with_retry: TomlValue = toml::from_str(
+            "name='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\nrequest_max_retries=0\n",
+        ).unwrap();
+        assert!(ConfigManager::workspace_provider_is_basic(&with_retry));
+        let string_retry: TomlValue = toml::from_str(
+            "name='Custom'\nbase_url='https://example.test/v1'\nwire_api='responses'\nrequest_max_retries='5'\n",
+        ).unwrap();
+        assert!(!ConfigManager::workspace_provider_is_basic(&string_retry), "a stringified retry field is not basic");
     }
 }

@@ -187,6 +187,10 @@ fn model_provider_from_proto(
         http_headers: provider.http_headers.map(|map| map.values),
         env_http_headers: provider.env_http_headers.map(|map| map.values),
         request_max_retries: provider.request_max_retries,
+        // The remote proto config does not carry the backoff delays; leave them
+        // unset so they fall back to the shared defaults.
+        request_retry_base_delay_ms: None,
+        request_retry_max_delay_ms: None,
         stream_max_retries: provider.stream_max_retries,
         stream_idle_timeout_ms: provider.stream_idle_timeout_ms,
         websocket_connect_timeout_ms: provider.websocket_connect_timeout_ms,
