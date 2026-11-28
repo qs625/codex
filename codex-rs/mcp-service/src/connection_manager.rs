@@ -85,9 +85,6 @@ use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 use tracing::warn;
 
-/// Minimum spacing between `mcp_child_idle` snapshots.
-const IDLE_SNAPSHOT_INTERVAL: Duration = Duration::from_secs(60);
-
 /// A thin wrapper around a set of running [`RmcpClient`] instances.
 pub struct McpConnectionManager {
     servers: HashMap<String, ServerEntry>,
@@ -120,8 +117,14 @@ pub struct McpConnectionManager {
     last_used_at: std::sync::Mutex<HashMap<String, Instant>>,
     /// Manager start, used as the "not used yet" baseline for idle time.
     started_at: Instant,
-    /// Throttles the idle snapshot so turn assembly does not flood the log.
-    last_idle_emit: std::sync::Mutex<Option<Instant>>,
+    /// Last `mcp_child_idle` state emitted per server.
+    ///
+    /// The idle snapshot is a transition log, not a sampler: a server is only
+    /// re-reported when its observable state changes (first sighting, ready
+    /// flip, idle crossing its release threshold, or the child going away), so
+    /// a steady idle fleet stays silent instead of writing one line per server
+    /// per scan.
+    last_idle_sample: std::sync::Mutex<HashMap<String, IdleSampleState>>,
     host_owned_codex_apps_enabled: bool,
     elicitation_requests: ElicitationRequestManager,
     startup_cancellation_token: CancellationToken,
@@ -134,6 +137,23 @@ pub struct McpConnectionManager {
 enum StartupState {
     NotStarted,
     Done,
+}
+
+/// Last `mcp_child_idle` facts recorded for one live child.
+///
+/// Only changes to these fields are worth a log line: `ready` flips once when
+/// `initialize` finishes, and `past_threshold` flips when the idle clock
+/// enters (or, after a use, leaves) the release window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct IdleSampleState {
+    ready: bool,
+    /// Whether the child has entered the release window, using the same
+    /// `min(idle, child_age)` clamp as the release decision. This means "the
+    /// next scan would release it", not "it was released this scan": an
+    /// in-flight request still postpones the actual release.
+    ///
+    /// `None` when no caller has supplied a release policy yet.
+    past_threshold: Option<bool>,
 }
 
 /// Everything the deferred first launch needs that is not already on the
@@ -276,6 +296,20 @@ impl ServerEntry {
             .try_lock()
             .ok()
             .and_then(|state| state.client.clone())
+    }
+
+    /// How long the current child has existed, or `None` if there is none.
+    ///
+    /// Diagnostics-only twin of the clamp in [`ServerEntry::release_if_idle`]:
+    /// a just-restarted child cannot have been idle longer than it has
+    /// existed. `try_lock` keeps this callable from a synchronous sampler; a
+    /// momentary lock conflict reports `None` and simply skips this sample.
+    fn child_age(&self) -> Option<Duration> {
+        self.state
+            .try_lock()
+            .ok()
+            .filter(|state| state.client.is_some())
+            .map(|state| state.spawned_at.elapsed())
     }
 
     /// Start this server's child if it has not been started yet, without
@@ -515,7 +549,7 @@ impl McpConnectionManager {
             startup_plan: None,
             last_used_at: std::sync::Mutex::new(HashMap::new()),
             started_at: Instant::now(),
-            last_idle_emit: std::sync::Mutex::new(None),
+            last_idle_sample: std::sync::Mutex::new(HashMap::new()),
             host_owned_codex_apps_enabled: false,
             elicitation_requests: ElicitationRequestManager::new(
                 approval_policy.value(),
@@ -709,79 +743,114 @@ impl McpConnectionManager {
     /// is one relaxed atomic load and no allocation. (The duration histograms
     /// in `rmcp_client` are separate and stay always-on, like the existing
     /// MCP tools metrics.)
+    ///
+    /// Emits only on a state change (see [`IdleSampleState`]); a fleet that is
+    /// simply sitting idle writes nothing.
     pub fn emit_idle_snapshot(&self) {
         if !model_service::ProviderPhase::enabled() {
             return;
         }
-        if !self.should_emit_idle_snapshot() {
-            return;
-        }
-        self.emit_idle_samples();
+        self.emit_idle_samples(None);
     }
 
-    /// Throttle gate shared by turn-assembly and periodic-scan sampling.
-    ///
-    /// Returns `true` when the caller may emit; updates the timestamp so a
-    /// later call within the interval is suppressed.
-    fn should_emit_idle_snapshot(&self) -> bool {
-        let now = Instant::now();
-        let mut last = match self.last_idle_emit.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if last.is_some_and(|previous| now.duration_since(previous) < IDLE_SNAPSHOT_INTERVAL) {
-            return false;
-        }
-        *last = Some(now);
-        true
-    }
-
-    /// Emit one `mcp_child_idle` sample per server.
+    /// Emit an `mcp_child_idle` line only when a live child's state changed.
     ///
     /// RSS is only sampled for children that finished startup; a freshly
     /// `exec`ed child sits at a few hundred KB, which is not the steady-state
     /// footprint an idle-release decision should be argued from.
-    fn emit_idle_samples(&self) {
+    ///
+    /// The comparison is against the last recorded state, not a timer, so a
+    /// steady fleet writes nothing no matter how often this is called. Only
+    /// two transitions are worth a line: `ready` flipping, and the idle clock
+    /// entering or leaving the release window (only computable when `policy`
+    /// is supplied). Starts and releases are already covered by
+    /// `mcp_child_lifecycle`/`mcp_child_ready`, so a child's first sighting is
+    /// recorded silently instead of double-counted here.
+    fn emit_idle_samples(&self, policy: Option<&McpIdleReleasePolicy>) {
         let idle = self.idle_since_last_use();
+        let mut last = match self.last_idle_sample.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut current = HashMap::with_capacity(idle.len());
         for (server, idle) in idle {
-            let client = self.servers.get(&server).and_then(ServerEntry::live_client);
-            let ready = client
-                .as_ref()
-                .is_some_and(|client| client.startup_completed());
-            let pid = client.as_ref().and_then(|client| client.child_pid());
-            let rss_bytes = if ready {
-                pid.and_then(crate::runtime::process_rss_bytes)
-            } else {
-                None
+            let Some(entry) = self.servers.get(&server) else {
+                continue;
             };
-            // Idle sampling is opt-in diagnostics (gate + 60s throttle), not a
-            // failure, so it is INFO under the `app_server.performance` target.
-            tracing::info!(
-                target: "app_server.performance",
-                event = "mcp_child_idle",
-                server,
-                thread_id = self.thread_id.as_deref(),
-                pid = pid.map(i64::from),
+            let client = entry.live_client();
+            // A released/never-started server has no child to describe; drop
+            // its remembered state so a restart is treated as a fresh child.
+            let Some(client) = client else {
+                continue;
+            };
+            let ready = client.startup_completed();
+            let pid = client.child_pid();
+            // Mirror `release_if_idle` exactly: a child cannot have been idle
+            // longer than it has existed, so the release window opens at
+            // `min(idle, child_age) >= threshold`. Using raw `idle` here would
+            // report "past threshold" for a freshly restarted child that the
+            // release path deliberately keeps alive.
+            //
+            // When this caller has no policy (turn assembly), or the child
+            // age cannot be read without blocking, carry the last known
+            // verdict so mixing call sites does not make `past_threshold` flap.
+            let past_threshold = policy
+                .and_then(|policy| {
+                    entry.child_age().map(|child_age| {
+                        let threshold = policy.threshold_for(&server);
+                        !threshold.is_zero() && idle.min(child_age) >= threshold
+                    })
+                })
+                .or_else(|| last.get(&server).and_then(|state| state.past_threshold));
+            let state = IdleSampleState {
                 ready,
-                rss_bytes = rss_bytes.map(|bytes| bytes as i64),
-                idle_ms = idle.as_secs_f64() * 1000.0,
-                "mcp child idle"
-            );
+                past_threshold,
+            };
+            let changed = match last.get(&server).copied() {
+                Some(previous) => previous != state,
+                // First sighting: remember it without a line.
+                None => false,
+            };
+            if changed {
+                let rss_bytes = if ready {
+                    pid.and_then(crate::runtime::process_rss_bytes)
+                } else {
+                    None
+                };
+                // Idle sampling is opt-in diagnostics, not a failure, so it is
+                // INFO under the `app_server.performance` target.
+                tracing::info!(
+                    target: "app_server.performance",
+                    event = "mcp_child_idle",
+                    server,
+                    thread_id = self.thread_id.as_deref(),
+                    pid = pid.map(i64::from),
+                    ready,
+                    past_threshold = state.past_threshold,
+                    rss_bytes = rss_bytes.map(|bytes| bytes as i64),
+                    idle_ms = idle.as_secs_f64() * 1000.0,
+                    "mcp child idle"
+                );
+            }
+            current.insert(server, state);
         }
+        // Dropping servers that disappeared (shutdown) also clears their
+        // remembered state, so a later restart reports as a fresh sighting.
+        *last = current;
     }
 
     /// Release every MCP child that has been idle past its threshold.
     ///
     /// Cheap by construction: it only compares in-memory `last_used_at`
     /// against `Instant::now()` and reads RSS only when it emits. It also emits
-    /// this scan's `mcp_child_idle` samples (subject to the same throttle), so
-    /// a single periodic scan covers both the release decision and the
-    /// long-tail idle data that turn-assembly sampling can never see.
+    /// this scan's `mcp_child_idle` transitions, so a single periodic scan
+    /// covers both the release decision and the state changes that
+    /// turn-assembly sampling can never see.
     ///
     /// Returns the servers that were released.
     pub async fn release_idle_servers(&self, policy: &McpIdleReleasePolicy) -> Vec<String> {
-        if model_service::ProviderPhase::enabled() && self.should_emit_idle_snapshot() {
-            self.emit_idle_samples();
+        if model_service::ProviderPhase::enabled() {
+            self.emit_idle_samples(Some(policy));
         }
         let idle_by_server = self.idle_since_last_use();
         let mut released = Vec::new();
@@ -941,7 +1010,7 @@ impl McpConnectionManager {
             }),
             last_used_at: std::sync::Mutex::new(HashMap::new()),
             started_at: Instant::now(),
-            last_idle_emit: std::sync::Mutex::new(None),
+            last_idle_sample: std::sync::Mutex::new(HashMap::new()),
             host_owned_codex_apps_enabled,
             elicitation_requests: elicitation_requests.clone(),
             startup_cancellation_token: cancel_token.clone(),

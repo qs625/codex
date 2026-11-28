@@ -1470,9 +1470,9 @@ fn trace_writer() -> (
     let subscriber = tracing_subscriber::fmt()
         .with_level(true)
         .with_ansi(false)
-        // INFO (not WARN) so the demoted `mcp_child_idle` diagnostic is still
-        // captured. Assertions target specific event names, so the extra INFO
-        // lines do not weaken any check.
+        // INFO (not WARN) so INFO-level diagnostics are still captured.
+        // Assertions target specific event names, so the extra INFO lines do
+        // not weaken any check.
         .with_max_level(tracing::Level::INFO)
         .with_writer(move || Writer(buffer))
         .finish();
@@ -1695,20 +1695,138 @@ fn idle_snapshot_is_silent_when_gate_is_off() {
     );
 }
 
-/// With the gate on, the snapshot carries the fields needed to argue an idle
-/// release threshold from real data.
+/// The first sighting of a child is already covered by the lifecycle/ready
+/// events, so the idle snapshot stays silent for it.
 #[test]
 #[serial_test::serial(provider_phase_trace)]
-fn idle_snapshot_emits_per_server_fields_when_gate_is_on() {
+fn idle_snapshot_is_silent_on_first_sighting() {
     let _gate = LifecycleTraceGate::enable();
     let manager = idle_fixture_manager();
 
     let logs = capture_trace(|| manager.emit_idle_snapshot());
 
-    assert!(logs.contains("event=\"mcp_child_idle\""), "{logs}");
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "first sighting must not emit: {logs}"
+    );
+}
+
+/// A steady idle fleet must not write anything, no matter how many scans run.
+/// This is the regression guard for the 60s-per-server log flood.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn idle_snapshot_is_silent_when_state_is_unchanged() {
+    let _gate = LifecycleTraceGate::enable();
+    let manager = idle_fixture_manager();
+
+    let logs = capture_trace(|| {
+        for _ in 0..20 {
+            manager.emit_idle_snapshot();
+        }
+    });
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "a steady fleet must not log per scan: {logs}"
+    );
+}
+
+/// A `ready` flip is the state change an idle-release argument needs, and it
+/// must carry the per-server fields exactly once.
+#[test]
+#[serial_test::serial(provider_phase_trace)]
+fn idle_snapshot_emits_once_on_ready_flip() {
+    let _gate = LifecycleTraceGate::enable();
+    let manager = idle_fixture_manager();
+
+    // Record the initial (not-ready) sighting.
+    manager.emit_idle_snapshot();
+
+    let logs = capture_trace(|| {
+        manager.servers["rea"]
+            .live_client()
+            .expect("live child")
+            .startup_complete
+            .store(true, std::sync::atomic::Ordering::Release);
+        manager.emit_idle_snapshot();
+        // A second scan with the same state must be silent.
+        manager.emit_idle_snapshot();
+    });
+
+    assert_eq!(
+        logs.matches("event=\"mcp_child_idle\"").count(),
+        1,
+        "ready flip must emit exactly once: {logs}"
+    );
     assert!(logs.contains("server=\"rea\""), "{logs}");
-    assert!(logs.contains("server=\"other\""), "{logs}");
+    assert!(logs.contains("ready=true"), "{logs}");
     assert!(logs.contains("idle_ms="), "{logs}");
+    assert!(
+        !logs.contains("server=\"other\""),
+        "only the flipped server may log: {logs}"
+    );
+}
+
+/// `past_threshold` must agree with the release decision, which clamps idle
+/// time by the child's age. A stale idle clock on a young child is *not* past
+/// the threshold, so it must neither log a crossing nor be released.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_stays_silent_for_young_child_past_idle_clock() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    // Baseline scan records the initial sighting silently.
+    assert!(manager.release_idle_servers(&policy).await.is_empty());
+    // Idle clock says 10 minutes, but the child was just spawned.
+    set_stale_idle_with_young_child(&manager, "rea", Duration::from_secs(600));
+
+    let logs = capture_trace_async(async {
+        assert!(
+            manager.release_idle_servers(&policy).await.is_empty(),
+            "young child must not be released"
+        );
+    })
+    .await;
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "a clamped child has not crossed the threshold: {logs}"
+    );
+    assert!(!logs.contains("reason=\"idle_release\""), "{logs}");
+}
+
+/// A real threshold crossing is the other state change worth a line. Here both
+/// the idle clock and the child age are backdated, so the release path agrees
+/// and the log reports the crossing right before the `idle_release` shutdown.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_emits_once_on_threshold_cross() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    // Baseline scan records the initial (young, below-threshold) sighting.
+    assert!(manager.release_idle_servers(&policy).await.is_empty());
+    set_idle(&manager, "rea", Duration::from_secs(600));
+
+    let logs = capture_trace_async(async {
+        assert_eq!(
+            manager.release_idle_servers(&policy).await,
+            vec!["rea".to_string()]
+        );
+    })
+    .await;
+
+    assert_eq!(
+        logs.matches("event=\"mcp_child_idle\"").count(),
+        1,
+        "threshold crossing must emit exactly once: {logs}"
+    );
+    assert!(logs.contains("past_threshold=true"), "{logs}");
+    assert!(
+        logs.contains("reason=\"idle_release\""),
+        "the crossing must line up with the release: {logs}"
+    );
 }
 
 /// The ready event must carry `thread_id` so startup cost and RSS can be
