@@ -496,6 +496,25 @@ test("getListProjection is lean while getSnapshot stays full", () => {
     projection.progress.map((entry) => entry.author),
     ["b", "c", "d"],
   );
+  // Ordering contract: the two surfaces expose the same-named `progress` array
+  // in opposite orders. The UI's current-owner display reads
+  // `getSnapshot().progress[0]` (newest), while the list projection is
+  // oldest-to-newest (newest last). Flipping either surface's order turns this
+  // red, so a future UI switch to the projection can't silently show the
+  // oldest author as the current owner.
+  const snapshotNewest = snapshot.progress[0];
+  const projectionNewest = projection.progress[projection.progress.length - 1];
+  assert.equal(
+    snapshotNewest.seq,
+    projectionNewest.seq,
+    "both surfaces agree on the newest entry",
+  );
+  assert.equal(snapshotNewest.text, projectionNewest.text);
+  // Same type on both surfaces (numbers, not stringified).
+  assert.equal(typeof snapshotNewest.seq, "number");
+  assert.equal(typeof projectionNewest.seq, "number");
+  // The newest entry sits at opposite ends: index 0 vs last.
+  assert.notEqual(snapshot.progress[0].seq, projection.progress[0].seq);
   // decisionPrompt is never truncated (it is the action item).
   assert.equal(projection.decisionPrompt, longPrompt);
   // Identity/state fields are preserved verbatim.

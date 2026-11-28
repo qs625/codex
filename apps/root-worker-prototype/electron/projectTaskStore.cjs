@@ -330,6 +330,12 @@ class ProjectTaskStore {
    *   the prefix still carries the branch, commit SHA, and verdict;
    * - `decisionPrompt` stays full because it is the decision the model must
    *   act on.
+   *
+   * Ordering contract: `getListProjection` returns `progress` oldest-to-newest,
+   * whereas `getSnapshot` and the write operations return it newest-first. Code
+   * that wants the current owner (renderer's `progress[0]`) must read the
+   * newest-first surfaces, never this projection.
+   *
    * The renderer's `snapshot` IPC keeps using `getSnapshot`, unchanged.
    */
   getListProjection(projectPath) {
@@ -348,7 +354,11 @@ class ProjectTaskStore {
       .all(project);
     // The three most recent progress entries per task. `seq` is monotonic per
     // task, so DESC + LIMIT 3 selects the newest three; we reverse to ascending
-    // before returning so the model reads them in chronological order.
+    // before returning so the model reads them in chronological order. Note the
+    // `list` projection is oldest-to-newest, unlike the newest-first progress on
+    // tasks returned by the write operations (`getTask`) and the renderer
+    // `snapshot`; consumers that want the current owner read `progress[0]` from
+    // those newest-first surfaces, not from `list`.
     const recentProgressStmt = this.db.prepare(
       `SELECT seq, text, author, at
          FROM project_task_progress
