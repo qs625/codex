@@ -1,7 +1,15 @@
 use super::*;
 use crate::config::ConfigBuilder;
 use codex_features::Feature;
+use codex_file_system::CopyOptions;
+use codex_file_system::CreateDirectoryOptions;
+use codex_file_system::ExecutorFileSystem;
+use codex_file_system::FileMetadata;
+use codex_file_system::FileSystemFuture;
+use codex_file_system::FileSystemSandboxContext;
 use codex_file_system::LOCAL_FS;
+use codex_file_system::ReadDirectoryEntry;
+use codex_file_system::RemoveOptions;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;
@@ -10,6 +18,9 @@ use core_test_support::PathBufExt;
 use core_test_support::TempDirExt;
 use pretty_assertions::assert_eq;
 use std::fs;
+use std::io;
+use std::sync::Arc;
+use std::sync::Mutex;
 use tempfile::TempDir;
 
 async fn get_user_instructions(config: &Config) -> Option<String> {
@@ -872,4 +883,196 @@ async fn apps_feature_does_not_emit_instruction_files_by_itself() {
 
     let res = get_user_instructions(&cfg).await;
     assert_eq!(res, None);
+}
+
+/// Filesystem whose optional instruction directory fails with a chosen error
+/// kind, so both the "missing directory" and "real failure" branches can be
+/// driven deterministically.
+struct OptionalDirFailingFs {
+    instructions_dir: AbsolutePathBuf,
+    error: io::ErrorKind,
+}
+
+impl OptionalDirFailingFs {
+    fn new(instructions_dir: AbsolutePathBuf, error: io::ErrorKind) -> Self {
+        Self {
+            instructions_dir,
+            error,
+        }
+    }
+}
+
+impl ExecutorFileSystem for OptionalDirFailingFs {
+    fn read_file<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, Vec<u8>> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::NotFound)) })
+    }
+
+    fn write_file<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _contents: Vec<u8>,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+
+    fn create_directory<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _options: CreateDirectoryOptions,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+
+    fn get_metadata<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, FileMetadata> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::NotFound)) })
+    }
+
+    fn read_directory<'a>(
+        &'a self,
+        path: &'a AbsolutePathBuf,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, Vec<ReadDirectoryEntry>> {
+        Box::pin(async move {
+            if path == &self.instructions_dir {
+                Err(io::Error::from(self.error))
+            } else {
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            }
+        })
+    }
+
+    fn remove<'a>(
+        &'a self,
+        _path: &'a AbsolutePathBuf,
+        _options: RemoveOptions,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+
+    fn copy<'a>(
+        &'a self,
+        _source_path: &'a AbsolutePathBuf,
+        _destination_path: &'a AbsolutePathBuf,
+        _options: CopyOptions,
+        _sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> FileSystemFuture<'a, ()> {
+        Box::pin(async move { Err(io::Error::from(io::ErrorKind::Unsupported)) })
+    }
+}
+
+/// Captures WARN-and-above events as text so a test can assert that an optional
+/// directory miss stays quiet while a real failure is still reported.
+fn capture_warn_logs<F, T>(future: F) -> impl std::future::Future<Output = (T, String)>
+where
+    F: std::future::Future<Output = T>,
+{
+    let bytes = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let writer = bytes.clone();
+    struct Writer(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Writer {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("log buffer").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_ansi(false)
+        .with_writer(move || Writer(writer.clone()))
+        .finish();
+    async move {
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let value = future.await;
+        let text = String::from_utf8(bytes.lock().expect("log buffer").clone())
+            .expect("log output must be utf8");
+        (value, text)
+    }
+}
+
+async fn make_config_with_project_instructions_dir(
+    root: &TempDir,
+    instructions_dir: &std::path::Path,
+) -> Config {
+    let mut config = make_config(root, /*limit*/ 4096, /*instructions*/ None).await;
+    config.config_layer_stack = ConfigLayerStack::new(
+        vec![ConfigLayerEntry::new(
+            codex_config_types::ConfigLayerSource::Project {
+                dot_codex_folder: AbsolutePathBuf::try_from(
+                    instructions_dir.parent().expect("parent").to_path_buf(),
+                )
+                .expect("absolute project config dir"),
+            },
+            toml::Value::Table(toml::map::Map::new()),
+        )],
+        Default::default(),
+        Default::default(),
+    )
+    .expect("config layer stack");
+    config
+}
+
+/// A missing optional instruction directory is the normal state of an install
+/// that never created it: it must yield no sources and no warning.
+#[tokio::test]
+async fn missing_optional_instruction_directory_is_silent() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dot_morpheus = tmp.path().join(".morpheus");
+    let instructions_dir = dot_morpheus.join(PROJECT_INSTRUCTIONS_DIR_NAME);
+    let config = make_config_with_project_instructions_dir(&tmp, &instructions_dir).await;
+    let fs = OptionalDirFailingFs::new(
+        AbsolutePathBuf::try_from(instructions_dir.clone()).expect("absolute dir"),
+        io::ErrorKind::NotFound,
+    );
+
+    let manager = AgentsMdManager::new(&config);
+    let (sources, logs) = capture_warn_logs(async {
+        manager.instruction_sources(&fs).await
+    })
+    .await;
+
+    assert!(sources.is_empty(), "missing dir must yield no sources");
+    assert!(
+        !logs.contains("failed to enumerate optional instruction directory"),
+        "a missing optional dir must not warn: {logs}"
+    );
+}
+
+/// Every other IO error is a real failure: it must still warn and still yield
+/// an empty list, proving only `NotFound` is swallowed.
+#[tokio::test]
+async fn unreadable_optional_instruction_directory_still_warns() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let dot_morpheus = tmp.path().join(".morpheus");
+    let instructions_dir = dot_morpheus.join(PROJECT_INSTRUCTIONS_DIR_NAME);
+    let config = make_config_with_project_instructions_dir(&tmp, &instructions_dir).await;
+    let fs = OptionalDirFailingFs::new(
+        AbsolutePathBuf::try_from(instructions_dir.clone()).expect("absolute dir"),
+        io::ErrorKind::PermissionDenied,
+    );
+
+    let manager = AgentsMdManager::new(&config);
+    let (sources, logs) = capture_warn_logs(async {
+        manager.instruction_sources(&fs).await
+    })
+    .await;
+
+    assert!(sources.is_empty(), "unreadable dir must yield no sources");
+    assert!(
+        logs.contains("failed to enumerate optional instruction directory"),
+        "a real IO error must still warn: {logs}"
+    );
 }

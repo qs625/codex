@@ -337,6 +337,9 @@ impl<'a> AgentsMdManager<'a> {
     ) -> io::Result<Vec<AbsolutePathBuf>> {
         let entries = match fs.read_directory(&instructions_dir, /*sandbox*/ None).await {
             Ok(entries) => entries,
+            // This directory is optional: an install that never created it is
+            // the normal case, so a missing directory is not a failure.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(err) => {
                 tracing::warn!(
                     path = %instructions_dir.display(),
