@@ -1,5 +1,6 @@
 ---
 source: tui/src/chatwidget/tests/mcp_startup.rs
+assertion_line: 162
 expression: normalize_snapshot_paths(term.backend().vt100().screen().contents())
 ---
 
@@ -11,4 +12,4 @@ expression: normalize_snapshot_paths(term.backend().vt100().screen().contents())
 
 › Ask Codex to do anything
 
-  gpt-5.5 default · /tmp/project
+  gpt-6.1-sol default · /tmp/project
