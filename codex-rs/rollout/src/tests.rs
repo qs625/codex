@@ -3470,3 +3470,270 @@ async fn head_summary_memo_hits_then_invalidates_on_growth() {
         "a changed file must not be served from the memo"
     );
 }
+
+/// Measurement-only: on real rollout files, compare the head-window preview
+/// probe against the bounded head scan a probe hit falls through to, and report
+/// probe hits / false positives plus each step's cost. This has no assertions
+/// and carries no regression responsibility; it only prints timings. Ignored by
+/// default. Run with:
+///   RESTORE_MEASURE_ROLLOUTS=<dir-or-comma-separated-files> \
+///     cargo test --release -p rollout --lib -- \
+///     measure_head_probe_vs_scan --ignored --nocapture
+///
+/// Cost accounting notes:
+/// - `probe` calls `head_window_may_contain_preview`; `scan` calls the raw
+///   `read_head_summary_accumulator`, which does not touch the process-wide
+///   head-summary memo, so both buckets measure real per-call work.
+/// - `degraded_full_read` is the exact function `read_thread_from_rollout_path`
+///   calls. It goes through `read_head_summary_for_listing`, which is memoized,
+///   so the memo is cleared before every iteration; otherwise all but the first
+///   iteration would be served from cache.
+/// - `cold_first_scan` records the first (cold page-cache) head scan before any
+///   probe or repeat read warms the file.
+#[tokio::test]
+#[ignore = "requires RESTORE_MEASURE_ROLLOUTS"]
+async fn measure_head_probe_vs_scan() {
+    let Ok(spec) = std::env::var("RESTORE_MEASURE_ROLLOUTS") else {
+        eprintln!("RESTORE_MEASURE_ROLLOUTS not set; skipping");
+        return;
+    };
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    for part in spec.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let p = std::path::PathBuf::from(part);
+        if p.is_dir() {
+            let mut stack = vec![p];
+            while let Some(dir) = stack.pop() {
+                let rd = match std::fs::read_dir(&dir) {
+                    Ok(rd) => rd,
+                    Err(_) => continue,
+                };
+                for entry in rd.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else if path.extension().and_then(|e| e.to_str()) == Some("jsonl") {
+                        paths.push(path);
+                    }
+                }
+            }
+        } else {
+            paths.push(p);
+        }
+    }
+    paths.sort();
+
+    const ITER: u32 = 5;
+    let mut probe_hits = 0usize;
+    let mut probe_misses = 0usize;
+    let mut true_preview = 0usize;
+    let mut false_positive = 0usize;
+    let mut probe_total = std::time::Duration::ZERO;
+    let mut scan_total = std::time::Duration::ZERO;
+    let mut full_read_total = std::time::Duration::ZERO;
+    let mut hit_scan_total = std::time::Duration::ZERO;
+    let mut miss_scan_total = std::time::Duration::ZERO;
+    let mut max_scan = std::time::Duration::ZERO;
+    let mut max_scan_path = std::path::PathBuf::new();
+    let mut max_cold_scan = std::time::Duration::ZERO;
+    let mut max_cold_path = std::path::PathBuf::new();
+    let mut cold_total = std::time::Duration::ZERO;
+    let mut scan_over_30 = 0usize;
+
+    for path in &paths {
+        // Cold first read: no prior probe or repeat read has warmed this file.
+        let cold_started = std::time::Instant::now();
+        let cold_acc = crate::list::read_head_summary_accumulator(path)
+            .await
+            .expect("cold scan");
+        let cold_scan = cold_started.elapsed();
+        let cold_preview = cold_acc.summary().preview_for_test().is_some()
+            || cold_acc.summary().first_user_message_for_test().is_some();
+        cold_total += cold_scan;
+        if cold_scan > max_cold_scan {
+            max_cold_scan = cold_scan;
+            max_cold_path = path.clone();
+        }
+
+        let probe_started = std::time::Instant::now();
+        let mut probe = false;
+        for _ in 0..ITER {
+            probe = crate::list::head_window_may_contain_preview(path)
+                .await
+                .unwrap_or(false);
+        }
+        let probe_per = probe_started.elapsed() / ITER;
+
+        let scan_started = std::time::Instant::now();
+        let mut scan_preview = false;
+        let mut single_max = std::time::Duration::ZERO;
+        for _ in 0..ITER {
+            // Bypass the memo by going through the raw accumulator path.
+            let one = std::time::Instant::now();
+            let acc = crate::list::read_head_summary_accumulator(path)
+                .await
+                .expect("scan");
+            single_max = single_max.max(one.elapsed());
+            let s = acc.summary();
+            scan_preview =
+                s.preview_for_test().is_some() || s.first_user_message_for_test().is_some();
+        }
+        let scan_per = scan_started.elapsed() / ITER;
+        if single_max > max_scan {
+            max_scan = single_max;
+            max_scan_path = path.clone();
+        }
+
+        // End-to-end degradation path: `read_thread_item_from_rollout` ->
+        // `build_thread_item` -> `read_head_summary_for_listing`, which is
+        // memoized, so clear the memo before each iteration to measure the real
+        // (memo-miss) cost a probe hit actually pays.
+        let full_started = std::time::Instant::now();
+        for _ in 0..ITER {
+            crate::list::clear_head_summary_cache();
+            let _ = crate::list::read_thread_item_from_rollout(path.clone()).await;
+        }
+        let full_per = full_started.elapsed() / ITER;
+
+        probe_total += probe_per;
+        scan_total += scan_per;
+        full_read_total += full_per;
+        if probe {
+            probe_hits += 1;
+            hit_scan_total += scan_per;
+            if scan_preview || cold_preview {
+                true_preview += 1;
+            } else {
+                false_positive += 1;
+            }
+        } else {
+            probe_misses += 1;
+            miss_scan_total += scan_per;
+        }
+        if scan_per.as_millis() >= 30 {
+            scan_over_30 += 1;
+        }
+    }
+
+    let n = paths.len();
+    let per = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / n.max(1) as f64;
+    eprintln!("files: {n}");
+    eprintln!(
+        "probe hits: {probe_hits} (true preview {true_preview}, false positive {false_positive}); misses: {probe_misses}"
+    );
+    if probe_hits > 0 {
+        eprintln!(
+            "  false-positive rate among hits: {:.1}%",
+            false_positive as f64 * 100.0 / probe_hits as f64
+        );
+    }
+    eprintln!("probe avg: {:.3} ms/file", per(probe_total));
+    eprintln!(
+        "scan  avg (warm, memo-bypassing): {:.3} ms/file",
+        per(scan_total)
+    );
+    eprintln!(
+        "degraded_full_read avg (memo cleared each iter): {:.3} ms/file",
+        per(full_read_total)
+    );
+    eprintln!("cold_first_scan avg: {:.3} ms/file", per(cold_total));
+    eprintln!(
+        "max cold head scan: {:.3} ms ({})",
+        max_cold_scan.as_secs_f64() * 1000.0,
+        max_cold_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("?")
+    );
+    eprintln!(
+        "max warm head scan: {:.3} ms ({})",
+        max_scan.as_secs_f64() * 1000.0,
+        max_scan_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("?")
+    );
+    if probe_hits > 0 {
+        eprintln!(
+            "  probe-hit  scan avg: {:.3} ms",
+            hit_scan_total.as_secs_f64() * 1000.0 / probe_hits as f64
+        );
+    }
+    if probe_misses > 0 {
+        eprintln!(
+            "  probe-miss scan avg: {:.3} ms",
+            miss_scan_total.as_secs_f64() * 1000.0 / probe_misses as f64
+        );
+    }
+    eprintln!("files with warm scan >=30ms: {scan_over_30}");
+
+    // Fast-path components the probe-negative branch actually executes. The
+    // production call resolves the *file* path (`metadata.rollout_path`), not
+    // the directory, so mirror that here.
+    let mut resolve_total = std::time::Duration::ZERO;
+    let mut meta_total = std::time::Duration::ZERO;
+    for path in &paths {
+        let rs = std::time::Instant::now();
+        let _ = crate::recorder::resolve_current_segment_path(path).await;
+        resolve_total += rs.elapsed();
+        let ms = std::time::Instant::now();
+        let _ = crate::list::read_session_meta_line(path).await;
+        meta_total += ms.elapsed();
+    }
+    eprintln!(
+        "fast-path resolve_current_segment_path(file) avg: {:.3} ms/file",
+        per(resolve_total)
+    );
+    eprintln!(
+        "fast-path read_session_meta_line avg: {:.3} ms/file",
+        per(meta_total)
+    );
+
+    // `find_thread_name_by_id` is another fast-path cost that scales with the
+    // install's session_index.jsonl size (it reverse-scans the index from the
+    // end). Derive `codex_home` and the thread id from each rollout path
+    // (`<codex_home>/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>/rollout.jsonl`).
+    let mut name_total = std::time::Duration::ZERO;
+    let mut name_calls = 0usize;
+    let mut name_hits = 0usize;
+    for path in &paths {
+        let Some(dir_name) = path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+        else {
+            continue;
+        };
+        // The dir name ends with the 36-char thread id (`...-<uuid>`).
+        if dir_name.len() < 36 {
+            continue;
+        }
+        let uuid_str = &dir_name[dir_name.len() - 36..];
+        let Ok(thread_id) = protocol::ThreadId::from_string(uuid_str) else {
+            continue;
+        };
+        // codex_home is the parent of `sessions`.
+        let Some(codex_home) = path
+            .ancestors()
+            .find(|a| a.file_name().and_then(|s| s.to_str()) == Some("sessions"))
+            .and_then(|s| s.parent())
+        else {
+            continue;
+        };
+        let started = std::time::Instant::now();
+        if let Ok(Some(_)) = crate::find_thread_name_by_id(codex_home, &thread_id).await {
+            name_hits += 1;
+        }
+        name_total += started.elapsed();
+        name_calls += 1;
+    }
+    if name_calls > 0 {
+        eprintln!(
+            "fast-path find_thread_name_by_id avg: {:.3} ms/call ({name_hits}/{name_calls} named)",
+            name_total.as_secs_f64() * 1000.0 / name_calls as f64
+        );
+    }
+}
