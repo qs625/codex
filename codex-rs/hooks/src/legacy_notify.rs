@@ -317,8 +317,16 @@ mod tests {
 
         // Point a hook at a real, runnable program and confirm the spawn
         // succeeds again — dedup must never skip the spawn. We only assert that
-        // `spawn()` returns Ok (not the exit code); `-c true` makes the child
-        // exit immediately and ignore the appended JSON argument.
+        // `spawn()` returns Ok (not the exit code); the shell exits immediately
+        // and ignores the appended JSON argument. Pick a shell that exists on
+        // the host so the test also passes on Windows CI.
+        #[cfg(windows)]
+        let runnable = notify_hook(vec![
+            std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string()),
+            "/C".to_string(),
+            "exit".to_string(),
+        ]);
+        #[cfg(not(windows))]
         let runnable = notify_hook(vec![
             "/bin/sh".to_string(),
             "-c".to_string(),
