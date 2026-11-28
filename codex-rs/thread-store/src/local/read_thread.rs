@@ -601,34 +601,44 @@ async fn resolve_rollout_path(
     thread_id: protocol::ThreadId,
     include_archived: bool,
 ) -> ThreadStoreResult<Option<std::path::PathBuf>> {
+    // Set when the live recorder reports a path that is not on disk. The common
+    // causes are a brand-new thread whose rollout is not materialized yet, an
+    // archive move (including an archive whose live shutdown timed out or a
+    // cross-process archive), and an external move/delete. In those cases the
+    // file is not under the active sessions root, so searching it would only
+    // scan the whole tree for nothing (~68ms on a large install). Skip that
+    // active lookup, but still run the archived lookup below so an archived
+    // rollout stays reachable.
+    //
+    // Known tradeoff: if a rotated head went missing while an older active
+    // segment still existed, the old active lookup could recover the base
+    // segment; that now resolves to "no rollout" instead. Normal rotation does
+    // not delete segments, so this is not a path the writer produces on its own.
+    let mut live_path_missing = false;
     if let Ok(path) = live_writer::rollout_path(store, thread_id).await {
         let exists = tokio::fs::try_exists(path.as_path()).await.map_err(|err| {
             ThreadStoreError::InvalidRequest {
                 message: format!("failed to check rollout path for thread id {thread_id}: {err}"),
             }
         })?;
-        if !exists {
-            // The live recorder is the authoritative location for a live thread,
-            // and it only reports a path before its first flush for a brand-new
-            // thread whose rollout file does not exist yet. That file cannot be
-            // found anywhere on disk, so falling through to the global
-            // `file_search` would scan the whole sessions tree for a guaranteed
-            // miss (~68ms on a large install) on every new-session head read.
-            // Report "no rollout yet" instead; the caller already treats a
-            // missing rollout as an empty snapshot.
-            return Ok(None);
-        }
-        if include_archived || !rollout_path_is_archived(store.config.codex_home.as_path(), &path) {
-            return Ok(Some(path));
+        if exists {
+            if include_archived
+                || !rollout_path_is_archived(store.config.codex_home.as_path(), &path)
+            {
+                return Ok(Some(path));
+            }
+        } else {
+            live_path_missing = true;
         }
     }
 
     let state_db_ctx = store.state_db().await;
-    #[cfg(test)]
-    store
-        .rollout_path_global_searches
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if include_archived {
+
+    if !live_path_missing {
+        #[cfg(test)]
+        store
+            .rollout_path_active_searches
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let active_path = find_thread_path_by_id_str(
             store.config.codex_home.as_path(),
             &thread_id.to_string(),
@@ -645,6 +655,9 @@ async fn resolve_rollout_path(
                     .unwrap_or(path),
             ));
         }
+    }
+
+    if include_archived {
         let archived_path = find_archived_thread_path_by_id_str(
             store.config.codex_home.as_path(),
             &thread_id.to_string(),
@@ -663,23 +676,12 @@ async fn resolve_rollout_path(
             None => None,
         })
     } else {
-        let path = find_thread_path_by_id_str(
-            store.config.codex_home.as_path(),
-            &thread_id.to_string(),
-            state_db_ctx.as_deref(),
-        )
-        .await
-        .map_err(|err| ThreadStoreError::InvalidRequest {
-            message: format!("failed to locate thread id {thread_id}: {err}"),
-        })?;
-        Ok(match path {
-            Some(path) => Some(
-                resolve_current_segment_path(path.as_path())
-                    .await
-                    .unwrap_or(path),
-            ),
-            None => None,
-        })
+        // `!include_archived` with a missing live path can only ever resolve to
+        // nothing: the active lookup was skipped above because the file cannot
+        // be under the active sessions root, and archived rollouts are not
+        // eligible here. This matches the old behavior of searching and finding
+        // nothing.
+        Ok(None)
     }
 }
 

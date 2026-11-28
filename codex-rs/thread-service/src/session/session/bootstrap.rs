@@ -437,12 +437,20 @@ impl Session {
             // initialization returns early before that await, the handle is
             // dropped and the read is simply cancelled: no caller needs the
             // title on a failed init.
-            let parent_span = tracing::Span::current();
-            let stored_thread_head_task = {
+            //
+            // Only a resumed thread can already have a stored head. `New`,
+            // `Cleared`, and `Forked` all allocate a fresh thread id here, and
+            // their rollout is not materialized until `record_initial_history`
+            // runs after this await, so the read would always come back empty.
+            // On a large install even that empty read paid for a rollout file
+            // search across the sessions trees, so we skip it for those kinds
+            // instead of scanning for something that cannot exist yet.
+            let stored_thread_head_task = if matches!(&initial_history, InitialHistory::Resumed(_)) {
+                let parent_span = tracing::Span::current();
                 let live_thread = live_thread_init.as_ref().cloned();
                 let thread_store = Arc::clone(&thread_store);
                 let thread_id = init.thread_id;
-                tokio::spawn(
+                Some(tokio::spawn(
                     async move {
                         read_stored_thread_head_for_session_init(
                             live_thread.as_deref(),
@@ -456,7 +464,9 @@ impl Session {
                         "session_init.thread_name_lookup",
                         otel.name = "session_init.thread_name_lookup",
                     )),
-                )
+                ))
+            } else {
+                None
             };
             let setup_config_lock_started = sink.as_ref().map(|_| std::time::Instant::now());
             validate_config_lock_if_configured(&session_configuration).await?;
@@ -728,7 +738,10 @@ impl Session {
             }
             let now = Utc::now().timestamp();
             let setup_head_started = sink.as_ref().map(|_| std::time::Instant::now());
-            let stored_thread_head = stored_thread_head_task.await.ok().flatten();
+            let stored_thread_head = match stored_thread_head_task {
+                Some(task) => task.await.ok().flatten(),
+                None => None,
+            };
             if let (Some(timings), Some(started)) = (sink.as_deref_mut(), setup_head_started) {
                 timings.setup_stored_head = Some(started.elapsed());
             }
