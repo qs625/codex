@@ -330,6 +330,12 @@ class ProjectTaskStore {
    *   the prefix still carries the branch, commit SHA, and verdict;
    * - `decisionPrompt` stays full because it is the decision the model must
    *   act on.
+   *
+   * Ordering contract: `getListProjection` returns `progress` oldest-to-newest,
+   * whereas `getSnapshot` and the write operations return it newest-first. Code
+   * that wants the current owner (renderer's `progress[0]`) must read the
+   * newest-first surfaces, never this projection.
+   *
    * The renderer's `snapshot` IPC keeps using `getSnapshot`, unchanged.
    */
   getListProjection(projectPath) {
