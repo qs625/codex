@@ -215,6 +215,10 @@ impl TurnProjectionCache {
 /// This performs exactly the same projection as
 /// [`populate_projected_display_turns_from_shared_rollout_items`] plus its
 /// owned fallback, so a cache hit and a cache miss return identical turns.
+///
+/// Returns whether the projection was served from the cache. Callers that need
+/// to time the (potentially large) clone into `thread.turns` separately should
+/// use [`projected_display_turns_cached`] and write the turns themselves.
 pub(crate) fn populate_projected_display_turns_cached(
     thread: &mut Thread,
     items: &[Arc<RolloutItem>],
@@ -222,7 +226,8 @@ pub(crate) fn populate_projected_display_turns_cached(
     revision: u64,
     include_turns: bool,
 ) -> bool {
-    let Some(thread_id) = requested_thread_id.or_else(|| ThreadId::from_string(&thread.id).ok())
+    let Some((turns, cache_hit)) =
+        projected_display_turns_cached(thread, items, requested_thread_id, revision)
     else {
         // Without an id there is nothing to key on; fall back to a direct build.
         populate_projected_display_turns_from_shared_rollout_items(
@@ -233,6 +238,34 @@ pub(crate) fn populate_projected_display_turns_cached(
         return false;
     };
 
+    // `include_turns=false` never returns turns, and the caller derives
+    // active-command items from an already-cleared turn list either way, so
+    // only clone the (potentially large) projected turns into the response when
+    // the response actually owns them. On a hit this avoids cloning a whole
+    // history just to drop it.
+    if include_turns {
+        thread.turns = turns.as_ref().clone();
+    } else {
+        // No turns in the response: drop any pre-existing list without cloning
+        // the cached projection.
+        thread.turns.clear();
+    }
+    cache_hit
+}
+
+/// Returns the cached projected turns (and whether it was a hit) without
+/// writing them into `thread.turns`.
+///
+/// Returns `None` when there is no thread id to key the cache on, in which case
+/// the caller must fall back to the direct (uncached) populate path. Splitting
+/// the lookup from the write lets the caller time the deep clone separately.
+pub(crate) fn projected_display_turns_cached(
+    thread: &Thread,
+    items: &[Arc<RolloutItem>],
+    requested_thread_id: Option<ThreadId>,
+    revision: u64,
+) -> Option<(Arc<Vec<app_server_protocol::Turn>>, bool)> {
+    let thread_id = requested_thread_id.or_else(|| ThreadId::from_string(&thread.id).ok())?;
     let (turns, cache_hit) = shared().get_or_compute(thread_id, revision, || {
         let mut scratch = thread.clone();
         scratch.turns = Vec::new();
@@ -251,20 +284,7 @@ pub(crate) fn populate_projected_display_turns_cached(
         }
         scratch.turns
     });
-
-    // `include_turns=false` never returns turns, and the caller derives
-    // active-command items from an already-cleared turn list either way, so
-    // only clone the (potentially large) projected turns into the response when
-    // the response actually owns them. On a hit this avoids cloning a whole
-    // history just to drop it.
-    if include_turns {
-        thread.turns = turns.as_ref().clone();
-    } else {
-        // No turns in the response: drop any pre-existing list without cloning
-        // the cached projection.
-        thread.turns.clear();
-    }
-    cache_hit
+    Some((turns, cache_hit))
 }
 
 #[cfg(test)]

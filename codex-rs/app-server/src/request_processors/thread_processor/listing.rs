@@ -1805,8 +1805,11 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         presentation,
         items_revision: _,
     } = display_snapshot;
+    // Each lap below takes `elapsed()` immediately after its own work so the
+    // value is that segment alone, not "start of this segment to function end".
     let build_thread_started = trace.then(std::time::Instant::now);
     let mut thread = build_thread_from_live_snapshot(thread_id, live_snapshot);
+    let build_thread_elapsed = build_thread_started.map(|started| started.elapsed());
     let presentation_started = trace.then(std::time::Instant::now);
     thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
     thread.preview = presentation.preview;
@@ -1820,9 +1823,11 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         origin_url: info.repository_url,
     });
     thread.skills = presentation.skills.into_iter().map(Into::into).collect();
+    let presentation_elapsed = presentation_started.map(|started| started.elapsed());
     let stats_started = trace.then(std::time::Instant::now);
     let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
     apply_thread_stats_from_rollout_item_refs(&mut thread, &borrowed);
+    let stats_elapsed = stats_started.map(|started| started.elapsed());
     let subscriptions_started = trace.then(std::time::Instant::now);
     thread.active_command_items = None;
     let active_subscriptions = active_subscription_events_start
@@ -1840,18 +1845,58 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         subscription_events.iter().map(|item| item.as_ref()).collect();
     let active_subscription_items =
         active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
+    let subscriptions_elapsed = subscriptions_started.map(|started| started.elapsed());
     let turns_started = trace.then(std::time::Instant::now);
+    // Cached-path `include_turns` turns, cloned right after the lookup is timed
+    // but *before* `apply_active_command_items_from_projected_thread` runs (that
+    // step reads `thread.turns` to find in-progress commands). Cloning in its
+    // own window keeps `view_proj_turns` to the lookup alone while still
+    // letting `view_proj_turns_copy` measure the real deep copy.
+    let mut pending_copy: Option<std::sync::Arc<Vec<app_server_protocol::Turn>>> = None;
+    let mut turns_copy_elapsed: Option<std::time::Duration> = None;
+    let mut turns_clear_elapsed: Option<std::time::Duration> = None;
     let requested_thread_id = ThreadId::from_string(&thread.id).ok();
     // `thread/read` supplies a display revision and reuses the cached turns;
     // the other callers (start/resume/fork) pass 0 and behave as before.
+    //
+    // The cached path splits the lookup from the clone so the `include_turns`
+    // deep copy can be timed as its own lap (`view_proj_turns_copy`) instead of
+    // being folded into `view_proj_turns`. The uncached callers populate
+    // `thread.turns` inline as before, so `view_proj_turns_copy` is only
+    // reported on the cached path.
     let turns_cache_hit = if let Some(revision) = display_items_revision {
-        Some(super::turn_projection_cache::populate_projected_display_turns_cached(
-            &mut thread,
+        match super::turn_projection_cache::projected_display_turns_cached(
+            &thread,
             &items,
             requested_thread_id,
             revision,
-            include_turns,
-        ))
+        ) {
+            Some((turns, cache_hit)) => {
+                if include_turns {
+                    pending_copy = Some(turns);
+                }
+                // `include_turns=false` leaves `thread.turns` as the empty vec
+                // `build_thread_from_live_snapshot` produced; the tail lap
+                // clears it (a no-op) exactly as before.
+                Some(cache_hit)
+            }
+            None => {
+                // No cache key (no thread id): fall back to a direct build.
+                let projected = populate_projected_display_turns_from_shared_rollout_items(
+                    &mut thread,
+                    &borrowed,
+                    requested_thread_id,
+                );
+                if !projected {
+                    let owned: Vec<RolloutItem> = items
+                        .iter()
+                        .map(|item| std::sync::Arc::unwrap_or_clone(std::sync::Arc::clone(item)))
+                        .collect();
+                    populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
+                }
+                None
+            }
+        }
     } else {
         let projected = populate_projected_display_turns_from_shared_rollout_items(
             &mut thread,
@@ -1867,6 +1912,14 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         }
         None
     };
+    let turns_elapsed = turns_started.map(|started| started.elapsed());
+    // Materialize the cached turns now — before active-command projection, which
+    // scans `thread.turns` for in-progress commands.
+    if let Some(turns) = pending_copy {
+        let copy_started = trace.then(std::time::Instant::now);
+        thread.turns = turns.as_ref().clone();
+        turns_copy_elapsed = copy_started.map(|started| started.elapsed());
+    }
     let active_commands_started = trace.then(std::time::Instant::now);
     thread.active_subscription_items = Some(active_subscription_items);
     apply_active_command_items_from_projected_thread(&mut thread);
@@ -1879,33 +1932,17 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     let turns_tail_started = trace.then(std::time::Instant::now);
     if !include_turns {
         thread.turns.clear();
+        turns_clear_elapsed = turns_tail_started.map(|started| started.elapsed());
     }
     if let Some(timings) = timings.as_deref_mut() {
-        if let Some(started) = build_thread_started {
-            timings.view_proj_build_thread = Some(started.elapsed());
-        }
-        if let Some(started) = presentation_started {
-            timings.view_proj_presentation = Some(started.elapsed());
-        }
-        if let Some(started) = stats_started {
-            timings.view_proj_stats = Some(started.elapsed());
-        }
-        if let Some(started) = subscriptions_started {
-            timings.view_proj_subscriptions = Some(started.elapsed());
-        }
-        if let Some(started) = turns_started {
-            timings.view_proj_turns = Some(started.elapsed());
-        }
-        if let Some(elapsed) = active_commands_elapsed {
-            timings.view_proj_active_commands = Some(elapsed);
-        }
-        if let Some(started) = turns_tail_started {
-            if include_turns {
-                timings.view_proj_turns_copy = Some(started.elapsed());
-            } else {
-                timings.view_proj_turns_clear = Some(started.elapsed());
-            }
-        }
+        timings.view_proj_build_thread = build_thread_elapsed;
+        timings.view_proj_presentation = presentation_elapsed;
+        timings.view_proj_stats = stats_elapsed;
+        timings.view_proj_subscriptions = subscriptions_elapsed;
+        timings.view_proj_turns = turns_elapsed;
+        timings.view_proj_active_commands = active_commands_elapsed;
+        timings.view_proj_turns_copy = turns_copy_elapsed;
+        timings.view_proj_turns_clear = turns_clear_elapsed;
         // Only record the hit/miss observation while tracing: it is a
         // diagnostic field, so a normal install must emit nothing for it.
         if trace {
@@ -3301,6 +3338,83 @@ mod tests {
         assert_eq!(
             cached_thread.active_subscription_items, cold_thread.active_subscription_items,
             "cached active subscription items must match the cold projection"
+        );
+    }
+
+    /// The cached path must materialize `thread.turns` *before* the active
+    /// command projection runs, or an in-progress command that only appears in
+    /// the cached turns would be dropped from `activeCommandItems`. This pins
+    /// that ordering with a turn that contains an in-progress `ExecCommandBegin`.
+    #[test]
+    fn cached_projection_keeps_in_progress_active_commands() {
+        let thread_id = ThreadId::new();
+        let items: Vec<std::sync::Arc<RolloutItem>> = vec![
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                protocol::protocol::TurnStartedEvent {
+                    turn_id: "turn-1".to_string(),
+                    started_at: Some(1_700_000_000),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            ))),
+            std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+                protocol::protocol::ExecCommandBeginEvent {
+                    call_id: "call-1".to_string(),
+                    started_at_ms: 1_700_000_001,
+                    process_id: Some("process-1".to_string()),
+                    turn_id: "turn-1".to_string(),
+                    command: vec!["cargo".to_string(), "test".to_string()],
+                    cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                    parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
+                        cmd: "cargo test".to_string(),
+                    }],
+                    source: protocol::protocol::ExecCommandSource::Agent,
+                    interaction_input: None,
+                    initial_wait_ms: Some(1_000),
+                    notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+                },
+            ))),
+        ];
+        let live_snapshot = live_snapshot_for_projection(thread_id);
+        let cold_thread = project_thread_from_runtime_snapshots(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items: items.clone(),
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+        );
+        let cached_thread = project_thread_from_runtime_snapshots_at_revision(
+            thread_id,
+            &live_snapshot,
+            thread_service_api::LiveThreadDisplaySnapshot {
+                items,
+                items_revision: 77,
+                ..Default::default()
+            },
+            /*include_turns*/ true,
+            Some(77),
+            /*timings*/ None,
+        );
+
+        let cold_active = cold_thread
+            .active_command_items
+            .as_ref()
+            .expect("cold projection must set active command items");
+        assert!(
+            cold_active.iter().any(|item| matches!(
+                item,
+                ThreadItem::CommandExecution {
+                    status: CommandExecutionStatus::InProgress,
+                    ..
+                }
+            )),
+            "fixture must produce an in-progress command in the cold projection"
+        );
+        assert_eq!(
+            cached_thread.active_command_items, cold_thread.active_command_items,
+            "the cached path must keep the in-progress active command items"
         );
     }
 

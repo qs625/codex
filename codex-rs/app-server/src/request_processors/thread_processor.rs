@@ -127,9 +127,10 @@ struct ThreadReadTimings {
     view_proj_subscriptions: Option<std::time::Duration>,
     view_proj_turns: Option<std::time::Duration>,
     view_proj_active_commands: Option<std::time::Duration>,
-    /// Tail steps that run after the cached-turn projection: the
-    /// `include_turns` deep copy (only when turns are returned) and clearing
-    /// the turn list (only when they are not).
+    /// The cached-turn steps that are *not* the projection itself: the
+    /// `include_turns` deep copy (right after the lookup, before active-command
+    /// projection) and clearing the turn list (at the very end, when turns are
+    /// not returned).
     view_proj_turns_copy: Option<std::time::Duration>,
     view_proj_turns_clear: Option<std::time::Duration>,
     /// Whether the cached turn projection was served from the
@@ -202,6 +203,42 @@ impl ThreadReadTimings {
                 "resume_lock_wait ({wait:?}) + resume_body ({body:?}) exceeds auto_resume ({total:?})"
             );
         }
+    }
+
+    /// The `view_proj_*` inner laps decompose `view_project_snapshots`. Guard
+    /// that the timed segments sum to no more than the parent lap, so a lap
+    /// whose `elapsed()` is taken too late (turning it into "start to function
+    /// end") is caught here instead of masquerading as a hotspot.
+    ///
+    /// Limitation: this catches a late `elapsed()` on an *early* segment, whose
+    /// cumulative value inflates the sum past the parent. A late `elapsed()` on
+    /// the *last* segment sums to roughly the parent and only trips this guard
+    /// when the lateness exceeds timer noise. The live trace test additionally
+    /// asserts `view_proj_turns_copy < view_project_snapshots`, which pins the
+    /// copy window's upper bound structurally. Note this is a `debug_assert!`,
+    /// so it is inert in release builds.
+    fn assert_projection_decomposition(&self) {
+        let Some(parent) = self.view_project_snapshots else {
+            return;
+        };
+        let segments = [
+            self.view_proj_build_thread,
+            self.view_proj_presentation,
+            self.view_proj_stats,
+            self.view_proj_subscriptions,
+            self.view_proj_turns,
+            self.view_proj_active_commands,
+            self.view_proj_turns_copy,
+            self.view_proj_turns_clear,
+        ];
+        let mut sum = std::time::Duration::ZERO;
+        for segment in segments.into_iter().flatten() {
+            sum += segment;
+        }
+        debug_assert!(
+            sum <= parent,
+            "view_proj_* inner laps sum to {sum:?}, exceeding view_project_snapshots {parent:?}"
+        );
     }
 }
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
@@ -504,6 +541,42 @@ mod thread_read_timings_tests {
             ..ThreadReadTimings::default()
         };
         timings.assert_auto_resume_decomposition();
+    }
+
+    /// The inner projection laps must decompose `view_project_snapshots`: their
+    /// sum may not exceed the parent, which is what catches a lap whose
+    /// `elapsed()` is taken too late and becomes "start to function end".
+    #[test]
+    fn projection_decomposition_holds_within_parent() {
+        let timings = ThreadReadTimings {
+            trace_enabled: true,
+            view_project_snapshots: Some(Duration::from_millis(100)),
+            view_proj_build_thread: Some(Duration::from_millis(5)),
+            view_proj_presentation: Some(Duration::from_millis(1)),
+            view_proj_stats: Some(Duration::from_millis(20)),
+            view_proj_subscriptions: Some(Duration::from_millis(2)),
+            view_proj_turns: Some(Duration::from_millis(40)),
+            view_proj_active_commands: Some(Duration::from_millis(3)),
+            view_proj_turns_copy: Some(Duration::from_millis(25)),
+            view_proj_turns_clear: None,
+            ..ThreadReadTimings::default()
+        };
+        timings.assert_projection_decomposition();
+    }
+
+    /// A late `elapsed()` turns a lap into the cumulative "start to function
+    /// end" value, which can exceed the parent lap. The guard must reject it.
+    #[test]
+    #[should_panic(expected = "exceeding view_project_snapshots")]
+    fn projection_decomposition_rejects_overflow() {
+        let timings = ThreadReadTimings {
+            trace_enabled: true,
+            view_project_snapshots: Some(Duration::from_millis(50)),
+            view_proj_build_thread: Some(Duration::from_millis(160)),
+            view_proj_turns: Some(Duration::from_millis(130)),
+            ..ThreadReadTimings::default()
+        };
+        timings.assert_projection_decomposition();
     }
 
     /// With tracing off, the timed projection builder must leave every view
@@ -2024,6 +2097,7 @@ impl ThreadRequestProcessor {
         };
         let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;
         phases.assert_auto_resume_decomposition();
+        phases.assert_projection_decomposition();
         let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
         let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
         macro_rules! summary {

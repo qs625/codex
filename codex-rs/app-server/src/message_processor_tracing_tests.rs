@@ -1847,6 +1847,44 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
                 !fields.contains_key("view_proj_turns_clear_ms"),
                 "include_turns=true must not report the turn-clear lap"
             );
+            // Numeric sanity: the fixture projects real turns, so the copy lap
+            // must be positive, and the inner laps must not exceed the parent
+            // (a late `elapsed()` would make them cumulative and blow past it).
+            let ms = |key: &str| {
+                fields
+                    .get(key)
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .unwrap_or_else(|| panic!("missing numeric field {key}: {fields:?}"))
+            };
+            assert!(
+                ms("view_proj_turns_copy_ms") > 0.0,
+                "the include_turns deep copy must be a non-zero lap, fields: {fields:?}"
+            );
+            let parent = ms("view_project_snapshots_ms");
+            // Structural upper bound: the copy is a slice of the whole
+            // projection, so it must be strictly smaller than the parent. This
+            // catches a copy window that starts too early (e.g. at the lookup
+            // start) without relying on the debug-only decomposition guard.
+            assert!(
+                ms("view_proj_turns_copy_ms") < parent,
+                "the copy lap must be smaller than the whole projection, fields: {fields:?}"
+            );
+            let inner_sum = [
+                "view_proj_build_thread_ms",
+                "view_proj_presentation_ms",
+                "view_proj_stats_ms",
+                "view_proj_subscriptions_ms",
+                "view_proj_turns_ms",
+                "view_proj_active_commands_ms",
+                "view_proj_turns_copy_ms",
+            ]
+            .into_iter()
+            .map(ms)
+            .sum::<f64>();
+            assert!(
+                inner_sum <= parent + 1.0,
+                "inner laps sum to {inner_sum}ms, exceeding parent {parent}ms: {fields:?}"
+            );
             // Reset the process-wide gate so later tests in this binary start
             // from the off state.
             let reset_home = TempDir::new()?;
