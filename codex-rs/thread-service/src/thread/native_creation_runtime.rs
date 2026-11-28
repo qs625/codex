@@ -68,6 +68,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
+        timings: Option<&'a mut thread_service_api::RestoreTimings>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
 
     fn fork_thread_from_history<'a>(
@@ -161,6 +162,7 @@ impl NativeThreadCreationRuntime for ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
+        timings: Option<&'a mut thread_service_api::RestoreTimings>,
     ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
         Box::pin(
             ThreadService::resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm(
@@ -172,6 +174,7 @@ impl NativeThreadCreationRuntime for ThreadService {
                 root_thread_mode,
                 parent_trace,
                 startup_prewarm_policy,
+                timings,
             ),
         )
     }
