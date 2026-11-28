@@ -85,7 +85,18 @@ impl App {
 
     pub(super) fn is_terminal_thread_read_error(err: &color_eyre::Report) -> bool {
         err.chain()
-            .any(|cause| cause.to_string().contains("thread not loaded:"))
+            .any(|cause| {
+                let message = cause.to_string();
+                // A thread that exists but is not loaded still replays from the
+                // store, so `thread not loaded` is terminal for liveness only.
+                // A thread with no rollout at all (deleted/missing) is the
+                // other terminal case: `thread/read` auto-resumes from the
+                // store first, so a missing thread now surfaces as
+                // `no rollout found for thread id <id>` rather than the older
+                // `thread not loaded` error.
+                message.contains("thread not loaded:")
+                    || message.contains("no rollout found for thread id")
+            })
     }
 
     pub(super) fn closed_state_for_thread_read_error(
@@ -210,7 +221,21 @@ impl App {
             .resume_thread(self.config.clone(), thread_id)
             .await
         {
-            Ok(started) => (started.session, started.turns, true),
+            Ok(started) => {
+                if !Self::turns_have_real_user_turn(&started.turns) {
+                    // A freshly created thread is materialized with an
+                    // initialization-context turn (e.g. `auto-compact-0` holding
+                    // only an `InjectedContext` item) before the user has sent
+                    // anything. Resuming succeeds with that turn, but attaching
+                    // it here would open a blank live transcript that the user
+                    // cannot act on. Treat it like the empty fallback below: not
+                    // yet available, so a later selection can attach for real.
+                    return Err(color_eyre::eyre::eyre!(
+                        "Agent thread {thread_id} is not yet available for replay or live attach."
+                    ));
+                }
+                (started.session, started.turns, true)
+            }
             Err(resume_err) => {
                 tracing::warn!(
                     thread_id = %thread_id,
@@ -251,6 +276,20 @@ impl App {
         let mut store = channel.store.lock().await;
         store.set_session(session, turns);
         Ok(live_attached)
+    }
+
+    /// Whether any resumed turn carries a real user message.
+    ///
+    /// Initialization turns that only hold injected/initial context (or other
+    /// non-user items) do not count: a thread whose only content is that
+    /// bootstrap turn is effectively empty and must not be attached as a live
+    /// transcript.
+    fn turns_have_real_user_turn(turns: &[Turn]) -> bool {
+        turns.iter().any(|turn| {
+            turn.items
+                .iter()
+                .any(|item| matches!(item, ThreadItem::UserMessage { .. }))
+        })
     }
 
     /// Replaces the chat widget and re-seeds the new widget's collab metadata from the navigation
@@ -747,12 +786,70 @@ mod tests {
     }
 
     #[test]
+    fn terminal_thread_read_error_detection_matches_missing_rollout_errors() {
+        // `thread/read` auto-resumes from the store, so a deleted/missing thread
+        // now surfaces as `no rollout found for thread id` rather than the older
+        // `thread not loaded` error. Both must be treated as terminal so the
+        // picker stops showing a missing thread as open.
+        let err = color_eyre::eyre::eyre!(
+            "thread/read failed during TUI session lookup: thread/read failed: no rollout found for thread id 019da1a1-bed9-7a43-88a2-b49d43915021 (code -32600)"
+        );
+
+        assert!(App::is_terminal_thread_read_error(&err));
+    }
+
+    #[test]
     fn terminal_thread_read_error_detection_ignores_transient_failures() {
         let err = color_eyre::eyre::eyre!(
             "thread/read failed during TUI session lookup: thread/read transport error: broken pipe"
         );
 
         assert!(!App::is_terminal_thread_read_error(&err));
+    }
+
+    fn turn_with_items(id: &str, items: Vec<ThreadItem>) -> Turn {
+        Turn {
+            id: id.to_string(),
+            items,
+            items_view: app_server_protocol::TurnItemsView::Full,
+            status: TurnStatus::Completed,
+            error: None,
+            started_at: None,
+            completed_at: None,
+            duration_ms: None,
+        }
+    }
+
+    #[test]
+    fn turns_have_real_user_turn_rejects_initialization_only_turns() {
+        // A freshly created thread resumes with a bootstrap turn that holds only
+        // injected context; it must not count as attachable user content.
+        let bootstrap = turn_with_items(
+            "auto-compact-0",
+            vec![ThreadItem::InjectedContext {
+                id: "ctx-0".to_string(),
+                kind: None,
+                injection_reason: None,
+                title: "Initialization Context".to_string(),
+                preview: String::new(),
+                sections: Vec::new(),
+            }],
+        );
+        assert!(!App::turns_have_real_user_turn(&[bootstrap]));
+        assert!(!App::turns_have_real_user_turn(&[]));
+    }
+
+    #[test]
+    fn turns_have_real_user_turn_accepts_turns_with_a_user_message() {
+        let user_turn = turn_with_items(
+            "turn-1",
+            vec![ThreadItem::UserMessage {
+                id: "msg-1".to_string(),
+                content: Vec::new(),
+                model_input_provenance: None,
+            }],
+        );
+        assert!(App::turns_have_real_user_turn(&[user_turn]));
     }
 
     #[test]
