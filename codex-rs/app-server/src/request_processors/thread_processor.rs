@@ -107,6 +107,17 @@ struct ThreadReadTimings {
     /// Tail steps that run on both the live and persisted paths.
     view_lifecycle_overlay: Option<std::time::Duration>,
     view_reconcile_commands: Option<std::time::Duration>,
+    /// Sub-laps of `view` for the live runtime-projection path
+    /// (`project_runtime_thread_for_read`). Each is `None` unless tracing is
+    /// enabled, and stays `None` on the cold persisted path where the step does
+    /// not run.
+    view_live_display_snapshot: Option<std::time::Duration>,
+    view_legacy_upgrade_probe: Option<std::time::Duration>,
+    /// Only set when the legacy-upgrade probe hits and materialization runs;
+    /// `None` on the common no-upgrade path.
+    view_materialize_items: Option<std::time::Duration>,
+    view_project_snapshots: Option<std::time::Duration>,
+    view_effective_init_context: Option<std::time::Duration>,
     persisted_history: Option<std::time::Duration>,
     /// Sub-laps of `auto_resume`, filled in by
     /// `repair_or_restore_persisted_native_thread`. All `None` unless tracing is
@@ -430,6 +441,13 @@ mod thread_read_timings_tests {
         assert_eq!(timings.view_restore_facts, None);
         assert_eq!(timings.view_lifecycle_overlay, None);
         assert_eq!(timings.view_reconcile_commands, None);
+        // Live runtime-projection view sub-laps: also unset until tracing
+        // fills them.
+        assert_eq!(timings.view_live_display_snapshot, None);
+        assert_eq!(timings.view_legacy_upgrade_probe, None);
+        assert_eq!(timings.view_materialize_items, None);
+        assert_eq!(timings.view_project_snapshots, None);
+        assert_eq!(timings.view_effective_init_context, None);
     }
 
     /// The lock wait and body must partition the parent `auto_resume` lap.
@@ -2053,6 +2071,19 @@ impl ThreadRequestProcessor {
                         phases.view_lifecycle_overlay.map(|d| d.as_secs_f64() * 1000.0),
                     view_reconcile_commands_ms =
                         phases.view_reconcile_commands.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `view_ms` for the live runtime-projection
+                    // path; `None` on the cold persisted path or when tracing
+                    // is off.
+                    view_live_display_snapshot_ms =
+                        phases.view_live_display_snapshot.map(|d| d.as_secs_f64() * 1000.0),
+                    view_legacy_upgrade_probe_ms =
+                        phases.view_legacy_upgrade_probe.map(|d| d.as_secs_f64() * 1000.0),
+                    view_materialize_items_ms =
+                        phases.view_materialize_items.map(|d| d.as_secs_f64() * 1000.0),
+                    view_project_snapshots_ms =
+                        phases.view_project_snapshots.map(|d| d.as_secs_f64() * 1000.0),
+                    view_effective_init_context_ms =
+                        phases.view_effective_init_context.map(|d| d.as_secs_f64() * 1000.0),
                     persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),
                     projected_resume_applied = phases.projected_resume_applied,
                     failed = result.is_err(),

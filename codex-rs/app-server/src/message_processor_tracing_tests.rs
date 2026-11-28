@@ -1624,6 +1624,13 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "view_restore_facts_ms",
                 "view_lifecycle_overlay_ms",
                 "view_reconcile_commands_ms",
+                // Live runtime-projection view sub-laps share the same trace
+                // gate; none may leak when tracing is off.
+                "view_live_display_snapshot_ms",
+                "view_legacy_upgrade_probe_ms",
+                "view_materialize_items_ms",
+                "view_project_snapshots_ms",
+                "view_effective_init_context_ms",
             ] {
                 assert!(
                     !fields.contains_key(gated),

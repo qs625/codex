@@ -867,6 +867,7 @@ impl ThreadRequestProcessor {
                         thread_id,
                         live_snapshot,
                         /*include_turns*/ true,
+                        timings,
                     )
                     .await
                 {
@@ -902,7 +903,7 @@ impl ThreadRequestProcessor {
             }
         } else if let Some(live_snapshot) = live_snapshot.as_ref() {
             let runtime_view = self
-                .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns)
+                .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns, timings)
                 .await?;
             let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
                 (build_thread_from_live_snapshot(thread_id, live_snapshot), None)
@@ -1202,7 +1203,9 @@ impl ThreadRequestProcessor {
         thread_id: ThreadId,
         live_snapshot: &thread_service_api::LiveThreadSnapshot,
         include_turns: bool,
+        timings: &mut ThreadReadTimings,
     ) -> Result<Option<(Thread, Option<EffectiveInitContext>)>, ThreadReadViewError> {
+        let display_snapshot_started = timings.trace_enabled.then(std::time::Instant::now);
         let mut display_snapshot = self
             .live_thread_history
             .live_thread_display_snapshot(thread_id)
@@ -1212,15 +1215,27 @@ impl ThreadRequestProcessor {
                     "failed to read authoritative live thread display snapshot: {err}"
                 ))
             })?;
+        if let Some(started) = display_snapshot_started {
+            timings.view_live_display_snapshot = Some(started.elapsed());
+        }
         let shared_items: Vec<&RolloutItem> =
             display_snapshot.items.iter().map(|item| item.as_ref()).collect();
         // The compatibility upgrade mutates legacy TurnContext snapshots in
         // place. Recent rollouts never need it, so only materialize when the
         // read-only probe proves an upgrade is required.
+        let legacy_upgrade_probe_started = timings.trace_enabled.then(std::time::Instant::now);
+        let legacy_upgrade_needed =
+            thread_service::legacy_init_context::legacy_init_context_needs_upgrade(&shared_items);
+        if let Some(started) = legacy_upgrade_probe_started {
+            timings.view_legacy_upgrade_probe = Some(started.elapsed());
+        }
         let legacy_init_context_facts =
-            if thread_service::legacy_init_context::legacy_init_context_needs_upgrade(&shared_items)
-            {
+            if legacy_upgrade_needed {
+                let materialize_started = timings.trace_enabled.then(std::time::Instant::now);
                 let mut owned = materialize_display_items(display_snapshot.items);
+                if let Some(started) = materialize_started {
+                    timings.view_materialize_items = Some(started.elapsed());
+                }
                 let facts =
                     thread_service::legacy_init_context::project_legacy_init_context(&mut owned);
                 display_snapshot.items = owned.into_iter().map(std::sync::Arc::new).collect();
@@ -1228,11 +1243,15 @@ impl ThreadRequestProcessor {
             } else {
                 Vec::new()
             };
+        let effective_init_context_started = timings.trace_enabled.then(std::time::Instant::now);
         let effective_init_context = {
             let shared_items: Vec<&RolloutItem> =
                 display_snapshot.items.iter().map(|item| item.as_ref()).collect();
             effective_init_context_from_display_item_refs(&shared_items)
         };
+        if let Some(started) = effective_init_context_started {
+            timings.view_effective_init_context = Some(started.elapsed());
+        }
         // The legacy upgrade above rewrites `display_snapshot.items` in place
         // without advancing the revision, so that (rare) path must not reuse a
         // projection keyed on the pre-upgrade revision. An empty fact list
@@ -1242,6 +1261,7 @@ impl ThreadRequestProcessor {
             legacy_init_context_facts.is_empty(),
             display_snapshot.items_revision,
         );
+        let project_snapshots_started = timings.trace_enabled.then(std::time::Instant::now);
         let mut thread = project_thread_from_runtime_snapshots_at_revision(
             thread_id,
             live_snapshot,
@@ -1249,6 +1269,9 @@ impl ThreadRequestProcessor {
             include_turns,
             display_items_revision,
         );
+        if let Some(started) = project_snapshots_started {
+            timings.view_project_snapshots = Some(started.elapsed());
+        }
         if include_turns {
             restore_legacy_init_context_display_fact(
                 &mut thread,
