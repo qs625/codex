@@ -55,7 +55,6 @@ use codex_agent_runtime::ThreadSpawnPlanInput;
 use codex_agent_runtime::agent_matches_prefix;
 use codex_agent_runtime::agent_status_from_event;
 use codex_agent_runtime::agent_subtree_thread_ids;
-use codex_agent_runtime::any_agent_thread_active;
 use codex_agent_runtime::build_thread_spawn_children_by_parent;
 use codex_agent_runtime::current_agent_path_for_session;
 use codex_agent_runtime::direct_subagent_paths_from_children;
@@ -166,6 +165,40 @@ use tracing::warn;
 /// degree of parallelism hides per-file latency without turning a large
 /// subtree deletion into an unbounded burst of concurrent filesystem work.
 const AGENT_DELETE_ARCHIVE_CONCURRENCY: usize = 4;
+
+/// Bounded fan-out for resolving the open children of a thread when probing
+/// whether any direct child is still active.
+///
+/// Each child probe reads that child's lifecycle, which for a finished child
+/// means SQLite metadata plus a rollout tail scan. Resolving them one at a
+/// time makes a 53-child spawn tree take ~0.9s on the `thread/read` first
+/// paint. Four matches the archive fan-out above and keeps the burst bounded;
+/// the probe also stops at the first active child, so a running child often
+/// ends the work early.
+const CHILD_STATUS_PROBE_CONCURRENCY: usize = 4;
+
+/// Resolve `items` through `probe` at most `concurrency` at a time and stop at
+/// the first `true`, returning whether any probe was active.
+///
+/// Equivalent to `items.iter().any(|item| probe(item).await)` for a serial
+/// caller: the result is the disjunction of every probe's answer, and a `true`
+/// still short-circuits. Bounding the fan-out keeps a large spawn tree from
+/// launching unbounded concurrent rollout reads.
+async fn any_probe_active_bounded<T, F, Fut>(items: Vec<T>, concurrency: usize, probe: F) -> bool
+where
+    F: Fn(T) -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    let mut probes = futures::stream::iter(items)
+        .map(probe)
+        .buffer_unordered(concurrency.max(1));
+    while let Some(active) = probes.next().await {
+        if active {
+            return true;
+        }
+    }
+    false
+}
 
 /// Control-plane handle for multi-agent operations.
 /// `AgentControl` is held by each session (via `SessionServices`). It provides capability to
@@ -4010,11 +4043,17 @@ impl AgentControl {
             return false;
         };
         let child_count = children.len();
-        let mut active_flags = Vec::with_capacity(children.len());
-        for (thread_id, _) in children {
-            active_flags.push(Box::pin(self.agent_thread_is_active(thread_id)).await);
-        }
-        let any_active = any_agent_thread_active(active_flags);
+        // Resolve child lifecycles at a fixed, small concurrency instead of one
+        // at a time: each probe may touch SQLite metadata and a child rollout,
+        // so a spawn tree with dozens of children serializes that IO. The
+        // question is only "is any child active", so the first active child
+        // ends the probe; the remaining children never need to be resolved.
+        let any_active = any_probe_active_bounded(
+            children,
+            CHILD_STATUS_PROBE_CONCURRENCY,
+            |(thread_id, _)| self.agent_thread_is_active(thread_id),
+        )
+        .await;
         Self::emit_child_status_probe(agent_id, started, "enumerated", child_count, any_active);
         any_active
     }
@@ -5924,9 +5963,40 @@ impl AgentControl {
         // to decide restore eligibility, while native threads only need their
         // last status event.
         let (is_external, rollout_path) = state.thread_external_and_rollout_path(thread_id).await?;
-        let (eligibility, latest_status) = if is_external {
-            // External restore eligibility depends on the full history (terminal
-            // markers, reconnect descriptors); keep the full read for these.
+        // Read the last status event with a backward tail scan for every thread,
+        // external included. This never materializes the full rollout and never
+        // re-scans the session directory, so a finished child whose rollout is
+        // hundreds of megabytes costs a few blocks, not a full read.
+        let mut latest_status = match rollout_path {
+            Some(path) => state
+                .read_last_agent_status_item(thread_id, path)
+                .await
+                .and_then(|item| match item {
+                    protocol::protocol::RolloutItem::EventMsg(event) => {
+                        agent_status_from_event(&event)
+                    }
+                    _ => None,
+                }),
+            None => None,
+        };
+        // A decisive status (a final one, or an interrupted turn) fully
+        // determines the answer below: neither a missing nor a present restore
+        // eligibility can change it. Return before the external full read so
+        // finished external children stay on the tail-scan fast path. Reaching
+        // here with a status means the rollout loaded, so it always has history;
+        // the old "missing history means None" guard cannot fire in that case.
+        if let Some(status) = latest_status.clone()
+            && (is_final(&status) || matches!(&status, AgentStatus::Interrupted))
+        {
+            return Some(status);
+        }
+        let eligibility = if is_external {
+            // Restore eligibility for a non-decisive external thread depends on
+            // the full history (terminal markers, reconnect descriptors), so
+            // only this case still reads the whole rollout. When the tail scan
+            // could not resolve a status (for example an external thread with no
+            // local rollout path), derive it from the history exactly as the
+            // previous full-read implementation did.
             let stored_thread = state
                 .read_stored_thread(ReadThreadParams {
                     thread_id,
@@ -5935,41 +6005,24 @@ impl AgentControl {
                 })
                 .await
                 .ok()?;
-            let eligibility = external_live_restore_eligibility(&stored_thread);
             // Preserve the previous behavior: a missing history returned None
             // outright rather than falling through to the eligibility match.
             let history = stored_thread.history.as_ref()?;
-            let latest_status = history
-                .items
-                .iter()
-                .filter_map(|item| match item {
-                    protocol::protocol::RolloutItem::EventMsg(event) => {
-                        agent_status_from_event(event)
-                    }
-                    _ => None,
-                })
-                .next_back();
-            (eligibility, latest_status)
-        } else {
-            // Native threads: NotExternal needs no history, and the last status
-            // event is read by a backward tail scan that never materializes the
-            // full rollout and never re-scans the session directory.
-            let latest_status = match rollout_path {
-                Some(path) => state
-                    .read_last_agent_status_item(thread_id, path)
-                    .await
-                    .and_then(|item| match item {
+            if latest_status.is_none() {
+                latest_status = history
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
                         protocol::protocol::RolloutItem::EventMsg(event) => {
-                            agent_status_from_event(&event)
+                            agent_status_from_event(event)
                         }
                         _ => None,
-                    }),
-                None => None,
-            };
-            (
-                thread_store_api::ExternalLiveRestoreEligibility::NotExternal,
-                latest_status,
-            )
+                    })
+                    .next_back();
+            }
+            external_live_restore_eligibility(&stored_thread)
+        } else {
+            thread_store_api::ExternalLiveRestoreEligibility::NotExternal
         };
         latest_status
             .clone()
