@@ -2047,9 +2047,16 @@ fn mcp_init_error_display(
             "GitHub MCP does not support OAuth. Log in by adding a personal access token (https://github.com/settings/personal-access-tokens) to your environment and config.toml:\n[mcp_servers.{server_name}]\nbearer_token_env_var = CODEX_GITHUB_PERSONAL_ACCESS_TOKEN"
         )
     } else if is_mcp_client_auth_required_error(err) {
-        format!(
-            "The {server_name} MCP server is not logged in. Run `codex mcp login {server_name}`."
-        )
+        if server_name == CODEX_APPS_MCP_SERVER_NAME {
+            // The host-owned apps server authenticates with the ChatGPT login,
+            // not with `codex mcp login`; pointing the user at that command
+            // would send them somewhere that cannot fix it.
+            "Your ChatGPT session has expired, so the apps MCP server is unavailable. Sign in again to restore app tools.".to_string()
+        } else {
+            format!(
+                "The {server_name} MCP server is not logged in. Run `codex mcp login {server_name}`."
+            )
+        }
     } else if is_mcp_client_startup_timeout_error(err) {
         let startup_timeout_secs = match entry {
             Some(entry) => match entry
