@@ -318,7 +318,7 @@ pub struct Config {
     /// Per-server overrides for `mcp_idle_release_sec`, keyed by server name.
     /// See `agents.mcp_idle_release_sec_by_server`.
     pub mcp_idle_release_sec_by_server: BTreeMap<String, u64>,
-    /// Scan interval for idle MCP release and `mcp_child_idle` samples.
+    /// Scan interval for idle MCP release and `mcp_child_idle` transitions.
     pub mcp_idle_scan_sec: u64,
     /// Maximum runtime in seconds for agent job workers before they are failed.
     pub agent_job_max_runtime_seconds: Option<u64>,

@@ -53,8 +53,9 @@ pub struct AgentsToml {
 
     /// How often the session scans for idle MCP servers.
     ///
-    /// Defaults to 60 seconds. This also bounds `mcp_child_idle` sample
-    /// resolution, so it should stay coarse.
+    /// Defaults to 60 seconds. It also sets how quickly an idle release is
+    /// noticed. `mcp_child_idle` only logs state transitions, so this interval
+    /// does not multiply log volume.
     #[schemars(range(min = 1))]
     pub mcp_idle_scan_sec: Option<u64>,
 

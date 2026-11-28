@@ -74,7 +74,7 @@
           "type": "object"
         },
         "mcp_idle_scan_sec": {
-          "description": "How often the session scans for idle MCP servers.\n\nDefaults to 60 seconds. This also bounds `mcp_child_idle` sample resolution, so it should stay coarse.",
+          "description": "How often the session scans for idle MCP servers.\n\nDefaults to 60 seconds. It also sets how quickly an idle release is noticed. `mcp_child_idle` only logs state transitions, so this interval does not multiply log volume.",
           "format": "uint64",
           "minimum": 1.0,
           "type": "integer"
