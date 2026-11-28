@@ -172,9 +172,12 @@ struct ThreadReadTimings {
     /// `RestoreTimings`. All `None` unless tracing is on. They are nested inside
     /// `resume_full_restore`, not carved out of it, and are not disjoint from
     /// each other's parents (`spawn_thread` contains the session build).
-    /// When the pre-claim probe short-circuits to an already-live thread, only
-    /// `resume_restore_probe` is set; the other three stay `None`.
+    /// When the pre-claim probe short-circuits to an already-live thread,
+    /// `resume_restore_preamble` (measured in the wrapper, before the probe) and
+    /// `resume_restore_probe` are set; the rest stay `None`.
+    resume_restore_preamble: Option<std::time::Duration>,
     resume_restore_probe: Option<std::time::Duration>,
+    resume_restore_prepare: Option<std::time::Duration>,
     resume_restore_agent_path: Option<std::time::Duration>,
     resume_restore_spawn_thread: Option<std::time::Duration>,
     resume_restore_persist_metadata: Option<std::time::Duration>,
@@ -2156,8 +2159,12 @@ impl ThreadRequestProcessor {
                     // Sub-laps of `resume_full_restore_ms`, filled by the thread
                     // service; `None` when tracing is off or the short-circuit
                     // probe returned an already-live thread.
+                    resume_restore_preamble_ms =
+                        phases.resume_restore_preamble.map(|d| d.as_secs_f64() * 1000.0),
                     resume_restore_probe_ms =
                         phases.resume_restore_probe.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_prepare_ms =
+                        phases.resume_restore_prepare.map(|d| d.as_secs_f64() * 1000.0),
                     resume_restore_agent_path_ms =
                         phases.resume_restore_agent_path.map(|d| d.as_secs_f64() * 1000.0),
                     resume_restore_spawn_thread_ms =

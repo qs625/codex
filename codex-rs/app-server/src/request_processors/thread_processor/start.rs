@@ -2015,7 +2015,9 @@ impl ThreadRequestProcessor {
         if let (Some(timings), Some(restore_timings)) =
             (timings.as_deref_mut(), restore_timings.as_ref())
         {
+            timings.resume_restore_preamble = restore_timings.resume_preamble;
             timings.resume_restore_probe = restore_timings.resume_probe;
+            timings.resume_restore_prepare = restore_timings.resume_prepare;
             timings.resume_restore_agent_path = restore_timings.agent_path_materialization;
             timings.resume_restore_spawn_thread = restore_timings.spawn_thread;
             timings.resume_restore_persist_metadata = restore_timings.persist_metadata;
