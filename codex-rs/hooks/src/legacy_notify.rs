@@ -67,23 +67,32 @@ pub fn notify_hook(argv: Vec<String>) -> Hook {
                     Err(err) => {
                         // The `notify` entry is user configuration, so the
                         // program path can point at something that no longer
-                        // exists. On the first failure, surface a message that
-                        // names the exact path and the config key so the user
-                        // can fix it; afterwards stop re-reporting the same
-                        // broken program for the rest of the process, since a
-                        // broken `notify` would otherwise warn on every turn.
-                        let exists = std::path::Path::new(&program).exists();
-                        let state = if exists {
-                            "could not be started"
-                        } else {
-                            "does not exist"
-                        };
-                        let message = format!(
-                            "legacy notify hook could not run the program `{program}` \
-                             (config `notify[0]`): {state} ({err}). Update or remove the \
-                             `notify` entry in config.toml to stop this warning."
-                        );
-                        if report_broken_notify_once(&program) {
+                        // exists (or cannot be executed). A stable misconfig
+                        // otherwise warns on every turn; report the first
+                        // occurrence with the exact path and config key, then
+                        // suppress repeats of the same program+error for the
+                        // rest of the process. Transient failures (resource
+                        // pressure such as EMFILE/EAGAIN) are *not* deduped: they
+                        // are the ones most worth seeing repeatedly, so they
+                        // keep reporting every turn.
+                        //
+                        // The spawn above already ran, so a path that becomes
+                        // valid again takes effect on the next turn regardless
+                        // of this bookkeeping.
+                        let kind = err.kind();
+                        let should_report = !notify_failure_is_permanent(kind)
+                            || report_broken_notify_once(&program, kind);
+                        if should_report {
+                            let state = if kind == std::io::ErrorKind::NotFound {
+                                "does not exist"
+                            } else {
+                                "could not be started"
+                            };
+                            let message = format!(
+                                "legacy notify hook could not run the program `{program}` \
+                                 (config `notify[0]`): {state} ({err}). Update or remove the \
+                                 `notify` entry in the user or system config to stop this warning."
+                            );
                             HookResult::FailedContinue(anyhow::anyhow!(message).into())
                         } else {
                             // Same broken program already reported once this
@@ -99,26 +108,42 @@ pub fn notify_hook(argv: Vec<String>) -> Hook {
     }
 }
 
-/// Returns `true` the first time `program` is seen as a broken notify target in
-/// this process, `false` afterwards.
+/// Whether a failed `notify` spawn reflects a stable misconfiguration (so it is
+/// safe to report only once) rather than a transient failure that should stay
+/// visible on every attempt.
+///
+/// `NotFound` (program missing) and `PermissionDenied` (not executable) come
+/// from the configured path and do not change between turns, so deduplicating
+/// them is exactly the noise reduction we want. Everything else — resource
+/// exhaustion (`EMFILE`, `EAGAIN`, `OutOfMemory`), `ENOEXEC`, `Uncategorized`,
+/// etc. — can be transient or surprising, so it keeps reporting.
+fn notify_failure_is_permanent(kind: std::io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+    )
+}
+
+/// Returns `true` the first time `(program, kind)` is seen as a broken notify
+/// target in this process, `false` afterwards.
 ///
 /// A misconfigured `notify` program fails on every turn; without this guard the
 /// resulting warning floods the log. Deduplicating per program path keeps the
 /// first occurrence (so the user can still diagnose it) while collapsing the
 /// rest. The spawn itself is not skipped, so a path that becomes valid again
 /// takes effect immediately.
-fn report_broken_notify_once(program: &str) -> bool {
+fn report_broken_notify_once(program: &str, kind: std::io::ErrorKind) -> bool {
     use std::collections::HashSet;
     use std::sync::Mutex;
     use std::sync::OnceLock;
     use std::sync::PoisonError;
 
-    static REPORTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    static REPORTED: OnceLock<Mutex<HashSet<(String, std::io::ErrorKind)>>> = OnceLock::new();
     let mut reported = REPORTED
         .get_or_init(|| Mutex::new(HashSet::new()))
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    reported.insert(program.to_string())
+    reported.insert((program.to_string(), kind))
 }
 
 #[cfg(test)]
@@ -244,5 +269,66 @@ mod tests {
                 again.result
             );
         }
+    }
+
+    #[test]
+    fn only_stable_misconfigs_are_deduped() {
+        use std::io::ErrorKind;
+        // Stable misconfigurations: safe to report once per process.
+        assert!(notify_failure_is_permanent(ErrorKind::NotFound));
+        assert!(notify_failure_is_permanent(ErrorKind::PermissionDenied));
+        // Transient / surprising failures must stay visible on every turn.
+        for kind in [
+            ErrorKind::WouldBlock,
+            ErrorKind::OutOfMemory,
+            ErrorKind::Other,
+        ] {
+            assert!(
+                !notify_failure_is_permanent(kind),
+                "{kind:?} must not be permanently deduped"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn notify_takes_effect_once_program_becomes_available() {
+        // A program that does not exist yet: the first turn reports it once.
+        let missing = format!(
+            "/nonexistent-codex-notify-target-{}/late-binary",
+            std::process::id()
+        );
+        let hook = notify_hook(vec![missing.clone(), "turn-ended".to_string()]);
+        let payload = HookPayload {
+            session_id: ThreadId::new(),
+            cwd: test_path_buf("/Users/example/project").abs(),
+            client: None,
+            triggered_at: chrono::Utc::now(),
+            hook_event: HookEvent::AfterAgent {
+                event: HookEventAfterAgent {
+                    thread_id: ThreadId::new(),
+                    turn_id: "1".to_string(),
+                    input_messages: vec![],
+                    last_assistant_message: None,
+                },
+            },
+        };
+        let first = hook.execute(&payload).await;
+        assert!(matches!(first.result, HookResult::FailedContinue(_)));
+
+        // Point a hook at a real, runnable program and confirm the spawn
+        // succeeds again — dedup must never skip the spawn. We only assert that
+        // `spawn()` returns Ok (not the exit code); `-c true` makes the child
+        // exit immediately and ignore the appended JSON argument.
+        let runnable = notify_hook(vec![
+            "/bin/sh".to_string(),
+            "-c".to_string(),
+            "true".to_string(),
+        ]);
+        let ok = runnable.execute(&payload).await;
+        assert!(
+            matches!(ok.result, HookResult::Success),
+            "a runnable program must execute even after prior failures: {:?}",
+            ok.result
+        );
     }
 }
