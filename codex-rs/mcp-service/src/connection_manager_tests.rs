@@ -1509,6 +1509,28 @@ fn trace_text(buffer: &'static std::sync::Mutex<Vec<u8>>) -> String {
     String::from_utf8(buffer.lock().expect("buffer").clone()).expect("utf8")
 }
 
+/// Poll the trace buffer until it contains `needle` or `timeout` elapses, then
+/// return the text. Used instead of a fixed sleep so a slow or loaded machine
+/// does not make the assertion flaky while still bounding the wait.
+///
+/// The subscriber installed by `trace_writer` is thread-local, so these tests
+/// must run on the `#[tokio::test]` current-thread runtime; the detached
+/// startup task then shares this thread and its output is captured.
+async fn wait_for_trace(
+    buffer: &'static std::sync::Mutex<Vec<u8>>,
+    needle: &str,
+    timeout: Duration,
+) -> String {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let text = trace_text(buffer);
+        if text.contains(needle) || Instant::now() >= deadline {
+            return text;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 fn capture_trace<F: FnOnce()>(f: F) -> String {
     let (buffer, _guard) = trace_writer();
     f();
@@ -1565,6 +1587,208 @@ fn mcp_child_lifecycle_emits_start_and_shutdown_with_fields() {
         logs.contains("target=\"app_server.performance\"")
             || logs.contains("app_server.performance"),
         "missing performance target: {logs}"
+    );
+}
+
+/// A failed launch must leave exactly one `action="failed"` event carrying the
+/// server name and the cause. Before this, a startup that never became ready
+/// was completely invisible: only the optimistic `start` was logged and the
+/// error was buried in the protocol `McpStartupComplete` event.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn failed_launch_logs_one_failed_lifecycle_event_with_server_and_error() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    manager.thread_id = Some("thread-fail".to_string());
+    let starter = FailingStarter::new(
+        "handshaking with MCP server failed: Auth required, when send initialize request",
+    );
+    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    // Deliberately do NOT enable the phase-trace gate: a launch failure is
+    // actionable and must be visible on a default install, not only when the
+    // opt-in diagnostics flag is set. This is what makes the test fail if the
+    // `Failed` event is gated behind `ProviderPhase::enabled()`.
+    let home = tempfile::tempdir().expect("tempdir");
+    model_service::initialize_provider_phase_trace(home.path());
+    let (buffer, _guard) = trace_writer();
+    let logs = {
+        // Drive the full launch; the failing child's outcome is awaited by the
+        // detached startup task, which is where the failure is logged.
+        manager.list_all_tools().await;
+        wait_for_trace(buffer, "action=\"failed\"", Duration::from_secs(2)).await
+    };
+
+    assert_eq!(starter.start_count(), 1, "the server is launched once");
+    let failed_lines: Vec<&str> = logs
+        .lines()
+        .filter(|line| line.contains("action=\"failed\""))
+        .collect();
+    assert_eq!(
+        failed_lines.len(),
+        1,
+        "exactly one failed event, not one per observer: {logs}"
+    );
+    // Assert every field on the same line, so a `server=` that leaked in from
+    // some other warn (e.g. the "no tool catalog" one) cannot satisfy this.
+    let failed_line = failed_lines[0];
+    assert!(
+        failed_line.contains("event=\"mcp_child_lifecycle\""),
+        "failed line must be a lifecycle event: {failed_line}"
+    );
+    assert!(
+        failed_line.contains(&format!("server=\"{CODEX_APPS_MCP_SERVER_NAME}\"")),
+        "failed line must name the server: {failed_line}"
+    );
+    assert!(
+        failed_line.contains("thread_id=\"thread-fail\""),
+        "failed line must carry the thread id: {failed_line}"
+    );
+    assert!(
+        failed_line.contains("reason=\"failed\""),
+        "failed line must carry its reason: {failed_line}"
+    );
+    assert!(
+        failed_line.contains("Auth required"),
+        "failed line must carry the cause: {failed_line}"
+    );
+}
+
+/// Re-observing the same failed child must not log the failure again. This is
+/// the "repeated callers do not duplicate the event" contract: `ensure_client`
+/// re-awaits the same dead client on every turn.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn repeated_observe_of_same_failed_child_does_not_relog() {
+    let _gate = LifecycleTraceGate::enable();
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = FailingStarter::new("MCP startup failed: Auth required");
+    manager.insert_unstarted("codex_apps", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let (buffer, _guard) = trace_writer();
+    let logs = {
+        manager.list_all_tools().await;
+        wait_for_trace(buffer, "action=\"failed\"", Duration::from_secs(2)).await;
+        // Two more callers observe the same already-failed child.
+        assert!(
+            !manager
+                .wait_for_server_ready("codex_apps", Duration::from_secs(1))
+                .await,
+            "a failed child is not ready"
+        );
+        let _ = manager
+            .required_startup_failures(&["codex_apps".to_string()])
+            .await;
+        let _ = manager
+            .required_startup_failures(&["codex_apps".to_string()])
+            .await;
+        trace_text(buffer)
+    };
+
+    assert_eq!(
+        starter.start_count(),
+        1,
+        "a failed child must not be restarted just by being observed"
+    );
+    assert_eq!(
+        logs.matches("action=\"failed\"").count(),
+        1,
+        "the same failed child must be logged exactly once: {logs}"
+    );
+}
+
+/// The `ensure_client` path (a caller restarting/awaiting a child on its own,
+/// without the startup task having logged first) must itself emit exactly one
+/// `action="failed"`. This exercises the emit branch that the startup-driven
+/// tests do not: there the detached startup task logs first and sets the shared
+/// flag, so `ensure_client` is suppressed.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn ensure_client_failure_logs_one_failed_event() {
+    let _gate = LifecycleTraceGate::enable();
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = FailingStarter::new("MCP startup failed: Auth required");
+    manager.insert_unstarted("codex_apps", starter.clone());
+    // Deliberately do NOT install a startup plan: `ensure_started` then returns
+    // without launching, so the only path that forks the child and observes the
+    // failure is `ensure_client`. This isolates the `ensure_client` emit branch;
+    // if it were removed, this test would fail (no other path logs here).
+
+    let (buffer, _guard) = trace_writer();
+    let ready = manager
+        .wait_for_server_ready("codex_apps", Duration::from_secs(2))
+        .await;
+    let logs = wait_for_trace(buffer, "action=\"failed\"", Duration::from_secs(2)).await;
+
+    assert!(!ready, "a failed child is not ready");
+    assert_eq!(
+        starter.start_count(),
+        1,
+        "ensure_client must have launched the child itself"
+    );
+    assert_eq!(
+        logs.matches("action=\"failed\"").count(),
+        1,
+        "ensure_client must log the failure exactly once: {logs}"
+    );
+    assert!(
+        logs.lines()
+            .any(|line| line.contains("action=\"failed\"") && line.contains("codex_apps")),
+        "the failed event must name the server: {logs}"
+    );
+}
+
+/// A cancelled launch is teardown, not a failure: it must not produce an
+/// `action="failed"` event.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn cancelled_launch_does_not_log_failed_event() {
+    let _gate = LifecycleTraceGate::enable();
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = CancellingStarter::new();
+    manager.insert_unstarted("codex_apps", starter.clone());
+    let (tx_event, rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let (buffer, _guard) = trace_writer();
+    manager.list_all_tools().await;
+    // Positive anchor: wait until the startup task reports completion for the
+    // cancelled server, so "no failed event" is proven *after* the launch path
+    // actually ran, not merely because it had not been polled yet.
+    let completion = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Ok(event) = rx_event.recv().await {
+            if let EventMsg::McpStartupComplete(summary) = event.msg {
+                return summary;
+            }
+        }
+        panic!("startup event channel closed without McpStartupComplete");
+    })
+    .await
+    .expect("startup must complete within the timeout");
+    assert!(
+        completion.cancelled.contains(&"codex_apps".to_string()),
+        "the cancelled server must be reported as cancelled: {completion:?}"
+    );
+    let logs = trace_text(buffer);
+
+    assert!(
+        !logs.contains("action=\"failed\""),
+        "a cancelled launch must not be logged as a failure: {logs}"
     );
 }
 
@@ -2122,6 +2346,78 @@ impl ServerStarter for ScriptedStarter {
         self.started
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         scripted_client(self.tools.clone())
+    }
+}
+
+/// A starter whose every child fails to reach a ready state, recording how many
+/// launches it was asked to perform.
+struct FailingStarter {
+    error: String,
+    started: std::sync::atomic::AtomicUsize,
+}
+
+impl FailingStarter {
+    fn new(error: impl Into<String>) -> Arc<Self> {
+        Arc::new(Self {
+            error: error.into(),
+            started: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn start_count(&self) -> usize {
+        self.started.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl ServerStarter for FailingStarter {
+    fn start(&self, _cancel_token: CancellationToken) -> AsyncManagedClient {
+        self.started
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        failing_client(self.error.clone())
+    }
+}
+
+fn failing_client(error: String) -> AsyncManagedClient {
+    let future = futures::future::ready::<Result<ManagedClient, StartupOutcomeError>>(Err(
+        StartupOutcomeError::Failed { error },
+    ))
+    .boxed()
+    .shared();
+    AsyncManagedClient {
+        client: future,
+        startup_snapshot: None,
+        startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+        cancel_token: CancellationToken::new(),
+        child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+    }
+}
+
+/// A starter whose every child reports `Cancelled`, i.e. teardown rather than a
+/// startup failure.
+struct CancellingStarter;
+
+impl CancellingStarter {
+    fn new() -> Arc<Self> {
+        Arc::new(Self)
+    }
+}
+
+impl ServerStarter for CancellingStarter {
+    fn start(&self, _cancel_token: CancellationToken) -> AsyncManagedClient {
+        let future = futures::future::ready::<Result<ManagedClient, StartupOutcomeError>>(Err(
+            StartupOutcomeError::Cancelled,
+        ))
+        .boxed()
+        .shared();
+        AsyncManagedClient {
+            client: future,
+            startup_snapshot: None,
+            startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+            cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        }
     }
 }
 
