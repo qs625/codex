@@ -141,9 +141,16 @@ enum StartupState {
 
 /// Last `mcp_child_idle` facts recorded for one live child.
 ///
-/// Only changes to these fields are worth a log line: `ready` flips once when
-/// `initialize` finishes, and `past_threshold` flips when the idle clock
-/// enters (or, after a use, leaves) the release window.
+/// Only changes between two *known* values are worth a log line: `ready` flips
+/// once when `initialize` finishes, and `past_threshold` flips when the idle
+/// clock enters (or, after a use, leaves) the release window.
+///
+/// `past_threshold` starts as `None` because turn assembly samples without a
+/// release policy. The first policy-bearing sample only *establishes* the
+/// baseline (`None -> Some(_)`); that is not a transition, so it stays silent.
+/// Otherwise every fresh thread would log once per server ~60s after startup,
+/// which is the normal "never used yet, just reached the window" case rather
+/// than news.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct IdleSampleState {
     ready: bool,
@@ -152,8 +159,35 @@ struct IdleSampleState {
     /// next scan would release it", not "it was released this scan": an
     /// in-flight request still postpones the actual release.
     ///
-    /// `None` when no caller has supplied a release policy yet.
+    /// `None` when no caller has supplied a release policy yet. A later
+    /// `Some(_)` replaces it silently (baseline establishment).
     past_threshold: Option<bool>,
+}
+
+impl IdleSampleState {
+    /// Whether moving from `self` to `next` is a transition worth logging.
+    ///
+    /// A `past_threshold` that goes from unknown to known only establishes the
+    /// baseline, so it is not a transition. Every other field change is.
+    fn is_transition_to(self, next: Self) -> bool {
+        if self == next {
+            return false;
+        }
+        // A ready flip is always news, even if the threshold is only being
+        // baselined in the same sample.
+        if self.ready != next.ready {
+            return true;
+        }
+        // `None -> Some(_)` is baseline establishment, not news.
+        if self.past_threshold.is_none() && next.past_threshold.is_some() {
+            return false;
+        }
+        // `Some(_) -> None` is unreachable: `emit_idle_samples` refills a
+        // missing threshold from the recorded state, so a known value never
+        // regresses to unknown. Fall through to "changed" only to stay safe
+        // if that refill is ever removed.
+        true
+    }
 }
 
 /// Everything the deferred first launch needs that is not already on the
@@ -806,11 +840,10 @@ impl McpConnectionManager {
                 ready,
                 past_threshold,
             };
-            let changed = match last.get(&server).copied() {
-                Some(previous) => previous != state,
-                // First sighting: remember it without a line.
-                None => false,
-            };
+            let changed = last
+                .get(&server)
+                .copied()
+                .is_some_and(|previous| previous.is_transition_to(state));
             if changed {
                 let rss_bytes = if ready {
                     pid.and_then(crate::runtime::process_rss_bytes)
@@ -877,14 +910,28 @@ impl McpConnectionManager {
             released.push(server);
         }
         if !released.is_empty() {
-            // A released child's idle clock is meaningless until it restarts;
-            // drop the timestamp so the next scan does not re-report it.
-            let mut last_used = match self.last_used_at.lock() {
+            {
+                // A released child's idle clock is meaningless until it
+                // restarts; drop the timestamp so the next scan does not
+                // re-report it. Scoped so this lock is released before the
+                // idle-sample lock below is taken.
+                let mut last_used = match self.last_used_at.lock() {
+                    Ok(guard) => guard,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                for server in &released {
+                    last_used.remove(server);
+                }
+            }
+            // Drop the remembered idle sample too, so the restarted child
+            // re-baselines silently instead of reporting a `true -> false`
+            // flip that never happened.
+            let mut last_sample = match self.last_idle_sample.lock() {
                 Ok(guard) => guard,
                 Err(poisoned) => poisoned.into_inner(),
             };
             for server in &released {
-                last_used.remove(server);
+                last_sample.remove(server);
             }
         }
         released
