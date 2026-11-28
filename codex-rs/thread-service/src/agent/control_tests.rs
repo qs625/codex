@@ -1217,6 +1217,349 @@ async fn direct_agent_children_are_active_includes_external_runs() {
 }
 
 #[tokio::test]
+async fn any_probe_active_bounded_matches_a_serial_scan() {
+    // A probe that resolves to the given answers, in order.
+    fn probe_from(
+        answers: Vec<bool>,
+    ) -> impl Fn(usize) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send>> {
+        let answers = Arc::new(StdMutex::new(answers.into_iter()));
+        move |_| {
+            let next = answers.lock().unwrap().next().unwrap_or(false);
+            Box::pin(async move { next })
+        }
+    }
+
+    for answers in [
+        vec![false, false, false, false, false],
+        vec![true, false, false],
+        vec![false, false, true],
+        vec![false, true, false, true],
+        vec![],
+    ] {
+        let items = (0..answers.len()).collect::<Vec<_>>();
+        let serial = {
+            let probe = probe_from(answers.clone());
+            let mut any = false;
+            for item in items.clone() {
+                if probe(item).await {
+                    any = true;
+                    break;
+                }
+            }
+            any
+        };
+        let concurrent = any_probe_active_bounded(
+            items,
+            CHILD_STATUS_PROBE_CONCURRENCY,
+            probe_from(answers.clone()),
+        )
+        .await;
+        assert_eq!(concurrent, serial, "answers={answers:?}");
+    }
+}
+
+#[tokio::test]
+async fn any_probe_active_bounded_caps_concurrency_and_short_circuits() {
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let max_in_flight = Arc::new(AtomicUsize::new(0));
+    let started = Arc::new(AtomicUsize::new(0));
+    let total = 20usize;
+
+    let active = any_probe_active_bounded((0..total).collect::<Vec<_>>(), 4, {
+        let in_flight = Arc::clone(&in_flight);
+        let max_in_flight = Arc::clone(&max_in_flight);
+        let started = Arc::clone(&started);
+        move |index| {
+            let in_flight = Arc::clone(&in_flight);
+            let max_in_flight = Arc::clone(&max_in_flight);
+            let started = Arc::clone(&started);
+            async move {
+                let now = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                max_in_flight.fetch_max(now, Ordering::SeqCst);
+                started.fetch_add(1, Ordering::SeqCst);
+                // Yield so several probes overlap before any resolves.
+                tokio::task::yield_now().await;
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                // The third child is active; everything after it must never
+                // start.
+                index == 2
+            }
+        }
+    })
+    .await;
+
+    assert!(active);
+    assert!(
+        max_in_flight.load(Ordering::SeqCst) <= 4,
+        "concurrency must stay bounded at 4, saw {}",
+        max_in_flight.load(Ordering::SeqCst)
+    );
+    assert!(
+        started.load(Ordering::SeqCst) < total,
+        "an active child must short-circuit the remaining probes"
+    );
+}
+
+#[tokio::test]
+async fn any_probe_active_bounded_runs_every_probe_when_none_active() {
+    let started = Arc::new(AtomicUsize::new(0));
+    let total = 9usize;
+    let active = any_probe_active_bounded((0..total).collect::<Vec<_>>(), 4, {
+        let started = Arc::clone(&started);
+        move |_| {
+            let started = Arc::clone(&started);
+            async move {
+                started.fetch_add(1, Ordering::SeqCst);
+                false
+            }
+        }
+    })
+    .await;
+    assert!(!active);
+    assert_eq!(started.load(Ordering::SeqCst), total);
+}
+
+/// Spawn one native child per `names` entry under `parent_thread_id`,
+/// returning their ids in order.
+async fn spawn_native_children(
+    harness: &AgentControlHarness,
+    parent_thread_id: ThreadId,
+    names: &[&str],
+) -> Vec<ThreadId> {
+    let mut children = Vec::new();
+    for name in names {
+        let path = AgentPath::root().join(name).expect("child path");
+        let child_id = harness
+            .control
+            .spawn_agent(
+                harness.config.clone(),
+                text_input("hello child"),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+                    parent_thread_id,
+                    depth: 1,
+                    agent_path: Some(path),
+                    agent_nickname: None,
+                    agent_role: Some("worker".to_string()),
+                })),
+            )
+            .await
+            .expect("child spawn should succeed");
+        children.push(child_id);
+    }
+    children
+}
+
+/// Serial reference for the probe: resolve every open child in order and OR the
+/// answers, exactly as the previous implementation did.
+async fn serial_direct_children_active(control: &AgentControl, parent_thread_id: ThreadId) -> bool {
+    let children = control
+        .open_thread_spawn_children(parent_thread_id)
+        .await
+        .expect("open children");
+    let mut any = false;
+    for (thread_id, _) in children {
+        if control.agent_thread_is_active(thread_id).await {
+            any = true;
+        }
+    }
+    any
+}
+
+#[tokio::test]
+async fn direct_agent_children_are_active_matches_serial_when_all_children_are_final() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let child_ids = spawn_native_children(&harness, root_thread_id, &["a", "b", "c"]).await;
+    for child_id in &child_ids {
+        let child = harness
+            .manager
+            .get_thread(*child_id)
+            .await
+            .expect("child thread");
+        emit_turn_complete(&child, "child done").await;
+    }
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &child_ids).await;
+
+    assert_eq!(
+        serial_direct_children_active(&harness.control, root_thread_id).await,
+        false,
+        "all-finished children must not be active"
+    );
+    assert_eq!(
+        harness
+            .control
+            .direct_agent_children_are_active(root_thread_id)
+            .await,
+        false,
+        "bounded probe must agree with the serial scan"
+    );
+}
+
+#[tokio::test]
+async fn direct_agent_children_are_active_matches_serial_when_the_kth_child_is_active() {
+    let mut harness = AgentControlHarness::new().await;
+    harness.config.agent_max_threads = Some(8);
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let child_ids = spawn_native_children(&harness, root_thread_id, &["a", "b", "c", "d"]).await;
+    // Finish all but the third child so the probe has to walk past two finished
+    // children before it can short-circuit.
+    for (index, child_id) in child_ids.iter().enumerate() {
+        if index == 2 {
+            continue;
+        }
+        let child = harness
+            .manager
+            .get_thread(*child_id)
+            .await
+            .expect("child thread");
+        emit_turn_complete(&child, "child done").await;
+    }
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &child_ids).await;
+
+    assert_eq!(
+        serial_direct_children_active(&harness.control, root_thread_id).await,
+        true,
+        "the running child keeps the parent waiting"
+    );
+    assert_eq!(
+        harness
+            .control
+            .direct_agent_children_are_active(root_thread_id)
+            .await,
+        true,
+        "bounded probe must agree with the serial scan"
+    );
+}
+
+#[tokio::test]
+async fn direct_agent_children_are_active_matches_serial_when_a_child_read_fails() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let child_ids = spawn_native_children(&harness, root_thread_id, &["a", "b"]).await;
+    let mut rollouts = Vec::new();
+    for child_id in &child_ids {
+        let child = harness
+            .manager
+            .get_thread(*child_id)
+            .await
+            .expect("child thread");
+        persist_thread_for_tree_resume(&child, "child persisted").await;
+        emit_turn_complete(&child, "child done").await;
+        child
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("child rollout should flush");
+        rollouts.push(child.rollout_path().expect("rollout path"));
+    }
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &child_ids).await;
+    // Make one child's rollout unreadable. A failed child read must not flip the
+    // answer: it is treated as inactive, exactly as the serial scan does.
+    std::fs::remove_file(&rollouts[0]).expect("remove child rollout");
+
+    assert_eq!(
+        serial_direct_children_active(&harness.control, root_thread_id).await,
+        false
+    );
+    assert_eq!(
+        harness
+            .control
+            .direct_agent_children_are_active(root_thread_id)
+            .await,
+        false,
+        "bounded probe must agree with the serial scan"
+    );
+}
+
+#[tokio::test]
+async fn external_child_status_matches_full_read_for_completed_and_running() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let (completed_id, _) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        "/root/done",
+        AgentStatus::Completed(Some("finished".to_string())),
+    )
+    .await;
+    let (running_id, _) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        "/root/running",
+        AgentStatus::Running,
+    )
+    .await;
+
+    // A fresh control has an empty external-run registry, so both children are
+    // resolved from persistence: the finished one must come back from the tail
+    // scan as Completed, and the running one keeps the pre-existing
+    // "running external thread is interrupted" behavior.
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    assert_eq!(
+        restarted_control
+            .persisted_final_agent_status(completed_id)
+            .await,
+        Some(AgentStatus::Completed(Some("finished".to_string()))),
+    );
+    assert_eq!(
+        restarted_control
+            .persisted_final_agent_status(running_id)
+            .await,
+        Some(AgentStatus::Interrupted),
+    );
+}
+
+#[tokio::test]
+async fn finished_external_child_status_does_not_read_the_whole_rollout() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let (completed_id, _) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        "/root/done",
+        AgentStatus::Completed(Some("finished".to_string())),
+    )
+    .await;
+    let rollout_path = harness
+        .manager
+        .read_thread(ReadThreadParams {
+            thread_id: completed_id,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read external thread")
+        .rollout_path
+        .expect("external thread rollout path");
+
+    // Corrupt the middle of the rollout with bytes that are not valid UTF-8.
+    // A full history read fails on invalid UTF-8; the backward tail scan never
+    // reaches the middle because the last status event sits near EOF. Getting
+    // Completed back therefore proves the whole rollout was not read.
+    let bytes = std::fs::read(&rollout_path).expect("read rollout bytes");
+    let mut corrupted = bytes.clone();
+    let middle = corrupted.len() / 2;
+    corrupted.splice(middle..middle, [0xff, 0xfe, 0xff]);
+    std::fs::write(&rollout_path, &corrupted).expect("write corrupted rollout");
+    assert!(
+        rollout::RolloutRecorder::load_rollout_snapshot(&rollout_path)
+            .await
+            .is_err(),
+        "a full read must fail on the corrupted middle"
+    );
+
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    assert_eq!(
+        restarted_control
+            .persisted_final_agent_status(completed_id)
+            .await,
+        Some(AgentStatus::Completed(Some("finished".to_string()))),
+        "finished external child must be read from the tail, not the full rollout"
+    );
+}
+
+#[tokio::test]
 async fn list_agents_includes_external_runs_with_prefix_filter() {
     let harness = AgentControlHarness::new().await;
     let root_thread_id = ThreadId::new();
