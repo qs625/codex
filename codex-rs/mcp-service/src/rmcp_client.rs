@@ -684,9 +684,10 @@ async fn start_server_task(
         .initialize(params, startup_timeout, send_elicitation)
         .await
         .map_err(StartupOutcomeError::from)?;
+    let initialize_elapsed = initialize_start.elapsed();
     emit_duration(
         MCP_CHILD_INITIALIZE_DURATION_METRIC,
-        initialize_start.elapsed(),
+        initialize_elapsed,
         &[],
     );
 
@@ -706,6 +707,7 @@ async fn start_server_task(
     )
     .await
     .map_err(StartupOutcomeError::from)?;
+    let tools_list_elapsed = list_start.elapsed();
     emit_duration(
         MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC,
         fetch_start.elapsed(),
@@ -713,22 +715,27 @@ async fn start_server_task(
     );
     emit_duration(
         MCP_CHILD_TOOLS_LIST_DURATION_METRIC,
-        list_start.elapsed(),
+        tools_list_elapsed,
         &[],
     );
     // Persist right after a successful fetch so the next session can seed its
     // snapshot. Writes are best-effort and never fail the fetch.
+    let cache_write_start = Instant::now();
     if let Some(cache) = tools_cache.as_ref() {
         cache.write_with_metric(&tools);
     }
+    let cache_write_elapsed = cache_write_start.elapsed();
     if server_name == CODEX_APPS_MCP_SERVER_NAME {
         emit_duration(
             MCP_TOOLS_LIST_DURATION_METRIC,
-            list_start.elapsed(),
+            tools_list_elapsed,
             &[("cache", "miss")],
         );
     }
+    let tool_count = tools.len();
+    let filter_start = Instant::now();
     let tools = filter_tools(tools, &tool_filter);
+    let filter_elapsed = filter_start.elapsed();
 
     let managed = ManagedClient {
         client: Arc::clone(&client),
@@ -747,6 +754,13 @@ async fn start_server_task(
         thread_id.as_deref(),
         child_pid,
         startup_elapsed.as_secs_f64() * 1000.0,
+        crate::runtime::McpChildStartupSegments {
+            initialize_ms: initialize_elapsed.as_secs_f64() * 1000.0,
+            tools_list_ms: tools_list_elapsed.as_secs_f64() * 1000.0,
+            cache_write_ms: cache_write_elapsed.as_secs_f64() * 1000.0,
+            filter_ms: filter_elapsed.as_secs_f64() * 1000.0,
+            tool_count: i64::try_from(tool_count).unwrap_or(i64::MAX),
+        },
     );
 
     Ok(managed)

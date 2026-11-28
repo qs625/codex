@@ -280,6 +280,15 @@ impl StreamableHttpClient for StreamableHttpClientAdapter {
         if response.status == StatusCode::METHOD_NOT_ALLOWED.as_u16() {
             return Err(StreamableHttpError::ServerDoesNotSupportSse);
         }
+        // Some servers answer the optional GET SSE stream with 400 Bad Request
+        // instead of the spec's 405 when they simply do not implement it. Every
+        // request that matters (initialize, tools/list, tools/call) goes over
+        // POST and still succeeds, so a 400 here means "no common stream", not a
+        // broken request. Downgrade it to the same unsupported-SSE signal so the
+        // transport logs it at debug instead of spamming ERROR.
+        if response.status == StatusCode::BAD_REQUEST.as_u16() {
+            return Err(StreamableHttpError::ServerDoesNotSupportSse);
+        }
         if response.status == StatusCode::NOT_FOUND.as_u16() {
             return Err(StreamableHttpError::Client(
                 StreamableHttpClientAdapterError::SessionExpired404,
@@ -406,4 +415,149 @@ fn sse_stream_from_body(
         }
     }))
     .boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use codex_exec_server_protocol::ByteChunk;
+    use codex_exec_server_protocol::HttpRequestResponse;
+    use exec_server_api::ExecRuntimeResult;
+    use exec_server_api::HttpResponseBody;
+    use futures::future::BoxFuture;
+    use std::sync::Mutex;
+
+    /// A scripted `HttpClient` that answers every request with one status and
+    /// records the methods it saw, so the adapter's status mapping can be
+    /// exercised without a live server.
+    struct StatusClient {
+        status: u16,
+        seen_methods: Mutex<Vec<String>>,
+    }
+
+    struct EmptyBody;
+
+    impl HttpResponseBody for EmptyBody {
+        fn recv(&mut self) -> BoxFuture<'_, ExecRuntimeResult<Option<Vec<u8>>>> {
+            Box::pin(async { Ok(None) })
+        }
+    }
+
+    impl StatusClient {
+        fn new(status: u16) -> Arc<Self> {
+            Arc::new(Self {
+                status,
+                seen_methods: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn response(&self, params: &HttpRequestParams) -> HttpRequestResponse {
+            self.seen_methods
+                .lock()
+                .expect("method log")
+                .push(params.method.clone());
+            HttpRequestResponse {
+                status: self.status,
+                headers: Vec::new(),
+                body: ByteChunk::from(Vec::new()),
+            }
+        }
+    }
+
+    impl HttpClient for StatusClient {
+        fn http_request(
+            &self,
+            params: HttpRequestParams,
+        ) -> BoxFuture<'_, ExecRuntimeResult<HttpRequestResponse>> {
+            let response = self.response(&params);
+            Box::pin(async move { Ok(response) })
+        }
+
+        fn http_request_stream(
+            &self,
+            params: HttpRequestParams,
+        ) -> BoxFuture<'_, ExecRuntimeResult<(HttpRequestResponse, HttpResponseBodyStream)>> {
+            let response = self.response(&params);
+            Box::pin(async move {
+                let body: HttpResponseBodyStream = Box::new(EmptyBody);
+                Ok((response, body))
+            })
+        }
+    }
+
+    fn adapter(client: Arc<StatusClient>) -> StreamableHttpClientAdapter {
+        StreamableHttpClientAdapter::new(client, HeaderMap::new(), None)
+    }
+
+    async fn get_stream_error(status: u16) -> StreamableHttpError<StreamableHttpClientAdapterError> {
+        let client = StatusClient::new(status);
+        let result = adapter(client.clone())
+            .get_stream(
+                Arc::from("https://example.test/mcp"),
+                Arc::from("session-1"),
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(
+            client.seen_methods.lock().unwrap().as_slice(),
+            ["GET"],
+            "get_stream must issue exactly one GET"
+        );
+        match result {
+            Ok(_) => panic!("non-success status must not yield a stream"),
+            Err(err) => err,
+        }
+    }
+
+    #[tokio::test]
+    async fn get_stream_maps_unsupported_sse_statuses_to_debug_signal() {
+        for status in [405, 400] {
+            let err = get_stream_error(status).await;
+            assert!(
+                matches!(err, StreamableHttpError::ServerDoesNotSupportSse),
+                "GET {status} must map to ServerDoesNotSupportSse, got {err:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn get_stream_maps_expired_session_and_other_failures() {
+        assert!(matches!(
+            get_stream_error(404).await,
+            StreamableHttpError::Client(StreamableHttpClientAdapterError::SessionExpired404)
+        ));
+        assert!(matches!(
+            get_stream_error(500).await,
+            StreamableHttpError::UnexpectedServerResponse(_)
+        ));
+    }
+
+    /// A POST 400 is a real request error and must not be downgraded to the
+    /// unsupported-SSE signal; only the optional GET stream gets that treatment.
+    #[tokio::test]
+    async fn post_message_does_not_map_400_to_unsupported_sse() {
+        let client = StatusClient::new(400);
+        let err = adapter(client.clone())
+            .post_message(
+                Arc::from("https://example.test/mcp"),
+                ClientJsonRpcMessage::Notification(
+                    rmcp::model::JsonRpcNotification {
+                        jsonrpc: rmcp::model::JsonRpcVersion2_0,
+                        notification: rmcp::model::ClientNotification::InitializedNotification(
+                            rmcp::model::InitializedNotification::default(),
+                        ),
+                    },
+                ),
+                None,
+                None,
+            )
+            .await
+            .expect_err("POST 400 must fail");
+        assert!(
+            !matches!(err, StreamableHttpError::ServerDoesNotSupportSse),
+            "POST 400 must not be treated as unsupported SSE, got {err:?}"
+        );
+        assert_eq!(client.seen_methods.lock().unwrap().as_slice(), ["POST"]);
+    }
 }

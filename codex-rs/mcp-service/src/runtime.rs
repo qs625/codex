@@ -92,6 +92,7 @@ pub(crate) fn emit_mcp_child_ready(
     thread_id: Option<&str>,
     pid: Option<u32>,
     startup_ms: f64,
+    segments: McpChildStartupSegments,
 ) {
     if !model_service::ProviderPhase::enabled() {
         return;
@@ -105,6 +106,27 @@ pub(crate) fn emit_mcp_child_ready(
         pid = pid.map(i64::from),
         rss_bytes = rss_bytes.map(|bytes| bytes as i64),
         startup_ms,
+        initialize_ms = segments.initialize_ms,
+        tools_list_ms = segments.tools_list_ms,
+        cache_write_ms = segments.cache_write_ms,
+        filter_ms = segments.filter_ms,
+        tool_count = segments.tool_count,
         "mcp child ready"
     );
+}
+
+/// Per-phase wall-clock breakdown of a single MCP child startup.
+///
+/// The phases are a prefix of `start_server_task` in source order, so the
+/// remaining `startup_ms - (initialize + tools_list + cache_write + filter)`
+/// is the surrounding scaffolding (client construction, catalog move, the
+/// ready-event itself). This is what lets a slow `codex_apps` startup be
+/// attributed to the remote round trips instead of local per-tool work.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct McpChildStartupSegments {
+    pub initialize_ms: f64,
+    pub tools_list_ms: f64,
+    pub cache_write_ms: f64,
+    pub filter_ms: f64,
+    pub tool_count: i64,
 }
