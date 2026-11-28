@@ -5361,3 +5361,600 @@ mod restore_persisted_injected_context_turns_tests {
         );
     }
 }
+
+/// Measurement-only decomposition of the live `thread/read` turns projection
+/// (`view_proj_turns`, the installed-metric hotspot at ~95ms on a large
+/// thread). This does NOT assert wall-clock times (CI is noisy); it prints the
+/// per-step breakdown and only pins the structural facts the investigation
+/// needs: the borrowed fast path is taken, and `merge_associated_compaction_tools`
+/// is a cheap scan when the fixture has no compaction facts.
+///
+/// Run with:
+///   RUST_MIN_STACK=16777216 cargo test -p app-server --lib -- \
+///     turns_projection_cost_decomposition --nocapture
+///
+/// No ProviderPhase gate is involved: these are plain synchronous functions, so
+/// the bench needs no restart to collect.
+#[cfg(test)]
+mod turns_projection_cost_tests {
+    use super::*;
+    use codex_utils_absolute_path::test_support::PathBufExt;
+    use protocol::ThreadId;
+    use protocol::items::AgentMessageContent;
+    use protocol::items::AgentMessageItem;
+    use protocol::items::InjectedContextItem;
+    use protocol::items::InjectedContextKind;
+    use protocol::items::TurnItem;
+    use protocol::items::UserMessageItem;
+    use protocol::protocol::AskForApproval;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::ItemCompletedEvent;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::SandboxPolicy;
+    use protocol::protocol::TurnCompleteEvent;
+    use protocol::protocol::TurnStartedEvent;
+
+    /// Scale mirrors real rollout 01a1e3d3 (163MB, 8055 lines): ~100 turns,
+    /// ~4 completed items/turn, ~3 commands/turn, plus per-turn context.
+    /// Override the turn count via `TURNS_PROJECTION_FIXTURE_TURNS` to sweep
+    /// scaling (default matches the real 01a1e3d3 rollout).
+    fn fixture_turns() -> usize {
+        std::env::var("TURNS_PROJECTION_FIXTURE_TURNS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100)
+    }
+    const ITEMS_PER_TURN: usize = 4;
+    const COMMANDS_PER_TURN: usize = 3;
+    /// Real turn_context rows are ~1.5MB each (dominated by the init-context
+    /// snapshot: prepared_display_item + assembly each carry the full section
+    /// text, with the tools section alone ~391KB and the skills section ~27KB,
+    /// ~425KB of text per snapshot). 100 such rows are ~150MB of the 163MB
+    /// rollout. Reproduce that so the owned-fallback deep clone cost is
+    /// representative.
+    const TOOLS_SECTION_TEXT_LEN: usize = 391_000;
+    const SKILLS_SECTION_TEXT_LEN: usize = 27_000;
+
+    fn big_sections(prefix: &str) -> Vec<protocol::items::InjectedContextSection> {
+        // 9 sections like the real snapshot: tools (~391KB) and skills (~27KB)
+        // dominate; the rest are small.
+        (0..9)
+            .map(|i| {
+                let (kind, text_len) = match i {
+                    2 => ("skills", SKILLS_SECTION_TEXT_LEN),
+                    8 => ("tools", TOOLS_SECTION_TEXT_LEN),
+                    _ => ("other", 1_000),
+                };
+                protocol::items::InjectedContextSection {
+                id: Some(format!("{prefix}:{i}")),
+                kind: kind.to_string(),
+                channel: None,
+                placement: None,
+                order: Some(i as u32),
+                label: format!("section-{i}"),
+                text: "x".repeat(text_len),
+                structured: None,
+                }
+            })
+            .collect()
+    }
+
+    fn turn_context(turn_id: &str, context_id: &str) -> RolloutItem {
+        let prepared_sections = big_sections(context_id);
+        let assembly_sections = big_sections(context_id);
+        RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some(turn_id.to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            current_date: None,
+            timezone: None,
+            approval_policy: AskForApproval::Never,
+            sandbox_policy: SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: vec!["developer instructions ".repeat(50)],
+                contextual_user_sections: Vec::new(),
+                prepared_display_item: Some(InjectedContextItem {
+                    id: context_id.to_string(),
+                    kind: Some(InjectedContextKind::Initialization),
+                    injection_reason: None,
+                    title: "Init Context".to_string(),
+                    preview: String::new(),
+                    sections: prepared_sections,
+                }),
+                assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                    id: context_id.to_string(),
+                    injection_reason: None,
+                    sections: assembly_sections,
+                }),
+            }),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
+    fn build_fixture(thread_id: ThreadId) -> Vec<RolloutItem> {
+        let completed = |turn_id: &str, item: TurnItem| {
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                thread_id,
+                turn_id: turn_id.to_string(),
+                item,
+                completed_at_ms: 1,
+            }))
+        };
+        let turns = fixture_turns();
+        let mut items: Vec<RolloutItem> = Vec::with_capacity(turns * 8);
+        for turn in 0..turns {
+            let turn_id = format!("turn-{turn}");
+            items.push(RolloutItem::EventMsg(EventMsg::TurnStarted(
+                TurnStartedEvent {
+                    turn_id: turn_id.clone(),
+                    started_at: Some(1_700_000_000 + turn as i64),
+                    model_context_window: None,
+                    collaboration_mode_kind: Default::default(),
+                },
+            )));
+            items.push(turn_context(&turn_id, &format!("ctx-{turn}")));
+            for i in 0..ITEMS_PER_TURN {
+                if i % 2 == 0 {
+                    items.push(completed(
+                        &turn_id,
+                        TurnItem::UserMessage(UserMessageItem {
+                            id: format!("user-{turn}-{i}"),
+                            content: vec![protocol::user_input::UserInput::Text {
+                                text: "please continue with the task".repeat(8),
+                                text_elements: Vec::new(),
+                            }],
+                            model_input_provenance: None,
+                        }),
+                    ));
+                } else {
+                    items.push(completed(
+                        &turn_id,
+                        TurnItem::AgentMessage(AgentMessageItem {
+                            id: format!("agent-{turn}-{i}"),
+                            content: vec![AgentMessageContent::Text {
+                                text: "here is a long agent reply ".repeat(16),
+                            }],
+                            phase: None,
+                            memory_citation: None,
+                        }),
+                    ));
+                }
+            }
+            for c in 0..COMMANDS_PER_TURN {
+                items.push(RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
+                    protocol::protocol::ExecCommandBeginEvent {
+                        call_id: format!("call-{turn}-{c}"),
+                        started_at_ms: 1_700_000_000,
+                        process_id: Some(format!("proc-{turn}-{c}")),
+                        turn_id: turn_id.clone(),
+                        command: vec!["cargo".to_string(), "test".to_string()],
+                        cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                        parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
+                            cmd: "cargo test".to_string(),
+                        }],
+                        source: protocol::protocol::ExecCommandSource::Agent,
+                        interaction_input: None,
+                        initial_wait_ms: Some(1_000),
+                        notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
+                    },
+                )));
+                items.push(RolloutItem::EventMsg(EventMsg::ExecCommandEnd(
+                    protocol::protocol::ExecCommandEndEvent {
+                        call_id: format!("call-{turn}-{c}"),
+                        process_id: None,
+                        turn_id: turn_id.clone(),
+                        completed_at_ms: 1_700_000_001,
+                        command: vec!["cargo".to_string(), "test".to_string()],
+                        cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                        parsed_cmd: Vec::new(),
+                        source: protocol::protocol::ExecCommandSource::Agent,
+                        interaction_input: None,
+                        initial_wait_ms: Some(1_000),
+                        notify_on: None,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                        aggregated_output: String::new(),
+                        exit_code: 0,
+                        duration: std::time::Duration::from_millis(1),
+                        formatted_output: String::new(),
+                        status: protocol::protocol::ExecCommandStatus::Completed,
+                    },
+                )));
+            }
+            items.push(RolloutItem::EventMsg(EventMsg::TurnComplete(
+                TurnCompleteEvent {
+                    turn_id: turn_id.clone(),
+                    last_agent_message: None,
+                    completed_at: Some(1_700_000_001 + turn as i64),
+                    duration_ms: None,
+                    time_to_first_token_ms: None,
+                },
+            )));
+        }
+        items
+    }
+
+    /// Rough serialized size of the fixture, so the report states data scale.
+    fn fixture_bytes(items: &[RolloutItem]) -> usize {
+        items
+            .iter()
+            .filter_map(|item| serde_json::to_vec(item).ok())
+            .map(|bytes| bytes.len())
+            .sum()
+    }
+
+    #[test]
+    fn turns_projection_cost_decomposition() {
+        const ITERATIONS: u32 = 10;
+
+        let thread_id = ThreadId::new();
+        let items = build_fixture(thread_id);
+        let item_count = items.len();
+        let total_bytes = fixture_bytes(&items);
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+
+        // Does the borrowed fast path apply, or does the cache-miss closure
+        // fall back to the owned (deep-clone-everything) path? This is the
+        // decisive question for the 95ms: the borrowed path never clones item
+        // payloads, the owned path clones all of them.
+        let borrowed_taken =
+            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id)).is_some();
+
+        // Warm up both paths once so allocator/page-fault effects don't
+        // dominate the per-step numbers.
+        let _ = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id));
+        let _ = build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+
+        let per = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / ITERATIONS as f64;
+        let mut turn_count = 0usize;
+
+        // --- Borrowed path (no payload clones) ---
+        let mut b_total = std::time::Duration::ZERO;
+        let mut b_slots = std::time::Duration::ZERO;
+        let mut b_project = std::time::Duration::ZERO;
+        let mut b_limit = std::time::Duration::ZERO;
+        let mut b_build = std::time::Duration::ZERO;
+        let mut b_merge = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let t0 = std::time::Instant::now();
+            let display_slots: Vec<DisplaySlot<'_>> =
+                refs.iter().map(|item| DisplaySlot::Borrowed(item)).collect();
+            b_slots += t0.elapsed();
+            let t1 = std::time::Instant::now();
+            let DisplayProjection {
+                slots: projected, ..
+            } = project_display_slots(display_slots, Some(thread_id), false);
+            b_project += t1.elapsed();
+            let t2 = std::time::Instant::now();
+            let limited: Vec<&RolloutItem> = projected.iter().map(DisplaySlot::item).collect();
+            b_limit += t2.elapsed();
+            let t3 = std::time::Instant::now();
+            let mut turns = thread_history::build_turns_from_rollout_item_refs(&limited);
+            b_build += t3.elapsed();
+            let t4 = std::time::Instant::now();
+            merge_associated_compaction_tools(&mut turns);
+            b_merge += t4.elapsed();
+            b_total += started.elapsed();
+            turn_count = turns.len();
+        }
+
+        // --- Owned path (the cache-miss fallback: deep-clone every item) ---
+        let mut o_total = std::time::Duration::ZERO;
+        let mut o_clone = std::time::Duration::ZERO;
+        let mut o_project = std::time::Duration::ZERO;
+        let mut o_build = std::time::Duration::ZERO;
+        let mut o_merge = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let t0 = std::time::Instant::now();
+            let owned: Vec<RolloutItem> = items.iter().cloned().collect();
+            o_clone += t0.elapsed();
+            let t1 = std::time::Instant::now();
+            let projection_items =
+                compact_display_projection_owned_rollout_items(owned, Some(thread_id));
+            o_project += t1.elapsed();
+            let t2 = std::time::Instant::now();
+            let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+            o_build += t2.elapsed();
+            let t3 = std::time::Instant::now();
+            merge_associated_compaction_tools(&mut turns);
+            o_merge += t3.elapsed();
+            o_total += started.elapsed();
+        }
+
+        // --- Full cache-miss closure, exactly as `view_proj_turns` times it ---
+        // `projected_display_turns_cached` on a miss runs:
+        //   thread.clone() -> scratch.turns = [] -> shared populate -> apply
+        // where apply runs runtime-activity + prune + place-init. This is the
+        // number the installed metric reports as view_proj_turns on a miss.
+        let base_thread = Thread {
+            id: thread_id.to_string(),
+            session_id: thread_id.to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: "openai".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 1,
+            updated_at: 1,
+            lifecycle_status: ThreadLifecycleStatus::NotLoaded,
+            path: None,
+            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: protocol::protocol::SessionSource::Cli.into(),
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+        };
+        let mut f_total = std::time::Duration::ZERO;
+        let mut f_clone_thread = std::time::Duration::ZERO;
+        let mut f_populate = std::time::Duration::ZERO;
+        let mut f_owned_fallback = 0usize;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let t0 = std::time::Instant::now();
+            let mut scratch = base_thread.clone();
+            scratch.turns = Vec::new();
+            f_clone_thread += t0.elapsed();
+            let t1 = std::time::Instant::now();
+            let projected = populate_projected_display_turns_from_shared_rollout_items(
+                &mut scratch,
+                &refs,
+                Some(thread_id),
+            );
+            if !projected {
+                f_owned_fallback += 1;
+                let owned: Vec<RolloutItem> = items.iter().cloned().collect();
+                populate_projected_display_turns_from_owned_rollout_items(&mut scratch, owned);
+            }
+            f_populate += t1.elapsed();
+            f_total += started.elapsed();
+        }
+
+        eprintln!(
+            "turns projection cost (fixture: {item_count} items, {turn_count} turns, \
+             {total_bytes} bytes (~{:.1} MB), {ITERATIONS} iters, borrowed_path_taken={borrowed_taken})",
+            total_bytes as f64 / 1e6
+        );
+        eprintln!("-- borrowed path (no payload clones) --");
+        eprintln!("  total              : {:.3} ms/iter", per(b_total));
+        eprintln!("  build DisplaySlots : {:.4} ms/iter", per(b_slots));
+        eprintln!("  project_display    : {:.4} ms/iter", per(b_project));
+        eprintln!("  collect &refs      : {:.4} ms/iter", per(b_limit));
+        eprintln!("  build_turns(refs)  : {:.4} ms/iter", per(b_build));
+        eprintln!("  merge_tools        : {:.4} ms/iter", per(b_merge));
+        eprintln!("-- owned path (cache-miss fallback) --");
+        eprintln!("  total              : {:.3} ms/iter", per(o_total));
+        eprintln!("  clone all items    : {:.3} ms/iter", per(o_clone));
+        eprintln!("  project_display    : {:.3} ms/iter", per(o_project));
+        eprintln!("  build_turns(owned) : {:.3} ms/iter", per(o_build));
+        eprintln!("  merge_tools        : {:.4} ms/iter", per(o_merge));
+        eprintln!("-- full cache-miss closure (what view_proj_turns times) --");
+        eprintln!("  total              : {:.3} ms/iter", per(f_total));
+        eprintln!("  thread.clone()     : {:.4} ms/iter", per(f_clone_thread));
+        eprintln!("  populate+apply     : {:.3} ms/iter", per(f_populate));
+        eprintln!("  owned fallback     : {f_owned_fallback}/{ITERATIONS} iters");
+
+        assert!(turn_count >= fixture_turns(), "must project at least one turn per input turn");
+        // The decisive structural fact: on this fixture the borrowed fast path
+        // is taken, so a 95ms projection on the real thread cannot be explained
+        // by payload clones inside the borrowed path.
+        assert!(
+            borrowed_taken,
+            "fixture must take the borrowed fast path (no duplicate boundaries / legacy summary)"
+        );
+        // merge_associated_compaction_tools is a cheap scan on a no-compaction
+        // fixture; build_turns must dominate it.
+        assert!(
+            per(b_build) > per(b_merge),
+            "build_turns ({:.4} ms) should dominate merge_tools ({:.4} ms)",
+            per(b_build),
+            per(b_merge)
+        );
+    }
+
+    /// Ground-truth measurement against a real large rollout on disk. Ignored
+    /// by default because it needs a specific fixture file. Run with:
+    ///   TURNS_PROJECTION_REAL_ROLLOUT=<path to rollout.jsonl> \
+    ///     RUST_MIN_STACK=16777216 cargo test -p app-server --lib -- \
+    ///     turns_projection_real_rollout_cost --ignored --nocapture
+    ///
+    /// This parses the real rollout exactly as the app-server store does
+    /// (one `RolloutLine` per JSON line), then times the same cache-miss
+    /// closure `view_proj_turns` times, so the decomposition matches the
+    /// installed 95ms max rather than a synthetic approximation.
+    #[test]
+    #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
+    fn turns_projection_real_rollout_cost() {
+        let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
+            eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
+            return;
+        };
+        let text = std::fs::read_to_string(&path).expect("read rollout");
+        let mut items: Vec<RolloutItem> = Vec::new();
+        let mut total_bytes = 0usize;
+        let mut real_thread_id: Option<ThreadId> = None;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            total_bytes += line.len();
+            if let Ok(parsed) = serde_json::from_str::<protocol::protocol::RolloutLine>(line) {
+                if let RolloutItem::SessionMeta(meta) = &parsed.item
+                    && real_thread_id.is_none()
+                {
+                    real_thread_id = ThreadId::from_string(&meta.meta.id.to_string()).ok();
+                }
+                items.push(parsed.item);
+            }
+        }
+        let item_count = items.len();
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        // Use the rollout's real thread id so the item_completed thread filter
+        // (`rollout_item_matches_requested_thread`) keeps its items, exactly as
+        // the live read does. A random id would drop all item_completed events.
+        let thread_id = real_thread_id.unwrap_or_else(ThreadId::new);
+
+        // Whether the real thread takes the borrowed fast path or the owned
+        // (deep-clone-everything) fallback. This is the decisive question.
+        let borrowed_taken =
+            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id)).is_some();
+
+        const ITERATIONS: u32 = 3;
+        let per = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / ITERATIONS as f64;
+        let base_thread = Thread {
+            id: thread_id.to_string(),
+            session_id: thread_id.to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: "openai".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 1,
+            updated_at: 1,
+            lifecycle_status: ThreadLifecycleStatus::NotLoaded,
+            path: None,
+            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: protocol::protocol::SessionSource::Cli.into(),
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+        };
+
+        let mut f_total = std::time::Duration::ZERO;
+        let mut f_clone_thread = std::time::Duration::ZERO;
+        let mut f_populate = std::time::Duration::ZERO;
+        let mut f_owned_fallback = 0usize;
+        let mut turn_count = 0usize;
+        let mut f_first_iter = std::time::Duration::ZERO;
+        for iter in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let t0 = std::time::Instant::now();
+            let mut scratch = base_thread.clone();
+            scratch.turns = Vec::new();
+            f_clone_thread += t0.elapsed();
+            let t1 = std::time::Instant::now();
+            let projected = populate_projected_display_turns_from_shared_rollout_items(
+                &mut scratch,
+                &refs,
+                Some(thread_id),
+            );
+            if !projected {
+                f_owned_fallback += 1;
+                let owned: Vec<RolloutItem> = items.iter().cloned().collect();
+                populate_projected_display_turns_from_owned_rollout_items(&mut scratch, owned);
+            }
+            f_populate += t1.elapsed();
+            let elapsed = started.elapsed();
+            f_total += elapsed;
+            if iter == 0 {
+                f_first_iter = elapsed;
+            }
+            turn_count = scratch.turns.len();
+        }
+
+        // Per-step breakdown of the populate path (the borrowed fast path the
+        // real threads take), mirroring the internal steps of
+        // populate_projected_display_turns_from_shared_rollout_items ->
+        // build_display_turns_from_borrowed_rollout_items + apply.
+        let mut s_project = std::time::Duration::ZERO;
+        let mut s_build = std::time::Duration::ZERO;
+        let mut s_merge = std::time::Duration::ZERO;
+        let mut s_apply = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let mut thread = base_thread.clone();
+            let t0 = std::time::Instant::now();
+            let display_slots: Vec<DisplaySlot<'_>> =
+                refs.iter().map(|item| DisplaySlot::Borrowed(item)).collect();
+            let DisplayProjection {
+                slots: projected, ..
+            } = project_display_slots(display_slots, Some(thread_id), false);
+            s_project += t0.elapsed();
+            let limited: Vec<&RolloutItem> = projected.iter().map(DisplaySlot::item).collect();
+            let t1 = std::time::Instant::now();
+            let mut turns = thread_history::build_turns_from_rollout_item_refs(&limited);
+            s_build += t1.elapsed();
+            let t2 = std::time::Instant::now();
+            merge_associated_compaction_tools(&mut turns);
+            s_merge += t2.elapsed();
+            let t3 = std::time::Instant::now();
+            apply_projected_display_turns(&mut thread, turns);
+            s_apply += t3.elapsed();
+        }
+
+        eprintln!(
+            "REAL rollout turns projection: {item_count} items, {turn_count} turns, \
+             {:.1} MB, borrowed_path_taken={borrowed_taken}",
+            total_bytes as f64 / 1e6
+        );
+        eprintln!("  full cache-miss closure : {:.3} ms/iter", per(f_total));
+        eprintln!("  first iteration (cold)  : {:.3} ms", f_first_iter.as_secs_f64() * 1000.0);
+        eprintln!("  thread.clone()          : {:.4} ms/iter", per(f_clone_thread));
+        eprintln!("  populate+apply          : {:.3} ms/iter", per(f_populate));
+        eprintln!("  owned fallback          : {f_owned_fallback}/{ITERATIONS} iters");
+        eprintln!("  -- populate breakdown --");
+        eprintln!("  project_display_slots   : {:.3} ms/iter", per(s_project));
+        eprintln!("  build_turns_from_refs   : {:.3} ms/iter", per(s_build));
+        eprintln!("  merge_compaction_tools  : {:.4} ms/iter", per(s_merge));
+        eprintln!("  apply (prune+place+act) : {:.3} ms/iter", per(s_apply));
+
+        // Forced owned path: what the cache-miss closure would cost IF the
+        // borrowed fast path declined (deep-clone every item, then project).
+        // Covers the possibility that the installed 95ms sample took this path.
+        let mut o_total = std::time::Duration::ZERO;
+        let mut o_clone = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let t0 = std::time::Instant::now();
+            let owned: Vec<RolloutItem> = items.iter().cloned().collect();
+            o_clone += t0.elapsed();
+            let projection_items =
+                compact_display_projection_owned_rollout_items(owned, Some(thread_id));
+            let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+            merge_associated_compaction_tools(&mut turns);
+            o_total += started.elapsed();
+        }
+        eprintln!("  -- forced owned fallback (hypothetical miss) --");
+        eprintln!("  total                   : {:.3} ms/iter", per(o_total));
+        eprintln!("  clone all items         : {:.3} ms/iter", per(o_clone));
+    }
+}
