@@ -221,6 +221,12 @@ mod tests {
         // makes the PGID equal to the child's PID), reap it, then try to signal
         // the now-dead group. This guarantees the PGID we target is the child's
         // own group, so a vanished-group ESRCH cannot hit an unrelated group.
+        //
+        // `wait()` reaps the child, so no zombie member remains; the process
+        // group therefore ceases to exist and `killpg` returns ESRCH
+        // deterministically on every Unix (Darwin only returns EPERM when
+        // *unreaped* zombies are the sole members — see
+        // `runtime-launcher/src/process.rs`).
         use std::os::unix::process::CommandExt;
         let mut child = std::process::Command::new("/bin/sh")
             .process_group(0)
