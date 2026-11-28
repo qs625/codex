@@ -348,7 +348,11 @@ class ProjectTaskStore {
       .all(project);
     // The three most recent progress entries per task. `seq` is monotonic per
     // task, so DESC + LIMIT 3 selects the newest three; we reverse to ascending
-    // before returning so the model reads them in chronological order.
+    // before returning so the model reads them in chronological order. Note the
+    // `list` projection is oldest-to-newest, unlike the newest-first progress on
+    // tasks returned by the write operations (`getTask`) and the renderer
+    // `snapshot`; consumers that want the current owner read `progress[0]` from
+    // those newest-first surfaces, not from `list`.
     const recentProgressStmt = this.db.prepare(
       `SELECT seq, text, author, at
          FROM project_task_progress

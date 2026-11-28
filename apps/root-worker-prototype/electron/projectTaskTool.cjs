@@ -229,9 +229,10 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
 
     // `list` is read-only: it reads a lean projection of the board (not the
     // full renderer snapshot), touches no rows, and therefore never broadcasts
-    // a change notification. The projection drops the full description and all
-    // but the newest progress entry, which is what made each `list` ~1.08MB in
-    // the rollout. The renderer's `snapshot` IPC still uses `getSnapshot`.
+    // a change notification. The projection shortens each description and keeps
+    // only the newest three progress notes (truncated), which is what made each
+    // `list` ~1.08MB in the rollout. The renderer's `snapshot` IPC still uses
+    // `getSnapshot`.
     if (action === "list") {
       const readProjection =
         typeof store.getListProjection === "function"
