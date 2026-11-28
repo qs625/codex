@@ -1377,6 +1377,32 @@ fn mcp_init_error_display_prompts_for_login_when_auth_required() {
     assert_eq!(expected, display);
 }
 
+/// The host-owned apps server authenticates with the ChatGPT login, so an
+/// expired token there must not tell the user to run `codex mcp login`.
+#[test]
+fn mcp_init_error_display_points_apps_auth_failure_at_chatgpt_login() {
+    // Shape of the real nested error: the 401 is mapped to
+    // `StreamableHttpError::AuthRequired`, whose Display is "Auth required",
+    // wrapped by the transport and handshake layers.
+    let err: StartupOutcomeError = anyhow::anyhow!(
+        "handshaking with MCP server failed: Send message error Transport \
+         [rmcp::transport::worker::WorkerTransport] error: Auth required, \
+         when send initialize request"
+    )
+    .into();
+
+    let display = mcp_init_error_display(CODEX_APPS_MCP_SERVER_NAME, /*entry*/ None, &err);
+
+    assert!(
+        display.contains("ChatGPT session has expired"),
+        "apps auth failure must name the real cause: {display}"
+    );
+    assert!(
+        !display.contains("codex mcp login"),
+        "apps auth failure must not send the user to the wrong command: {display}"
+    );
+}
+
 #[test]
 fn mcp_init_error_display_reports_generic_errors() {
     let server_name = "custom";

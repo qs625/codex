@@ -133,10 +133,17 @@ impl StreamableHttpClient for StreamableHttpClientAdapter {
                 StreamableHttpClientAdapterError::SessionExpired404,
             ));
         }
-        if response.status == StatusCode::UNAUTHORIZED.as_u16()
-            && let Some(header) =
-                response_header(&response.headers, reqwest::header::WWW_AUTHENTICATE)
-        {
+        // Every 401 means "the credential this request carried was rejected",
+        // whether or not the server bothers to send `www-authenticate`. Servers
+        // in the wild (including the ChatGPT MCP endpoints) answer with a
+        // `text/plain` JSON body such as `{"code":"token_expired",...}` and no
+        // challenge header; letting that fall through to content-type dispatch
+        // turned a routine expired token into `UnexpectedContentType`, which the
+        // rmcp worker treats as fatal. Mapping it here keeps the failure
+        // recognisable as an auth error instead of a transport bug.
+        if response.status == StatusCode::UNAUTHORIZED.as_u16() {
+            let header = response_header(&response.headers, reqwest::header::WWW_AUTHENTICATE)
+                .unwrap_or_default();
             return Err(StreamableHttpError::AuthRequired(AuthRequiredError {
                 www_authenticate_header: header,
             }));
@@ -432,6 +439,7 @@ mod tests {
     /// exercised without a live server.
     struct StatusClient {
         status: u16,
+        headers: Vec<codex_exec_server_protocol::HttpHeader>,
         seen_methods: Mutex<Vec<String>>,
     }
 
@@ -447,6 +455,21 @@ mod tests {
         fn new(status: u16) -> Arc<Self> {
             Arc::new(Self {
                 status,
+                headers: Vec::new(),
+                seen_methods: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn new_with_headers(status: u16, headers: &[(&str, &str)]) -> Arc<Self> {
+            Arc::new(Self {
+                status,
+                headers: headers
+                    .iter()
+                    .map(|(name, value)| codex_exec_server_protocol::HttpHeader {
+                        name: name.to_string(),
+                        value: value.to_string(),
+                    })
+                    .collect(),
                 seen_methods: Mutex::new(Vec::new()),
             })
         }
@@ -458,7 +481,7 @@ mod tests {
                 .push(params.method.clone());
             HttpRequestResponse {
                 status: self.status,
-                headers: Vec::new(),
+                headers: self.headers.clone(),
                 body: ByteChunk::from(Vec::new()),
             }
         }
@@ -559,5 +582,85 @@ mod tests {
             "POST 400 must not be treated as unsupported SSE, got {err:?}"
         );
         assert_eq!(client.seen_methods.lock().unwrap().as_slice(), ["POST"]);
+    }
+
+    fn initialized_notification() -> ClientJsonRpcMessage {
+        ClientJsonRpcMessage::Notification(rmcp::model::JsonRpcNotification {
+            jsonrpc: rmcp::model::JsonRpcVersion2_0,
+            notification: rmcp::model::ClientNotification::InitializedNotification(
+                rmcp::model::InitializedNotification::default(),
+            ),
+        })
+    }
+
+    async fn post_message_error(
+        client: Arc<StatusClient>,
+    ) -> StreamableHttpError<StreamableHttpClientAdapterError> {
+        adapter(client)
+            .post_message(
+                Arc::from("https://example.test/mcp"),
+                initialized_notification(),
+                None,
+                None,
+            )
+            .await
+            .expect_err("401 must fail")
+    }
+
+    fn auth_header(err: &StreamableHttpError<StreamableHttpClientAdapterError>) -> String {
+        match err {
+            StreamableHttpError::AuthRequired(AuthRequiredError {
+                www_authenticate_header,
+            }) => www_authenticate_header.clone(),
+            other => panic!("expected AuthRequired, got {other:?}"),
+        }
+    }
+
+    /// A 401 with a challenge header is the textbook auth failure.
+    #[tokio::test]
+    async fn post_message_maps_401_with_www_authenticate_to_auth_required() {
+        let client =
+            StatusClient::new_with_headers(401, &[("www-authenticate", "Bearer realm=\"mcp\"")]);
+        let err = post_message_error(client).await;
+        assert_eq!(auth_header(&err), "Bearer realm=\"mcp\"");
+    }
+
+    /// The ChatGPT MCP endpoints answer an expired token with a 401, a
+    /// `text/plain` JSON body, and no challenge header. That must still be an
+    /// auth error; otherwise it falls through to `UnexpectedContentType`, which
+    /// kills the rmcp worker and rebuilds the whole child.
+    #[tokio::test]
+    async fn post_message_maps_401_without_www_authenticate_to_auth_required() {
+        let client = StatusClient::new_with_headers(401, &[("content-type", "text/plain")]);
+        let err = post_message_error(client).await;
+        assert_eq!(
+            auth_header(&err),
+            "",
+            "a missing challenge header must not block the auth mapping"
+        );
+    }
+
+    /// Only 401 is an auth error: a 500 must stay a server failure so a real
+    /// outage is never downgraded to "log in again".
+    #[tokio::test]
+    async fn post_message_does_not_map_500_to_auth_required() {
+        let client = StatusClient::new(500);
+        let err = post_message_error(client).await;
+        assert!(
+            !matches!(err, StreamableHttpError::AuthRequired(_)),
+            "500 must not be treated as an auth error, got {err:?}"
+        );
+    }
+
+    /// 403 is an authorization decision, not an expired credential, so it must
+    /// keep its own error rather than prompting a re-login.
+    #[tokio::test]
+    async fn post_message_does_not_map_403_to_auth_required() {
+        let client = StatusClient::new(403);
+        let err = post_message_error(client).await;
+        assert!(
+            !matches!(err, StreamableHttpError::AuthRequired(_)),
+            "403 must not be treated as an auth error, got {err:?}"
+        );
     }
 }

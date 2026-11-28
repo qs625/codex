@@ -35,12 +35,20 @@ async fn streamable_http_401_does_not_trigger_recovery() -> anyhow::Result<()> {
     arm_session_post_failure(&base_url, /*status*/ 401, /*remaining*/ 2).await?;
 
     let first_error = call_echo_tool(&client, "unauthorized").await.unwrap_err();
-    assert!(first_error.to_string().contains("401"));
+    // A 401 is now surfaced as a recognisable auth failure rather than a
+    // content-type error, but it must still not trigger session recovery.
+    assert!(
+        first_error.to_string().contains("Auth required"),
+        "401 must surface as an auth error, got {first_error}"
+    );
 
     let second_error = call_echo_tool(&client, "still-unauthorized")
         .await
         .unwrap_err();
-    assert!(second_error.to_string().contains("401"));
+    assert!(
+        second_error.to_string().contains("Auth required"),
+        "401 must surface as an auth error, got {second_error}"
+    );
 
     Ok(())
 }
