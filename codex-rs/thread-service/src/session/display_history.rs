@@ -1548,6 +1548,116 @@ mod tests {
         assert!(after > before, "append must advance the revision");
         assert_eq!(display.revision(), after, "unchanged display is stable");
     }
+
+    /// Measurement-only: attribute Session::new's history-scaling work on a
+    /// real rollout head segment. Ignored by default. Run with:
+    ///   RESTORE_REAL_ROLLOUT=<head segment jsonl> \
+    ///     RUST_MIN_STACK=16777216 cargo test --release -p thread-service --lib -- \
+    ///     session_new_history_steps_cost --ignored --nocapture
+    #[test]
+    #[ignore = "requires RESTORE_REAL_ROLLOUT to point at a rollout head segment"]
+    fn session_new_history_steps_cost() {
+        let Ok(path) = std::env::var("RESTORE_REAL_ROLLOUT") else {
+            eprintln!("RESTORE_REAL_ROLLOUT not set; skipping");
+            return;
+        };
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async move {
+            const ITERATIONS: u32 = 3;
+            let per = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / ITERATIONS as f64;
+
+            let mut load_total = std::time::Duration::ZERO;
+            let mut items = Vec::new();
+            for _ in 0..ITERATIONS {
+                let started = std::time::Instant::now();
+                let snapshot = rollout::RolloutRecorder::load_rollout_snapshot(
+                    std::path::Path::new(&path),
+                )
+                .await
+                .expect("load snapshot");
+                load_total += started.elapsed();
+                items = snapshot.items;
+            }
+            let in_memory_bytes: usize = items
+                .iter()
+                .filter_map(|item| serde_json::to_vec(item).ok())
+                .map(|b| b.len())
+                .sum();
+            let item_count = items.len();
+
+            let mut durable_total = std::time::Duration::ZERO;
+            for _ in 0..ITERATIONS {
+                let started = std::time::Instant::now();
+                let _ = durable_full_prepared_ids(&items);
+                durable_total += started.elapsed();
+            }
+
+            let mut clone_total = std::time::Duration::ZERO;
+            for _ in 0..ITERATIONS {
+                let started = std::time::Instant::now();
+                let _ = clone_resumed_display_items(&items);
+                clone_total += started.elapsed();
+            }
+
+            let mut cache_total = std::time::Duration::ZERO;
+            for _ in 0..ITERATIONS {
+                let started = std::time::Instant::now();
+                let _ = crate::cache_usage::CacheUsageState::from_rollout(
+                    "01a1f87f-8fd4-7f33-a593-c3ab66dc2581".to_string(),
+                    &items,
+                );
+                cache_total += started.elapsed();
+            }
+
+            let turn_context = items
+                .iter()
+                .find_map(|item| match item {
+                    RolloutItem::TurnContext(ctx) => Some(ctx.clone()),
+                    _ => None,
+                })
+                .expect("a TurnContext");
+            let mut reconstruct_total = std::time::Duration::ZERO;
+            for _ in 0..ITERATIONS {
+                let started = std::time::Instant::now();
+                let _ = rollout_api::reconstruct_history_from_rollout(
+                    &items,
+                    rollout_api::RolloutReconstructionOptions {
+                        truncation_policy: turn_context
+                            .truncation_policy
+                            .unwrap_or(protocol::protocol::TruncationPolicy::Tokens(usize::MAX)),
+                        summary_prefix: Some(crate::compact::SUMMARY_PREFIX),
+                    },
+                );
+                reconstruct_total += started.elapsed();
+            }
+
+            let mut presentation = thread_service_api::LiveThreadPresentationSnapshot::default();
+            let mut hydrate_total = std::time::Duration::ZERO;
+            for _ in 0..ITERATIONS {
+                let started = std::time::Instant::now();
+                crate::live_thread_presentation::hydrate_presentation_from_rollout_items(
+                    &mut presentation,
+                    &items,
+                );
+                hydrate_total += started.elapsed();
+            }
+
+            eprintln!(
+                "session new history steps: {item_count} items, {:.1} MB in-memory (deduped)",
+                in_memory_bytes as f64 / 1e6
+            );
+            eprintln!("  load_rollout_snapshot            : {:.3} ms/iter", per(load_total));
+            eprintln!("  durable_full_prepared_ids        : {:.3} ms/iter", per(durable_total));
+            eprintln!("  clone_resumed_display_items      : {:.3} ms/iter", per(clone_total));
+            eprintln!("  CacheUsageState::from_rollout    : {:.3} ms/iter", per(cache_total));
+            eprintln!("  reconstruct_history_from_rollout : {:.3} ms/iter", per(reconstruct_total));
+            eprintln!("  hydrate_presentation             : {:.3} ms/iter", per(hydrate_total));
+        });
+    }
 }
 
 enum Group {
@@ -1970,4 +2080,6 @@ impl DisplayRolloutItems {
                 })
                 .sum::<usize>()
     }
+
+
 }
