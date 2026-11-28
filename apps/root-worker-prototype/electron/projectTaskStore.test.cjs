@@ -471,26 +471,64 @@ test("getListProjection is lean while getSnapshot stays full", () => {
     description: longDescription,
     idempotencyKey: "k",
   });
+  // Four progress notes: the projection keeps the newest three, ascending, and
+  // the oldest (p1) must be dropped.
   store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "p1", author: "a" });
   store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "p2", author: "b" });
+  store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "p3", author: "c" });
+  store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "p4", author: "d" });
   const longPrompt = "q".repeat(900);
   store.requestDecision({ projectPath: "/p", taskId: created.task.id, prompt: longPrompt });
 
   const snapshot = store.getSnapshot("/p").tasks[0];
   assert.equal(snapshot.description, longDescription);
-  assert.equal(snapshot.progress.length, 2);
+  assert.equal(snapshot.progress.length, 4);
 
   const projection = store.getListProjection("/p").tasks[0];
   assert.ok(projection.description.length < longDescription.length);
   assert.ok(projection.description.endsWith("\u2026"));
-  assert.equal(projection.progress.length, 1);
-  assert.equal(projection.progress[0].text, "p2");
-  assert.equal(projection.progress[0].author, "b");
+  // Newest three, oldest-to-newest (ascending seq): p2, p3, p4. p1 is dropped.
+  assert.deepEqual(
+    projection.progress.map((entry) => entry.text),
+    ["p2", "p3", "p4"],
+  );
+  assert.deepEqual(
+    projection.progress.map((entry) => entry.author),
+    ["b", "c", "d"],
+  );
+  // decisionPrompt is never truncated (it is the action item).
   assert.equal(projection.decisionPrompt, longPrompt);
+  // Identity/state fields are preserved verbatim.
   assert.equal(projection.id, snapshot.id);
   assert.equal(projection.status, snapshot.status);
   assert.equal(projection.needsDecision, snapshot.needsDecision);
   assert.equal(projection.createdAt, snapshot.createdAt);
   assert.equal(projection.updatedAt, snapshot.updatedAt);
+  store.close();
+});
+
+test("getListProjection truncates each progress note to 400 chars with an ellipsis", () => {
+  const store = makeStore();
+  const created = store.createTask({
+    projectPath: "/p",
+    title: "T",
+    idempotencyKey: "k",
+  });
+  const longNote = "x".repeat(1000);
+  store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: longNote, author: "a" });
+  store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "short", author: "b" });
+
+  const projection = store.getListProjection("/p").tasks[0];
+  // Newest first-then-reversed: [longNote, "short"].
+  assert.equal(projection.progress.length, 2);
+  const truncated = projection.progress[0];
+  assert.equal(truncated.text.length, 400);
+  assert.ok(truncated.text.endsWith("\u2026"));
+  // seq/at/author are preserved on the truncated entry.
+  assert.equal(truncated.author, "a");
+  assert.equal(typeof truncated.seq, "number");
+  assert.equal(typeof truncated.at, "number");
+  // Short notes pass through untouched.
+  assert.equal(projection.progress[1].text, "short");
   store.close();
 });

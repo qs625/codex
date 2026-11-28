@@ -98,6 +98,14 @@ function nonEmptyText(value, maxChars) {
 // renderer's `snapshot` IPC and the detail view.
 const MAX_LIST_DESCRIPTION_SUMMARY_CHARS = 280;
 
+// Upper bound on each progress note returned by `list`, and how many of the
+// most recent notes to include. Three notes cover the per-task
+// start / submit / review-PASS trail the PM reads when accepting work, and 400
+// chars already carry the branch, commit SHA, and the verdict. The full,
+// untruncated history stays available through the renderer's `snapshot` IPC.
+const MAX_LIST_PROGRESS_TEXT_CHARS = 400;
+const MAX_LIST_PROGRESS_ENTRIES = 3;
+
 // First prose-ish slice of a description for the `list` projection: collapse
 // whitespace, keep the leading text, and mark truncation with an ellipsis so a
 // reader can tell the summary is not the whole description.
@@ -108,6 +116,18 @@ function summarizeDescription(description) {
     return collapsed;
   }
   return `${collapsed.slice(0, MAX_LIST_DESCRIPTION_SUMMARY_CHARS - 1).trimEnd()}\u2026`;
+}
+
+// Truncate a progress note for the `list` projection, marking the cut with an
+// ellipsis. Unlike the description summary this keeps original spacing: a note
+// like `branch X; commit Y; PASS` is already dense and collapsing whitespace
+// buys little.
+function truncateProgressText(text) {
+  const value = typeof text === "string" ? text : "";
+  if (value.length <= MAX_LIST_PROGRESS_TEXT_CHARS) {
+    return value;
+  }
+  return `${value.slice(0, MAX_LIST_PROGRESS_TEXT_CHARS - 1).trimEnd()}\u2026`;
 }
 
 function taskError(code, message) {
@@ -304,7 +324,10 @@ class ProjectTaskStore {
    * the rollout, so `list` reads this projection instead:
    * - `description` is truncated to a short summary (the full text is not
    *   needed to identify a task);
-   * - `progress` keeps only the newest entry (the current handling agent);
+   * - `progress` keeps the three most recent entries, each truncated to a
+   *   short prefix, returned oldest-to-newest. Three notes preserve the
+   *   start / submit / review-PASS trail the PM reads when accepting work, and
+   *   the prefix still carries the branch, commit SHA, and verdict;
    * - `decisionPrompt` stays full because it is the decision the model must
    *   act on.
    * The renderer's `snapshot` IPC keeps using `getSnapshot`, unchanged.
@@ -323,14 +346,15 @@ class ProjectTaskStore {
           ORDER BY position ASC, created_at ASC, id ASC`,
       )
       .all(project);
-    // Only the newest progress entry per task: `seq` is monotonic per task, so
-    // the max seq is the latest note (the current handling agent).
-    const latestProgressStmt = this.db.prepare(
+    // The three most recent progress entries per task. `seq` is monotonic per
+    // task, so DESC + LIMIT 3 selects the newest three; we reverse to ascending
+    // before returning so the model reads them in chronological order.
+    const recentProgressStmt = this.db.prepare(
       `SELECT seq, text, author, at
          FROM project_task_progress
         WHERE task_id = ?
         ORDER BY seq DESC
-        LIMIT 1`,
+        LIMIT ?`,
     );
     const tasks = rows.map((row) => ({
       id: row.id,
@@ -341,12 +365,15 @@ class ProjectTaskStore {
       decisionPrompt: row.decision_prompt ?? null,
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
-      progress: latestProgressStmt.all(row.id).map((entry) => ({
-        seq: Number(entry.seq),
-        text: entry.text,
-        author: entry.author ?? null,
-        at: Number(entry.at),
-      })),
+      progress: recentProgressStmt
+        .all(row.id, MAX_LIST_PROGRESS_ENTRIES)
+        .map((entry) => ({
+          seq: Number(entry.seq),
+          text: truncateProgressText(entry.text),
+          author: entry.author ?? null,
+          at: Number(entry.at),
+        }))
+        .reverse(),
     }));
     return {
       ok: true,
