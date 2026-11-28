@@ -167,6 +167,16 @@ struct ThreadReadTimings {
     resume_full_restore: Option<std::time::Duration>,
     resume_full_snapshot: Option<std::time::Duration>,
     resume_full_build_thread: Option<std::time::Duration>,
+    /// Sub-laps of `resume_full_restore`, filled by the thread service through
+    /// `RestoreTimings`. All `None` unless tracing is on. They are nested inside
+    /// `resume_full_restore`, not carved out of it, and are not disjoint from
+    /// each other's parents (`spawn_thread` contains the session build).
+    /// When the pre-claim probe short-circuits to an already-live thread, only
+    /// `resume_restore_probe` is set; the other three stay `None`.
+    resume_restore_probe: Option<std::time::Duration>,
+    resume_restore_agent_path: Option<std::time::Duration>,
+    resume_restore_spawn_thread: Option<std::time::Duration>,
+    resume_restore_persist_metadata: Option<std::time::Duration>,
     /// Whether the thread was already live when the full resume began. Lets
     /// post-restart first reads be separated from in-process later reads.
     resume_full_live_before: Option<bool>,
@@ -2069,6 +2079,17 @@ impl ThreadRequestProcessor {
                         phases.resume_full_snapshot.map(|d| d.as_secs_f64() * 1000.0),
                     resume_full_build_thread_ms =
                         phases.resume_full_build_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `resume_full_restore_ms`, filled by the thread
+                    // service; `None` when tracing is off or the short-circuit
+                    // probe returned an already-live thread.
+                    resume_restore_probe_ms =
+                        phases.resume_restore_probe.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_agent_path_ms =
+                        phases.resume_restore_agent_path.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_ms =
+                        phases.resume_restore_spawn_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_persist_metadata_ms =
+                        phases.resume_restore_persist_metadata.map(|d| d.as_secs_f64() * 1000.0),
                     resume_full_live_before = phases.resume_full_live_before,
                     listener_ms = phases.listener.map(|d| d.as_secs_f64() * 1000.0),
                     view_ms = phases.view.map(|d| d.as_secs_f64() * 1000.0),

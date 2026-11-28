@@ -1573,6 +1573,9 @@ impl TurnRequestProcessor {
                     .or(stored_thread.root_thread_mode),
                 parent_trace,
                 startup_prewarm_policy,
+                // This path already has its own `cold_resume_thread` lap; the
+                // `thread/read` sub-laps are only collected on that request.
+                None,
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;

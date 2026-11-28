@@ -741,6 +741,31 @@ where
 /// Boxed future returned by thread domain service APIs.
 pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Opt-in sub-laps of a cold native restore, filled in by the thread service
+/// and folded into the caller's existing `thread/read` timing event.
+///
+/// Callers pass `None` on the normal path so an install that does not opt into
+/// phase tracing pays nothing beyond a boolean branch. Every lap is a plain
+/// `Instant` delta measured inside `start_thread_with_options_root_mode_and_prewarm`;
+/// no state is cached across calls, so restore semantics are unchanged.
+#[derive(Default, Debug, Clone, Copy)]
+pub struct RestoreTimings {
+    /// `resume_live_thread_if_running` probes (two of them) plus
+    /// `reserve_resumed_thread_materialization`: the "already live / already
+    /// claimed" short-circuit before any session is spawned.
+    pub resume_probe: Option<Duration>,
+    /// `ensure_persisted_agent_path_materialization`, which scans persisted
+    /// agent paths for the resumed root.
+    pub agent_path_materialization: Option<Duration>,
+    /// `spawn_thread_with_source`: environment resolution, `Codex::spawn`,
+    /// `finalize_thread_spawn`, and the resume lifecycle hooks. This is the
+    /// session-construction body of the restore.
+    pub spawn_thread: Option<Duration>,
+    /// `update_thread_metadata` plus the agent-path reservation commit /
+    /// registration tail that runs after the thread is spawned.
+    pub persist_metadata: Option<Duration>,
+}
+
 /// Process-local barrier for an already durable, turn-matched interruption.
 /// This is not serialized or retained as recovery state.
 pub type RuntimeRestartInterruptionObserver = Arc<

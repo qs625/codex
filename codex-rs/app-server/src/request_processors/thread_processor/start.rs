@@ -1988,6 +1988,13 @@ impl ThreadRequestProcessor {
         // Cold-path buckets are laps of the restore, so they sum to it. The
         // clock is only read when the request-level gate was on.
         let restore_started = timings.as_ref().map(|_| std::time::Instant::now());
+        // The thread service fills these sub-laps through the existing
+        // `RestoreTimings` sink; `None` unless the request-level gate is on, so
+        // no clock is read inside the restore on a normal install.
+        let mut restore_timings = timings
+            .as_ref()
+            .filter(|timings| timings.trace_enabled)
+            .map(|_| thread_service_api::RestoreTimings::default());
         let new_thread = self
             .native_thread_creation
             .resume_thread_with_history_and_source_with_prewarm(
@@ -2001,9 +2008,18 @@ impl ThreadRequestProcessor {
                     .or(stored_thread.root_thread_mode),
                 parent_trace,
                 startup_prewarm_policy,
+                restore_timings.as_mut(),
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;
+        if let (Some(timings), Some(restore_timings)) =
+            (timings.as_deref_mut(), restore_timings.as_ref())
+        {
+            timings.resume_restore_probe = restore_timings.resume_probe;
+            timings.resume_restore_agent_path = restore_timings.agent_path_materialization;
+            timings.resume_restore_spawn_thread = restore_timings.spawn_thread;
+            timings.resume_restore_persist_metadata = restore_timings.persist_metadata;
+        }
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), restore_started) {
             timings.resume_full_restore = Some(started.elapsed());
         }

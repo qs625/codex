@@ -1300,6 +1300,7 @@ impl ThreadService {
             options,
             root_thread_mode,
             crate::StartupPrewarmPolicy::Schedule,
+            None,
         )
         .await
     }
@@ -1309,12 +1310,20 @@ impl ThreadService {
         options: StartThreadOptions,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
+        mut timings: Option<&mut thread_service_api::RestoreTimings>,
     ) -> CodexResult<NewThread> {
+        // Cold-restore sub-laps. Each clock is read only when the caller passed
+        // a sink (i.e. under the existing phase-timing gate), so a normal
+        // install never reads a clock here.
+        let resume_probe_started = timings.as_ref().map(|_| std::time::Instant::now());
         if let Some(new_thread) = self
             .state
             .resume_live_thread_if_running(&options.initial_history)
             .await?
         {
+            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), resume_probe_started) {
+                timings.resume_probe = Some(started.elapsed());
+            }
             return Ok(new_thread);
         }
         #[cfg(test)]
@@ -1327,7 +1336,13 @@ impl ThreadService {
             .resume_live_thread_if_running(&options.initial_history)
             .await?
         {
+            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), resume_probe_started) {
+                timings.resume_probe = Some(started.elapsed());
+            }
             return Ok(new_thread);
+        }
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), resume_probe_started) {
+            timings.resume_probe = Some(started.elapsed());
         }
         let session_source = options
             .session_source
@@ -1354,6 +1369,7 @@ impl ThreadService {
                     .reserve_root_scope_agent_path(agent_path)
             })
             .transpose()?;
+        let agent_path_started = timings.as_ref().map(|_| std::time::Instant::now());
         if let Some(agent_path) = agent_metadata
             .as_ref()
             .and_then(|metadata| metadata.agent_path.as_ref())
@@ -1362,11 +1378,15 @@ impl ThreadService {
                 .ensure_persisted_agent_path_materialization(agent_path, expected_thread_id)
                 .await?;
         }
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), agent_path_started) {
+            timings.agent_path_materialization = Some(started.elapsed());
+        }
         let materialized_cwd = options.config.cwd.to_path_buf();
         // Ephemeral roots already carry identity in their session configuration
         // and registry; they intentionally have no durable LiveThread handle.
         let persist_root_metadata = !options.config.ephemeral
             && (agent_metadata.is_some() || root_thread_mode.is_some());
+        let spawn_thread_started = timings.as_ref().map(|_| std::time::Instant::now());
         let new_thread = Box::pin(self.state.spawn_thread_with_source(
             options.config,
             options.initial_history,
@@ -1386,6 +1406,10 @@ impl ThreadService {
             startup_prewarm_policy,
         ))
         .await?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), spawn_thread_started) {
+            timings.spawn_thread = Some(started.elapsed());
+        }
+        let persist_metadata_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut agent_metadata = agent_metadata;
         if let Some(agent_metadata) = agent_metadata.as_mut() {
             agent_metadata.agent_id = Some(new_thread.thread_id);
@@ -1423,6 +1447,9 @@ impl ThreadService {
                 self.agent_control()
                     .register_root_scope_agent_metadata(agent_metadata)?;
             }
+        }
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), persist_metadata_started) {
+            timings.persist_metadata = Some(started.elapsed());
         }
         Ok(new_thread)
     }
@@ -1591,6 +1618,7 @@ impl ThreadService {
             root_thread_mode,
             parent_trace,
             crate::StartupPrewarmPolicy::Schedule,
+            None,
         )
         .await
     }
@@ -1605,6 +1633,7 @@ impl ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
+        timings: Option<&mut thread_service_api::RestoreTimings>,
     ) -> CodexResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
@@ -1626,6 +1655,7 @@ impl ThreadService {
             },
             root_thread_mode,
             startup_prewarm_policy,
+            timings,
         ))
         .await
     }

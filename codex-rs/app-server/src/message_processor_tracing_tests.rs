@@ -1607,6 +1607,12 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "resume_full_restore_ms",
                 "resume_full_snapshot_ms",
                 "resume_full_build_thread_ms",
+                // Cold-restore sub-laps filled by the thread service through
+                // `RestoreTimings` share the same trace gate.
+                "resume_restore_probe_ms",
+                "resume_restore_agent_path_ms",
+                "resume_restore_spawn_thread_ms",
+                "resume_restore_persist_metadata_ms",
                 "resume_full_live_before",
                 // Cold view sub-laps share the same trace gate; none may leak
                 // when tracing is off.
@@ -1723,6 +1729,11 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
                 "resume_full_restore_ms",
                 "resume_full_snapshot_ms",
                 "resume_full_build_thread_ms",
+                // Sub-laps of `resume_full_restore_ms`, produced by the thread
+                // service. A cold restore spawns a session, so at minimum the
+                // probe and spawn laps must be present.
+                "resume_restore_probe_ms",
+                "resume_restore_spawn_thread_ms",
                 "resume_full_live_before",
                 // `thread/read` auto-resumes this fixture before the view is
                 // built, so the view runs the live branch; only the two tail
