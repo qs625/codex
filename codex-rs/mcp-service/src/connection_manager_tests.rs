@@ -1767,6 +1767,48 @@ fn idle_snapshot_emits_once_on_ready_flip() {
     );
 }
 
+/// A `ready` flip that lands in the same policy-bearing sample as the
+/// `past_threshold` baseline (`None -> Some(false)`) must still emit exactly
+/// one line: `ready` is real news and must win over the silent baseline.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_emits_on_ready_flip_while_baselining_threshold() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    // The fixture's scripted client starts out ready; drop it back to
+    // not-ready so this test can flip it inside the policy-bearing sample.
+    manager.servers["rea"]
+        .live_client()
+        .expect("live child")
+        .startup_complete
+        .store(false, std::sync::atomic::Ordering::Release);
+    // Turn assembly records the first (not-ready, threshold-unknown) sighting.
+    manager.emit_idle_snapshot();
+
+    let logs = capture_trace_async(async {
+        // The child becomes ready right before the first policy-bearing scan,
+        // so this sample both flips `ready` and establishes `Some(false)`.
+        manager.servers["rea"]
+            .live_client()
+            .expect("live child")
+            .startup_complete
+            .store(true, std::sync::atomic::Ordering::Release);
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+        // Steady afterwards: no further lines.
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+    })
+    .await;
+
+    assert_eq!(
+        logs.matches("event=\"mcp_child_idle\"").count(),
+        1,
+        "ready flip must win over the silent threshold baseline: {logs}"
+    );
+    assert!(logs.contains("ready=true"), "{logs}");
+    assert!(logs.contains("past_threshold=false"), "{logs}");
+}
+
 /// `past_threshold` must agree with the release decision, which clamps idle
 /// time by the child's age. A stale idle clock on a young child is *not* past
 /// the threshold, so it must neither log a crossing nor be released.
@@ -1826,6 +1868,149 @@ async fn idle_snapshot_emits_once_on_threshold_cross() {
     assert!(
         logs.contains("reason=\"idle_release\""),
         "the crossing must line up with the release: {logs}"
+    );
+}
+
+/// A fresh thread reaches its first policy-bearing sample ~60s after startup
+/// with `ready=true, past_threshold=Some(false)`: the child was simply never
+/// used yet. That baseline must not be mistaken for a transition, otherwise
+/// every new thread logs one line per server on a schedule.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_is_silent_on_first_policy_sample() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    // Turn assembly samples first, without a policy: records `None`.
+    manager.emit_idle_snapshot();
+
+    let logs = capture_trace_async(async {
+        // The scan supplies a policy and computes `Some(false)` for a young,
+        // never-used child.
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+    })
+    .await;
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "baselining past_threshold must not log: {logs}"
+    );
+}
+
+/// After the baseline exists, a steady `false` must stay silent however many
+/// scans run; only the real `false -> true` crossing is news.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_is_silent_across_repeated_false_samples() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    manager.emit_idle_snapshot();
+    assert!(manager.release_idle_servers(&policy).await.is_empty());
+
+    let logs = capture_trace_async(async {
+        for _ in 0..20 {
+            assert!(manager.release_idle_servers(&policy).await.is_empty());
+        }
+    })
+    .await;
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "a steady below-threshold child must not log per scan: {logs}"
+    );
+}
+
+/// Using the child after it entered the release window must log exactly one
+/// `true -> false` transition, and then stay quiet again.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_emits_once_when_use_leaves_release_window() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    // Establish a `false` baseline.
+    manager.emit_idle_snapshot();
+    assert!(manager.release_idle_servers(&policy).await.is_empty());
+
+    // Put the child in the window but keep a request in flight, so the scan
+    // records `true` without releasing it.
+    let in_flight = manager.begin_request("rea").expect("known server").1;
+    set_idle(&manager, "rea", Duration::from_secs(600));
+    assert!(manager.release_idle_servers(&policy).await.is_empty());
+    drop(in_flight);
+
+    let logs = capture_trace_async(async {
+        // A real use resets the idle clock; the next scan sees `false`.
+        manager.note_server_used("rea");
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+        // Steady afterwards: no further lines.
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+    })
+    .await;
+
+    assert_eq!(
+        logs.matches("event=\"mcp_child_idle\"").count(),
+        1,
+        "leaving the window must log exactly once: {logs}"
+    );
+    assert!(logs.contains("past_threshold=false"), "{logs}");
+}
+
+/// A released child is dropped from the remembered state, so the restarted
+/// child re-baselines silently instead of emitting a spurious `false`.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_rebaselines_silently_after_release() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    manager.emit_idle_snapshot();
+    assert!(manager.release_idle_servers(&policy).await.is_empty());
+    set_idle(&manager, "rea", Duration::from_secs(600));
+    assert_eq!(
+        manager.release_idle_servers(&policy).await,
+        vec!["rea".to_string()]
+    );
+
+    // Restart the child, then let the next scan re-baseline it.
+    let entry = manager.servers.get("rea").expect("entry");
+    entry.ensure_client().await.expect("restart");
+    let logs = capture_trace_async(async {
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+    })
+    .await;
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "a restarted child must re-baseline silently: {logs}"
+    );
+}
+
+/// A child whose very first observation is already past the threshold must
+/// also stay silent: the first sighting is never a transition, whether the
+/// baseline is `Some(false)` or `Some(true)`.
+#[tokio::test]
+#[serial_test::serial(provider_phase_trace)]
+async fn idle_snapshot_is_silent_when_first_sighting_is_past_threshold() {
+    let _gate = LifecycleTraceGate::enable();
+    let (manager, _starter) = release_fixture_manager();
+    let policy = policy_with_default(Duration::from_secs(300));
+    // Backdate both the idle clock and the child so the first policy-bearing
+    // sample would compute `Some(true)`.
+    set_idle(&manager, "rea", Duration::from_secs(600));
+    // Keep a request in flight so the scan records `true` without releasing.
+    let in_flight = manager.begin_request("rea").expect("known server").1;
+
+    let logs = capture_trace_async(async {
+        assert!(manager.release_idle_servers(&policy).await.is_empty());
+    })
+    .await;
+    drop(in_flight);
+
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "a first sighting past the threshold must stay silent: {logs}"
     );
 }
 
