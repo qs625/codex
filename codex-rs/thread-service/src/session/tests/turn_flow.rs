@@ -60,15 +60,12 @@ async fn prepared_dispatch_lineage_read_measurement() {
     let tools = vec![serde_json::json!({"type":"function","name":"measure",
         "parameters":{"type":"object"}})];
     for operation in 0..3 {
-        super::events_history::PREPARED_RECOVERY_READS.scope(Cell::new((0, 0)), async {
-            let started = std::time::Instant::now();
-            session.persist_initial_tools_before_dispatch(
-                &turn_context, &tools, &tokio_util::sync::CancellationToken::new(),
-            ).await.expect("persist measured dispatch");
-            let (reads, bytes) = super::events_history::PREPARED_RECOVERY_READS.with(Cell::get);
-            println!("prepared_measure operation={operation} reads={reads} bytes={bytes} elapsed_us={}",
-                started.elapsed().as_micros());
-        }).await;
+        let started = std::time::Instant::now();
+        session.persist_initial_tools_before_dispatch(
+            &turn_context, &tools, &tokio_util::sync::CancellationToken::new(),
+        ).await.expect("persist measured dispatch");
+        println!("prepared_measure operation={operation} elapsed_us={}",
+            started.elapsed().as_micros());
     }
 }
 
@@ -140,6 +137,59 @@ async fn prepared_dispatch_combined_recovery_preserves_selection_and_complete_re
         Err(CodexErr::DurableCheckpointFailed(message))
             if message.contains("complete rollout lineage segment")
                 && message.contains("missing-later.jsonl")));
+}
+
+/// The prepared-context lineage read is parallelized, but it must still read
+/// every segment (not stop at the first match) so a corrupt later segment keeps
+/// failing the dispatch. Put the matching fact in the first segment and make a
+/// later segment unreadable: a correct full read fails, an early-stop read would
+/// wrongly succeed.
+#[tokio::test]
+async fn prepared_dispatch_lineage_read_does_not_stop_at_first_match() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session.record_initial_context_and_set_reference_context_item(&turn_context).await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session.reference_context_item().await.unwrap()
+        .init_context_snapshot.unwrap().prepared_display_item.unwrap();
+    // First segment carries the matching prepared fact.
+    let fact = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id: session.conversation_id,
+        turn_id: turn_context.sub_id.clone(),
+        item: TurnItem::InjectedContext(initialization.clone()),
+        completed_at_ms: 1,
+    }));
+    let mut line = serde_json::to_value(&fact).unwrap();
+    line.as_object_mut().unwrap().insert(
+        "timestamp".into(),
+        serde_json::json!("2026-11-17T00:00:00Z"),
+    );
+    let first = "lineage-first.jsonl";
+    tokio::fs::write(
+        rollout_path.parent().unwrap().join(first),
+        serde_json::to_string(&line).unwrap() + "\n",
+    ).await.unwrap();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let names = vec![
+        first.to_string(),
+        "lineage-missing-later.jsonl".to_string(),
+        head,
+    ];
+    tokio::fs::write(
+        rollout::segment_manifest_path_for_rollout(&rollout_path),
+        serde_json::json!({"version":1,"thread_id":session.conversation_id,
+            "head":names[2].clone(),"segments":names,"updated_at":"2026-11-17T00:00:00Z"})
+            .to_string(),
+    ).await.unwrap();
+
+    assert!(
+        matches!(session.prepared_dispatch_display_facts(&initialization.id).await,
+            Err(CodexErr::DurableCheckpointFailed(message))
+                if message.contains("complete rollout lineage segment")
+                    && message.contains("lineage-missing-later.jsonl")),
+        "a matching fact in an earlier segment must not short-circuit reading later segments"
+    );
 }
 
 #[tokio::test]
