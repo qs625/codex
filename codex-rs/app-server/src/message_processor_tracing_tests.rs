@@ -1631,6 +1631,18 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "view_materialize_items_ms",
                 "view_project_snapshots_ms",
                 "view_effective_init_context_ms",
+                // Inner laps of the live projection builder and the cached-turn
+                // hit/miss observation share the same trace gate; none may
+                // leak when tracing is off.
+                "view_proj_build_thread_ms",
+                "view_proj_presentation_ms",
+                "view_proj_stats_ms",
+                "view_proj_subscriptions_ms",
+                "view_proj_turns_ms",
+                "view_proj_active_commands_ms",
+                "view_proj_turns_copy_ms",
+                "view_proj_turns_clear_ms",
+                "view_proj_turns_cache_hit",
             ] {
                 assert!(
                     !fields.contains_key(gated),
@@ -1726,6 +1738,115 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
                     "trace-on cold read must report {reported}"
                 );
             }
+            // Reset the process-wide gate so later tests in this binary start
+            // from the off state.
+            let reset_home = TempDir::new()?;
+            model_service::initialize_provider_phase_trace(reset_home.path());
+            harness.shutdown().await;
+            Ok(())
+        },
+    )
+}
+
+/// The live runtime-projection inner laps must all be present when the gate is
+/// on, and the cached-turn hit/miss flag must be reported. This exercises the
+/// `thread/read` live path (a started thread, so `projected_resume_applied` is
+/// true) rather than the cold persisted path.
+#[test]
+#[serial(app_server_tracing)]
+fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Result<()> {
+    run_current_thread_test_with_stack(
+        "thread_read_live_projection_inner_laps_are_reported_when_trace_is_on",
+        async {
+            let mut harness = TracingHarness::new().await?;
+            let flag = harness
+                ._codex_home
+                .path()
+                .join("diagnostics/provider-phase-trace.flag");
+            std::fs::create_dir_all(flag.parent().expect("flag parent"))?;
+            std::fs::write(&flag, b"1")?;
+            assert!(
+                model_service::initialize_provider_phase_trace(harness._codex_home.path()),
+                "trace gate must be on for the live inner-lap assertions"
+            );
+
+            let started = harness
+                .start_thread(/*request_id*/ 57_000, /*trace*/ None)
+                .await;
+            let thread_id = started.thread.id.clone();
+            let started_turn: TurnStartResponse = harness
+                .request(
+                    ClientRequest::TurnStart {
+                        request_id: RequestId::Integer(57_001),
+                        params: TurnStartParams {
+                            thread_id: thread_id.clone(),
+                            input: vec![UserInput::Text {
+                                text: "live projection lap probe".to_string(),
+                                text_elements: Vec::new(),
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    /*trace*/ None,
+                )
+                .await;
+            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &started_turn.turn.id)
+                .await;
+
+            let remote = RemoteTrace::new("00000000000000000000000000040007", "0000000000050007");
+            let response: ThreadReadResponse = harness
+                .request(
+                    ClientRequest::ThreadRead {
+                        request_id: RequestId::Integer(57_002),
+                        params: ThreadReadParams {
+                            thread_id: thread_id.clone(),
+                            include_turns: true,
+                        },
+                    },
+                    Some(remote.context),
+                )
+                .await;
+            assert_eq!(response.thread.id, thread_id);
+
+            let spans = wait_for_exported_spans(harness.tracing, |spans| {
+                spans.iter().any(|span| {
+                    span_attr(span, "rpc.method") == Some("thread/read")
+                        && span.span_context.trace_id() == remote.trace_id
+                })
+            })
+            .await;
+            let span =
+                find_rpc_span_with_trace(&spans, SpanKind::Server, "thread/read", remote.trace_id);
+            let fields = thread_request_summary(span, "thread_read_completed");
+            assert_eq!(
+                fields.get("projected_resume_applied").map(String::as_str),
+                Some("true"),
+                "fixture must exercise the live runtime-projection path"
+            );
+            for reported in [
+                "view_proj_build_thread_ms",
+                "view_proj_presentation_ms",
+                "view_proj_stats_ms",
+                "view_proj_subscriptions_ms",
+                "view_proj_turns_ms",
+                "view_proj_active_commands_ms",
+                "view_proj_turns_cache_hit",
+            ] {
+                assert!(
+                    fields.contains_key(reported),
+                    "trace-on live read must report {reported}"
+                );
+            }
+            // `include_turns=true`, so the copy lap runs and the clear lap must
+            // not be reported.
+            assert!(
+                fields.contains_key("view_proj_turns_copy_ms"),
+                "include_turns=true must report the turn-copy lap"
+            );
+            assert!(
+                !fields.contains_key("view_proj_turns_clear_ms"),
+                "include_turns=true must not report the turn-clear lap"
+            );
             // Reset the process-wide gate so later tests in this binary start
             // from the off state.
             let reset_home = TempDir::new()?;

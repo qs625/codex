@@ -118,6 +118,25 @@ struct ThreadReadTimings {
     view_materialize_items: Option<std::time::Duration>,
     view_project_snapshots: Option<std::time::Duration>,
     view_effective_init_context: Option<std::time::Duration>,
+    /// Sub-laps of `view_project_snapshots` (the live runtime-projection
+    /// builder). `Some` only while tracing is on and the live path runs, so a
+    /// normal install reads no clock for them.
+    view_proj_build_thread: Option<std::time::Duration>,
+    view_proj_presentation: Option<std::time::Duration>,
+    view_proj_stats: Option<std::time::Duration>,
+    view_proj_subscriptions: Option<std::time::Duration>,
+    view_proj_turns: Option<std::time::Duration>,
+    view_proj_active_commands: Option<std::time::Duration>,
+    /// Tail steps that run after the cached-turn projection: the
+    /// `include_turns` deep copy (only when turns are returned) and clearing
+    /// the turn list (only when they are not).
+    view_proj_turns_copy: Option<std::time::Duration>,
+    view_proj_turns_clear: Option<std::time::Duration>,
+    /// Whether the cached turn projection was served from the
+    /// `turn_projection_cache` (true) or rebuilt (false). `Some` only on the
+    /// revision-cached `thread/read` path while tracing is on; the uncached
+    /// callers leave it `None`.
+    view_proj_turns_cache_hit: Option<bool>,
     persisted_history: Option<std::time::Duration>,
     /// Sub-laps of `auto_resume`, filled in by
     /// `repair_or_restore_persisted_native_thread`. All `None` unless tracing is
@@ -448,6 +467,17 @@ mod thread_read_timings_tests {
         assert_eq!(timings.view_materialize_items, None);
         assert_eq!(timings.view_project_snapshots, None);
         assert_eq!(timings.view_effective_init_context, None);
+        // Inner laps of `view_project_snapshots` and the cached-turn
+        // hit/miss observation: all unset until tracing fills them.
+        assert_eq!(timings.view_proj_build_thread, None);
+        assert_eq!(timings.view_proj_presentation, None);
+        assert_eq!(timings.view_proj_stats, None);
+        assert_eq!(timings.view_proj_subscriptions, None);
+        assert_eq!(timings.view_proj_turns, None);
+        assert_eq!(timings.view_proj_active_commands, None);
+        assert_eq!(timings.view_proj_turns_copy, None);
+        assert_eq!(timings.view_proj_turns_clear, None);
+        assert_eq!(timings.view_proj_turns_cache_hit, None);
     }
 
     /// The lock wait and body must partition the parent `auto_resume` lap.
@@ -2084,6 +2114,26 @@ impl ThreadRequestProcessor {
                         phases.view_project_snapshots.map(|d| d.as_secs_f64() * 1000.0),
                     view_effective_init_context_ms =
                         phases.view_effective_init_context.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `view_project_snapshots_ms` for the live
+                    // runtime-projection builder; `None` off the live path or
+                    // when tracing is off.
+                    view_proj_build_thread_ms =
+                        phases.view_proj_build_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_presentation_ms =
+                        phases.view_proj_presentation.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_stats_ms =
+                        phases.view_proj_stats.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_subscriptions_ms =
+                        phases.view_proj_subscriptions.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_ms =
+                        phases.view_proj_turns.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_active_commands_ms =
+                        phases.view_proj_active_commands.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_copy_ms =
+                        phases.view_proj_turns_copy.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_clear_ms =
+                        phases.view_proj_turns_clear.map(|d| d.as_secs_f64() * 1000.0),
+                    view_proj_turns_cache_hit = phases.view_proj_turns_cache_hit,
                     persisted_history_ms = phases.persisted_history.map(|d| d.as_secs_f64() * 1000.0),
                     projected_resume_applied = phases.projected_resume_applied,
                     failed = result.is_err(),

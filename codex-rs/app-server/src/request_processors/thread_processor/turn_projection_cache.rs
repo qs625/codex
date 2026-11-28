@@ -74,14 +74,14 @@ impl TurnProjectionCache {
         thread_id: ThreadId,
         revision: u64,
         build: F,
-    ) -> Arc<Vec<app_server_protocol::Turn>>
+    ) -> (Arc<Vec<app_server_protocol::Turn>>, bool)
     where
         F: FnOnce() -> Vec<app_server_protocol::Turn>,
     {
         if let Some(hit) = self.lookup(thread_id, revision) {
             #[cfg(test)]
             self.record_test_count(thread_id, /*hit*/ true);
-            return hit;
+            return (hit, /*cache_hit*/ true);
         }
         let lock = {
             let mut locks = self
@@ -99,7 +99,7 @@ impl TurnProjectionCache {
         if let Some(hit) = self.lookup(thread_id, revision) {
             #[cfg(test)]
             self.record_test_count(thread_id, /*hit*/ true);
-            return hit;
+            return (hit, /*cache_hit*/ true);
         }
         let turns = Arc::new(build());
         #[cfg(test)]
@@ -111,7 +111,7 @@ impl TurnProjectionCache {
             },
             Arc::clone(&turns),
         );
-        turns
+        (turns, /*cache_hit*/ false)
     }
 
     fn lookup(
@@ -221,7 +221,7 @@ pub(crate) fn populate_projected_display_turns_cached(
     requested_thread_id: Option<ThreadId>,
     revision: u64,
     include_turns: bool,
-) {
+) -> bool {
     let Some(thread_id) = requested_thread_id.or_else(|| ThreadId::from_string(&thread.id).ok())
     else {
         // Without an id there is nothing to key on; fall back to a direct build.
@@ -230,10 +230,10 @@ pub(crate) fn populate_projected_display_turns_cached(
             &items.iter().map(|item| item.as_ref()).collect::<Vec<_>>(),
             requested_thread_id,
         );
-        return;
+        return false;
     };
 
-    let turns = shared().get_or_compute(thread_id, revision, || {
+    let (turns, cache_hit) = shared().get_or_compute(thread_id, revision, || {
         let mut scratch = thread.clone();
         scratch.turns = Vec::new();
         let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
@@ -264,6 +264,7 @@ pub(crate) fn populate_projected_display_turns_cached(
         // the cached projection.
         thread.turns.clear();
     }
+    cache_hit
 }
 
 #[cfg(test)]
@@ -291,16 +292,18 @@ mod tests {
         let thread_id = ThreadId::new();
         let builds = AtomicUsize::new(0);
 
-        let first = cache.get_or_compute(thread_id, 7, || {
+        let (first, first_hit) = cache.get_or_compute(thread_id, 7, || {
             builds.fetch_add(1, Ordering::SeqCst);
             vec![turn("first")]
         });
-        let second = cache.get_or_compute(thread_id, 7, || {
+        let (second, second_hit) = cache.get_or_compute(thread_id, 7, || {
             builds.fetch_add(1, Ordering::SeqCst);
             vec![turn("second")]
         });
 
         assert_eq!(builds.load(Ordering::SeqCst), 1, "same revision must hit");
+        assert!(!first_hit, "the first read builds, so it is a miss");
+        assert!(second_hit, "the second read at the same revision is a hit");
         assert_eq!(first, second);
         assert_eq!(first[0].id, "first");
     }
@@ -398,8 +401,8 @@ mod tests {
         let cache = TurnProjectionCache::default();
         let thread_id = ThreadId::new();
 
-        let first = cache.get_or_compute(thread_id, 1, || vec![turn("before")]);
-        let second = cache.get_or_compute(thread_id, 2, || vec![turn("after")]);
+        let (first, _) = cache.get_or_compute(thread_id, 1, || vec![turn("before")]);
+        let (second, _) = cache.get_or_compute(thread_id, 2, || vec![turn("after")]);
 
         assert_eq!(first[0].id, "before");
         assert_eq!(
@@ -414,8 +417,8 @@ mod tests {
         let thread_a = ThreadId::new();
         let thread_b = ThreadId::new();
 
-        let a = cache.get_or_compute(thread_a, 1, || vec![turn("a")]);
-        let b = cache.get_or_compute(thread_b, 1, || vec![turn("b")]);
+        let (a, _) = cache.get_or_compute(thread_a, 1, || vec![turn("a")]);
+        let (b, _) = cache.get_or_compute(thread_b, 1, || vec![turn("b")]);
 
         assert_eq!(a[0].id, "a");
         assert_eq!(b[0].id, "b");
@@ -427,7 +430,7 @@ mod tests {
     fn eviction_does_not_drop_a_projection_already_handed_out() {
         let cache = TurnProjectionCache::default();
         let first_thread = ThreadId::new();
-        let held = cache.get_or_compute(first_thread, 1, || vec![turn("held")]);
+        let (held, _) = cache.get_or_compute(first_thread, 1, || vec![turn("held")]);
 
         for _ in 0..(RETAINED_THREADS + 4) {
             let thread_id = ThreadId::new();
@@ -438,7 +441,7 @@ mod tests {
             held[0].id, "held",
             "a projection handed to a caller must stay readable after eviction"
         );
-        let rebuilt = cache.get_or_compute(first_thread, 1, || vec![turn("rebuilt")]);
+        let (rebuilt, _) = cache.get_or_compute(first_thread, 1, || vec![turn("rebuilt")]);
         assert_eq!(rebuilt[0].id, "rebuilt");
     }
 
@@ -459,6 +462,7 @@ mod tests {
                             std::thread::sleep(std::time::Duration::from_millis(20));
                             vec![turn("shared")]
                         })
+                        .0
                         .as_ref()
                         .clone()
                 })
