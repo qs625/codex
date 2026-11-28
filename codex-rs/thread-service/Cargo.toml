@@ -194,6 +194,7 @@ opentelemetry_sdk = { workspace = true, features = [
 serial_test = { workspace = true }
 shlex = { workspace = true }
 similar = { workspace = true }
+sqlx = { workspace = true }
 tempfile = { workspace = true }
 test-log = { workspace = true }
 toml_edit = { workspace = true }

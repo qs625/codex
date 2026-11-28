@@ -503,6 +503,47 @@ pub fn is_persisted_external_thread(thread: &StoredThread) -> bool {
     is_persisted_external_root_thread(thread) || is_persisted_external_subagent_thread(thread)
 }
 
+/// The persisted fields that decide whether a thread is an external provider
+/// thread. `StoredThread` is one source of these; the SQLite metadata row is
+/// another. Both funnel through [`is_external_thread_facts`] so the rule cannot
+/// drift between the full read and the metadata-only fast path.
+pub struct PersistedExternalThreadFacts<'a> {
+    pub model_provider: &'a str,
+    pub source: &'a SessionSource,
+    pub thread_source: Option<ThreadSource>,
+    pub agent_role: Option<&'a str>,
+    pub agent_nickname: Option<&'a str>,
+}
+
+/// Classifies a persisted external thread from its identity fields alone.
+///
+/// This is the single source of truth for
+/// [`is_persisted_external_thread`]; callers that already hold these fields
+/// (for example the SQLite metadata row) can classify without reading a
+/// rollout.
+///
+/// A `source` that fails to parse is projected to [`SessionSource::Unknown`],
+/// which is neither a non-root agent nor a `SubAgent`. Such a thread can only
+/// classify as native, never as a false external.
+pub fn is_external_thread_facts(facts: PersistedExternalThreadFacts<'_>) -> bool {
+    is_external_root_thread_facts(&facts) || is_external_subagent_thread_facts(&facts)
+}
+
+/// Parses the stored `threads.source` column into a [`SessionSource`].
+///
+/// The column holds `state::extract::enum_to_string(SessionSource)` output: a
+/// bare token for unit variants (`vscode`, `exec`) and a JSON object for data
+/// variants. A bare token is not valid JSON, so the JSON-value fallback is
+/// required; without it `exec` would silently degrade to the default `VSCode`.
+/// An unparseable value becomes [`SessionSource::Unknown`], which is not a
+/// non-root agent and not a `SubAgent`, so external classification only ever
+/// becomes more conservative (native), never a false external.
+pub fn parse_session_source(source: &str) -> SessionSource {
+    serde_json::from_str(source)
+        .or_else(|_| serde_json::from_value(serde_json::Value::String(source.to_string())))
+        .unwrap_or(SessionSource::Unknown)
+}
+
 pub fn persisted_external_root_provider_id(thread: &StoredThread) -> Option<&str> {
     if is_persisted_external_root_thread(thread) {
         return Some(thread.model_provider.as_str());
@@ -533,17 +574,36 @@ pub fn latest_external_reconnect_descriptor(
 }
 
 fn is_persisted_external_root_thread(thread: &StoredThread) -> bool {
-    is_external_provider_id(thread.model_provider.as_str())
-        && !thread.source.is_non_root_agent()
-        && thread.thread_source == Some(ThreadSource::User)
+    is_external_root_thread_facts(&PersistedExternalThreadFacts {
+        model_provider: thread.model_provider.as_str(),
+        source: &thread.source,
+        thread_source: thread.thread_source,
+        agent_role: thread.agent_role.as_deref(),
+        agent_nickname: thread.agent_nickname.as_deref(),
+    })
 }
 
 fn is_persisted_external_subagent_thread(thread: &StoredThread) -> bool {
-    matches!(thread.source, SessionSource::SubAgent(_))
-        && thread
+    is_external_subagent_thread_facts(&PersistedExternalThreadFacts {
+        model_provider: thread.model_provider.as_str(),
+        source: &thread.source,
+        thread_source: thread.thread_source,
+        agent_role: thread.agent_role.as_deref(),
+        agent_nickname: thread.agent_nickname.as_deref(),
+    })
+}
+
+fn is_external_root_thread_facts(facts: &PersistedExternalThreadFacts<'_>) -> bool {
+    is_external_provider_id(facts.model_provider)
+        && !facts.source.is_non_root_agent()
+        && facts.thread_source == Some(ThreadSource::User)
+}
+
+fn is_external_subagent_thread_facts(facts: &PersistedExternalThreadFacts<'_>) -> bool {
+    matches!(facts.source, SessionSource::SubAgent(_))
+        && facts
             .agent_role
-            .as_deref()
-            .or(thread.agent_nickname.as_deref())
+            .or(facts.agent_nickname)
             .is_some_and(is_external_provider_id)
 }
 

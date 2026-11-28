@@ -13511,6 +13511,7 @@ dependencies = [
  "similar",
  "skill-service",
  "skill-service-api",
+ "sqlx",
  "state",
  "state-api",
  "tempfile",

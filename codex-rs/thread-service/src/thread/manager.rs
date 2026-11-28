@@ -2756,31 +2756,53 @@ impl ThreadServiceState {
             })
     }
 
-    /// Reads a thread's persisted metadata **without history** (a head-only
-    /// rollout read), returning whether it is a persisted external thread and
-    /// its rollout path.
+    /// Returns whether a thread is a persisted external provider thread and its
+    /// rollout path, for choosing the status-read strategy.
     ///
-    /// This is a cheap hint for choosing the status-read strategy, not the
-    /// authority on external classification. It reads one metadata row and
-    /// skips the full-history parse, so it can differ from the full-history
-    /// path on the fields that feed that classification:
+    /// This runs once per turn end inside the child-status probe, so the fast
+    /// path reads only the SQLite metadata row: the classification fields
+    /// (`source` / `thread_source` / `model_provider` / `agent_role` /
+    /// `agent_nickname`) and `rollout_path` all live there. It deliberately
+    /// skips the rollout head read that `read_thread(include_history: false)`
+    /// performs.
     ///
-    /// * `model_provider`: metadata-only reads take the SQLite value (falling
-    ///   back to the default provider), while the full path lets the rollout's
-    ///   `session_meta` override it.
-    /// * `source`: metadata-only reads parse the stored source string, which
-    ///   degrades to `Unknown` on a parse failure; the full path also reads
-    ///   session-meta/thread-item source facts.
-    /// * `agent_role` / `agent_nickname`: the full path additionally applies
-    ///   the SQLite overlay to fill missing values.
+    /// Intentional behavior change: `read_thread(include_history: false)` has
+    /// two branches. When `head_window_may_contain_preview` proves the head
+    /// carries no preview marker it returns the pure SQLite projection (what
+    /// this fast path now always does). Otherwise it reads the rollout head and
+    /// takes `source` / `thread_source` from that head's `session_meta`, using
+    /// SQLite only to fill gaps. A corrupted head can therefore disagree with
+    /// SQLite (for example a compaction segment that carried the parent's
+    /// `session_meta` into a child's head). This fast path classifies from
+    /// SQLite only, so such a thread is classified by its durable identity
+    /// instead of a possibly foreign head. That is the intended convergence.
     ///
-    /// A thread that is external per the full path but native per this hint
-    /// would take the tail-scan branch and lose restore eligibility, so callers
-    /// must not treat the returned flag as a durable external verdict.
+    /// The convergence cannot change the returned status: the caller tail-scans
+    /// first and returns early on a decisive status, so a classification
+    /// difference only matters for a non-decisive external thread, which then
+    /// reads the full history either way.
+    ///
+    /// Falls back to the full read when the metadata row is missing, belongs to
+    /// another thread, or cannot be projected (for example an unknown
+    /// `thread_source` string, which makes `get_thread` fail).
     pub(crate) async fn thread_external_and_rollout_path(
         &self,
         thread_id: ThreadId,
     ) -> Option<(bool, Option<std::path::PathBuf>)> {
+        // Fast path: both facts come straight from the SQLite metadata row
+        // (`source` / `thread_source` / `model_provider` / `agent_role` /
+        // `agent_nickname` / `rollout_path`), so the lifecycle probe does not
+        // pay for a rollout head scan just to classify the thread. This runs on
+        // every turn end, so the per-child file read matters.
+        if let Some(state_db) = self.state_db.as_ref()
+            && let Ok(Some(metadata)) = state_db.get_thread(thread_id).await
+            && let Some(is_external) = metadata_external_thread(thread_id, &metadata)
+        {
+            return Some((is_external, Some(metadata.rollout_path)));
+        }
+        // Slow path: the metadata row was missing or held values the typed
+        // projection rejects (e.g. an unknown `thread_source` string). Fall back
+        // to the full read, which is the authority on these fields.
         let stored_thread = self
             .thread_store
             .read_thread(ReadThreadParams {
@@ -4847,6 +4869,35 @@ async fn wait_for_agent_delete_termination(
             "agent deletion shutdown did not confirm session loop termination before deadline"
         );
     }
+}
+
+/// Extracts the identity fields that classify an external provider thread from
+/// a SQLite metadata row.
+///
+/// Returns `None` when the row cannot be projected faithfully, so the caller
+/// falls back to the full read. The strictness is deliberate:
+/// - `source` is a serialized `SessionSource`; an unparseable value falls back
+///   to `SessionSource::Unknown`, matching the store's projection.
+/// - `thread_source` is already a typed `Option<ThreadSource>` here (the store
+///   projection rejects unknown strings before we see them), so a blank/unknown
+///   stored string never reaches this function as `Some(User)`.
+fn metadata_external_thread(
+    thread_id: ThreadId,
+    metadata: &state_api::ThreadMetadata,
+) -> Option<bool> {
+    if metadata.id != thread_id {
+        return None;
+    }
+    let source = thread_store_api::parse_session_source(&metadata.source);
+    Some(thread_store_api::is_external_thread_facts(
+        thread_store_api::PersistedExternalThreadFacts {
+            model_provider: metadata.model_provider.as_str(),
+            source: &source,
+            thread_source: metadata.thread_source,
+            agent_role: metadata.agent_role.as_deref(),
+            agent_nickname: metadata.agent_nickname.as_deref(),
+        },
+    ))
 }
 
 #[allow(clippy::manual_async_fn)]
