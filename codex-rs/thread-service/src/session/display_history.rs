@@ -1550,7 +1550,9 @@ mod tests {
     }
 
     /// Measurement-only: attribute Session::new's history-scaling work on a
-    /// real rollout head segment. Ignored by default. Run with:
+    /// real rollout head segment. This has no assertions and carries no
+    /// regression responsibility; it only prints timings. Ignored by default.
+    /// Run with:
     ///   RESTORE_REAL_ROLLOUT=<head segment jsonl> \
     ///     RUST_MIN_STACK=16777216 cargo test --release -p thread-service --lib -- \
     ///     session_new_history_steps_cost --ignored --nocapture
@@ -1603,16 +1605,25 @@ mod tests {
                 clone_total += started.elapsed();
             }
 
+            // Production feeds the cache and presentation steps the slim
+            // `display_rollout_items` (see `bootstrap.rs`), not the full
+            // resumed history, so measure against the same slimmed input.
+            let display_items = clone_resumed_display_items(&items);
+
             let mut cache_total = std::time::Duration::ZERO;
             for _ in 0..ITERATIONS {
                 let started = std::time::Instant::now();
                 let _ = crate::cache_usage::CacheUsageState::from_rollout(
-                    "01a1f87f-8fd4-7f33-a593-c3ab66dc2581".to_string(),
-                    &items,
+                    "measurement-epoch".to_string(),
+                    &display_items,
                 );
                 cache_total += started.elapsed();
             }
 
+            // Approximate, non-production cost: the real path runs this in
+            // `apply_rollout_reconstruction` against the live `TurnContext`
+            // (with its resolved truncation policy), not the persisted
+            // `TurnContextItem`. Treat as an order-of-magnitude reference only.
             let turn_context = items
                 .iter()
                 .find_map(|item| match item {
@@ -1635,13 +1646,16 @@ mod tests {
                 reconstruct_total += started.elapsed();
             }
 
-            let mut presentation = thread_service_api::LiveThreadPresentationSnapshot::default();
+            // Fresh snapshot per iteration so each round does the same work;
+            // reusing one would no-op after the first fill.
             let mut hydrate_total = std::time::Duration::ZERO;
             for _ in 0..ITERATIONS {
+                let mut presentation =
+                    thread_service_api::LiveThreadPresentationSnapshot::default();
                 let started = std::time::Instant::now();
                 crate::live_thread_presentation::hydrate_presentation_from_rollout_items(
                     &mut presentation,
-                    &items,
+                    &display_items,
                 );
                 hydrate_total += started.elapsed();
             }
@@ -1654,8 +1668,14 @@ mod tests {
             eprintln!("  durable_full_prepared_ids        : {:.3} ms/iter", per(durable_total));
             eprintln!("  clone_resumed_display_items      : {:.3} ms/iter", per(clone_total));
             eprintln!("  CacheUsageState::from_rollout    : {:.3} ms/iter", per(cache_total));
-            eprintln!("  reconstruct_history_from_rollout : {:.3} ms/iter", per(reconstruct_total));
-            eprintln!("  hydrate_presentation             : {:.3} ms/iter", per(hydrate_total));
+            eprintln!(
+                "  reconstruct_history_from_rollout : {:.3} ms/iter (approx; real path uses live TurnContext)",
+                per(reconstruct_total)
+            );
+            eprintln!(
+                "  hydrate_presentation             : {:.3} ms/iter (only when no stored presentation)",
+                per(hydrate_total)
+            );
         });
     }
 }
@@ -2080,6 +2100,4 @@ impl DisplayRolloutItems {
                 })
                 .sum::<usize>()
     }
-
-
 }
