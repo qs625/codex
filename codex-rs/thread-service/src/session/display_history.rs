@@ -280,12 +280,74 @@ pub(crate) fn slim_turn_context_payload(item: &mut RolloutItem) {
 pub(crate) fn clone_resumed_display_items(items: &[RolloutItem]) -> Vec<RolloutItem> {
     items
         .iter()
-        .map(|item| {
-            let mut cloned = item.clone();
-            slim_turn_context_payload(&mut cloned);
-            cloned
-        })
+        .map(clone_resumed_display_item)
         .collect()
+}
+
+/// Clone one resumed rollout item for the display store, building the slimmed
+/// `TurnContext` directly instead of cloning then clearing.
+///
+/// `slim_turn_context_payload` keeps the display-visible identity
+/// (`prepared_display_item.{id, kind, injection_reason, title, preview}`,
+/// `assembly.{id, injection_reason}`) and drops the section payload. Doing that
+/// as a post-clone mutation first deep-copies the full ~1MB `sections` Vec and
+/// then drops it. For the common modern snapshot this builds the slim shape up
+/// front so the section payload is never copied. Every other case (non-
+/// `TurnContext`, missing snapshot, or a legacy snapshot with no
+/// `prepared_display_item`) falls back to the plain clone + slim, preserving the
+/// exact prior output.
+fn clone_resumed_display_item(item: &RolloutItem) -> RolloutItem {
+    let RolloutItem::TurnContext(context) = item else {
+        return item.clone();
+    };
+    let Some(snapshot) = context.init_context_snapshot.as_ref() else {
+        return item.clone();
+    };
+    // `slim_turn_context_payload` leaves a snapshot without a
+    // `prepared_display_item` completely untouched; keep that early-return
+    // semantics byte-for-byte.
+    let Some(prepared) = snapshot.prepared_display_item.as_ref() else {
+        return item.clone();
+    };
+    RolloutItem::TurnContext(TurnContextItem {
+        turn_id: context.turn_id.clone(),
+        trace_id: context.trace_id.clone(),
+        cwd: context.cwd.clone(),
+        current_date: context.current_date.clone(),
+        timezone: context.timezone.clone(),
+        approval_policy: context.approval_policy.clone(),
+        sandbox_policy: context.sandbox_policy.clone(),
+        permission_profile: context.permission_profile.clone(),
+        network: context.network.clone(),
+        file_system_sandbox_policy: context.file_system_sandbox_policy.clone(),
+        model: context.model.clone(),
+        personality: context.personality.clone(),
+        collaboration_mode: context.collaboration_mode.clone(),
+        realtime_active: context.realtime_active,
+        effort: context.effort,
+        summary: context.summary,
+        user_instructions: context.user_instructions.clone(),
+        developer_instructions: context.developer_instructions.clone(),
+        init_context_snapshot: Some(InitContextSnapshot {
+            developer_sections: Vec::new(),
+            contextual_user_sections: Vec::new(),
+            prepared_display_item: Some(InjectedContextItem {
+                id: prepared.id.clone(),
+                kind: prepared.kind.clone(),
+                injection_reason: prepared.injection_reason.clone(),
+                title: prepared.title.clone(),
+                preview: prepared.preview.clone(),
+                sections: Vec::new(),
+            }),
+            assembly: snapshot.assembly.as_ref().map(|assembly| InjectedContextEnvelope {
+                id: assembly.id.clone(),
+                injection_reason: assembly.injection_reason.clone(),
+                sections: Vec::new(),
+            }),
+        }),
+        final_output_json_schema: context.final_output_json_schema.clone(),
+        truncation_policy: context.truncation_policy,
+    })
 }
 
 fn clone_for_display(item: &RolloutItem) -> RolloutItem {
@@ -647,6 +709,81 @@ mod tests {
             .as_ref()
             .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
             .and_then(|item| item.kind.clone())
+    }
+
+    /// Reference implementation of the pre-optimization clone path: clone
+    /// verbatim, then clear the display payload in place. The slim clone must
+    /// produce byte-identical output for every input.
+    fn legacy_clone_resumed_display_items(items: &[RolloutItem]) -> Vec<RolloutItem> {
+        items
+            .iter()
+            .map(|item| {
+                let mut cloned = item.clone();
+                slim_turn_context_payload(&mut cloned);
+                cloned
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn slim_clone_is_byte_identical_to_legacy_clone_then_clear() {
+        let (context, event) = projection_fixture().await;
+        let full = vec![context, event];
+        let slim = clone_resumed_display_items(&full);
+        let legacy = legacy_clone_resumed_display_items(&full);
+        assert_eq!(slim.len(), legacy.len());
+        for (s, l) in slim.iter().zip(legacy.iter()) {
+            assert_eq!(
+                serde_json::to_vec(s).unwrap(),
+                serde_json::to_vec(l).unwrap(),
+                "slim clone must match legacy clone-then-clear byte for byte"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn slim_clone_preserves_snapshot_when_prepared_display_item_is_none() {
+        // `slim_turn_context_payload` early-returns when there is no
+        // `prepared_display_item`; a snapshot with non-empty
+        // `developer_sections` must be preserved verbatim.
+        let (context, _event) = projection_fixture().await;
+        let RolloutItem::TurnContext(mut turn) = context else { panic!("context") };
+        let snapshot = turn.init_context_snapshot.as_mut().unwrap();
+        snapshot.prepared_display_item = None;
+        snapshot.developer_sections = vec!["keep me".into(), "and me".into()];
+        let full = vec![RolloutItem::TurnContext(turn)];
+        let slim = clone_resumed_display_items(&full);
+        let legacy = legacy_clone_resumed_display_items(&full);
+        assert_eq!(
+            serde_json::to_vec(&slim[0]).unwrap(),
+            serde_json::to_vec(&legacy[0]).unwrap(),
+            "prepared_display_item=None must clone verbatim"
+        );
+        let RolloutItem::TurnContext(slim_turn) = &slim[0] else { panic!("context") };
+        let snapshot = slim_turn.init_context_snapshot.as_ref().unwrap();
+        assert_eq!(snapshot.developer_sections, vec!["keep me".to_string(), "and me".to_string()]);
+        assert!(snapshot.prepared_display_item.is_none());
+    }
+
+    #[tokio::test]
+    async fn slim_clone_handles_missing_assembly() {
+        // A snapshot with a prepared display item but no assembly must still
+        // slim the section payload and keep `assembly: None`.
+        let (context, _event) = projection_fixture().await;
+        let RolloutItem::TurnContext(mut turn) = context else { panic!("context") };
+        turn.init_context_snapshot.as_mut().unwrap().assembly = None;
+        let full = vec![RolloutItem::TurnContext(turn)];
+        let slim = clone_resumed_display_items(&full);
+        let legacy = legacy_clone_resumed_display_items(&full);
+        assert_eq!(
+            serde_json::to_vec(&slim[0]).unwrap(),
+            serde_json::to_vec(&legacy[0]).unwrap(),
+            "assembly=None must match legacy clone-then-clear"
+        );
+        let RolloutItem::TurnContext(slim_turn) = &slim[0] else { panic!("context") };
+        let snapshot = slim_turn.init_context_snapshot.as_ref().unwrap();
+        assert!(snapshot.assembly.is_none());
+        assert!(snapshot.prepared_display_item.as_ref().unwrap().sections.is_empty());
     }
 
     #[test]
