@@ -209,6 +209,7 @@ impl ChatWidget {
             footer_hint: Some(self.bottom_pane.standard_popup_hint_line()),
             items,
             header,
+            scroll_indicator: true,
             ..Default::default()
         });
     }
