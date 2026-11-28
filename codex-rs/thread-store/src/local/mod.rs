@@ -70,6 +70,13 @@ pub struct LocalThreadStore {
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-store count of global `file_search` fallbacks taken by
+    /// `resolve_rollout_path`. A new-session head read for a live thread whose
+    /// rollout is not on disk yet must leave this at zero: the recorder already
+    /// owns the only possible location, so a tree-wide search is a guaranteed
+    /// miss and must not run.
+    #[cfg(test)]
+    pub(crate) rollout_path_global_searches: Arc<std::sync::atomic::AtomicUsize>,
     /// Per-store count of SQLite metadata reads on the projected-resume path.
     ///
     /// A store-scoped counter, not a process global, so a test that asserts on
@@ -142,6 +149,8 @@ impl LocalThreadStore {
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            rollout_path_global_searches: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             projected_resume_sqlite_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
@@ -2662,6 +2671,44 @@ mod tests {
                 .load(std::sync::atomic::Ordering::Relaxed),
             1,
             "the same row must be read once and reused for both overlays"
+        );
+    }
+
+    /// A brand-new live thread's rollout file is not on disk until the first
+    /// flush. The new-session head read (`include_history = false`) must report
+    /// "no rollout yet" from the recorder's authoritative location instead of
+    /// falling into the global `file_search`, which would scan the whole
+    /// sessions tree for a guaranteed miss on every new session.
+    #[tokio::test]
+    async fn new_session_head_read_skips_global_file_search() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let thread_id = ThreadId::new();
+        store
+            .create_thread(create_thread_params(thread_id))
+            .await
+            .expect("create live thread");
+        // No append/persist/flush: the rollout file does not exist yet, exactly
+        // as it does when session init awaits the head read right after create.
+        store
+            .rollout_path_global_searches
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+
+        let err = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+            .expect_err("an unmaterialized new thread has no rollout to read");
+        assert!(matches!(err, ThreadStoreError::InvalidRequest { .. }));
+        assert_eq!(
+            store
+                .rollout_path_global_searches
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "the head read must not fall back to a tree-wide file search for a live thread"
         );
     }
 }
