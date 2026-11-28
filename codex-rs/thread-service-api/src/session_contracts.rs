@@ -748,8 +748,10 @@ pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 ///
 /// Callers pass `None` on the normal path so an install that does not opt into
 /// phase tracing pays nothing beyond a boolean branch. Every lap is a plain
-/// `Instant` delta measured inside `start_thread_with_options_root_mode_and_prewarm`;
-/// no state is cached across calls, so restore semantics are unchanged.
+/// `Instant` delta measured inside the resume wrapper
+/// (`resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm`)
+/// or the inner `start_thread_with_options_root_mode_and_prewarm`; no state is
+/// cached across calls, so restore semantics are unchanged.
 #[derive(Default, Debug, Clone, Copy)]
 pub struct RestoreTimings {
     /// Wrapper preamble that runs before the inner restore body: the default

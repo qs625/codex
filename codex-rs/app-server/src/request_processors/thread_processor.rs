@@ -172,8 +172,9 @@ struct ThreadReadTimings {
     /// `RestoreTimings`. All `None` unless tracing is on. They are nested inside
     /// `resume_full_restore`, not carved out of it, and are not disjoint from
     /// each other's parents (`spawn_thread` contains the session build).
-    /// When the pre-claim probe short-circuits to an already-live thread, only
-    /// `resume_restore_probe` is set; the rest stay `None`.
+    /// When the pre-claim probe short-circuits to an already-live thread,
+    /// `resume_restore_preamble` (measured in the wrapper, before the probe) and
+    /// `resume_restore_probe` are set; the rest stay `None`.
     resume_restore_preamble: Option<std::time::Duration>,
     resume_restore_probe: Option<std::time::Duration>,
     resume_restore_prepare: Option<std::time::Duration>,
