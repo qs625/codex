@@ -1608,6 +1608,22 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "resume_full_snapshot_ms",
                 "resume_full_build_thread_ms",
                 "resume_full_live_before",
+                // Cold view sub-laps share the same trace gate; none may leak
+                // when tracing is off.
+                "view_store_read_ms",
+                "view_thread_from_stored_ms",
+                "view_subscriptions_ms",
+                "view_recover_compaction_ms",
+                "view_populate_turns_ms",
+                "view_projection_ms",
+                "view_build_turns_ms",
+                "view_merge_tools_ms",
+                "view_runtime_activity_ms",
+                "view_prune_ms",
+                "view_place_init_ms",
+                "view_restore_facts_ms",
+                "view_lifecycle_overlay_ms",
+                "view_reconcile_commands_ms",
             ] {
                 assert!(
                     !fields.contains_key(gated),
@@ -1689,6 +1705,14 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
                 "resume_full_snapshot_ms",
                 "resume_full_build_thread_ms",
                 "resume_full_live_before",
+                // `thread/read` auto-resumes this fixture before the view is
+                // built, so the view runs the live branch; only the two tail
+                // laps that run on both paths are guaranteed here. The
+                // persisted-path sub-laps are covered by the unit test
+                // (`timed_projection_reads_no_clock_when_tracing_is_off`) and
+                // the trace-off absence list above.
+                "view_lifecycle_overlay_ms",
+                "view_reconcile_commands_ms",
             ] {
                 assert!(
                     fields.contains_key(reported),

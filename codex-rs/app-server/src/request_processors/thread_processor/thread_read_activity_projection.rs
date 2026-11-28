@@ -193,6 +193,34 @@ pub(crate) fn build_display_turns_from_rollout_items_for_thread(
     build_display_turns_from_projection_items(&projection_items)
 }
 
+/// Timed variant of [`build_display_turns_from_rollout_items_for_thread`] used
+/// by the cold `thread/read` path. `timings` is `None` on every other caller;
+/// even when present, clocks are read only if `trace_enabled` is set, so the
+/// normal install pays nothing. The steps and their order are identical.
+pub(crate) fn build_display_turns_from_rollout_items_for_thread_timed(
+    rollout_items: &[RolloutItem],
+    thread_id: ThreadId,
+    mut timings: Option<&mut ThreadReadTimings>,
+) -> Vec<Turn> {
+    let trace = timings.as_ref().is_some_and(|t| t.trace_enabled);
+    let projection_started = trace.then(std::time::Instant::now);
+    let projection_items = compact_display_projection_rollout_items(rollout_items, Some(thread_id));
+    if let (Some(started), Some(t)) = (projection_started, timings.as_deref_mut()) {
+        t.view_projection = Some(started.elapsed());
+    }
+    let build_started = trace.then(std::time::Instant::now);
+    let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    if let (Some(started), Some(t)) = (build_started, timings.as_deref_mut()) {
+        t.view_build_turns = Some(started.elapsed());
+    }
+    let merge_started = trace.then(std::time::Instant::now);
+    merge_associated_compaction_tools(&mut turns);
+    if let (Some(started), Some(t)) = (merge_started, timings.as_deref_mut()) {
+        t.view_merge_tools = Some(started.elapsed());
+    }
+    turns
+}
+
 fn build_display_turns_from_projection_items(projection_items: &[RolloutItem]) -> Vec<Turn> {
     let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
     merge_associated_compaction_tools(&mut turns);

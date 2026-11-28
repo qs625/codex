@@ -224,14 +224,46 @@ fn finish_thread_turns_list_reconstruction(
     turns
 }
 
+#[cfg(test)]
 pub(super) fn populate_thread_turns_for_persisted_read(thread: &mut Thread, items: &[RolloutItem]) {
-    thread.turns = ThreadId::from_string(&thread.id)
-        .ok()
-        .map(|thread_id| build_display_turns_from_rollout_items_for_thread(items, thread_id))
-        .unwrap_or_else(|| build_display_turns_from_rollout_items(items));
+    populate_thread_turns_for_persisted_read_timed(thread, items, None);
+}
+
+/// Timed variant of [`populate_thread_turns_for_persisted_read`].
+///
+/// `timings` is `None` on every caller that is not a cold `thread/read`; even
+/// when present, no clock is read unless `trace_enabled` is set, so a normal
+/// install pays nothing. The sub-laps here mirror the exact steps below and do
+/// not change the resulting turns.
+pub(super) fn populate_thread_turns_for_persisted_read_timed(
+    thread: &mut Thread,
+    items: &[RolloutItem],
+    mut timings: Option<&mut ThreadReadTimings>,
+) {
+    let trace = timings.as_ref().is_some_and(|t| t.trace_enabled);
+    thread.turns = match ThreadId::from_string(&thread.id) {
+        Ok(thread_id) => build_display_turns_from_rollout_items_for_thread_timed(
+            items,
+            thread_id,
+            timings.as_deref_mut(),
+        ),
+        Err(_) => build_display_turns_from_rollout_items(items),
+    };
+    let runtime_started = trace.then(std::time::Instant::now);
     apply_runtime_activity_items_from_projected_turns(thread);
+    if let (Some(started), Some(t)) = (runtime_started, timings.as_deref_mut()) {
+        t.view_runtime_activity = Some(started.elapsed());
+    }
+    let prune_started = trace.then(std::time::Instant::now);
     prune_turns_to_latest_compaction_boundary(&mut thread.turns);
+    if let (Some(started), Some(t)) = (prune_started, timings.as_deref_mut()) {
+        t.view_prune = Some(started.elapsed());
+    }
+    let place_started = trace.then(std::time::Instant::now);
     place_compaction_initialization_after_summary(&mut thread.turns);
+    if let (Some(started), Some(t)) = (place_started, timings.as_deref_mut()) {
+        t.view_place_init = Some(started.elapsed());
+    }
 }
 
 pub(super) async fn read_thread_history_items(
