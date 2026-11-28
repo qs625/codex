@@ -5181,3 +5181,353 @@ async fn deferred_read_restore_is_rescheduled_before_the_first_turn() -> anyhow:
     manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
     Ok(())
 }
+
+/// Mirrors `state::extract::enum_to_string`: a bare token for unit variants
+/// (`vscode`, `exec`), a JSON object for data variants.
+fn stored_source_string(source: &SessionSource) -> String {
+    match serde_json::to_value(source) {
+        Ok(serde_json::Value::String(token)) => token,
+        Ok(other) => other.to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+fn metadata_for_external_classification(
+    thread_id: ThreadId,
+    source: SessionSource,
+    thread_source: Option<ThreadSource>,
+    model_provider: &str,
+    agent_role: Option<&str>,
+    agent_nickname: Option<&str>,
+) -> state_api::ThreadMetadata {
+    let now = chrono::Utc::now();
+    state_api::ThreadMetadata {
+        id: thread_id,
+        rollout_path: std::path::PathBuf::from("/does/not/exist/rollout.jsonl"),
+        created_at: now,
+        updated_at: now,
+        source: stored_source_string(&source),
+        thread_source,
+        root_thread_mode: None,
+        agent_nickname: agent_nickname.map(str::to_string),
+        agent_role: agent_role.map(str::to_string),
+        agent_path: None,
+        model_provider: model_provider.to_string(),
+        model: None,
+        reasoning_effort: None,
+        run_config: None,
+        cwd: std::path::PathBuf::from("/tmp"),
+        cli_version: String::new(),
+        title: String::new(),
+        title_initialized: false,
+        preview: None,
+        sandbox_policy: String::new(),
+        approval_mode: String::new(),
+        tokens_used: 0,
+        first_user_message: None,
+        archived_at: None,
+        git_sha: None,
+        git_branch: None,
+        git_origin_url: None,
+        subscriptions: None,
+        thread_status: None,
+    }
+}
+
+/// The metadata fast path must agree with `is_persisted_external_thread` on the
+/// same identity fields for every shape that matters in production.
+#[test]
+fn metadata_external_classification_matches_stored_thread_rule() {
+    let subagent_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        parent_thread_id: ThreadId::new(),
+        depth: 1,
+        agent_path: None,
+        agent_nickname: None,
+        agent_role: None,
+    });
+    let cases = [
+        // name, source, thread_source, provider, role, nickname, expected
+        ("native root", SessionSource::VSCode, Some(ThreadSource::User), "traex", Some("psm-dispatch"), None, false),
+        ("native subagent", subagent_source.clone(), Some(ThreadSource::Subagent), "traex", Some("psm-dispatch"), None, false),
+        ("external root", SessionSource::VSCode, Some(ThreadSource::User), "claude_cli", None, None, true),
+        ("external subagent", subagent_source.clone(), Some(ThreadSource::Subagent), "traex", Some("codex_cli"), None, true),
+        // A blank/unknown thread_source must not read as User.
+        ("native root, no thread_source", SessionSource::VSCode, None, "traex", None, None, false),
+        ("external provider but thread_source None", SessionSource::VSCode, None, "claude_cli", None, None, false),
+        // Only nickname (no role) still classifies an external subagent.
+        ("external subagent via nickname only", subagent_source, Some(ThreadSource::Subagent), "traex", None, Some("opencode"), true),
+        // Root that is an internal agent is not a root thread.
+        ("external provider on internal source", SessionSource::Internal(InternalSessionSource::MemoryConsolidation), Some(ThreadSource::User), "claude_cli", None, None, false),
+        // `exec` source is a bare token in SQLite; it must parse, not degrade.
+        ("external root on exec source", SessionSource::Exec, Some(ThreadSource::User), "opencode", None, None, true),
+    ];
+
+    for (name, source, thread_source, provider, role, nickname, expected) in cases {
+        let metadata = metadata_for_external_classification(
+            ThreadId::new(),
+            source.clone(),
+            thread_source,
+            provider,
+            role,
+            nickname,
+        );
+        let fast = metadata_external_thread(metadata.id, &metadata)
+            .unwrap_or_else(|| panic!("{name}: fast path must classify"));
+        assert_eq!(fast, expected, "{name}: fast path");
+
+        let stored = StoredThread {
+            thread_id: metadata.id,
+            rollout_path: Some(metadata.rollout_path.clone()),
+            forked_from_id: None,
+            preview: String::new(),
+            name: None,
+            model_provider: provider.to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: metadata.created_at,
+            updated_at: metadata.updated_at,
+            archived_at: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            cli_version: String::new(),
+            source,
+            thread_source,
+            root_thread_mode: None,
+            agent_nickname: nickname.map(str::to_string),
+            agent_role: role.map(str::to_string),
+            agent_path: None,
+            git_info: None,
+            approval_mode: protocol::protocol::AskForApproval::OnRequest,
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            token_usage: None,
+            first_user_message: None,
+            thread_status: None,
+            skills: Vec::new(),
+            history: None,
+        };
+        assert_eq!(
+            fast,
+            thread_store_api::is_persisted_external_thread(&stored),
+            "{name}: fast path must equal is_persisted_external_thread"
+        );
+    }
+}
+
+#[test]
+fn metadata_external_classification_rejects_a_row_for_another_thread() {
+    let metadata = metadata_for_external_classification(
+        ThreadId::new(),
+        SessionSource::VSCode,
+        Some(ThreadSource::User),
+        "claude_cli",
+        None,
+        None,
+    );
+    assert_eq!(
+        metadata_external_thread(ThreadId::new(), &metadata),
+        None,
+        "a row whose id differs from the requested thread must fall back"
+    );
+}
+
+/// The fast path classifies from the SQLite identity row, not from a rollout
+/// head that may contradict it.
+///
+/// Real installs have compacted segments whose head carries a foreign (parent)
+/// `session_meta`. The old `read_thread(include_history: false)` path reads that
+/// head for `source` / `thread_source` whenever the head may contain a preview,
+/// so a contradicting head could flip the verdict. This test builds exactly that
+/// split: a real native thread whose rollout head says native, with SQLite
+/// rewritten to say external. The SQLite answer must win.
+///
+/// This is load-bearing: if the fast path is disabled, the head read returns
+/// native and the assertion fails.
+#[tokio::test]
+async fn external_classification_uses_sqlite_identity_not_a_contradicting_rollout_head() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    config.experimental_thread_store = crate::config::ThreadStoreConfig::Local;
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+    let state_db = init_state_db(&config).await.expect("state db");
+    let thread_store = thread_store_from_config(&config, Some(state_db.clone()));
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store.clone(),
+        Some(state_db.clone()),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    // A real native thread (vscode / user) with a materialized rollout whose head
+    // carries a user message, so `head_window_may_contain_preview` returns true
+    // and the old path would read the head instead of the SQLite projection.
+    let started = manager
+        .start_thread_with_options(StartThreadOptions {
+            config: config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: Some(SessionSource::VSCode),
+            agent_metadata: None,
+            thread_source: Some(ThreadSource::User),
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await
+        .expect("start native thread");
+    let thread_id = started.thread_id;
+    started.thread.ensure_rollout_materialized().await;
+    started
+        .thread
+        .flush_rollout()
+        .await
+        .expect("flush rollout");
+    let rollout_path = started
+        .thread
+        .rollout_path()
+        .expect("materialized rollout path");
+    // Write a real `user_message` event so the rollout head carries the
+    // `user_message` discriminator. Without it `head_window_may_contain_preview`
+    // returns false and the old path would take the same pure-SQLite branch,
+    // making this test unable to tell the two paths apart. A
+    // `ResponseItem::Message` would not work: it serializes as `response_item`.
+    started
+        .thread
+        .codex
+        .session
+        .persist_rollout_items_without_display(&[RolloutItem::EventMsg(
+            EventMsg::UserMessage(UserMessageEvent {
+                message: "native preview".to_string(),
+                images: None,
+                text_elements: Vec::new(),
+                local_images: Vec::new(),
+                skills: Vec::new(),
+            }),
+        )])
+        .await;
+    started
+        .thread
+        .flush_rollout()
+        .await
+        .expect("flush rollout after user message");
+    // Pin the premise: the old path would read the head, not the SQLite row.
+    assert_eq!(
+        rollout::head_window_may_contain_preview(&rollout_path)
+            .await
+            .expect("probe rollout head"),
+        true,
+        "fixture must make the old path read the rollout head"
+    );
+
+    // Rewrite only the SQLite provider column: source / thread_source stay
+    // native (vscode / user), but the provider now says external. A head read
+    // would see native; only SQLite says external.
+    let pool = sqlx::SqlitePool::connect(
+        format!(
+            "sqlite://{}",
+            state::state_db_path(config.sqlite_home.as_path()).display()
+        )
+        .as_str(),
+    )
+    .await
+    .expect("open state db directly");
+    sqlx::query("UPDATE threads SET model_provider = ? WHERE id = ?")
+        .bind("claude_cli")
+        .bind(thread_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("rewrite provider");
+    pool.close().await;
+    let stored = state_db
+        .get_thread(thread_id)
+        .await
+        .expect("read metadata")
+        .expect("metadata row");
+    assert_eq!(stored.model_provider, "claude_cli");
+    assert_eq!(
+        stored.thread_source,
+        Some(ThreadSource::User),
+        "the row must still look like a native root apart from the provider"
+    );
+
+    let (is_external, probed_path) = manager
+        .state
+        .thread_external_and_rollout_path(thread_id)
+        .await
+        .expect("classification must succeed");
+    assert!(
+        is_external,
+        "SQLite says external; the rollout head (native) must not override it"
+    );
+    assert_eq!(
+        probed_path,
+        Some(rollout_path.to_path_buf()),
+        "the raw SQLite rollout path must be returned unchanged"
+    );
+}
+
+/// A SQLite row whose `thread_source` is not a known variant makes the typed
+/// `get_thread` projection fail. The fast path must then fall back to the full
+/// read instead of returning a wrong classification.
+#[tokio::test]
+async fn unknown_thread_source_falls_back_to_the_full_read() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    config.experimental_thread_store = crate::config::ThreadStoreConfig::Local;
+    std::fs::create_dir_all(&config.codex_home).expect("create codex home");
+    let state_db = init_state_db(&config).await.expect("state db");
+    let thread_store = thread_store_from_config(&config, Some(state_db.clone()));
+    let manager = test_thread_service_manager(
+        &config,
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        thread_store.clone(),
+        Some(state_db.clone()),
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    // A real native thread with a materialized rollout, so the fallback full
+    // read has a rollout to read. Then poison only the SQLite `thread_source`.
+    let started = manager
+        .start_thread(config.clone())
+        .await
+        .expect("start native thread");
+    let thread_id = started.thread_id;
+    started.thread.ensure_rollout_materialized().await;
+    started
+        .thread
+        .flush_rollout()
+        .await
+        .expect("flush rollout");
+    let state_db_path = state::state_db_path(config.sqlite_home.as_path());
+    let pool = sqlx::SqlitePool::connect(
+        format!("sqlite://{}", state_db_path.display()).as_str(),
+    )
+    .await
+    .expect("open state db directly");
+    sqlx::query("UPDATE threads SET thread_source = ? WHERE id = ?")
+        .bind("agent_created_thread")
+        .bind(thread_id.to_string())
+        .execute(&pool)
+        .await
+        .expect("poison thread_source");
+    pool.close().await;
+    assert!(
+        state_db.get_thread(thread_id).await.is_err(),
+        "an unknown thread_source must make the typed projection fail"
+    );
+
+    let (is_external, rollout_path) = manager
+        .state
+        .thread_external_and_rollout_path(thread_id)
+        .await
+        .expect("probe must fall back, not give up");
+    assert!(!is_external, "native fallback must classify as native");
+    assert!(
+        rollout_path.is_some(),
+        "the fallback must still return the thread's rollout path"
+    );
+}

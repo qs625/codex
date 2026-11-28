@@ -3,7 +3,6 @@ use chrono::Utc;
 use protocol::ThreadId;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::SandboxPolicy;
-use protocol::protocol::SessionSource;
 use rollout::find_thread_name_by_id;
 use rollout::read_session_meta_line;
 use state::ThreadMetadata;
@@ -139,7 +138,7 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
         archived_at: metadata.archived_at,
         cwd: metadata.cwd,
         cli_version: metadata.cli_version,
-        source: parse_session_source(&metadata.source),
+        source: thread_store_api::parse_session_source(&metadata.source),
         thread_source: metadata.thread_source,
         root_thread_mode: metadata.root_thread_mode,
         agent_nickname: metadata.agent_nickname,
@@ -209,12 +208,6 @@ pub(super) fn prefer_rollout_summary_with_sqlite_metadata(
         rollout_thread.skills = sqlite_thread.skills;
     }
     rollout_thread
-}
-
-fn parse_session_source(source: &str) -> SessionSource {
-    serde_json::from_str(source)
-        .or_else(|_| serde_json::from_value(serde_json::Value::String(source.to_string())))
-        .unwrap_or(SessionSource::Unknown)
 }
 
 fn parse_or_default<T>(value: &str, default: T) -> T
