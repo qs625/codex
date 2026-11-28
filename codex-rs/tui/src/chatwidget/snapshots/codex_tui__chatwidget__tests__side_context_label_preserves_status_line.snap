@@ -1,9 +1,10 @@
 ---
 source: tui/src/chatwidget/tests/side.rs
+assertion_line: 288
 expression: terminal.backend()
 ---
 "                                                                                "
 "                                                                                "
 "› Check recently modified functions for compatibility                           "
 "                                                                                "
-"  gpt-5.5                             Side from main thread · Ctrl+C to return  "
+"  gpt-6.1-sol                         Side from main thread · Ctrl+C to return  "

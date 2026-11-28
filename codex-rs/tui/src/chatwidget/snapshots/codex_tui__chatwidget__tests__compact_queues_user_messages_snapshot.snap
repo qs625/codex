@@ -1,5 +1,6 @@
 ---
 source: tui/src/chatwidget/tests/slash_commands.rs
+assertion_line: 2213
 expression: normalize_snapshot_paths(term.backend().vt100().screen().contents())
 ---
 
@@ -19,4 +20,4 @@ expression: normalize_snapshot_paths(term.backend().vt100().screen().contents())
 
 › Ask Codex to do anything
 
-  gpt-5.5 default · /tmp/project
+  gpt-6.1-sol default · /tmp/project
