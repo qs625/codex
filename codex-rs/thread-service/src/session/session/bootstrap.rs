@@ -1,7 +1,7 @@
 use super::bootstrap_support::build_post_session_configured_events;
 use super::bootstrap_support::derive_session_init_basics;
-use super::bootstrap_support::needs_stored_thread_head;
 use super::bootstrap_support::load_auth_and_mcp;
+use super::bootstrap_support::needs_stored_thread_head;
 use super::bootstrap_support::start_session_mcp_runtime;
 use super::*;
 
@@ -439,13 +439,8 @@ impl Session {
             // dropped and the read is simply cancelled: no caller needs the
             // title on a failed init.
             //
-            // Only a resumed thread can already have a stored head. `New`,
-            // `Cleared`, and `Forked` all allocate a fresh thread id here, and
-            // their rollout is not materialized until `record_initial_history`
-            // runs after this await, so the read would always come back empty.
-            // On a large install even that empty read paid for a rollout file
-            // search across the sessions trees, so we skip it for those kinds
-            // instead of scanning for something that cannot exist yet.
+            // Skipped for fresh ids (New/Cleared/Forked), whose head read would
+            // always be empty; see `needs_stored_thread_head`.
             let stored_thread_head_task = if needs_stored_thread_head(&initial_history) {
                 let parent_span = tracing::Span::current();
                 let live_thread = live_thread_init.as_ref().cloned();
