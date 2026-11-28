@@ -232,7 +232,7 @@ test("list returns the lean projection without mutating", () => {
   store.close();
 });
 
-test("list truncates description and keeps only the newest progress entry", () => {
+test("list truncates description and keeps the newest three progress notes ascending", () => {
   const store = makeStore();
   const longDescription = "x".repeat(2000);
   const created = parse(
@@ -241,28 +241,28 @@ test("list truncates description and keeps only the newest progress entry", () =
       { store, defaultCwd: "/p" },
     ),
   );
-  executeProjectTaskTool(
-    { action: "append_progress", taskId: created.task.id, text: "first note" },
-    { store, defaultCwd: "/p" },
-  );
-  executeProjectTaskTool(
-    { action: "append_progress", taskId: created.task.id, text: "second note" },
-    { store, defaultCwd: "/p" },
-  );
+  for (const note of ["note 1", "note 2", "note 3", "note 4"]) {
+    executeProjectTaskTool(
+      { action: "append_progress", taskId: created.task.id, text: note },
+      { store, defaultCwd: "/p" },
+    );
+  }
 
   const snapshot = store.getSnapshot("/p");
-  // Snapshot stays full: complete description + both progress entries.
+  // Snapshot stays full: complete description + all four progress entries.
   assert.equal(snapshot.tasks[0].description, longDescription);
-  assert.equal(snapshot.tasks[0].progress.length, 2);
+  assert.equal(snapshot.tasks[0].progress.length, 4);
 
   const listed = parse(
     executeProjectTaskTool({ action: "list" }, { store, defaultCwd: "/p" }),
   );
-  // Projection is lean: truncated description + only the newest progress note.
+  // Projection is lean: truncated description + newest three notes, ascending.
   assert.ok(listed.tasks[0].description.length < longDescription.length);
   assert.ok(listed.tasks[0].description.endsWith("\u2026"));
-  assert.equal(listed.tasks[0].progress.length, 1);
-  assert.equal(listed.tasks[0].progress[0].text, "second note");
+  assert.deepEqual(
+    listed.tasks[0].progress.map((entry) => entry.text),
+    ["note 2", "note 3", "note 4"],
+  );
   store.close();
 });
 
