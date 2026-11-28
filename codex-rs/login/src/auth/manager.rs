@@ -1464,7 +1464,16 @@ impl AuthManager {
         }
 
         let auth = self.auth_cached()?;
+        // A permanent refresh failure is already known for this exact auth
+        // value. Calling `refresh_token` would short-circuit inside
+        // `refresh_token_from_authority_impl` without any network I/O, but the
+        // error it returns would be logged as a fresh failure on every call.
+        // Proactive callers poll `auth()` (e.g. every couple of seconds), so
+        // that produced a steady ERROR stream for a condition that cannot
+        // change until the user signs in again. Skip the refresh entirely and
+        // keep serving the stale auth instead.
         if Self::is_stale_for_proactive_refresh(&auth)
+            && self.refresh_failure_for_auth(&auth).is_none()
             && let Err(err) = self.refresh_token().await
         {
             tracing::error!("Failed to refresh token: {}", err);

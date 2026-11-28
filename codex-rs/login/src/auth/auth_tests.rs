@@ -485,6 +485,96 @@ async fn refresh_failure_is_scoped_to_the_matching_auth_snapshot() {
     assert_eq!(manager.refresh_failure_for_auth(&updated_auth), None);
 }
 
+/// A permanent refresh failure is a terminal state: the cached auth cannot be
+/// refreshed until the user signs in again. Proactive callers poll `auth()` on
+/// a short interval, so every call used to re-enter `refresh_token`, short
+/// circuit on the cached failure, and log one ERROR per poll (the 2-second
+/// "refresh token was already used" storm). Once the failure is recorded,
+/// repeated `auth()` calls must make zero refresh attempts and emit no ERROR.
+#[tokio::test]
+#[serial(codex_auth_env)]
+async fn auth_skips_refresh_and_logs_nothing_after_permanent_failure() {
+    let codex_home = tempdir().unwrap();
+    let _access_token_guard = remove_access_token_env_var();
+    write_auth_file(
+        AuthFileParams {
+            openai_api_key: None,
+            chatgpt_plan_type: Some("pro".to_string()),
+            chatgpt_account_id: Some(WORKSPACE_ID_ALLOWED.to_string()),
+        },
+        codex_home.path(),
+    )
+    .expect("failed to write auth file");
+
+    // Force the auth onto the proactive-refresh path: a non-JWT access token
+    // makes `parse_jwt_expiration` bail, so staleness falls back to a
+    // `last_refresh` older than the 8-day interval.
+    let auth_path = get_auth_file(codex_home.path());
+    let mut auth_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&auth_path).expect("read auth"))
+            .expect("parse auth");
+    auth_json["tokens"]["access_token"] = json!("not-a-jwt");
+    auth_json["last_refresh"] = json!(Utc::now() - chrono::Duration::days(30));
+    std::fs::write(&auth_path, serde_json::to_string_pretty(&auth_json).unwrap())
+        .expect("write stale auth");
+
+    let auth = super::load_auth(
+        codex_home.path(),
+        /*enable_codex_api_key_env*/ false,
+        AuthCredentialsStoreMode::File,
+        /*chatgpt_base_url*/ None,
+    )
+    .await
+    .expect("load auth")
+    .expect("auth available");
+    assert!(
+        AuthManager::is_stale_for_proactive_refresh(&auth),
+        "fixture auth must be stale so `auth()` would otherwise refresh"
+    );
+
+    let manager = AuthManager::from_auth_for_testing(auth.clone());
+    let failure = RefreshTokenFailedError::new(
+        RefreshTokenFailedReason::Exhausted,
+        REFRESH_TOKEN_REUSED_MESSAGE,
+    );
+    manager.record_permanent_refresh_failure_if_unchanged(&auth, &failure);
+
+    // Capture every ERROR line emitted while polling `auth()`.
+    let logs = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::ERROR)
+        .with_writer({
+            let logs = Arc::clone(&logs);
+            move || Capture(Arc::clone(&logs))
+        })
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+
+    for _ in 0..5 {
+        let returned = manager.auth().await.expect("stale auth is still served");
+        assert_eq!(returned, auth, "auth() must keep returning the cached auth");
+    }
+
+    drop(_guard);
+    let captured = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    assert!(
+        captured.is_empty(),
+        "a recorded permanent failure must not log again on every poll, got: {captured:?}"
+    );
+}
+
 #[test]
 fn external_auth_tokens_without_chatgpt_metadata_cannot_seed_chatgpt_auth() {
     let err = AuthDotJson::from_external_tokens(&ExternalAuthTokens::access_token_only(
