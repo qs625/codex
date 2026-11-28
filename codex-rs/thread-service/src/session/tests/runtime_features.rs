@@ -3542,12 +3542,13 @@ async fn make_session_with_shared_plugin_runtime(
     Ok((session, rx_event))
 }
 
-/// `Session::new` publishes both the thread title and the stored presentation
-/// from a single `read_thread(include_history = false)` head read. Pin the
-/// call count so a future change cannot reintroduce a second read and silently
-/// give back the performance win.
+/// A brand-new session allocates a fresh thread id whose rollout is not written
+/// until `record_initial_history`, so the session-init head read could only ever
+/// come back empty. Pin that `Session::new` does not read it at all: a non-zero
+/// count means a guaranteed-miss head scan crept back onto the new-session
+/// critical path.
 #[tokio::test]
-async fn session_new_reads_stored_thread_head_once() -> anyhow::Result<()> {
+async fn session_new_skips_stored_thread_head_read() -> anyhow::Result<()> {
     let store_id = format!("session-new-single-head-read-{}", uuid::Uuid::new_v4());
     let (session, _rx) = make_session_with_config_and_rx(|config| {
         config.experimental_thread_store = crate::config::ThreadStoreConfig::InMemory {
@@ -3561,10 +3562,9 @@ async fn session_new_reads_stored_thread_head_once() -> anyhow::Result<()> {
         .calls()
         .await;
     assert_eq!(
-        calls.read_thread, 1,
-        "session init must read the stored thread head exactly once; \
-         a value of 2 means the title and presentation reads were split again; \
-         got {calls:?}"
+        calls.read_thread, 0,
+        "new sessions must not read a stored thread head; the rollout is not \
+         materialized yet, so the read can only scan for nothing; got {calls:?}"
     );
     Ok(())
 }

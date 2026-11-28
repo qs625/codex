@@ -70,6 +70,13 @@ pub struct LocalThreadStore {
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-store count of active-sessions-tree `file_search` fallbacks taken by
+    /// `resolve_rollout_path`. A new-session head read for a live thread whose
+    /// rollout is not on disk yet must leave this at zero: the file cannot be
+    /// under the active sessions root, so that tree-wide scan is a guaranteed
+    /// miss and must not run. The archived lookup is separate and still runs.
+    #[cfg(test)]
+    pub(crate) rollout_path_active_searches: Arc<std::sync::atomic::AtomicUsize>,
     /// Per-store count of SQLite metadata reads on the projected-resume path.
     ///
     /// A store-scoped counter, not a process global, so a test that asserts on
@@ -142,6 +149,8 @@ impl LocalThreadStore {
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            rollout_path_active_searches: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             projected_resume_sqlite_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
@@ -2662,6 +2671,94 @@ mod tests {
                 .load(std::sync::atomic::Ordering::Relaxed),
             1,
             "the same row must be read once and reused for both overlays"
+        );
+    }
+
+    /// A brand-new live thread's rollout file is not on disk until the first
+    /// flush. The new-session head read (`include_history = false`) must report
+    /// "no rollout yet" without scanning the active sessions tree, which would
+    /// only be a guaranteed miss on every new session.
+    #[tokio::test]
+    async fn new_session_head_read_skips_active_tree_search() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let thread_id = ThreadId::new();
+        store
+            .create_thread(create_thread_params(thread_id))
+            .await
+            .expect("create live thread");
+        // No append/persist/flush: the rollout file does not exist yet, exactly
+        // as it does when session init awaits the head read right after create.
+        let err = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+            .expect_err("an unmaterialized new thread has no rollout to read");
+        assert!(
+            matches!(&err, ThreadStoreError::InvalidRequest { message }
+                if message == &format!("no rollout found for thread id {thread_id}")),
+            "the read must fail with the exact same message as before the fast path; got {err:?}"
+        );
+        assert_eq!(
+            store
+                .rollout_path_active_searches
+                .load(std::sync::atomic::Ordering::Relaxed),
+            0,
+            "the head read must not scan the active sessions tree for a live thread"
+        );
+    }
+
+    /// When a live recorder still holds a path but the file has been moved to
+    /// the archived collection (for example an archive whose live shutdown
+    /// timed out, a cross-process archive, or an external move), the archived
+    /// lookup must still find it. Skipping only the active-tree search must not
+    /// lose the archived rollout.
+    #[tokio::test]
+    async fn archived_rollout_is_still_found_when_live_path_is_gone() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = uuid::Uuid::from_u128(918_273);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        // Register the live recorder so `live_writer::rollout_path` resolves to a
+        // path under the active sessions tree...
+        store
+            .create_thread(create_thread_params(thread_id))
+            .await
+            .expect("create live thread");
+        // ...then place the rollout only under the archived collection, leaving
+        // the recorder's active path dangling. No SQLite row exists, so the read
+        // must fall through to the archived file search.
+        let archived_path = write_archived_session_file(home.path(), "2025-01-03T12-00-00", uuid)
+            .expect("archived session file");
+        assert!(archived_path.exists(), "archived rollout should be on disk");
+
+        let thread = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+            .expect("archived rollout must still be readable");
+        assert_eq!(thread.thread_id, thread_id);
+        assert!(thread.archived_at.is_some(), "the rollout is archived");
+
+        // `include_archived = false` keeps the old "no rollout found" behavior.
+        let err = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: false,
+                include_history: false,
+            })
+            .await
+            .expect_err("archived rollouts are not eligible without include_archived");
+        assert!(
+            matches!(&err, ThreadStoreError::InvalidRequest { message }
+                if message == &format!("no rollout found for thread id {thread_id}")),
+            "got {err:?}"
         );
     }
 }

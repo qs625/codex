@@ -7,6 +7,17 @@ pub(super) struct SessionInitBasics {
     pub(super) event_persistence_mode: ThreadEventPersistenceMode,
 }
 
+/// Whether session init must read the stored thread head (title + stored
+/// presentation) from the thread store.
+///
+/// Only a resumed thread can already have a stored head. `New`, `Cleared`, and
+/// `Forked` all allocate a fresh thread id whose rollout is not materialized
+/// until `record_initial_history` runs, so a read would always come back empty
+/// while still paying for a rollout file search on a large install.
+pub(super) fn needs_stored_thread_head(initial_history: &InitialHistory) -> bool {
+    matches!(initial_history, InitialHistory::Resumed(_))
+}
+
 pub(super) fn derive_session_init_basics(
     initial_history: &InitialHistory,
     persist_extended_history: bool,
@@ -339,6 +350,24 @@ mod tests {
     use codex_config_types::McpServerConfig;
     use codex_config_types::McpServerTransportConfig;
     use codex_features::Features;
+
+    /// Only resumed sessions can already have a stored head. If this ever
+    /// flips, `Session::new` would either scan for a head that cannot exist
+    /// (New/Cleared/Forked) or silently drop a resumed thread's title and
+    /// stored presentation.
+    #[test]
+    fn only_resumed_sessions_need_a_stored_thread_head() {
+        assert!(!needs_stored_thread_head(&InitialHistory::New));
+        assert!(!needs_stored_thread_head(&InitialHistory::Cleared));
+        assert!(!needs_stored_thread_head(&InitialHistory::Forked(Vec::new())));
+        assert!(needs_stored_thread_head(&InitialHistory::Resumed(
+            protocol::protocol::ResumedHistory {
+                conversation_id: ThreadId::new(),
+                history: Vec::new(),
+                rollout_path: None,
+            }
+        )));
+    }
 
     fn managed_features(enabled_features: &[Feature]) -> ManagedFeatures {
         let mut features = Features::with_defaults();
