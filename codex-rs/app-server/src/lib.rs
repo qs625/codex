@@ -488,6 +488,15 @@ pub async fn run_main_with_transport_options(
         arg0_paths.clone(),
         Arc::new(NoopThreadConfigLoader),
     );
+    // One `AuthManager` per process. It owns the refresh lock and the
+    // permanent-refresh-failure cache, so every subsystem that can trigger a
+    // token refresh (cloud requirements, the main processor, analytics) must
+    // share this exact instance. Separate instances would each hold their own
+    // lock and failure cache, letting them race a one-time-rotating refresh
+    // token against the same server and burn it ("refresh token was already
+    // used"). It is created below from the first successfully loaded config and
+    // reused everywhere else in this function.
+    let mut shared_auth_manager: Option<Arc<AuthManager>> = None;
     match config_manager
         .load_latest_config(/*fallback_cwd*/ None)
         .await
@@ -498,7 +507,11 @@ pub async fn run_main_with_transport_options(
                 .replace_thread_config_loader(Arc::clone(&discovered_thread_config_loader));
             let auth_manager =
                 AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await;
-            config_manager.replace_cloud_requirements_loader(auth_manager, config.chatgpt_base_url);
+            config_manager.replace_cloud_requirements_loader(
+                Arc::clone(&auth_manager),
+                config.chatgpt_base_url,
+            );
+            shared_auth_manager = Some(auth_manager);
         }
         Err(err) => {
             warn!(error = %err, "Failed to preload config for cloud requirements");
@@ -761,8 +774,31 @@ pub async fn run_main_with_transport_options(
         }
     }
 
-    let auth_manager =
-        AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await;
+    // Reuse the process-wide `AuthManager` created above instead of building a
+    // second one, so cloud requirements, the main processor, and analytics all
+    // share one refresh lock and failure cache. `config` here comes from a
+    // second `load_latest_config()`. The two loads swap in a discovered thread
+    // config loader and a cloud requirements loader between them, but neither
+    // can set the four fields the manager derives from (`codex_home`, CLI auth
+    // store mode, forced workspace id, ChatGPT base URL): those come from CLI
+    // and user config only (`CloudRequirementsToml` has no such keys). So the
+    // reused instance still reflects this config's auth settings, including its
+    // `chatgpt_base_url`, which analytics also receives from this `config`.
+    // `forced_chatgpt_workspace_id` is the only one with a public getter; warn
+    // (not just debug_assert) if it ever diverges so release builds leave a
+    // trace instead of silently serving the earlier config's restriction.
+    let auth_manager = match shared_auth_manager {
+        Some(existing) => {
+            if existing.forced_chatgpt_workspace_id() != config.forced_chatgpt_workspace_id {
+                warn!(
+                    "preloaded and main config disagree on the forced ChatGPT workspace id; \
+                     keeping the preloaded AuthManager"
+                );
+            }
+            existing
+        }
+        None => AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await,
+    };
 
     let remote_control_requested = runtime_options.remote_control_enabled;
     let remote_control_enabled = remote_control_requested && state_db.is_some();
@@ -851,8 +887,10 @@ pub async fn run_main_with_transport_options(
     });
 
     let processor_handle = tokio::spawn({
-        let auth_manager =
-            AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await;
+        // Reuse the process-wide instance so analytics shares the same refresh
+        // lock and permanent-failure cache as cloud requirements and the main
+        // processor.
+        let auth_manager = Arc::clone(&auth_manager);
         let analytics_events_client =
             analytics_events_client_from_config(Arc::clone(&auth_manager), &config);
         let outgoing_message_sender = Arc::new(OutgoingMessageSender::new(
