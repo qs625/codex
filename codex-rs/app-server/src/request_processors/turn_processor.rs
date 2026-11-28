@@ -87,6 +87,14 @@ struct ResumePhases {
     // sub-laps in call order.
     cold_display_input: Option<std::time::Duration>,
     cold_resume_thread: Option<std::time::Duration>,
+    // Sub-laps of `cold_resume_thread`, filled by the thread service through
+    // `RestoreTimings` (the same buckets the `thread/read` path collects).
+    // All `None` unless the provider-phase gate is on, so a normal install
+    // reads no clock inside the restore.
+    cold_restore_probe: Option<std::time::Duration>,
+    cold_restore_agent_path: Option<std::time::Duration>,
+    cold_restore_spawn_thread: Option<std::time::Duration>,
+    cold_restore_persist_metadata: Option<std::time::Duration>,
     cold_config_snapshot: Option<std::time::Duration>,
     cold_build_thread: Option<std::time::Duration>,
     cold_cache_usage: Option<std::time::Duration>,
@@ -211,6 +219,12 @@ impl TurnStartPhases {
             resume_apply_metadata_ms = ms(self.resume.apply_metadata),
             resume_cold_display_input_ms = ms(self.resume.cold_display_input),
             resume_cold_resume_thread_ms = ms(self.resume.cold_resume_thread),
+            // Sub-laps of `resume_cold_resume_thread_ms`, filled by the thread
+            // service through `RestoreTimings`; `None` when the gate is off.
+            resume_cold_restore_probe_ms = ms(self.resume.cold_restore_probe),
+            resume_cold_restore_agent_path_ms = ms(self.resume.cold_restore_agent_path),
+            resume_cold_restore_spawn_thread_ms = ms(self.resume.cold_restore_spawn_thread),
+            resume_cold_restore_persist_metadata_ms = ms(self.resume.cold_restore_persist_metadata),
             resume_cold_config_snapshot_ms = ms(self.resume.cold_config_snapshot),
             resume_cold_build_thread_ms = ms(self.resume.cold_build_thread),
             resume_cold_cache_usage_ms = ms(self.resume.cold_cache_usage),
@@ -1560,6 +1574,12 @@ impl TurnRequestProcessor {
             _ => unreachable!("native turn restore always uses resumed history"),
         };
         mark(&mut cold_lap, &mut phases.resume.cold_display_input);
+        // The thread service fills these sub-laps through the existing
+        // `RestoreTimings` sink; `None` unless the provider-phase gate is on, so
+        // no clock is read inside the restore on a normal install.
+        let mut restore_timings = phases
+            .enabled
+            .then(thread_service_api::RestoreTimings::default);
         let new_thread = self
             .native_thread_creation
             .resume_thread_with_history_and_source_with_prewarm(
@@ -1573,13 +1593,19 @@ impl TurnRequestProcessor {
                     .or(stored_thread.root_thread_mode),
                 parent_trace,
                 startup_prewarm_policy,
-                // This path already has its own `cold_resume_thread` lap; the
-                // `thread/read` sub-laps are only collected on that request.
-                None,
+                // Break the `cold_resume_thread` lap into the same
+                // `RestoreTimings` sub-buckets the `thread/read` path collects.
+                restore_timings.as_mut(),
             )
             .await
             .map_err(|err| thread_materialization_error("resuming", err))?;
         mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
+        if let Some(restore_timings) = restore_timings.as_ref() {
+            phases.resume.cold_restore_probe = restore_timings.resume_probe;
+            phases.resume.cold_restore_agent_path = restore_timings.agent_path_materialization;
+            phases.resume.cold_restore_spawn_thread = restore_timings.spawn_thread;
+            phases.resume.cold_restore_persist_metadata = restore_timings.persist_metadata;
+        }
         let new_thread = thread_processor_new_thread(new_thread);
         let thread_id = new_thread.thread_id;
         let session_configured = new_thread.session_configured;
@@ -2577,6 +2603,13 @@ mod tests {
         // leave them unset and read no clock.
         let mut cold_lap = phases.enabled.then(std::time::Instant::now);
         super::mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
+        // Sub-laps of `cold_resume_thread`, normally filled from the thread
+        // service's `RestoreTimings`; emitted under their own `resume_cold_*`
+        // keys on the same event line.
+        phases.resume.cold_restore_probe = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_agent_path = Some(std::time::Duration::from_micros(2));
+        phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_micros(3));
+        phases.resume.cold_restore_persist_metadata = Some(std::time::Duration::from_micros(4));
         super::mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
         super::mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
 
@@ -2592,6 +2625,16 @@ mod tests {
             .parse::<f64>()
             .expect("cold sub-lap must be emitted under its own resume_cold_* key");
         assert!(cold_ms >= 0.0);
+        for key in [
+            "resume_cold_restore_probe_ms",
+            "resume_cold_restore_agent_path_ms",
+            "resume_cold_restore_spawn_thread_ms",
+            "resume_cold_restore_persist_metadata_ms",
+        ] {
+            events[0].fields[key]
+                .parse::<f64>()
+                .unwrap_or_else(|_| panic!("cold restore sub-lap {key} must be emitted"));
+        }
         // Emission coverage only: both cold keys exist and are independently
         // parseable. Which work each lap encloses is a code-review invariant,
         // not something this synthetic timing test can prove.
