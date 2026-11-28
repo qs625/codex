@@ -1719,12 +1719,27 @@ fn mcp_child_ready_includes_thread_id() {
     let _gate = LifecycleTraceGate::enable();
 
     let logs = capture_trace(|| {
-        crate::runtime::emit_mcp_child_ready("probe", Some("thread-ready"), Some(4242), 12.5);
+        crate::runtime::emit_mcp_child_ready(
+            "probe",
+            Some("thread-ready"),
+            Some(4242),
+            12.5,
+            crate::runtime::McpChildStartupSegments {
+                initialize_ms: 1.5,
+                tools_list_ms: 9.0,
+                cache_write_ms: 1.0,
+                filter_ms: 0.5,
+                tool_count: 214,
+            },
+        );
     });
 
     assert!(logs.contains("event=\"mcp_child_ready\""), "{logs}");
     assert!(logs.contains("thread_id=\"thread-ready\""), "{logs}");
     assert!(logs.contains("pid=4242"), "{logs}");
+    assert!(logs.contains("initialize_ms=1.5"), "{logs}");
+    assert!(logs.contains("tools_list_ms=9"), "{logs}");
+    assert!(logs.contains("tool_count=214"), "{logs}");
 }
 
 /// Each shutdown cause must be distinguishable in the log, otherwise an
