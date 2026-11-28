@@ -120,10 +120,10 @@ pub struct McpConnectionManager {
     /// Last `mcp_child_idle` state emitted per server.
     ///
     /// The idle snapshot is a transition log, not a sampler: a server is only
-    /// re-reported when its observable state changes (first sighting, ready
-    /// flip, idle crossing its release threshold, or the child going away), so
+    /// re-reported when the idle clock enters or leaves the release window, so
     /// a steady idle fleet stays silent instead of writing one line per server
-    /// per scan.
+    /// per scan. A child's first sighting and its `ready` flip are silent too;
+    /// `mcp_child_lifecycle`/`mcp_child_ready` already record those.
     last_idle_sample: std::sync::Mutex<HashMap<String, IdleSampleState>>,
     host_owned_codex_apps_enabled: bool,
     elicitation_requests: ElicitationRequestManager,
@@ -139,54 +139,42 @@ enum StartupState {
     Done,
 }
 
-/// Last `mcp_child_idle` facts recorded for one live child.
+/// Whether a child has entered the idle-release window, as of the last sample.
 ///
-/// Only changes between two *known* values are worth a log line: `ready` flips
-/// once when `initialize` finishes, and `past_threshold` flips when the idle
-/// clock enters (or, after a use, leaves) the release window.
+/// This is the only fact `mcp_child_idle` reports. `ready` is deliberately not
+/// tracked: `mcp_child_ready` already records the false->true transition once
+/// per child, so logging it here too double-counted the same fact once per
+/// server per new thread.
 ///
-/// `past_threshold` starts as `None` because turn assembly samples without a
-/// release policy. The first policy-bearing sample only *establishes* the
-/// baseline (`None -> Some(_)`); that is not a transition, so it stays silent.
-/// Otherwise every fresh thread would log once per server ~60s after startup,
-/// which is the normal "never used yet, just reached the window" case rather
-/// than news.
+/// The value starts as `None` because turn assembly samples without a release
+/// policy. The first policy-bearing sample only *establishes* the baseline
+/// (`None -> Some(_)`); that is not a transition either.
+///
+/// `Some(true)` uses the same `min(idle, child_age)` clamp as the release
+/// decision, so it means "the next scan would release it", not "it was
+/// released this scan": an in-flight request still postpones the release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct IdleSampleState {
-    ready: bool,
-    /// Whether the child has entered the release window, using the same
-    /// `min(idle, child_age)` clamp as the release decision. This means "the
-    /// next scan would release it", not "it was released this scan": an
-    /// in-flight request still postpones the actual release.
-    ///
-    /// `None` when no caller has supplied a release policy yet. A later
-    /// `Some(_)` replaces it silently (baseline establishment).
     past_threshold: Option<bool>,
 }
 
 impl IdleSampleState {
     /// Whether moving from `self` to `next` is a transition worth logging.
     ///
-    /// A `past_threshold` that goes from unknown to known only establishes the
-    /// baseline, so it is not a transition. Every other field change is.
+    /// Only a change between two known verdicts is news. `None -> Some(_)` is
+    /// baseline establishment and stays silent.
     fn is_transition_to(self, next: Self) -> bool {
-        if self == next {
-            return false;
+        match (self.past_threshold, next.past_threshold) {
+            (Some(previous), Some(next)) => previous != next,
+            // `None -> Some(_)` is baseline establishment, not news.
+            (None, Some(_)) => false,
+            // `Some(_) -> None` is unreachable: `emit_idle_samples` refills a
+            // missing verdict from the recorded state, so a known value never
+            // regresses to unknown. Treat it as "changed" only to stay safe if
+            // that refill is ever removed.
+            (Some(_), None) => true,
+            (None, None) => false,
         }
-        // A ready flip is always news, even if the threshold is only being
-        // baselined in the same sample.
-        if self.ready != next.ready {
-            return true;
-        }
-        // `None -> Some(_)` is baseline establishment, not news.
-        if self.past_threshold.is_none() && next.past_threshold.is_some() {
-            return false;
-        }
-        // `Some(_) -> None` is unreachable: `emit_idle_samples` refills a
-        // missing threshold from the recorded state, so a known value never
-        // regresses to unknown. Fall through to "changed" only to stay safe
-        // if that refill is ever removed.
-        true
     }
 }
 
@@ -787,19 +775,20 @@ impl McpConnectionManager {
         self.emit_idle_samples(None);
     }
 
-    /// Emit an `mcp_child_idle` line only when a live child's state changed.
+    /// Emit an `mcp_child_idle` line only when a live child crosses the idle
+    /// release window.
     ///
     /// RSS is only sampled for children that finished startup; a freshly
     /// `exec`ed child sits at a few hundred KB, which is not the steady-state
     /// footprint an idle-release decision should be argued from.
     ///
     /// The comparison is against the last recorded state, not a timer, so a
-    /// steady fleet writes nothing no matter how often this is called. Only
-    /// two transitions are worth a line: `ready` flipping, and the idle clock
-    /// entering or leaving the release window (only computable when `policy`
-    /// is supplied). Starts and releases are already covered by
-    /// `mcp_child_lifecycle`/`mcp_child_ready`, so a child's first sighting is
-    /// recorded silently instead of double-counted here.
+    /// steady fleet writes nothing no matter how often this is called. The
+    /// only transitions worth a line are the idle clock entering or leaving
+    /// the release window (computable only when `policy` is supplied). Starts,
+    /// readiness, and releases are already covered by
+    /// `mcp_child_lifecycle`/`mcp_child_ready`, so neither a child's first
+    /// sighting nor a `ready` flip is logged here.
     fn emit_idle_samples(&self, policy: Option<&McpIdleReleasePolicy>) {
         let idle = self.idle_since_last_use();
         let mut last = match self.last_idle_sample.lock() {
@@ -837,7 +826,6 @@ impl McpConnectionManager {
                 })
                 .or_else(|| last.get(&server).and_then(|state| state.past_threshold));
             let state = IdleSampleState {
-                ready,
                 past_threshold,
             };
             let changed = last

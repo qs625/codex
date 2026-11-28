@@ -1731,11 +1731,12 @@ fn idle_snapshot_is_silent_when_state_is_unchanged() {
     );
 }
 
-/// A `ready` flip is the state change an idle-release argument needs, and it
-/// must carry the per-server fields exactly once.
+/// A `ready` flip is already recorded by `mcp_child_ready`, so the idle event
+/// must stay silent for it. Logging it here too double-counted the same fact
+/// once per server per new thread.
 #[test]
 #[serial_test::serial(provider_phase_trace)]
-fn idle_snapshot_emits_once_on_ready_flip() {
+fn idle_snapshot_is_silent_on_ready_flip() {
     let _gate = LifecycleTraceGate::enable();
     let manager = idle_fixture_manager();
 
@@ -1749,30 +1750,21 @@ fn idle_snapshot_emits_once_on_ready_flip() {
             .startup_complete
             .store(true, std::sync::atomic::Ordering::Release);
         manager.emit_idle_snapshot();
-        // A second scan with the same state must be silent.
         manager.emit_idle_snapshot();
     });
 
-    assert_eq!(
-        logs.matches("event=\"mcp_child_idle\"").count(),
-        1,
-        "ready flip must emit exactly once: {logs}"
-    );
-    assert!(logs.contains("server=\"rea\""), "{logs}");
-    assert!(logs.contains("ready=true"), "{logs}");
-    assert!(logs.contains("idle_ms="), "{logs}");
     assert!(
-        !logs.contains("server=\"other\""),
-        "only the flipped server may log: {logs}"
+        !logs.contains("mcp_child_idle"),
+        "a ready flip must not log an idle line: {logs}"
     );
 }
 
-/// A `ready` flip that lands in the same policy-bearing sample as the
-/// `past_threshold` baseline (`None -> Some(false)`) must still emit exactly
-/// one line: `ready` is real news and must win over the silent baseline.
+/// A `ready` flip landing in the same policy-bearing sample as the
+/// `past_threshold` baseline (`None -> Some(false)`) must also stay silent:
+/// neither half of that sample is a release-window transition.
 #[tokio::test]
 #[serial_test::serial(provider_phase_trace)]
-async fn idle_snapshot_emits_on_ready_flip_while_baselining_threshold() {
+async fn idle_snapshot_is_silent_on_ready_flip_while_baselining_threshold() {
     let _gate = LifecycleTraceGate::enable();
     let (manager, _starter) = release_fixture_manager();
     let policy = policy_with_default(Duration::from_secs(300));
@@ -1787,26 +1779,20 @@ async fn idle_snapshot_emits_on_ready_flip_while_baselining_threshold() {
     manager.emit_idle_snapshot();
 
     let logs = capture_trace_async(async {
-        // The child becomes ready right before the first policy-bearing scan,
-        // so this sample both flips `ready` and establishes `Some(false)`.
         manager.servers["rea"]
             .live_client()
             .expect("live child")
             .startup_complete
             .store(true, std::sync::atomic::Ordering::Release);
         assert!(manager.release_idle_servers(&policy).await.is_empty());
-        // Steady afterwards: no further lines.
         assert!(manager.release_idle_servers(&policy).await.is_empty());
     })
     .await;
 
-    assert_eq!(
-        logs.matches("event=\"mcp_child_idle\"").count(),
-        1,
-        "ready flip must win over the silent threshold baseline: {logs}"
+    assert!(
+        !logs.contains("mcp_child_idle"),
+        "a ready flip plus baseline must not log: {logs}"
     );
-    assert!(logs.contains("ready=true"), "{logs}");
-    assert!(logs.contains("past_threshold=false"), "{logs}");
 }
 
 /// `past_threshold` must agree with the release decision, which clamps idle
