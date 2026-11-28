@@ -676,11 +676,11 @@ async fn resolve_rollout_path(
             None => None,
         })
     } else {
-        // `!include_archived` with a missing live path can only ever resolve to
-        // nothing: the active lookup was skipped above because the file cannot
-        // be under the active sessions root, and archived rollouts are not
-        // eligible here. This matches the old behavior of searching and finding
-        // nothing.
+        // `!include_archived` cannot reach an archived rollout: the active
+        // lookup either missed or was skipped above (the live path is missing,
+        // so the file is not under the active sessions root), and archived
+        // rollouts are not eligible here. This matches the old behavior of
+        // searching and finding nothing.
         Ok(None)
     }
 }

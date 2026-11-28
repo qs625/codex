@@ -1,5 +1,6 @@
 use super::bootstrap_support::build_post_session_configured_events;
 use super::bootstrap_support::derive_session_init_basics;
+use super::bootstrap_support::needs_stored_thread_head;
 use super::bootstrap_support::load_auth_and_mcp;
 use super::bootstrap_support::start_session_mcp_runtime;
 use super::*;
@@ -445,7 +446,7 @@ impl Session {
             // On a large install even that empty read paid for a rollout file
             // search across the sessions trees, so we skip it for those kinds
             // instead of scanning for something that cannot exist yet.
-            let stored_thread_head_task = if matches!(&initial_history, InitialHistory::Resumed(_)) {
+            let stored_thread_head_task = if needs_stored_thread_head(&initial_history) {
                 let parent_span = tracing::Span::current();
                 let live_thread = live_thread_init.as_ref().cloned();
                 let thread_store = Arc::clone(&thread_store);
