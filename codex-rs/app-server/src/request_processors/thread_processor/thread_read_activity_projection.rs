@@ -465,21 +465,16 @@ fn rewrite_slot<'a>(
 
 fn stage_collapse_boundaries<'a>(
     slots: Vec<DisplaySlot<'a>>,
-    owned: bool,
-    needs_owned: &mut bool,
+    _owned: bool,
+    _needs_owned: &mut bool,
 ) -> Vec<DisplaySlot<'a>> {
-    if !owned {
-        let mut boundary_ids = HashSet::new();
-        for slot in &slots {
-            if let Some(id) = compaction_boundary_item_id(slot.item())
-                && !boundary_ids.insert(id)
-            {
-                *needs_owned = true;
-                break;
-            }
-        }
-        return slots;
-    }
+    // Duplicate compaction-boundary collapse is expressible per item: keep the
+    // first occurrence, drop later ones, and substitute the newest payload.
+    // `collapse_updated_injected_context_facts` clones only the boundary slots
+    // it rewrites (one per unique id), so the borrowed fast path can run it
+    // without deep-cloning the whole history. A thread whose every turn
+    // re-records the same boundary (a normal shape) therefore stays on the
+    // borrowed path instead of falling back to a full owned copy.
     collapse_updated_injected_context_facts(slots)
 }
 
@@ -1049,9 +1044,72 @@ fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
 }
 
 /// Stage B: keep each compaction boundary's first position but its newest
-/// payload. Two passes: build the latest payload per id, then emit in order,
-/// dropping later duplicates. Operates on owned slots only.
+/// payload. Two passes: build the newest payload per id, then emit in order,
+/// dropping later duplicates.
+///
+/// This is the single implementation for both the owned and the borrowed path.
+/// In borrowed mode it clones only the kept boundary slots and the one newest
+/// payload it substitutes per id; every other slot keeps its original
+/// ownership. That is what lets the borrowed fast path collapse duplicate
+/// boundaries without deep-cloning the whole history.
 fn collapse_updated_injected_context_facts<'a>(
+    slots: Vec<DisplaySlot<'a>>,
+) -> Vec<DisplaySlot<'a>> {
+    // Newest payload per boundary id. Iterate in reverse and insert only the
+    // first (i.e. latest-in-order) occurrence of each id, so exactly one clone
+    // happens per unique boundary id regardless of how many turns repeat it.
+    // Iterating the slots in order and overwriting would clone once per
+    // occurrence — on a thread where every turn re-records the same boundary
+    // that is the whole point of this fast path.
+    let mut latest_item_by_id: HashMap<String, protocol::items::TurnItem> = HashMap::new();
+    for slot in slots.iter().rev() {
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = slot.item()
+            && matches!(
+                &event.item,
+                protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        ..
+                    }
+                )
+            )
+        {
+            latest_item_by_id
+                .entry(event.item.id().to_string())
+                .or_insert_with(|| event.item.clone());
+        }
+    }
+    let mut emitted = HashSet::new();
+    slots
+        .into_iter()
+        .filter_map(|slot| {
+            let Some(id) = compaction_boundary_item_id(slot.item()) else {
+                return Some(slot);
+            };
+            if !emitted.insert(id.clone()) {
+                return None;
+            }
+            let Some(latest_item) = latest_item_by_id.get(&id) else {
+                return Some(slot);
+            };
+            let mut item = match slot {
+                DisplaySlot::Owned(item) => item,
+                DisplaySlot::CloneOnKeep(item) | DisplaySlot::Borrowed(item) => item.clone(),
+            };
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.item = latest_item.clone();
+            }
+            Some(DisplaySlot::Owned(item))
+        })
+        .collect()
+}
+
+/// Test-only reference: the original full-owned collapse algorithm (forward
+/// iteration, newest payload per id collected by overwrite). Kept verbatim so a
+/// parity test can prove the optimized local-clone collapse produces the exact
+/// same `Vec<Turn>`, rather than comparing the new code against itself.
+#[cfg(test)]
+fn collapse_updated_injected_context_facts_legacy<'a>(
     slots: Vec<DisplaySlot<'a>>,
 ) -> Vec<DisplaySlot<'a>> {
     let latest_item_by_id = slots
@@ -1096,6 +1154,25 @@ fn collapse_updated_injected_context_facts<'a>(
             Some(DisplaySlot::Owned(item))
         })
         .collect()
+}
+
+/// Test-only: the original full-owned projection pipeline (filter/normalize →
+/// legacy collapse → legacy-summary insertion), all in owned mode. Produces the
+/// pre-optimization `Vec<Turn>` for parity comparison.
+#[cfg(test)]
+fn build_display_turns_from_owned_rollout_items_for_thread_legacy(
+    rollout_items: Vec<RolloutItem>,
+    thread_id: ThreadId,
+) -> Vec<Turn> {
+    let slots = rollout_items.into_iter().map(DisplaySlot::Owned).collect();
+    let mut needs_owned = false;
+    let slots = stage_filter_normalize(slots, Some(thread_id), true, &mut needs_owned);
+    let slots = collapse_updated_injected_context_facts_legacy(slots);
+    let slots = stage_insert_legacy_summary(slots, true, &mut needs_owned);
+    let owned = slots_into_owned(slots);
+    let mut turns = thread_history::build_turns_from_rollout_items(&owned);
+    merge_associated_compaction_tools(&mut turns);
+    turns
 }
 
 fn compact_summary_from_response_item_prefix_refs(
@@ -4599,7 +4676,7 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn shared_projection_falls_back_for_duplicate_compaction_boundary_ids() {
+    fn shared_projection_collapses_duplicate_compaction_boundary_ids_in_place() {
         let thread_id = ThreadId::new();
         let updated_section = protocol::items::InjectedContextSection {
             id: Some("boundary-1:0".to_string()),
@@ -4611,9 +4688,10 @@ mod restore_persisted_injected_context_turns_tests {
             text: "newer payload".to_string(),
             structured: None,
         };
-        // The two occurrences sit in different turns, so collapsing moves the
-        // newest payload to the first occurrence's turn and drops the second.
-        // Keeping both in place (the borrowed path) is observably different.
+        // The two occurrences sit in different turns. Collapsing keeps the
+        // first position but substitutes the newest payload and drops the
+        // second. The borrowed fast path must reproduce the owned result
+        // byte-for-byte without falling back to a full owned copy.
         let with_turn = |mut item: RolloutItem, turn_id: &str| {
             if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
                 event.turn_id = turn_id.to_string();
@@ -4644,7 +4722,9 @@ mod restore_persisted_injected_context_turns_tests {
                 "turn-new",
             ),
         ];
-        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+        // The helper asserts borrowed == owned when no fallback is required;
+        // it must now report that the borrowed path handles the collapse.
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
     }
 
     #[test]
@@ -4890,14 +4970,12 @@ mod restore_persisted_injected_context_turns_tests {
         ));
     }
 
-    /// Reverse guard: a *duplicate* compaction boundary still needs the owned
-    /// fallback (its newest payload moves to the first position), so the probe
-    /// must keep reporting a required fallback there. If the single-rewrite
-    /// fast path were ever broadened to swallow duplicate-boundary collapse, the
-    /// borrowed path would silently diverge from the owned projection and this
-    /// assertion would catch it.
+    /// A *duplicate* compaction boundary is now collapsed in place on the
+    /// borrowed path (newest payload moves to the first position, later copies
+    /// are dropped). The borrowed output must stay byte-for-byte equal to the
+    /// owned projection, and the probe must report no full owned fallback.
     #[test]
-    fn duplicate_boundary_still_requires_owned_fallback() {
+    fn duplicate_boundary_collapses_on_borrowed_path_with_owned_parity() {
         let thread_id = ThreadId::new();
         let with_turn = |mut item: RolloutItem, turn_id: &str| {
             if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
@@ -4940,13 +5018,209 @@ mod restore_persisted_injected_context_turns_tests {
         ];
         let refs: Vec<&RolloutItem> = items.iter().collect();
         assert!(
-            display_projection_requires_owned_rewrite(&refs, Some(thread_id)),
-            "duplicate boundaries must still require the owned fallback"
+            !display_projection_requires_owned_rewrite(&refs, Some(thread_id)),
+            "duplicate boundaries must collapse on the borrowed path, not fall back"
         );
+        let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+            .expect("borrowed path must now handle duplicate-boundary collapse");
+        let owned = build_display_turns_from_owned_rollout_items_for_thread(
+            items.clone(),
+            thread_id,
+        );
+        assert_eq!(
+            turns_json(&borrowed),
+            turns_json(&owned),
+            "borrowed duplicate-boundary collapse must equal the owned projection"
+        );
+    }
+
+    /// Regression for the real rollout shape (e.g. thread 01a1f87f): every turn
+    /// re-records the *same* initialization display item, so the projection sees
+    /// many `CompactionBoundary` items that all share one id. This used to be
+    /// mistaken for duplicate boundaries and forced the full owned deep copy.
+    /// The borrowed fast path must now collapse them in place and produce output
+    /// byte-identical to the owned projection.
+    #[test]
+    fn shared_boundary_id_across_many_turns_stays_on_borrowed_path() {
+        const TURNS: usize = 16;
+        let thread_id = ThreadId::new();
+        let shared_id = "8494e4a1-56fd-4cb0-8a25-0d4359daaa0d";
+        let mut items: Vec<RolloutItem> = Vec::new();
+        for turn in 0..TURNS {
+            // Each turn carries its own user message (so turns stay distinct)
+            // followed by a boundary item that repeats the same id. The newest
+            // payload wins; the rest are dropped.
+            items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                ItemCompletedEvent {
+                    thread_id,
+                    turn_id: format!("turn-{turn}"),
+                    item: protocol::items::TurnItem::UserMessage(
+                        protocol::items::UserMessageItem {
+                            id: format!("user-{turn}"),
+                            content: vec![protocol::user_input::UserInput::Text {
+                                text: format!("question {turn}"),
+                                text_elements: Vec::new(),
+                            }],
+                            model_input_provenance: None,
+                        },
+                    ),
+                    completed_at_ms: 1,
+                },
+            )));
+            let sections = if turn == TURNS - 1 {
+                vec![protocol::items::InjectedContextSection {
+                    id: Some(format!("{shared_id}:0")),
+                    kind: "tools".to_string(),
+                    channel: Some("developer".to_string()),
+                    placement: Some("compactionBoundary".to_string()),
+                    order: Some(0),
+                    label: "Tools".to_string(),
+                    text: "newest tools payload".to_string(),
+                    structured: None,
+                }]
+            } else {
+                Vec::new()
+            };
+            let mut boundary = completed_context_for_thread(
+                thread_id,
+                shared_id,
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                sections,
+            );
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut boundary {
+                event.turn_id = format!("turn-{turn}");
+            }
+            items.push(boundary);
+        }
+
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        // This is the whole point: the shared id must NOT force the owned copy.
         assert!(
-            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id)).is_none(),
-            "the borrowed path must decline duplicate-boundary collapse"
+            !display_projection_requires_owned_rewrite(&refs, Some(thread_id)),
+            "shared boundary id across turns must stay on the borrowed fast path"
         );
+        let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+            .expect("borrowed path must handle shared boundary ids");
+        let owned =
+            build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+        assert_eq!(
+            turns_json(&borrowed),
+            turns_json(&owned),
+            "borrowed shared-id collapse must equal the owned projection byte-for-byte"
+        );
+    }
+
+    /// Parity proof required by PM: the NEW borrowed local-clone collapse must
+    /// produce exactly the same `Vec<Turn>` (ids, order, item count) as the OLD
+    /// full-owned algorithm, run for real via the `#[cfg(test)]` legacy entry —
+    /// not a copy of the new code compared against itself.
+    #[test]
+    fn new_local_clone_collapse_matches_legacy_owned_algorithm_byte_for_byte() {
+        let thread_id = ThreadId::new();
+        // Same real shape: 3+ repeats of one boundary id, each on its own turn,
+        // with the newest payload only on the last occurrence.
+        for repeats in [2usize, 3, 16] {
+            let shared_id = "8494e4a1-56fd-4cb0-8a25-0d4359daaa0d";
+            let mut items: Vec<RolloutItem> = Vec::new();
+            for turn in 0..repeats {
+                items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                    ItemCompletedEvent {
+                        thread_id,
+                        turn_id: format!("turn-{turn}"),
+                        item: protocol::items::TurnItem::UserMessage(
+                            protocol::items::UserMessageItem {
+                                id: format!("user-{turn}"),
+                                content: vec![protocol::user_input::UserInput::Text {
+                                    text: format!("question {turn}"),
+                                    text_elements: Vec::new(),
+                                }],
+                                model_input_provenance: None,
+                            },
+                        ),
+                        completed_at_ms: 1,
+                    },
+                )));
+                let sections = if turn == repeats - 1 {
+                    vec![protocol::items::InjectedContextSection {
+                        id: Some(format!("{shared_id}:0")),
+                        kind: "tools".to_string(),
+                        channel: Some("developer".to_string()),
+                        placement: Some("compactionBoundary".to_string()),
+                        order: Some(0),
+                        label: "Tools".to_string(),
+                        text: format!("newest payload after {repeats} repeats"),
+                        structured: None,
+                    }]
+                } else {
+                    Vec::new()
+                };
+                let mut boundary = completed_context_for_thread(
+                    thread_id,
+                    shared_id,
+                    protocol::items::InjectedContextKind::CompactionBoundary,
+                    sections,
+                );
+                if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut boundary {
+                    event.turn_id = format!("turn-{turn}");
+                }
+                items.push(boundary);
+            }
+
+            // Old algorithm (real, not self-referential).
+            let legacy =
+                build_display_turns_from_owned_rollout_items_for_thread_legacy(items.clone(), thread_id);
+            // New borrowed local-clone algorithm.
+            let refs: Vec<&RolloutItem> = items.iter().collect();
+            let new_borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+                .expect("new borrowed path must handle shared boundary ids");
+            // New owned path (production) must also agree.
+            let new_owned =
+                build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+
+            assert_eq!(
+                turns_json(&new_borrowed),
+                turns_json(&legacy),
+                "repeats={repeats}: new borrowed must equal legacy owned"
+            );
+            assert_eq!(
+                turns_json(&new_owned),
+                turns_json(&legacy),
+                "repeats={repeats}: new owned must equal legacy owned"
+            );
+            // Structural sanity: exactly one boundary survives, carrying the
+            // newest payload; total turn count equals the input turns.
+            assert_eq!(new_borrowed.len(), repeats, "one turn per input turn");
+            let boundaries = new_borrowed
+                .iter()
+                .flat_map(|t| t.items.iter())
+                .filter(|item| {
+                    matches!(
+                        item,
+                        ThreadItem::InjectedContext {
+                            kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                            ..
+                        }
+                    )
+                })
+                .count();
+            assert_eq!(boundaries, 1, "repeats={repeats}: exactly one boundary survives");
+            let newest = new_borrowed
+                .iter()
+                .flat_map(|t| t.items.iter())
+                .find_map(|item| match item {
+                    ThreadItem::InjectedContext {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        sections,
+                        ..
+                    } => Some(sections),
+                    _ => None,
+                })
+                .expect("surviving boundary must have sections");
+            assert!(
+                newest.iter().any(|s| s.text == format!("newest payload after {repeats} repeats")),
+                "repeats={repeats}: surviving boundary must carry the newest payload"
+            );
+        }
     }
 
     /// Both `include_turns` modes must go through the cached projection helper
@@ -5788,6 +6062,124 @@ mod turns_projection_cost_tests {
     /// (one `RolloutLine` per JSON line), then times the same cache-miss
     /// closure `view_proj_turns` times, so the decomposition matches the
     /// installed 95ms max rather than a synthetic approximation.
+    /// Faithful before/after for the real 01a1f87f shape: parse the rollout,
+    /// materialize each `turn_context` into a full `CompactionBoundary`
+    /// `ItemCompleted` (all sharing one `prepared_display_item.id`, as the
+    /// display layer does), then time the OLD cache-miss closure (borrowed
+    /// declines -> deep-clone every item -> owned projection) against the NEW
+    /// borrowed local-clone projection.
+    #[test]
+    #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
+    fn shared_boundary_real_rollout_before_after() {
+        let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
+            eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
+            return;
+        };
+        let text = std::fs::read_to_string(&path).expect("read rollout");
+        let mut real_thread_id: Option<ThreadId> = None;
+        // Materialized display items: real turn_contexts become full boundary
+        // ItemCompleted items (shared id), everything else passes through.
+        let mut items: Vec<RolloutItem> = Vec::new();
+        let mut total_bytes = 0usize;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            total_bytes += line.len();
+            let Ok(parsed) = serde_json::from_str::<protocol::protocol::RolloutLine>(line) else {
+                continue;
+            };
+            match parsed.item {
+                RolloutItem::SessionMeta(meta) => {
+                    if real_thread_id.is_none() {
+                        real_thread_id = ThreadId::from_string(&meta.meta.id.to_string()).ok();
+                    }
+                    items.push(RolloutItem::SessionMeta(meta));
+                }
+                RolloutItem::TurnContext(ctx) => {
+                    // Emit the same shape the display layer produces for a
+                    // compaction-reason initialization snapshot: a full
+                    // CompactionBoundary InjectedContext with the snapshot's
+                    // prepared_display_item id and sections.
+                    let Some(snapshot) = ctx.init_context_snapshot.clone() else {
+                        items.push(RolloutItem::TurnContext(ctx));
+                        continue;
+                    };
+                    let Some(prepared) = snapshot.prepared_display_item.clone() else {
+                        items.push(RolloutItem::TurnContext(ctx));
+                        continue;
+                    };
+                    let thread_id = real_thread_id.unwrap_or_else(ThreadId::new);
+                    items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                        ItemCompletedEvent {
+                            thread_id,
+                            turn_id: ctx.turn_id.clone().unwrap_or_default(),
+                            item: protocol::items::TurnItem::InjectedContext(
+                                protocol::items::InjectedContextItem {
+                                    id: prepared.id.clone(),
+                                    kind: Some(
+                                        protocol::items::InjectedContextKind::CompactionBoundary,
+                                    ),
+                                    injection_reason: Some("compaction".to_string()),
+                                    title: prepared.title.clone(),
+                                    preview: prepared.preview.clone(),
+                                    sections: prepared.sections.clone(),
+                                },
+                            ),
+                            completed_at_ms: 1,
+                        },
+                    )));
+                }
+                other => items.push(other),
+            }
+        }
+        let thread_id = real_thread_id.unwrap_or_else(ThreadId::new);
+        let item_count = items.len();
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+
+        // The new borrowed path must be taken (no owned fallback).
+        let borrowed_taken =
+            build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id)).is_some();
+
+        const ITERATIONS: u32 = 5;
+        let per = |d: std::time::Duration| d.as_secs_f64() * 1000.0 / ITERATIONS as f64;
+
+        // OLD closure: borrowed declines on duplicate boundaries -> deep-clone
+        // every item (what `Arc::unwrap_or_clone` does on the live snapshot) ->
+        // owned projection. This is the 70-75ms path.
+        let mut old_total = std::time::Duration::ZERO;
+        let mut old_clone = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let t0 = std::time::Instant::now();
+            let owned: Vec<RolloutItem> = items.iter().cloned().collect();
+            old_clone += t0.elapsed();
+            let mut turns = build_display_turns_from_owned_rollout_items_for_thread_legacy(
+                owned, thread_id,
+            );
+            merge_associated_compaction_tools(&mut turns);
+            old_total += started.elapsed();
+        }
+
+        // NEW closure: borrowed local-clone collapse (only clones per-id
+        // boundary payloads).
+        let mut new_total = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let _ = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id));
+            new_total += started.elapsed();
+        }
+
+        eprintln!(
+            "REAL 01a1f87f shape: {item_count} display items, {:.1} MB, borrowed_taken={borrowed_taken}",
+            total_bytes as f64 / 1e6
+        );
+        eprintln!("  OLD closure (deep-clone all + owned): {:.3} ms/iter (clone {:.3} ms)",
+            per(old_total), per(old_clone));
+        eprintln!("  NEW closure (borrowed local-clone)  : {:.3} ms/iter", per(new_total));
+    }
+
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
     fn turns_projection_real_rollout_cost() {
@@ -5956,5 +6348,117 @@ mod turns_projection_cost_tests {
         eprintln!("  -- forced owned fallback (hypothetical miss) --");
         eprintln!("  total                   : {:.3} ms/iter", per(o_total));
         eprintln!("  clone all items         : {:.3} ms/iter", per(o_clone));
+    }
+
+    /// Performance regression guard for the real 01a1f87f shape: many turns
+    /// re-record the same prepared display item id. Before the local-clone fix
+    /// this forced the owned fallback (deep clone of every item, ~100ms on a
+    /// large thread); now the borrowed fast path collapses it in place.
+    ///
+    /// This is a *relative* assertion (borrowed must be far cheaper than a
+    /// forced owned copy of the same data), not an absolute wall-clock bound, so
+    /// it is stable across machines. Run with --nocapture to see the numbers.
+    #[test]
+    fn shared_boundary_id_projection_is_much_cheaper_than_owned_copy() {
+        // Real shape (thread 01a1f87f): 20 turn_contexts, each ~2.1MB of
+        // init-context sections, all sharing one prepared_display_item.id. Model
+        // every turn carrying the full payload, not just the last.
+        const TURNS: usize = 20;
+        const SECTIONS_PER_TURN: usize = 12;
+        const TURN_CONTEXT_TEXT_LEN: usize = 170_000;
+        const ITERATIONS: u32 = 5;
+
+        let thread_id = ThreadId::new();
+        let shared_id = "8494e4a1-56fd-4cb0-8a25-0d4359daaa0d";
+        // Each turn: a real-size turn_context carrying the shared prepared
+        // display item, plus a user message so turns stay distinct. This is the
+        // normal "every turn records the same initialization display item"
+        // shape that used to trip the owned fallback.
+        let mut items: Vec<RolloutItem> = Vec::new();
+        for turn in 0..TURNS {
+            items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                ItemCompletedEvent {
+                    thread_id,
+                    turn_id: format!("turn-{turn}"),
+                    item: protocol::items::TurnItem::UserMessage(
+                        protocol::items::UserMessageItem {
+                            id: format!("user-{turn}"),
+                            content: vec![protocol::user_input::UserInput::Text {
+                                text: format!("question {turn}"),
+                                text_elements: Vec::new(),
+                            }],
+                            model_input_provenance: None,
+                        },
+                    ),
+                    completed_at_ms: 1,
+                },
+            )));
+            items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+                ItemCompletedEvent {
+                    thread_id,
+                    turn_id: format!("turn-{turn}"),
+                    item: protocol::items::TurnItem::InjectedContext(
+                        protocol::items::InjectedContextItem {
+                            id: shared_id.to_string(),
+                            kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                            injection_reason: Some("compaction".to_string()),
+                            title: "Compaction Boundary".to_string(),
+                            preview: String::new(),
+                            sections: (0..SECTIONS_PER_TURN)
+                                .map(|s| protocol::items::InjectedContextSection {
+                                    id: Some(format!("{shared_id}:{s}")),
+                                    kind: if s == 0 { "tools".to_string() } else { "other".to_string() },
+                                    channel: Some("developer".to_string()),
+                                    placement: Some("compactionBoundary".to_string()),
+                                    order: Some(s as u32),
+                                    label: format!("section-{s}"),
+                                    text: "x".repeat(TURN_CONTEXT_TEXT_LEN),
+                                    structured: None,
+                                })
+                                .collect(),
+                        },
+                    ),
+                    completed_at_ms: 1,
+                },
+            )));
+        }
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+
+        // The borrowed path must be taken (no owned fallback).
+        assert!(
+            !display_projection_requires_owned_rewrite(&refs, Some(thread_id)),
+            "shared boundary id must stay on the borrowed fast path"
+        );
+        // Warm up.
+        let _ = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id));
+        let _ = build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+
+        let mut borrowed_total = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let _ = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id));
+            borrowed_total += started.elapsed();
+        }
+        let mut owned_total = std::time::Duration::ZERO;
+        for _ in 0..ITERATIONS {
+            let started = std::time::Instant::now();
+            let _ = build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+            owned_total += started.elapsed();
+        }
+        let borrowed_ms = borrowed_total.as_secs_f64() * 1000.0 / ITERATIONS as f64;
+        let owned_ms = owned_total.as_secs_f64() * 1000.0 / ITERATIONS as f64;
+        eprintln!(
+            "shared-boundary projection: borrowed {borrowed_ms:.3} ms vs owned {owned_ms:.3} ms \
+             ({TURNS} turns, {TURN_CONTEXT_TEXT_LEN}B payload/turn)"
+        );
+
+        // The borrowed path only clones the per-id boundary payload; the owned
+        // path deep-clones every item. On this fixture that is a large gap. We
+        // assert a conservative factor so machine noise cannot flake it.
+        assert!(
+            borrowed_ms * 3.0 < owned_ms,
+            "borrowed projection ({borrowed_ms:.3} ms) must be far cheaper than the owned deep \
+             copy ({owned_ms:.3} ms)"
+        );
     }
 }
