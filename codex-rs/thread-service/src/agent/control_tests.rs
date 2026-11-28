@@ -1533,20 +1533,40 @@ async fn finished_external_child_status_does_not_read_the_whole_rollout() {
         .rollout_path
         .expect("external thread rollout path");
 
-    // Corrupt the middle of the rollout with bytes that are not valid UTF-8.
-    // A full history read fails on invalid UTF-8; the backward tail scan never
-    // reaches the middle because the last status event sits near EOF. Getting
-    // Completed back therefore proves the whole rollout was not read.
-    let bytes = std::fs::read(&rollout_path).expect("read rollout bytes");
-    let mut corrupted = bytes.clone();
-    let middle = corrupted.len() / 2;
-    corrupted.splice(middle..middle, [0xff, 0xfe, 0xff]);
+    // Corrupt the rollout well past the head with bytes that are not valid
+    // UTF-8, and keep the decisive status event inside the last 256KiB. A full
+    // history read fails on invalid UTF-8; the backward tail scan never reaches
+    // the corrupt region because its first block already holds the status. The
+    // padding also keeps the corrupt bytes out of the head that the ownership
+    // check reads, so this exercises "no full read" rather than "head unreadable".
+    let text = std::fs::read_to_string(&rollout_path).expect("read rollout text");
+    let (head, rest) = text.split_once('\n').expect("rollout has a head line");
+    // The backward tail scan's first block is 256KiB. Keep the decisive status
+    // inside it so the scan stops before reaching the corrupt region.
+    assert!(
+        rest.len() < 256 * 1024,
+        "the decisive status event must sit within the first tail block"
+    );
+    // Filler lines are valid UTF-8 but not valid rollout items; both readers
+    // count them as parse errors and keep going, so they are inert padding.
+    let filler: String = "not-a-rollout-item\n".repeat(40_000); // ~760KiB
+    let mut corrupted = Vec::with_capacity(head.len() + filler.len() * 2 + rest.len() + 8);
+    corrupted.extend_from_slice(head.as_bytes());
+    corrupted.push(b'\n');
+    corrupted.extend_from_slice(filler.as_bytes());
+    corrupted.extend_from_slice(&[0xff, 0xfe, 0xff]);
+    corrupted.extend_from_slice(filler.as_bytes());
+    corrupted.extend_from_slice(rest.as_bytes());
     std::fs::write(&rollout_path, &corrupted).expect("write corrupted rollout");
+    assert!(
+        corrupted.len() > 512 * 1024,
+        "fixture must be large enough that the corrupt region sits outside the tail block"
+    );
     assert!(
         rollout::RolloutRecorder::load_rollout_snapshot(&rollout_path)
             .await
             .is_err(),
-        "a full read must fail on the corrupted middle"
+        "a full read must fail on the corrupted region"
     );
 
     let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
@@ -1556,6 +1576,75 @@ async fn finished_external_child_status_does_not_read_the_whole_rollout() {
             .await,
         Some(AgentStatus::Completed(Some("finished".to_string()))),
         "finished external child must be read from the tail, not the full rollout"
+    );
+}
+
+#[tokio::test]
+async fn tail_status_is_rejected_when_the_rollout_head_belongs_to_another_thread() {
+    let harness = AgentControlHarness::new().await;
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let (completed_id, _) = persist_external_child_for_restart(
+        &harness,
+        root_thread_id,
+        "/root/done",
+        AgentStatus::Completed(Some("finished".to_string())),
+    )
+    .await;
+    let rollout_path = harness
+        .manager
+        .read_thread(ReadThreadParams {
+            thread_id: completed_id,
+            include_archived: true,
+            include_history: false,
+        })
+        .await
+        .expect("read external thread")
+        .rollout_path
+        .expect("external thread rollout path");
+
+    // Rewrite the head's `session_meta.id` to a foreign thread while keeping the
+    // file name (and the trailing decisive Completed event) intact. This models
+    // the compaction-write defect where SQLite still points at a rollout whose
+    // head carries another thread's id: the file name matches, the contents do
+    // not. The old full read rejected this via `load_verified_sqlite_history`;
+    // the tail fast path must reject it too.
+    let foreign_id = ThreadId::new();
+    let text = std::fs::read_to_string(&rollout_path).expect("read rollout text");
+    let mut lines = text.lines();
+    let head = lines.next().expect("rollout head line");
+    assert!(
+        head.contains(&completed_id.to_string()),
+        "head should carry the original thread id"
+    );
+    let foreign_head = head.replace(&completed_id.to_string(), &foreign_id.to_string());
+    let mut rewritten = String::new();
+    rewritten.push_str(&foreign_head);
+    rewritten.push('\n');
+    for line in lines {
+        rewritten.push_str(line);
+        rewritten.push('\n');
+    }
+    std::fs::write(&rollout_path, rewritten).expect("rewrite rollout head");
+
+    // The tail scan still finds the trailing Completed event; ownership is what
+    // must reject it.
+    assert!(
+        rollout::RolloutRecorder::load_last_agent_status_event(&rollout_path)
+            .await
+            .expect("tail scan")
+            .is_some(),
+        "the decisive status event must still be present at the tail"
+    );
+
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    let status = restarted_control
+        .persisted_final_agent_status(completed_id)
+        .await;
+    // The fallback full read re-verifies ownership and finds a foreign head, so
+    // it yields None rather than this child's (or the foreign) status.
+    assert_eq!(
+        status, None,
+        "a rollout whose head belongs to another thread must not supply any status"
     );
 }
 

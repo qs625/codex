@@ -5959,24 +5959,43 @@ impl AgentControl {
     async fn persisted_final_agent_status(&self, thread_id: ThreadId) -> Option<AgentStatus> {
         let state = self.upgrade().ok()?;
         // Classify external vs native and resolve the rollout path from one
-        // SQLite metadata read (cheap): external threads need the full history
-        // to decide restore eligibility, while native threads only need their
-        // last status event.
+        // SQLite metadata read (cheap). Both kinds read their last status event
+        // with a tail scan first; only a non-decisive external thread still
+        // needs the full history, to decide restore eligibility.
         let (is_external, rollout_path) = state.thread_external_and_rollout_path(thread_id).await?;
         // Read the last status event with a backward tail scan for every thread,
         // external included. This never materializes the full rollout and never
         // re-scans the session directory, so a finished child whose rollout is
         // hundreds of megabytes costs a few blocks, not a full read.
         let mut latest_status = match rollout_path {
-            Some(path) => state
-                .read_last_agent_status_item(thread_id, path)
-                .await
-                .and_then(|item| match item {
-                    protocol::protocol::RolloutItem::EventMsg(event) => {
-                        agent_status_from_event(&event)
-                    }
-                    _ => None,
-                }),
+            Some(path) => {
+                let status = state
+                    .read_last_agent_status_item(thread_id, path.clone())
+                    .await
+                    .and_then(|item| match item {
+                        protocol::protocol::RolloutItem::EventMsg(event) => {
+                            agent_status_from_event(&event)
+                        }
+                        _ => None,
+                    });
+                // The tail scan trusts the SQLite-resolved path. SQLite metadata
+                // can outlive or mispoint at a rollout (a compaction write defect
+                // can leave a foreign `session_meta.id` in the head), and the
+                // full-read path rejected such rollouts via
+                // `load_verified_sqlite_history`. Keep that protection here: only
+                // accept the status when the rollout head belongs to this thread.
+                // A missing or unreadable head is treated as untrusted too, so it
+                // falls through to the full read below, which re-verifies
+                // ownership. `read_session_meta_line` reads just the head, so it
+                // is far cheaper than the tail scan it guards.
+                match status {
+                    Some(status) => match rollout::read_session_meta_line(&path).await {
+                        Ok(meta_line) if meta_line.meta.id == thread_id => Some(status),
+                        Ok(_) | Err(_) => None,
+                    },
+                    None => None,
+                }
+            }
             None => None,
         };
         // A decisive status (a final one, or an interrupted turn) fully
@@ -5985,10 +6004,10 @@ impl AgentControl {
         // finished external children stay on the tail-scan fast path. Reaching
         // here with a status means the rollout loaded, so it always has history;
         // the old "missing history means None" guard cannot fire in that case.
-        if let Some(status) = latest_status.clone()
-            && (is_final(&status) || matches!(&status, AgentStatus::Interrupted))
+        if let Some(status) = latest_status.as_ref()
+            && (is_final(status) || matches!(status, AgentStatus::Interrupted))
         {
-            return Some(status);
+            return Some(status.clone());
         }
         let eligibility = if is_external {
             // Restore eligibility for a non-decisive external thread depends on
