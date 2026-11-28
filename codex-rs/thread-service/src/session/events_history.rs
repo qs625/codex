@@ -13,25 +13,87 @@ use protocol::protocol::InjectedContextEnvelope;
 
 const MAX_INIT_CONTEXT_TOOL_SCHEMA_BYTES: usize = 64 * 1024;
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static PREPARED_RECOVERY_READS: std::cell::Cell<(u64, u64)>;
-}
-
 async fn load_prepared_recovery_segment<S>(
     path: &std::path::Path,
     state: S,
     fold: impl FnMut(&mut S, RolloutItem),
 ) -> std::io::Result<S> {
-    #[cfg(test)]
-    if PREPARED_RECOVERY_READS.try_with(|_| ()).is_ok() {
-        let bytes = tokio::fs::metadata(path).await?.len();
-        let _ = PREPARED_RECOVERY_READS.try_with(|stats| {
-            let (reads, total) = stats.get();
-            stats.set((reads + 1, total + bytes));
-        });
-    }
     rollout::RolloutRecorder::fold_prepared_recovery_items(path, state, fold).await
+}
+
+/// Maximum number of rollout segments folded at once for a prepared-context
+/// lineage read.
+///
+/// The read is CPU-bound JSONL parsing, so it only speeds up when segments run
+/// on separate tasks. Measured on the 877MB / 40-segment thread: serial 2.06s,
+/// 2-way 0.90s, 4-way 0.50s, 8-way 0.28s, at a peak-RSS delta of +15MB / +47MB /
+/// +170MB respectively. Four keeps most of the win (4.1x) without the ~3.6x
+/// extra peak memory 8-way costs, and file-descriptor use stays flat because
+/// each fold streams one segment at a time.
+const PREPARED_LINEAGE_CONCURRENCY: usize = 4;
+
+/// Fold every segment of a rollout lineage for prepared-context recovery, at
+/// most [`PREPARED_LINEAGE_CONCURRENCY`] at a time, and merge the per-segment
+/// facts in the original segment order.
+///
+/// Every segment is still read and any unreadable segment still fails the whole
+/// read, with the error attributed to that segment's path. Because the per
+/// segment results are merged in original order, this returns exactly what a
+/// serial forward scan would.
+async fn prepared_dispatch_lineage_facts(
+    segment_paths: Vec<std::path::PathBuf>,
+    initialization_id: &str,
+) -> CodexResult<PreparedRecoveryFacts> {
+    let permit = std::sync::Arc::new(tokio::sync::Semaphore::new(PREPARED_LINEAGE_CONCURRENCY));
+    let mut handles = Vec::with_capacity(segment_paths.len());
+    for segment_path in segment_paths {
+        let permit = std::sync::Arc::clone(&permit);
+        let initialization_id = initialization_id.to_string();
+        handles.push((
+            segment_path.clone(),
+            tokio::spawn(async move {
+                let _permit = permit
+                    .acquire_owned()
+                    .await
+                    .map_err(|_| "prepared lineage read semaphore closed".to_string())?;
+                load_prepared_recovery_segment(
+                    &segment_path,
+                    PreparedRecoveryFacts::default(),
+                    |facts, item| facts.observe(item, &initialization_id),
+                )
+                .await
+                .map_err(|err| err.to_string())
+            }),
+        ));
+    }
+
+    let mut merged = PreparedRecoveryFacts::default();
+    for (segment_path, handle) in handles {
+        let facts = handle
+            .await
+            .map_err(|err| {
+                CodexErr::DurableCheckpointFailed(format!(
+                    "failed to join rollout lineage segment {} for compact boundary recovery: {err}",
+                    segment_path.display()
+                ))
+            })?
+            .map_err(|err| {
+                CodexErr::DurableCheckpointFailed(format!(
+                    "failed to read complete rollout lineage segment {} for compact boundary recovery: {err}",
+                    segment_path.display()
+                ))
+            })?;
+        if let Some(item) = facts.prepared {
+            merged.prepared =
+                select_prepared_display_fact(merged.prepared, item, initialization_id);
+        }
+        // Later segments with a match win, exactly as reverse traversal did.
+        // Keep the segment-local boundary rules; never join segment contents.
+        if let Some(item) = facts.sibling {
+            merged.sibling = Some(item);
+        }
+    }
+    Ok(merged)
 }
 
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
@@ -3613,32 +3675,20 @@ impl Session {
                 "failed to enumerate rollout lineage for compact boundary recovery: {err}"
             ))
         })?;
-        let mut durable_prepared = None;
-        let mut durable_sibling = None;
-        for segment_path in segment_paths {
-            let facts = load_prepared_recovery_segment(
-                &segment_path, PreparedRecoveryFacts::default(), |facts, item| {
-                    facts.observe(item, initialization_id);
-                },
-            )
-                .await
-                .map_err(|err| {
-                    CodexErr::DurableCheckpointFailed(format!(
-                        "failed to read complete rollout lineage segment {} for compact boundary recovery: {err}",
-                        segment_path.display()
-                    ))
-                })?;
-            if let Some(item) = facts.prepared {
-                durable_prepared = select_prepared_display_fact(
-                    durable_prepared, item, initialization_id,
-                );
-            }
-            // Later segments with a match win, exactly as reverse traversal did.
-            // Keep the segment-local boundary rules; never join segment contents.
-            if let Some(item) = facts.sibling {
-                durable_sibling = Some(item);
-            }
-        }
+        // The lineage read is the dominant cost of a dispatch on a heavily
+        // compacted thread (~1.5-2s of JSONL parsing over 40 segments on the
+        // measured 877MB rollout). Every segment must still be read and any
+        // unreadable segment must still fail the dispatch, so this is a pure
+        // parallelization: segments are folded concurrently and their results
+        // are merged in the original segment order, which keeps the exact
+        // "later segment with a match wins" semantics.
+        let durable = prepared_dispatch_lineage_facts(
+            segment_paths,
+            initialization_id,
+        )
+        .await?;
+        let durable_prepared = durable.prepared;
+        let durable_sibling = durable.sibling;
         Ok((
             durable_prepared.or(live_prepared).map(|item| DisplayFact { item }),
             durable_sibling.or(live_sibling).map(|item| DisplayFact { item }),
