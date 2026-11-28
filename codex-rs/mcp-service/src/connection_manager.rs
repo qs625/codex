@@ -238,6 +238,28 @@ struct ServerState {
     /// would fall back to manager start and the very next scan could release a
     /// child that was just started. Release clamps idle by this age.
     spawned_at: Instant,
+    /// Set once the current child's launch has been logged as failed.
+    ///
+    /// A failed launch is observed from two places that share the same child:
+    /// the detached startup task in `launch_all_servers` and every later
+    /// `ensure_client` caller (which re-awaits the same dead client). The flag
+    /// is shared via `Arc` so exactly one of them logs the failure, and is
+    /// replaced with a fresh flag on each new start so a retry that fails again
+    /// is still reported.
+    failure_logged: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ServerState {
+    /// Record that a fresh child was launched.
+    ///
+    /// The single place that installs a new client, so the client, its age, and
+    /// the failure-dedupe flag can never drift: a new launch always starts with
+    /// `failure_logged == false`, even if the previous child's launch failed.
+    fn record_launch(&mut self, client: AsyncManagedClient) {
+        self.client = Some(client);
+        self.spawned_at = Instant::now();
+        self.failure_logged = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    }
 }
 
 impl ServerEntry {
@@ -266,6 +288,7 @@ impl ServerEntry {
                 client: Some(client),
                 catalog: None,
                 spawned_at: Instant::now(),
+                failure_logged: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             }),
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart: Arc::new(tokio::sync::Mutex::new(())),
@@ -304,6 +327,7 @@ impl ServerEntry {
                 client: None,
                 catalog: None,
                 spawned_at: Instant::now(),
+                failure_logged: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             }),
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart: Arc::new(tokio::sync::Mutex::new(())),
@@ -355,8 +379,7 @@ impl ServerEntry {
             McpChildLifecycleReason::Start(McpChildStartReason::Initial),
         );
         let client = self.starter.start(self.fresh_launch_token());
-        state.client = Some(client);
-        state.spawned_at = Instant::now();
+        state.record_launch(client);
     }
 
     /// Current tool catalog, from the live client if it has started, else the
@@ -379,10 +402,10 @@ impl ServerEntry {
     /// Return a usable client, restarting a released child on demand.
     async fn ensure_client(&self) -> Result<ManagedClient, StartupOutcomeError> {
         let _restart = self.restart.lock().await;
-        let client = {
+        let (client, failure_logged) = {
             let mut state = self.state.lock().await;
             match state.client.clone() {
-                Some(client) => client,
+                Some(client) => (client, Arc::clone(&state.failure_logged)),
                 None => {
                     emit_mcp_child_lifecycle(
                         McpChildLifecycleAction::Start,
@@ -391,13 +414,35 @@ impl ServerEntry {
                         McpChildLifecycleReason::Start(McpChildStartReason::Restart),
                     );
                     let client = self.starter.start(self.fresh_launch_token());
-                    state.client = Some(client.clone());
-                    state.spawned_at = Instant::now();
-                    client
+                    state.record_launch(client.clone());
+                    (client, Arc::clone(&state.failure_logged))
                 }
             }
         };
-        client.client().await
+        match client.client().await {
+            Ok(managed_client) => Ok(managed_client),
+            Err(error) => {
+                // A launch that never became ready is otherwise invisible: the
+                // caller only sees an error it may swallow. Log it once with
+                // the server name and cause. The shared flag dedupes against the
+                // startup task and concurrent callers awaiting the same child.
+                // A cancelled launch is teardown, not a failure, so it is not
+                // logged as one (matching `launch_all_servers`, which reports
+                // cancellation as its own status).
+                if matches!(error, StartupOutcomeError::Failed { .. })
+                    && !failure_logged.swap(true, std::sync::atomic::Ordering::AcqRel)
+                {
+                    let error_summary = bounded_lifecycle_error(&error.to_string());
+                    emit_mcp_child_lifecycle(
+                        McpChildLifecycleAction::Failed,
+                        &self.server_name,
+                        self.thread_id.as_deref(),
+                        McpChildLifecycleReason::Failed(error_summary),
+                    );
+                }
+                Err(error)
+            }
+        }
     }
 
     /// A per-launch token whose cancellation must not poison the root.
@@ -1105,7 +1150,7 @@ impl McpConnectionManager {
                 let _restart = entry.restart.lock().await;
                 let mut state = entry.state.lock().await;
                 match state.client.clone() {
-                    Some(client) => client,
+                    Some(client) => (client, Arc::clone(&state.failure_logged)),
                     None => {
                         // Emit only when this really forks a child: the
                         // lifecycle stream is used to map processes to threads,
@@ -1118,9 +1163,8 @@ impl McpConnectionManager {
                             McpChildLifecycleReason::Start(McpChildStartReason::Initial),
                         );
                         let client = entry.starter.start(cancel_token.child_token());
-                        state.client = Some(client.clone());
-                        state.spawned_at = Instant::now();
-                        client
+                        state.record_launch(client.clone());
+                        (client, Arc::clone(&state.failure_logged))
                     }
                 }
             };
@@ -1128,6 +1172,8 @@ impl McpConnectionManager {
             let submit_id = plan.submit_id.clone();
             let auth_entry = plan.auth_entries.get(server_name).cloned();
             let server_name = server_name.clone();
+            let thread_id = self.thread_id.clone();
+            let (async_managed_client, failure_logged) = async_managed_client;
             join_set.spawn(async move {
                 let mut outcome = async_managed_client.client().await;
                 if cancel_token.is_cancelled() {
@@ -1137,6 +1183,20 @@ impl McpConnectionManager {
                     Ok(_) => McpStartupStatus::Ready,
                     Err(StartupOutcomeError::Cancelled) => McpStartupStatus::Cancelled,
                     Err(error) => {
+                        // Log the launch failure once, with the server name and
+                        // the raw cause, so the log explains why the server is
+                        // missing instead of only that it never became ready.
+                        // The shared flag makes the startup task and any
+                        // concurrent `ensure_client` log it exactly once.
+                        if !failure_logged.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                            let error_summary = bounded_lifecycle_error(&error.to_string());
+                            emit_mcp_child_lifecycle(
+                                McpChildLifecycleAction::Failed,
+                                server_name.as_str(),
+                                thread_id.as_deref(),
+                                McpChildLifecycleReason::Failed(error_summary),
+                            );
+                        }
                         let error_str = mcp_init_error_display(
                             server_name.as_str(),
                             auth_entry.as_ref(),
@@ -1841,7 +1901,13 @@ impl McpConnectionRuntime for McpConnectionManager {
 /// Which end of an MCP child's lifetime an event describes.
 #[derive(Clone, Copy)]
 enum McpChildLifecycleAction {
+    /// A launch was *attempted*: the child handle was created but has not
+    /// necessarily reached a ready state yet. `mcp_child_ready` marks success;
+    /// `Failed` marks a launch that never became ready.
     Start,
+    /// A launch attempt failed to reach a ready state. Emitted once per failed
+    /// launch, so a failure is never silent in the logs.
+    Failed,
     Shutdown,
 }
 
@@ -1849,6 +1915,7 @@ impl McpChildLifecycleAction {
     fn as_str(self) -> &'static str {
         match self {
             Self::Start => "start",
+            Self::Failed => "failed",
             Self::Shutdown => "shutdown",
         }
     }
@@ -1879,47 +1946,102 @@ impl McpChildStartReason {
 /// Record one MCP child lifecycle transition on the shared provider-phase gate.
 ///
 /// This is the only observability hook for MCP child processes: without it the
-/// process-to-thread mapping has to be inferred from spawn timings. It shares
-/// the existing exact-marker gate with `session_spawn_phases`, so it costs a
-/// single relaxed atomic load when tracing is off and adds no global state.
+/// process-to-thread mapping has to be inferred from spawn timings. Start and
+/// shutdown events share the existing exact-marker gate with
+/// `session_spawn_phases`, so they cost a single relaxed atomic load when
+/// tracing is off and add no global state. A failed launch is the exception: it
+/// is emitted regardless of the gate (see below) so a startup failure is never
+/// silent.
 ///
 /// `reason` explains why the transition happened. Every start carries an
 /// [`McpChildStartReason`] so a restart after an idle release is never counted
-/// as a first launch; shutdowns carry their [`McpChildShutdownReason`].
+/// as a first launch; shutdowns carry their [`McpChildShutdownReason`]; a
+/// failed launch carries the error summary so the log names the cause.
 fn emit_mcp_child_lifecycle(
     action: McpChildLifecycleAction,
     server: &str,
     thread_id: Option<&str>,
     reason: McpChildLifecycleReason,
 ) {
-    if !model_service::ProviderPhase::enabled() {
+    // Lifecycle events are opt-in diagnostics and stay behind the phase-trace
+    // gate so routine chatter stays out of the log. A failed launch is the
+    // exception: it is an actionable error, not routine chatter, and the whole
+    // point of this event is that a startup failure is never silent — so it is
+    // emitted even when the gate is off (still once per failure, via the
+    // caller's dedupe).
+    if !matches!(action, McpChildLifecycleAction::Failed)
+        && !model_service::ProviderPhase::enabled()
+    {
         return;
     }
-    tracing::warn!(
-        target: "app_server.performance",
-        event = "mcp_child_lifecycle",
-        action = action.as_str(),
-        server,
-        thread_id,
-        reason = reason.as_str(),
-        "mcp child lifecycle"
-    );
+    match reason.error() {
+        Some(error) => {
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "mcp_child_lifecycle",
+                action = action.as_str(),
+                server,
+                thread_id,
+                reason = reason.as_str(),
+                error,
+                "mcp child lifecycle"
+            );
+        }
+        None => {
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "mcp_child_lifecycle",
+                action = action.as_str(),
+                server,
+                thread_id,
+                reason = reason.as_str(),
+                "mcp child lifecycle"
+            );
+        }
+    }
 }
 
 /// Reason attached to a lifecycle event, whichever end it describes.
-#[derive(Clone, Copy)]
 enum McpChildLifecycleReason {
     Start(McpChildStartReason),
+    /// A launch attempt failed to reach a ready state. Carries the same
+    /// human-readable summary shown to callers, so the log line explains *why*
+    /// the server is missing instead of only that it is.
+    Failed(String),
     Shutdown(McpChildShutdownReason),
 }
 
 impl McpChildLifecycleReason {
-    fn as_str(self) -> &'static str {
+    fn as_str(&self) -> &'static str {
         match self {
             Self::Start(reason) => reason.as_str(),
+            Self::Failed(_) => "failed",
             Self::Shutdown(reason) => reason.as_str(),
         }
     }
+
+    /// The failure summary, present only for a [`Self::Failed`] event.
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Failed(error) => Some(error.as_str()),
+            Self::Start(_) | Self::Shutdown(_) => None,
+        }
+    }
+}
+
+/// Cap on the error text written to the lifecycle log.
+///
+/// A startup error can be a long nested `anyhow` chain (transport, handshake,
+/// auth). The persisted log stores the field verbatim, so bound it: the cause
+/// (e.g. "Auth required") is at the front, and the tail adds no attribution.
+const MCP_LIFECYCLE_ERROR_MAX_CHARS: usize = 512;
+
+fn bounded_lifecycle_error(error: &str) -> String {
+    if error.chars().count() <= MCP_LIFECYCLE_ERROR_MAX_CHARS {
+        return error.to_string();
+    }
+    let truncated: String = error.chars().take(MCP_LIFECYCLE_ERROR_MAX_CHARS).collect();
+    format!("{truncated}…")
 }
 
 fn rmcp_paginated_params(
