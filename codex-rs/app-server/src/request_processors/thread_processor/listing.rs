@@ -1268,6 +1268,7 @@ impl ThreadRequestProcessor {
             display_snapshot,
             include_turns,
             display_items_revision,
+            Some(timings),
         );
         if let Some(started) = project_snapshots_started {
             timings.view_project_snapshots = Some(started.elapsed());
@@ -1760,6 +1761,7 @@ pub(crate) fn project_thread_from_runtime_snapshots(
         display_snapshot,
         include_turns,
         /*display_items_revision*/ None,
+        /*timings*/ None,
     )
 }
 
@@ -1786,7 +1788,14 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
     include_turns: bool,
     display_items_revision: Option<u64>,
+    mut timings: Option<&mut ThreadReadTimings>,
 ) -> Thread {
+    // Only the `thread/read` live path passes timings; the other callers pass
+    // `None` and read no clock. Each lap below is `None` unless tracing is on,
+    // so a normal install never touches the clock.
+    let trace = timings
+        .as_ref()
+        .is_some_and(|timings| timings.trace_enabled);
     let thread_service_api::LiveThreadDisplaySnapshot {
         cache_usage,
         items,
@@ -1796,7 +1805,9 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         presentation,
         items_revision: _,
     } = display_snapshot;
+    let build_thread_started = trace.then(std::time::Instant::now);
     let mut thread = build_thread_from_live_snapshot(thread_id, live_snapshot);
+    let presentation_started = trace.then(std::time::Instant::now);
     thread.forked_from_id = presentation.forked_from_id.map(|id| id.to_string());
     thread.preview = presentation.preview;
     thread.name = presentation.name;
@@ -1809,8 +1820,10 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         origin_url: info.repository_url,
     });
     thread.skills = presentation.skills.into_iter().map(Into::into).collect();
+    let stats_started = trace.then(std::time::Instant::now);
     let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
     apply_thread_stats_from_rollout_item_refs(&mut thread, &borrowed);
+    let subscriptions_started = trace.then(std::time::Instant::now);
     thread.active_command_items = None;
     let active_subscriptions = active_subscription_events_start
         .checked_sub(1)
@@ -1827,17 +1840,18 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         subscription_events.iter().map(|item| item.as_ref()).collect();
     let active_subscription_items =
         active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
+    let turns_started = trace.then(std::time::Instant::now);
     let requested_thread_id = ThreadId::from_string(&thread.id).ok();
     // `thread/read` supplies a display revision and reuses the cached turns;
     // the other callers (start/resume/fork) pass 0 and behave as before.
-    if let Some(revision) = display_items_revision {
-        super::turn_projection_cache::populate_projected_display_turns_cached(
+    let turns_cache_hit = if let Some(revision) = display_items_revision {
+        Some(super::turn_projection_cache::populate_projected_display_turns_cached(
             &mut thread,
             &items,
             requested_thread_id,
             revision,
             include_turns,
-        );
+        ))
     } else {
         let projected = populate_projected_display_turns_from_shared_rollout_items(
             &mut thread,
@@ -1851,16 +1865,52 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
                 .collect();
             populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
         }
-    }
+        None
+    };
+    let active_commands_started = trace.then(std::time::Instant::now);
     thread.active_subscription_items = Some(active_subscription_items);
     apply_active_command_items_from_projected_thread(&mut thread);
+    let active_commands_elapsed = active_commands_started.map(|started| started.elapsed());
     if let Some(token_usage) = token_usage.map(Into::into) {
         thread.token_usage = Some(token_usage);
     }
     thread.context_usage = context_usage.map(Into::into);
     thread.cache_usage = cache_usage;
+    let turns_tail_started = trace.then(std::time::Instant::now);
     if !include_turns {
         thread.turns.clear();
+    }
+    if let Some(timings) = timings.as_deref_mut() {
+        if let Some(started) = build_thread_started {
+            timings.view_proj_build_thread = Some(started.elapsed());
+        }
+        if let Some(started) = presentation_started {
+            timings.view_proj_presentation = Some(started.elapsed());
+        }
+        if let Some(started) = stats_started {
+            timings.view_proj_stats = Some(started.elapsed());
+        }
+        if let Some(started) = subscriptions_started {
+            timings.view_proj_subscriptions = Some(started.elapsed());
+        }
+        if let Some(started) = turns_started {
+            timings.view_proj_turns = Some(started.elapsed());
+        }
+        if let Some(elapsed) = active_commands_elapsed {
+            timings.view_proj_active_commands = Some(elapsed);
+        }
+        if let Some(started) = turns_tail_started {
+            if include_turns {
+                timings.view_proj_turns_copy = Some(started.elapsed());
+            } else {
+                timings.view_proj_turns_clear = Some(started.elapsed());
+            }
+        }
+        // Only record the hit/miss observation while tracing: it is a
+        // diagnostic field, so a normal install must emit nothing for it.
+        if trace {
+            timings.view_proj_turns_cache_hit = turns_cache_hit;
+        }
     }
     thread
 }
@@ -3232,6 +3282,7 @@ mod tests {
             },
             /*include_turns*/ true,
             Some(42),
+            /*timings*/ None,
         );
 
         assert!(
