@@ -1253,7 +1253,9 @@ async fn submit_user_message_emits_structured_plugin_mentions_from_bindings() {
 
 #[tokio::test]
 async fn enter_submits_when_plan_stream_is_not_active() {
-    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    // Pin a personality-capable model so this test covers collaboration mode,
+    // not whether the default catalog model bakes personality into its template.
+    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
     let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
@@ -1541,7 +1543,9 @@ async fn set_reasoning_effort_does_not_override_active_plan_override() {
 
 #[tokio::test]
 async fn collab_mode_is_sent_after_enabling() {
-    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    // Pin a personality-capable model so the personality assertion below is about
+    // submission wiring, not the default catalog model's template.
+    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
     chat.thread_id = Some(ThreadId::new());
     chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
 
@@ -1566,7 +1570,9 @@ async fn collab_mode_is_sent_after_enabling() {
 
 #[tokio::test]
 async fn collab_mode_applies_default_preset() {
-    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    // Pin a personality-capable model so the personality assertion below is about
+    // collaboration-mode submission, not the default catalog model's template.
+    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
     chat.thread_id = Some(ThreadId::new());
 
     chat.bottom_pane
@@ -1611,3 +1617,37 @@ async fn user_turn_includes_personality_from_config() {
     }
 }
 
+#[tokio::test]
+async fn default_model_without_personality_template_submits_none() {
+    // The default catalog model (gpt-6.1-sol) bakes personality into its
+    // instructions template and exposes no personality placeholder, so the
+    // submission must drop personality to `None` even though the config default
+    // is `Pragmatic`. Collaboration mode must still be carried correctly.
+    let (mut chat, _rx, mut op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    chat.thread_id = Some(ThreadId::new());
+    chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
+
+    assert!(
+        !chat.current_model_supports_personality(),
+        "fixture assumption: the default catalog model must not support personality, got {}",
+        chat.current_model()
+    );
+
+    chat.bottom_pane
+        .set_composer_text("hello".to_string(), Vec::new(), Vec::new());
+    chat.handle_key_event(KeyEvent::from(KeyCode::Enter));
+    match next_submit_op(&mut op_rx) {
+        Op::UserTurn {
+            collaboration_mode:
+                Some(CollaborationMode {
+                    mode: ModeKind::Default,
+                    ..
+                }),
+            personality: None,
+            ..
+        } => {}
+        other => panic!(
+            "expected Op::UserTurn with default collaboration_mode and no personality, got {other:?}"
+        ),
+    }
+}
