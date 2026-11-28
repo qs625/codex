@@ -6,6 +6,7 @@ expression: popup
   Select Model and Effort
   Access legacy models by running codex -m <model_name> or in your config.toml
 
+↑ 1 more
   2. gpt-6-astra        Frontier intelligence for the most demanding work.
   3. gpt-6-sol          Previous generation workhorse model.
   4. gpt-6-luna         Fast and affordable model for easier tasks.

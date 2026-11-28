@@ -201,6 +201,11 @@ pub(crate) struct SelectionViewParams {
 
     /// Called when the picker is dismissed via Esc/Ctrl+C without selecting.
     pub on_cancel: OnCancelCallback,
+
+    /// Opt-in: reserve an extra row above the list for an "↑ N more" indicator
+    /// whenever earlier rows are scrolled out of view. Off by default so popups
+    /// that never overflow keep their current height and layout.
+    pub scroll_indicator: bool,
 }
 
 impl Default for SelectionViewParams {
@@ -229,6 +234,7 @@ impl Default for SelectionViewParams {
             preserve_side_content_bg: false,
             on_selection_changed: None,
             on_cancel: None,
+            scroll_indicator: false,
         }
     }
 }
@@ -272,6 +278,10 @@ pub(crate) struct ListSelectionView {
     /// Called when the picker is dismissed via Esc/Ctrl+C without selecting.
     on_cancel: OnCancelCallback,
     keymap: ListKeymap,
+
+    /// Opt-in: show an "↑ N more" affordance above the list when earlier rows
+    /// are scrolled out of view.
+    scroll_indicator: bool,
 }
 
 impl ListSelectionView {
@@ -343,6 +353,7 @@ impl ListSelectionView {
             on_selection_changed: params.on_selection_changed,
             on_cancel: params.on_cancel,
             keymap,
+            scroll_indicator: params.scroll_indicator,
         };
         s.apply_filter();
         if s.tabs_enabled() && !has_initial_selected_idx && s.state.selected_idx.is_none() {
@@ -400,6 +411,37 @@ impl ListSelectionView {
 
     fn max_visible_rows(len: usize) -> usize {
         MAX_POPUP_ROWS.min(len.max(1))
+    }
+
+    /// First visible row index for the current selection/scroll state, matching
+    /// the windowing the renderer and height measurement use.
+    fn list_window_start(&self) -> usize {
+        let len = self.visible_len();
+        if len == 0 {
+            return 0;
+        }
+        let mut start = self.state.scroll_top.min(len.saturating_sub(1));
+        if let Some(sel) = self.state.selected_idx {
+            if sel < start {
+                start = sel;
+            } else {
+                let visible = Self::max_visible_rows(len);
+                let bottom = start.saturating_add(visible.saturating_sub(1));
+                if sel > bottom {
+                    start = sel + 1 - visible;
+                }
+            }
+        }
+        start
+    }
+
+    /// Number of rows scrolled out of view above the first visible row, or 0
+    /// when the indicator is disabled or nothing is hidden.
+    fn hidden_rows_above(&self) -> usize {
+        if !self.scroll_indicator {
+            return 0;
+        }
+        self.list_window_start()
     }
 
     fn selected_actual_idx(&self) -> Option<usize> {
@@ -1092,6 +1134,11 @@ impl Renderable for ListSelectionView {
         if self.is_searchable {
             height = height.saturating_add(1);
         }
+        // Reserve one row for the "↑ N more" affordance when earlier rows are
+        // scrolled out of view (opt-in via `scroll_indicator`).
+        if self.hidden_rows_above() > 0 {
+            height = height.saturating_add(1);
+        }
 
         // Side content: when the terminal is wide enough the panel sits beside
         // the list and shares vertical space; otherwise it stacks below.
@@ -1169,6 +1216,7 @@ impl Renderable for ListSelectionView {
             0
         };
         let stacked_gap = if stacked_side_h > 0 { 1 } else { 0 };
+        let hidden_above = self.hidden_rows_above();
 
         let [
             header_area,
@@ -1176,6 +1224,7 @@ impl Renderable for ListSelectionView {
             tabs_area,
             _,
             search_area,
+            indicator_area,
             list_area,
             _,
             stacked_side_area,
@@ -1185,11 +1234,26 @@ impl Renderable for ListSelectionView {
             Constraint::Length(tab_height),
             Constraint::Length(u16::from(tab_height > 0)),
             Constraint::Length(if self.is_searchable { 1 } else { 0 }),
+            Constraint::Length(u16::from(hidden_above > 0)),
             Constraint::Length(rows_height),
             Constraint::Length(stacked_gap),
             Constraint::Length(stacked_side_h),
         ])
         .areas(content_area);
+
+        // -- Scroll affordance --
+        if hidden_above > 0 {
+            let x = list_area.x.saturating_sub(2);
+            Line::from(format!("↑ {hidden_above} more").dim()).render(
+                Rect {
+                    x,
+                    y: indicator_area.y,
+                    width: effective_rows_width.max(1),
+                    height: 1,
+                },
+                buf,
+            );
+        }
 
         // -- Header --
         if header_area.height < header_height {
@@ -2708,5 +2772,77 @@ mod tests {
         let cell = &buf[(area.x + width - 1, area.y)];
         assert_eq!(cell.symbol(), " ");
         assert_eq!(cell.style().bg, Some(Color::Reset));
+    }
+
+    #[test]
+    fn scroll_indicator_shows_hidden_rows_above_when_scrolled() {
+        let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
+        let tx = AppEventSender::new(tx_raw);
+        let items: Vec<SelectionItem> = (1..=9)
+            .map(|idx| SelectionItem {
+                name: format!("Item {idx}"),
+                description: Some(format!("desc {idx}")),
+                is_current: idx == 9,
+                dismiss_on_select: true,
+                ..Default::default()
+            })
+            .collect();
+        let mut view = new_view(
+            SelectionViewParams {
+                title: Some("Debug".to_string()),
+                items,
+                scroll_indicator: true,
+                ..Default::default()
+            },
+            tx,
+        );
+
+        // Selection starts on the current item (index 8), so one row (item 1)
+        // is scrolled above the 8-row window.
+        let rendered = render_lines(&view);
+        assert!(
+            rendered.contains("↑ 1 more"),
+            "expected an up-scroll indicator for the hidden first row:\n{rendered}"
+        );
+        assert!(
+            rendered.contains("9. Item 9"),
+            "expected the current row to remain visible:\n{rendered}"
+        );
+
+        // Jumping to the top hides nothing above, so the indicator disappears.
+        view.handle_key_event(KeyEvent::from(KeyCode::Home));
+        let at_top = render_lines(&view);
+        assert!(
+            !at_top.contains("more"),
+            "expected no up-scroll indicator at the top of the list:\n{at_top}"
+        );
+    }
+
+    #[test]
+    fn scroll_indicator_absent_without_opt_in() {
+        let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
+        let tx = AppEventSender::new(tx_raw);
+        let items: Vec<SelectionItem> = (1..=9)
+            .map(|idx| SelectionItem {
+                name: format!("Item {idx}"),
+                is_current: idx == 9,
+                dismiss_on_select: true,
+                ..Default::default()
+            })
+            .collect();
+        let view = new_view(
+            SelectionViewParams {
+                title: Some("Debug".to_string()),
+                items,
+                ..Default::default()
+            },
+            tx,
+        );
+
+        let rendered = render_lines(&view);
+        assert!(
+            !rendered.contains("more"),
+            "scroll indicator must be opt-in and absent by default:\n{rendered}"
+        );
     }
 }
