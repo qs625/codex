@@ -42,10 +42,12 @@ pub fn legacy_notify_json(payload: &HookPayload) -> Result<String, serde_json::E
 
 pub fn notify_hook(argv: Vec<String>) -> Hook {
     let argv = Arc::new(argv);
+    let program = argv.first().cloned().unwrap_or_default();
     Hook {
         name: "legacy_notify".to_string(),
         func: Arc::new(move |payload: &HookPayload| {
             let argv = Arc::clone(&argv);
+            let program = program.clone();
             Box::pin(async move {
                 let mut command = match command_from_argv(&argv) {
                     Some(command) => command,
@@ -62,11 +64,61 @@ pub fn notify_hook(argv: Vec<String>) -> Hook {
 
                 match command.spawn() {
                     Ok(_) => HookResult::Success,
-                    Err(err) => HookResult::FailedContinue(err.into()),
+                    Err(err) => {
+                        // The `notify` entry is user configuration, so the
+                        // program path can point at something that no longer
+                        // exists. On the first failure, surface a message that
+                        // names the exact path and the config key so the user
+                        // can fix it; afterwards stop re-reporting the same
+                        // broken program for the rest of the process, since a
+                        // broken `notify` would otherwise warn on every turn.
+                        let exists = std::path::Path::new(&program).exists();
+                        let state = if exists {
+                            "could not be started"
+                        } else {
+                            "does not exist"
+                        };
+                        let message = format!(
+                            "legacy notify hook could not run the program `{program}` \
+                             (config `notify[0]`): {state} ({err}). Update or remove the \
+                             `notify` entry in config.toml to stop this warning."
+                        );
+                        if report_broken_notify_once(&program) {
+                            HookResult::FailedContinue(anyhow::anyhow!(message).into())
+                        } else {
+                            // Same broken program already reported once this
+                            // process; keep trying to spawn (so a path that
+                            // becomes valid again works immediately) but do not
+                            // warn again.
+                            HookResult::Success
+                        }
+                    }
                 }
             })
         }),
     }
+}
+
+/// Returns `true` the first time `program` is seen as a broken notify target in
+/// this process, `false` afterwards.
+///
+/// A misconfigured `notify` program fails on every turn; without this guard the
+/// resulting warning floods the log. Deduplicating per program path keeps the
+/// first occurrence (so the user can still diagnose it) while collapsing the
+/// rest. The spawn itself is not skipped, so a path that becomes valid again
+/// takes effect immediately.
+fn report_broken_notify_once(program: &str) -> bool {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    use std::sync::OnceLock;
+    use std::sync::PoisonError;
+
+    static REPORTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let mut reported = REPORTED
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    reported.insert(program.to_string())
 }
 
 #[cfg(test)]
@@ -142,5 +194,55 @@ mod tests {
         assert_eq!(actual, expected_notification_json());
 
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn broken_notify_program_reports_once_then_skips_warning() {
+        let missing = format!(
+            "/nonexistent-codex-notify-target-{}/notify-binary",
+            std::process::id()
+        );
+        let hook = notify_hook(vec![missing.clone(), "turn-ended".to_string()]);
+        let payload = HookPayload {
+            session_id: ThreadId::new(),
+            cwd: test_path_buf("/Users/example/project").abs(),
+            client: Some("codex-tui".to_string()),
+            triggered_at: chrono::Utc::now(),
+            hook_event: HookEvent::AfterAgent {
+                event: HookEventAfterAgent {
+                    thread_id: ThreadId::new(),
+                    turn_id: "1".to_string(),
+                    input_messages: vec!["hi".to_string()],
+                    last_assistant_message: None,
+                },
+            },
+        };
+
+        // First failure: a diagnosable FailedContinue naming the path + config key.
+        let first = hook.execute(&payload).await;
+        match first.result {
+            HookResult::FailedContinue(err) => {
+                let text = err.to_string();
+                assert!(
+                    text.contains(&missing),
+                    "message must name the configured program path: {text}"
+                );
+                assert!(
+                    text.contains("notify[0]"),
+                    "message must point at the config key: {text}"
+                );
+            }
+            other => panic!("first failure should be FailedContinue, got {other:?}"),
+        }
+
+        // Subsequent identical failures: silent success, no repeated warning.
+        for _ in 0..3 {
+            let again = hook.execute(&payload).await;
+            assert!(
+                matches!(again.result, HookResult::Success),
+                "a repeated broken program must not re-warn: {:?}",
+                again.result
+            );
+        }
     }
 }
