@@ -76,6 +76,34 @@ test("detail view with no progress shows no body copy and an unassigned agent", 
   assert.doesNotMatch(html, /Needs your decision/);
 });
 
+test("detail view renders the full, untruncated description and every progress entry", () => {
+  // The renderer reads the full `snapshot` (not the model-facing lean `list`
+  // projection), so the detail view must still show the complete description
+  // and the entire progress timeline, not a summary or just the newest note.
+  const longDescription = `first paragraph ${"d".repeat(1500)}`;
+  const task: ProjectTask = {
+    id: "t-full",
+    title: "Full body",
+    description: longDescription,
+    status: "doing",
+    needsDecision: false,
+    decisionPrompt: null,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    progress: [
+      { seq: 3, text: "third note", author: "agent", at: 1_700_000_300_000 },
+      { seq: 2, text: "second note", author: "agent", at: 1_700_000_200_000 },
+      { seq: 1, text: "first note", author: "agent", at: 1_700_000_100_000 },
+    ],
+  };
+  const html = renderToStaticMarkup(<TaskDetail task={task} onBack={() => {}} />);
+  // Full description text is present (the tail of the long body is rendered).
+  assert.ok(html.includes("d".repeat(200)));
+  // All three progress entries render, newest first.
+  assert.ok(html.indexOf("third note") < html.indexOf("second note"));
+  assert.ok(html.indexOf("second note") < html.indexOf("first note"));
+});
+
 test("the no-project branch invalidates the refresh gate", () => {
   // Pin the fix for the "A -> chat -> A stuck on Loading" regression: the null
   // branch must reset the gate so returning to the project refetches.

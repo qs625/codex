@@ -81,7 +81,7 @@ function isGeneratedChatAgentPath(agentPath) {
 }
 
 const PROJECT_TASK_TOOL_DESCRIPTION =
-  "Maintain the current project's task board. Use list to read the current tasks (id, title, status, decision flag, progress) without changing anything. Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned for chat threads or threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
+  "Maintain the current project's task board. Use list to read the current tasks without changing anything: each task returns id, title, status, decision flag, a short description summary, and only its latest progress note (the current handling agent). Use create to add a task, update to correct a task's title or description (without changing status or progress), set_status to advance a task through todo -> doing -> done, append_progress to record one progress note, and request_decision / resolve_decision to set or clear a decision overlay. append_progress is attributed to the calling agent thread automatically: the board shows the latest progress author as the agent currently handling the task, and shows Unassigned for chat threads or threads without an agent path. Statuses only move forward; a decision is not a fourth status.";
 
 const PROJECT_TASK_ACTIONS = [
   "list",
@@ -227,12 +227,19 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
       );
     }
 
-    // `list` is read-only: it returns the same snapshot the renderer reads,
-    // touches no rows, and therefore never broadcasts a change notification.
+    // `list` is read-only: it reads a lean projection of the board (not the
+    // full renderer snapshot), touches no rows, and therefore never broadcasts
+    // a change notification. The projection drops the full description and all
+    // but the newest progress entry, which is what made each `list` ~1.08MB in
+    // the rollout. The renderer's `snapshot` IPC still uses `getSnapshot`.
     if (action === "list") {
-      const snapshot = store.getSnapshot(projectPath);
-      if (!snapshot || snapshot.ok !== true) {
-        const error = snapshot?.error ?? {
+      const readProjection =
+        typeof store.getListProjection === "function"
+          ? () => store.getListProjection(projectPath)
+          : () => store.getSnapshot(projectPath);
+      const projection = readProjection();
+      if (!projection || projection.ok !== true) {
+        const error = projection?.error ?? {
           code: "unknown",
           message: "Could not read project tasks.",
         };
@@ -240,9 +247,9 @@ function runProjectTaskTool(args, { store, defaultCwd = null, agentPath = null }
       }
       return {
         response: toolSuccessResponse({
-          version: snapshot.version,
-          projectPath: snapshot.projectPath,
-          tasks: snapshot.tasks,
+          version: projection.version,
+          projectPath: projection.projectPath,
+          tasks: projection.tasks,
         }),
         mutatedProject: null,
       };
