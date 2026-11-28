@@ -1090,3 +1090,98 @@ fn build_tokens(access_token: &str, refresh_token: &str) -> TokenData {
         account_id: Some("account-id".to_string()),
     }
 }
+
+/// Several callers race through `auth()` before any of them has recorded the
+/// permanent failure, so the refresh runs once (the refresh lock serializes it)
+/// but every caller used to log its own identical ERROR. On a fresh app-server
+/// start that meant a burst of identical lines for one broken credential.
+/// Exactly one line must survive.
+///
+/// A `set_default` dispatcher is thread-local, so tasks spawned onto another
+/// thread could log where it is invisible. Building a current-thread runtime
+/// *inside* `with_default` keeps every task on the dispatching thread.
+#[serial_test::serial(auth_refresh)]
+#[test]
+fn concurrent_auth_calls_log_one_permanent_failure() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let logs = Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::ERROR)
+        .with_writer({
+            let logs = Arc::clone(&logs);
+            move || Capture(Arc::clone(&logs))
+        })
+        .finish();
+
+    tracing::subscriber::with_default(subscriber, || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("current-thread runtime");
+        runtime.block_on(async {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/oauth/token"))
+                .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+                    "error": {
+                        "message": "Provided authentication token is expired.",
+                        "code": "token_expired",
+                        "status": 401
+                    }
+                })))
+                .mount(&server)
+                .await;
+
+            let ctx = RefreshTokenTestContext::new(&server).await?;
+            let initial_tokens = build_tokens(INITIAL_ACCESS_TOKEN, INITIAL_REFRESH_TOKEN);
+            let initial_auth = AuthDotJson {
+                auth_mode: Some(AuthMode::Chatgpt),
+                openai_api_key: None,
+                tokens: Some(initial_tokens),
+                // Stale by the fallback interval, so every `auth()` tries to
+                // refresh.
+                last_refresh: Some(Utc::now() - Duration::days(30)),
+                agent_identity: None,
+            };
+            ctx.write_auth(&initial_auth).await?;
+
+            let mut handles = Vec::new();
+            for _ in 0..6 {
+                let manager = Arc::clone(&ctx.auth_manager);
+                handles.push(tokio::spawn(async move { manager.auth().await.is_some() }));
+            }
+            for handle in handles {
+                assert!(
+                    handle.await.expect("auth() task"),
+                    "stale auth is still served"
+                );
+            }
+            Ok::<(), anyhow::Error>(())
+        })
+    })?;
+
+    let captured = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+    let error_lines = captured
+        .lines()
+        .filter(|line| line.contains("Failed to refresh token"))
+        .count();
+    assert_eq!(
+        error_lines, 1,
+        "a permanent failure must be logged once across concurrent auth() calls, got: {captured:?}"
+    );
+
+    Ok(())
+}

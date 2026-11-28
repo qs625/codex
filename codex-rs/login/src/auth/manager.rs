@@ -912,11 +912,14 @@ async fn request_chatgpt_token_refresh(
         Ok(refresh_response)
     } else {
         let body = response.text().await.unwrap_or_default();
-        tracing::error!("Failed to refresh token: {status}: {body}");
         if status == StatusCode::UNAUTHORIZED {
             let failed = classify_refresh_token_failure(&body);
             Err(RefreshTokenError::Permanent(failed))
         } else {
+            // Transient failures have no recording step, so this is the only
+            // place that reports them. A permanent (401) failure is logged
+            // once, by whoever records it, to avoid one line per caller.
+            tracing::error!("Failed to refresh token: {status}: {body}");
             let message = try_parse_error_message(&body);
             Err(RefreshTokenError::Transient(std::io::Error::other(
                 format!("Failed to refresh token: {status}: {message}"),
@@ -1476,7 +1479,15 @@ impl AuthManager {
             && self.refresh_failure_for_auth(&auth).is_none()
             && let Err(err) = self.refresh_token().await
         {
-            tracing::error!("Failed to refresh token: {}", err);
+            // A permanent failure is logged once by the call that records it;
+            // several `auth()` callers can pass the check above before that
+            // happens, so logging it here too would emit one identical line per
+            // concurrent caller. Anything that was *not* recorded (a transient
+            // error, or a failure skipped because the auth changed mid-flight)
+            // still has to be visible, so log those here.
+            if self.refresh_failure_for_auth(&auth).is_none() {
+                tracing::error!("Failed to refresh token: {}", err);
+            }
             return Some(auth);
         }
         self.auth_cached()
@@ -1556,6 +1567,12 @@ impl AuthManager {
 
     /// Records a permanent refresh failure only if the failed refresh was
     /// attempted against the auth snapshot that is still cached.
+    ///
+    /// Also the single place a permanent failure is logged. Callers race
+    /// through `auth()`'s "is it already known" check before any of them
+    /// records the failure, so logging at each call site produced one
+    /// identical ERROR per concurrent caller on every fresh process start.
+    /// Logging on the successful write keeps exactly one line per failure.
     fn record_permanent_refresh_failure_if_unchanged(
         &self,
         attempted_auth: &CodexAuth,
@@ -1565,6 +1582,13 @@ impl AuthManager {
             let current_auth_matches =
                 Self::auths_equal_for_refresh(Some(attempted_auth), guard.auth.as_ref());
             if current_auth_matches {
+                let is_new_failure = guard
+                    .permanent_refresh_failure
+                    .as_ref()
+                    .is_none_or(|previous| previous.error != *error);
+                if is_new_failure {
+                    tracing::error!("Failed to refresh token: {}", error);
+                }
                 guard.permanent_refresh_failure = Some(AuthScopedRefreshFailure {
                     auth: attempted_auth.clone(),
                     error: error.clone(),
