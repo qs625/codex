@@ -1344,6 +1344,7 @@ impl ThreadService {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), resume_probe_started) {
             timings.resume_probe = Some(started.elapsed());
         }
+        let prepare_started = timings.as_ref().map(|_| std::time::Instant::now());
         let session_source = options
             .session_source
             .unwrap_or_else(|| self.state.session_source.clone());
@@ -1369,6 +1370,9 @@ impl ThreadService {
                     .reserve_root_scope_agent_path(agent_path)
             })
             .transpose()?;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), prepare_started) {
+            timings.resume_prepare = Some(started.elapsed());
+        }
         let agent_path_started = timings.as_ref().map(|_| std::time::Instant::now());
         if let Some(agent_path) = agent_metadata
             .as_ref()
@@ -1633,13 +1637,17 @@ impl ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
-        timings: Option<&mut thread_service_api::RestoreTimings>,
+        mut timings: Option<&mut thread_service_api::RestoreTimings>,
     ) -> CodexResult<NewThread> {
+        let preamble_started = timings.as_ref().map(|_| std::time::Instant::now());
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
         );
         let thread_source = initial_history.get_resumed_thread_source();
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), preamble_started) {
+            timings.resume_preamble = Some(started.elapsed());
+        }
         Box::pin(self.start_thread_with_options_root_mode_and_prewarm(
             StartThreadOptions {
                 config,

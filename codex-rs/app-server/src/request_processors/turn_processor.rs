@@ -91,7 +91,9 @@ struct ResumePhases {
     // `RestoreTimings` (the same buckets the `thread/read` path collects).
     // All `None` unless the provider-phase gate is on, so a normal install
     // reads no clock inside the restore.
+    cold_restore_preamble: Option<std::time::Duration>,
     cold_restore_probe: Option<std::time::Duration>,
+    cold_restore_prepare: Option<std::time::Duration>,
     cold_restore_agent_path: Option<std::time::Duration>,
     cold_restore_spawn_thread: Option<std::time::Duration>,
     cold_restore_persist_metadata: Option<std::time::Duration>,
@@ -221,7 +223,9 @@ impl TurnStartPhases {
             resume_cold_resume_thread_ms = ms(self.resume.cold_resume_thread),
             // Sub-laps of `resume_cold_resume_thread_ms`, filled by the thread
             // service through `RestoreTimings`; `None` when the gate is off.
+            resume_cold_restore_preamble_ms = ms(self.resume.cold_restore_preamble),
             resume_cold_restore_probe_ms = ms(self.resume.cold_restore_probe),
+            resume_cold_restore_prepare_ms = ms(self.resume.cold_restore_prepare),
             resume_cold_restore_agent_path_ms = ms(self.resume.cold_restore_agent_path),
             resume_cold_restore_spawn_thread_ms = ms(self.resume.cold_restore_spawn_thread),
             resume_cold_restore_persist_metadata_ms = ms(self.resume.cold_restore_persist_metadata),
@@ -1601,7 +1605,9 @@ impl TurnRequestProcessor {
             .map_err(|err| thread_materialization_error("resuming", err))?;
         mark(&mut cold_lap, &mut phases.resume.cold_resume_thread);
         if let Some(restore_timings) = restore_timings.as_ref() {
+            phases.resume.cold_restore_preamble = restore_timings.resume_preamble;
             phases.resume.cold_restore_probe = restore_timings.resume_probe;
+            phases.resume.cold_restore_prepare = restore_timings.resume_prepare;
             phases.resume.cold_restore_agent_path = restore_timings.agent_path_materialization;
             phases.resume.cold_restore_spawn_thread = restore_timings.spawn_thread;
             phases.resume.cold_restore_persist_metadata = restore_timings.persist_metadata;
@@ -2606,7 +2612,9 @@ mod tests {
         // Sub-laps of `cold_resume_thread`, normally filled from the thread
         // service's `RestoreTimings`; emitted under their own `resume_cold_*`
         // keys on the same event line.
+        phases.resume.cold_restore_preamble = Some(std::time::Duration::from_micros(5));
         phases.resume.cold_restore_probe = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_prepare = Some(std::time::Duration::from_micros(6));
         phases.resume.cold_restore_agent_path = Some(std::time::Duration::from_micros(2));
         phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_micros(3));
         phases.resume.cold_restore_persist_metadata = Some(std::time::Duration::from_micros(4));
@@ -2626,7 +2634,9 @@ mod tests {
             .expect("cold sub-lap must be emitted under its own resume_cold_* key");
         assert!(cold_ms >= 0.0);
         for key in [
+            "resume_cold_restore_preamble_ms",
             "resume_cold_restore_probe_ms",
+            "resume_cold_restore_prepare_ms",
             "resume_cold_restore_agent_path_ms",
             "resume_cold_restore_spawn_thread_ms",
             "resume_cold_restore_persist_metadata_ms",

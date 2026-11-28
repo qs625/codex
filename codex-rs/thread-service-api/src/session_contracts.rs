@@ -742,7 +742,9 @@ where
 pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Opt-in sub-laps of a cold native restore, filled in by the thread service
-/// and folded into the caller's existing `thread/read` timing event.
+/// and folded into the caller's timing event (`thread/read` or `turn/start`).
+/// The buckets tile the whole restore: preamble, probe, prepare, agent-path
+/// materialization, spawn, and persist-metadata, in call order.
 ///
 /// Callers pass `None` on the normal path so an install that does not opt into
 /// phase tracing pays nothing beyond a boolean branch. Every lap is a plain
@@ -750,10 +752,18 @@ pub type ThreadServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a
 /// no state is cached across calls, so restore semantics are unchanged.
 #[derive(Default, Debug, Clone, Copy)]
 pub struct RestoreTimings {
+    /// Wrapper preamble that runs before the inner restore body: the default
+    /// turn-environment selection plus the resumed thread-source lookup. This
+    /// is the region ahead of the first live-thread probe.
+    pub resume_preamble: Option<Duration>,
     /// `resume_live_thread_if_running` probes (two of them) plus
     /// `reserve_resumed_thread_materialization`: the "already live / already
     /// claimed" short-circuit before any session is spawned.
     pub resume_probe: Option<Duration>,
+    /// Inner setup between the probe and the agent-path materialization:
+    /// session-source resolution, agent-metadata derivation, the expected
+    /// thread id, and the root agent-path reservation.
+    pub resume_prepare: Option<Duration>,
     /// `ensure_persisted_agent_path_materialization`, which scans persisted
     /// agent paths for the resumed root.
     pub agent_path_materialization: Option<Duration>,
