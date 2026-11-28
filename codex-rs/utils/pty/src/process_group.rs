@@ -90,17 +90,29 @@ pub fn set_process_group() -> io::Result<()> {
 }
 
 #[cfg(unix)]
+/// Whether `error` means the target process group is already gone.
+///
+/// `killpg`/`getpgid` report a vanished group as either `ENOENT` (mapped to
+/// [`std::io::ErrorKind::NotFound`]) or `ESRCH` (which Rust maps to
+/// [`std::io::ErrorKind::Uncategorized`], os error 3). Both mean "nothing left
+/// to signal", which is success for a best-effort kill. Treating only
+/// `NotFound` as success made the SIGTERM→SIGKILL escalation log a spurious
+/// "Failed to kill MCP process group" warning whenever the child exited during
+/// the grace period before the SIGKILL was delivered.
+fn process_group_already_gone(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(libc::ENOENT) | Some(libc::ESRCH))
+}
+
+#[cfg(unix)]
 /// Kill the process group for the given PID (best-effort).
 ///
 /// This resolves the PGID for `pid` and sends SIGKILL to the whole group.
 pub fn kill_process_group_by_pid(pid: u32) -> io::Result<()> {
-    use std::io::ErrorKind;
-
     let pid = pid as libc::pid_t;
     let pgid = unsafe { libc::getpgid(pid) };
     if pgid == -1 {
         let err = io::Error::last_os_error();
-        if err.kind() != ErrorKind::NotFound {
+        if !process_group_already_gone(&err) {
             return Err(err);
         }
         return Ok(());
@@ -109,7 +121,7 @@ pub fn kill_process_group_by_pid(pid: u32) -> io::Result<()> {
     let result = unsafe { libc::killpg(pgid, libc::SIGKILL) };
     if result == -1 {
         let err = io::Error::last_os_error();
-        if err.kind() != ErrorKind::NotFound {
+        if !process_group_already_gone(&err) {
             return Err(err);
         }
     }
@@ -129,13 +141,11 @@ pub fn kill_process_group_by_pid(_pid: u32) -> io::Result<()> {
 /// Returns `Ok(true)` when SIGTERM was delivered to an existing group and
 /// `Ok(false)` when the group no longer exists.
 pub fn terminate_process_group(process_group_id: u32) -> io::Result<bool> {
-    use std::io::ErrorKind;
-
     let pgid = process_group_id as libc::pid_t;
     let result = unsafe { libc::killpg(pgid, libc::SIGTERM) };
     if result == -1 {
         let err = io::Error::last_os_error();
-        if err.kind() == ErrorKind::NotFound {
+        if process_group_already_gone(&err) {
             return Ok(false);
         }
         return Err(err);
@@ -153,13 +163,11 @@ pub fn terminate_process_group(_process_group_id: u32) -> io::Result<bool> {
 #[cfg(unix)]
 /// Kill a specific process group ID (best-effort).
 pub fn kill_process_group(process_group_id: u32) -> io::Result<()> {
-    use std::io::ErrorKind;
-
     let pgid = process_group_id as libc::pid_t;
     let result = unsafe { libc::killpg(pgid, libc::SIGKILL) };
     if result == -1 {
         let err = io::Error::last_os_error();
-        if err.kind() != ErrorKind::NotFound {
+        if !process_group_already_gone(&err) {
             return Err(err);
         }
     }
@@ -187,4 +195,54 @@ pub fn kill_child_process_group(child: &mut Child) -> io::Result<()> {
 /// No-op on non-Unix platforms.
 pub fn kill_child_process_group(_child: &mut Child) -> io::Result<()> {
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn already_gone_treats_enoent_and_esrch_as_gone() {
+        assert!(process_group_already_gone(&io::Error::from_raw_os_error(
+            libc::ENOENT
+        )));
+        assert!(process_group_already_gone(&io::Error::from_raw_os_error(
+            libc::ESRCH
+        )));
+        // A real failure (e.g. EPERM) must still surface.
+        assert!(!process_group_already_gone(&io::Error::from_raw_os_error(
+            libc::EPERM
+        )));
+    }
+
+    #[test]
+    fn killing_a_vanished_group_is_ok() {
+        // Spawn a short-lived child as its own group leader (`process_group(0)`
+        // makes the PGID equal to the child's PID), reap it, then try to signal
+        // the now-dead group. This guarantees the PGID we target is the child's
+        // own group, so a vanished-group ESRCH cannot hit an unrelated group.
+        //
+        // `wait()` reaps the child, so no zombie member remains; the process
+        // group therefore ceases to exist and `killpg` returns ESRCH
+        // deterministically on every Unix (Darwin only returns EPERM when
+        // *unreaped* zombies are the sole members — see
+        // `runtime-launcher/src/process.rs`).
+        use std::os::unix::process::CommandExt;
+        let mut child = std::process::Command::new("/bin/sh")
+            .process_group(0)
+            .arg("-c")
+            .arg("exit 0")
+            .spawn()
+            .expect("spawn short-lived child");
+        let pgid = child.id();
+        let _ = child.wait();
+        // Give the OS a moment to fully tear down the group.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        // Must not error even though the group is already gone.
+        kill_process_group(pgid).expect("killing a vanished group must be Ok");
+        assert!(
+            matches!(terminate_process_group(pgid), Ok(false)),
+            "terminating a vanished group reports it no longer exists"
+        );
+    }
 }
