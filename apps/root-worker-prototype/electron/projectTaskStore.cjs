@@ -93,6 +93,23 @@ function nonEmptyText(value, maxChars) {
   return text.length > 0 ? text : null;
 }
 
+// Upper bound on the `list` description summary. The model only needs a short
+// gist to tell tasks apart; the full description stays available through the
+// renderer's `snapshot` IPC and the detail view.
+const MAX_LIST_DESCRIPTION_SUMMARY_CHARS = 280;
+
+// First prose-ish slice of a description for the `list` projection: collapse
+// whitespace, keep the leading text, and mark truncation with an ellipsis so a
+// reader can tell the summary is not the whole description.
+function summarizeDescription(description) {
+  const text = typeof description === "string" ? description : "";
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (collapsed.length <= MAX_LIST_DESCRIPTION_SUMMARY_CHARS) {
+    return collapsed;
+  }
+  return `${collapsed.slice(0, MAX_LIST_DESCRIPTION_SUMMARY_CHARS - 1).trimEnd()}\u2026`;
+}
+
 function taskError(code, message) {
   return { ok: false, error: { code, message } };
 }
@@ -263,6 +280,68 @@ class ProjectTaskStore {
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
       progress: progressStmt.all(row.id).map((entry) => ({
+        seq: Number(entry.seq),
+        text: entry.text,
+        author: entry.author ?? null,
+        at: Number(entry.at),
+      })),
+    }));
+    return {
+      ok: true,
+      version: this.getVersion(project),
+      projectPath: project,
+      tasks,
+    };
+  }
+
+  /**
+   * Lean projection of the same tasks for the model-facing `list` action.
+   *
+   * The full snapshot is what the renderer's board renders (complete
+   * description + every progress entry), but a model reading `list` only needs
+   * enough to tell tasks apart, see their status/decision state and the latest
+   * progress. Returning the whole snapshot over MCP wrote ~1.08MB per call into
+   * the rollout, so `list` reads this projection instead:
+   * - `description` is truncated to a short summary (the full text is not
+   *   needed to identify a task);
+   * - `progress` keeps only the newest entry (the current handling agent);
+   * - `decisionPrompt` stays full because it is the decision the model must
+   *   act on.
+   * The renderer's `snapshot` IPC keeps using `getSnapshot`, unchanged.
+   */
+  getListProjection(projectPath) {
+    const project = normalizeProjectPath(projectPath);
+    if (!project) {
+      return taskError("invalidProjectPath", "A project path is required.");
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT id, title, description, status, needs_decision, decision_prompt,
+                created_at, updated_at
+           FROM project_tasks
+          WHERE project_path = ?
+          ORDER BY position ASC, created_at ASC, id ASC`,
+      )
+      .all(project);
+    // Only the newest progress entry per task: `seq` is monotonic per task, so
+    // the max seq is the latest note (the current handling agent).
+    const latestProgressStmt = this.db.prepare(
+      `SELECT seq, text, author, at
+         FROM project_task_progress
+        WHERE task_id = ?
+        ORDER BY seq DESC
+        LIMIT 1`,
+    );
+    const tasks = rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      description: summarizeDescription(row.description),
+      status: row.status,
+      needsDecision: Number(row.needs_decision) === 1,
+      decisionPrompt: row.decision_prompt ?? null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      progress: latestProgressStmt.all(row.id).map((entry) => ({
         seq: Number(entry.seq),
         text: entry.text,
         author: entry.author ?? null,

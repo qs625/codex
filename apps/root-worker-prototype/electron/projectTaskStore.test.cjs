@@ -461,3 +461,36 @@ test("updateTask treats null title/description as not provided", () => {
   assert.equal(mixed.task.title, "A");
   assert.equal(mixed.task.description, "new");
 });
+
+test("getListProjection is lean while getSnapshot stays full", () => {
+  const store = makeStore();
+  const longDescription = "d".repeat(3000);
+  const created = store.createTask({
+    projectPath: "/p",
+    title: "T",
+    description: longDescription,
+    idempotencyKey: "k",
+  });
+  store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "p1", author: "a" });
+  store.appendProgress({ projectPath: "/p", taskId: created.task.id, text: "p2", author: "b" });
+  const longPrompt = "q".repeat(900);
+  store.requestDecision({ projectPath: "/p", taskId: created.task.id, prompt: longPrompt });
+
+  const snapshot = store.getSnapshot("/p").tasks[0];
+  assert.equal(snapshot.description, longDescription);
+  assert.equal(snapshot.progress.length, 2);
+
+  const projection = store.getListProjection("/p").tasks[0];
+  assert.ok(projection.description.length < longDescription.length);
+  assert.ok(projection.description.endsWith("\u2026"));
+  assert.equal(projection.progress.length, 1);
+  assert.equal(projection.progress[0].text, "p2");
+  assert.equal(projection.progress[0].author, "b");
+  assert.equal(projection.decisionPrompt, longPrompt);
+  assert.equal(projection.id, snapshot.id);
+  assert.equal(projection.status, snapshot.status);
+  assert.equal(projection.needsDecision, snapshot.needsDecision);
+  assert.equal(projection.createdAt, snapshot.createdAt);
+  assert.equal(projection.updatedAt, snapshot.updatedAt);
+  store.close();
+});

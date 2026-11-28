@@ -197,7 +197,7 @@ test("a same-state set_status is a no-op that does not broadcast", () => {
   store.close();
 });
 
-test("list returns the project snapshot without mutating", () => {
+test("list returns the lean projection without mutating", () => {
   const store = makeStore();
   const created = parse(
     executeProjectTaskTool(
@@ -220,10 +220,49 @@ test("list returns the project snapshot without mutating", () => {
   assert.equal(listed.ok, true);
   assert.equal(listed.version, before.version);
   assert.equal(listed.projectPath, before.projectPath);
-  assert.deepEqual(listed.tasks, before.tasks);
+  // Same identity/state fields as the snapshot...
   assert.equal(listed.tasks[0].title, "Ship it");
   assert.equal(listed.tasks[0].needsDecision, true);
+  assert.equal(listed.tasks[0].decisionPrompt, "Which way?");
+  assert.equal(listed.tasks[0].status, before.tasks[0].status);
+  // ...but `list` is a projection: a short description + single progress make
+  // it byte-identical here, which is exactly the point (the model still gets
+  // what it needs). The heavy-field truncation is asserted separately.
   assert.deepEqual(store.getSnapshot("/p"), before);
+  store.close();
+});
+
+test("list truncates description and keeps only the newest progress entry", () => {
+  const store = makeStore();
+  const longDescription = "x".repeat(2000);
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Big", description: longDescription, idempotencyKey: "k" },
+      { store, defaultCwd: "/p" },
+    ),
+  );
+  executeProjectTaskTool(
+    { action: "append_progress", taskId: created.task.id, text: "first note" },
+    { store, defaultCwd: "/p" },
+  );
+  executeProjectTaskTool(
+    { action: "append_progress", taskId: created.task.id, text: "second note" },
+    { store, defaultCwd: "/p" },
+  );
+
+  const snapshot = store.getSnapshot("/p");
+  // Snapshot stays full: complete description + both progress entries.
+  assert.equal(snapshot.tasks[0].description, longDescription);
+  assert.equal(snapshot.tasks[0].progress.length, 2);
+
+  const listed = parse(
+    executeProjectTaskTool({ action: "list" }, { store, defaultCwd: "/p" }),
+  );
+  // Projection is lean: truncated description + only the newest progress note.
+  assert.ok(listed.tasks[0].description.length < longDescription.length);
+  assert.ok(listed.tasks[0].description.endsWith("\u2026"));
+  assert.equal(listed.tasks[0].progress.length, 1);
+  assert.equal(listed.tasks[0].progress[0].text, "second note");
   store.close();
 });
 
