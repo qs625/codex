@@ -3,6 +3,7 @@ use super::bootstrap_support::derive_session_init_basics;
 use super::bootstrap_support::load_auth_and_mcp;
 use super::bootstrap_support::needs_stored_thread_head;
 use super::bootstrap_support::start_session_mcp_runtime;
+use super::bootstrap_support::stored_head_split;
 use super::*;
 
 impl Session {
@@ -445,8 +446,8 @@ impl Session {
             // (`spawn -> body begin`) and the body's own duration, so a slow
             // `setup_stored_head` can be attributed to a starved worker rather
             // than the read itself. The clock is only read when tracing is on.
-            let mut stored_head_split: Option<
-                tokio::sync::oneshot::Receiver<(std::time::Duration, std::time::Duration)>,
+            let mut stored_head_split_rx: Option<
+                tokio::sync::oneshot::Receiver<(std::time::Instant, std::time::Instant)>,
             > = None;
             // Spawn instant, kept to measure the concurrent-leg gap (spawn ->
             // await start) that the overlap hides from `setup_stored_head`.
@@ -461,10 +462,10 @@ impl Session {
                 // normal install pays nothing for the split.
                 let (split_tx, spawned_at) = if trace_split {
                     let (split_tx, split_rx) = tokio::sync::oneshot::channel::<(
-                        std::time::Duration,
-                        std::time::Duration,
+                        std::time::Instant,
+                        std::time::Instant,
                     )>();
-                    stored_head_split = Some(split_rx);
+                    stored_head_split_rx = Some(split_rx);
                     let spawned_at = std::time::Instant::now();
                     stored_head_spawned_at = Some(spawned_at);
                     (Some(split_tx), Some(spawned_at))
@@ -473,24 +474,17 @@ impl Session {
                 };
                 Some(tokio::spawn(
                     async move {
-                        let body_started = spawned_at.map(|spawned_at| {
-                            (
-                                spawned_at.elapsed(),
-                                std::time::Instant::now(),
-                            )
-                        });
+                        let body_begin = spawned_at.map(|_| std::time::Instant::now());
                         let stored_thread = read_stored_thread_head_for_session_init(
                             live_thread.as_deref(),
                             &thread_store,
                             thread_id,
                         )
                         .await;
-                        if let (Some(split_tx), Some((queue, body_started))) =
-                            (split_tx, body_started)
-                        {
+                        if let (Some(split_tx), Some(body_begin)) = (split_tx, body_begin) {
                             // Receiver may be gone if init returned early; that
                             // is fine, the measurement is simply dropped.
-                            let _ = split_tx.send((queue, body_started.elapsed()));
+                            let _ = split_tx.send((body_begin, std::time::Instant::now()));
                         }
                         stored_thread
                     }
@@ -772,28 +766,28 @@ impl Session {
                 timings.setup_display_history = Some(started.elapsed());
             }
             let now = Utc::now().timestamp();
-            // Gap between spawning the head task and reaching this await: the
-            // window the concurrent setup legs run in. Comparing it with
-            // `setup_stored_head_queue` (spawn -> body begin) shows whether the
-            // read actually overlapped those legs or only started at the await.
-            let leg_gap = stored_head_spawned_at.map(|spawned_at| spawned_at.elapsed());
-            let setup_head_started = sink.as_ref().map(|_| std::time::Instant::now());
+            // Spawn -> await start: the window the concurrent setup legs run in.
+            let await_start = sink.as_ref().map(|_| std::time::Instant::now());
             let stored_thread_head = match stored_thread_head_task {
                 Some(task) => task.await.ok().flatten(),
                 None => None,
             };
-            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), setup_head_started) {
+            if let (Some(timings), Some(started)) = (sink.as_deref_mut(), await_start) {
                 timings.setup_stored_head = Some(started.elapsed());
             }
             // The split is sent from the task body just before it returns, so it
             // is already buffered by the time `task.await` above completes.
             if let (Some(timings), Some(split_rx)) =
-                (sink.as_deref_mut(), stored_head_split)
-                && let Ok((queue, body)) = split_rx.await
+                (sink.as_deref_mut(), stored_head_split_rx)
+                && let (Some(spawned_at), Some(await_start)) =
+                    (stored_head_spawned_at, await_start)
+                && let Ok((body_begin, body_end)) = split_rx.await
             {
+                let (queue, body, leg_gap) =
+                    stored_head_split(spawned_at, body_begin, body_end, await_start);
                 timings.setup_stored_head_queue = Some(queue);
                 timings.setup_stored_head_body = Some(body);
-                timings.setup_stored_head_leg_gap = leg_gap;
+                timings.setup_stored_head_leg_gap = Some(leg_gap);
             }
             let thread_name = stored_thread_head
                 .as_ref()

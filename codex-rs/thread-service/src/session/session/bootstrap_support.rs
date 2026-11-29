@@ -18,6 +18,32 @@ pub(super) fn needs_stored_thread_head(initial_history: &InitialHistory) -> bool
     matches!(initial_history, InitialHistory::Resumed(_))
 }
 
+/// The three measured spans of the background stored-head read.
+///
+/// `queue` is the delay from spawning the task to the task body actually
+/// starting, `body` is the body's own duration, and `leg_gap` is the delay
+/// from spawning to reaching the `task.await` (the window the concurrent setup
+/// legs run in). When the read truly overlaps those legs, `queue` is much
+/// smaller than `leg_gap`; when `queue` is close to `leg_gap` the task only
+/// began when awaited. `setup_stored_head` (the `await` duration) reconciles as
+/// `queue + body - leg_gap`, floored at zero.
+pub(super) fn stored_head_split(
+    spawned_at: std::time::Instant,
+    body_begin: std::time::Instant,
+    body_end: std::time::Instant,
+    await_start: std::time::Instant,
+) -> (
+    std::time::Duration,
+    std::time::Duration,
+    std::time::Duration,
+) {
+    (
+        body_begin.saturating_duration_since(spawned_at),
+        body_end.saturating_duration_since(body_begin),
+        await_start.saturating_duration_since(spawned_at),
+    )
+}
+
 pub(super) fn derive_session_init_basics(
     initial_history: &InitialHistory,
     persist_extended_history: bool,
@@ -350,6 +376,101 @@ mod tests {
     use codex_config_types::McpServerConfig;
     use codex_config_types::McpServerTransportConfig;
     use codex_features::Features;
+
+    /// The split must be self-consistent: the await only pays what is left of
+    /// the task, so `queue + body - leg_gap` equals the await duration when the
+    /// task is still running at the await (`body_end >= await_start`) — the
+    /// common case. This is the invariant the `setup_stored_head` breakdown
+    /// relies on.
+    #[test]
+    fn stored_head_split_reconciles_with_the_await_duration() {
+        let spawn = std::time::Instant::now();
+        let body_begin = spawn + std::time::Duration::from_millis(5);
+        let body_end = body_begin + std::time::Duration::from_millis(6);
+        // The task is still running when the await starts, so the await pays
+        // the remaining `body_end - await_start`.
+        let await_start = body_begin + std::time::Duration::from_millis(3);
+        let await_end = body_end;
+
+        let (queue, body, leg_gap) = stored_head_split(spawn, body_begin, body_end, await_start);
+        assert_eq!(queue, std::time::Duration::from_millis(5));
+        assert_eq!(body, std::time::Duration::from_millis(6));
+        assert_eq!(leg_gap, std::time::Duration::from_millis(8));
+
+        let reconciled = queue + body - leg_gap;
+        let await_duration = await_end - await_start;
+        assert_eq!(
+            reconciled, await_duration,
+            "queue + body - leg_gap must equal the await duration"
+        );
+        assert_eq!(
+            reconciled,
+            std::time::Duration::from_millis(3),
+            "await must pay only the remainder of the body"
+        );
+    }
+
+    /// When the task finishes before the await starts (`body_end < await_start`),
+    /// the analytic `queue + body - leg_gap` goes negative and is floored to
+    /// zero; the real `setup_stored_head` is also ~0 because the await finds the
+    /// task already done. The function returns the raw spans (no floor), so this
+    /// test documents the floor boundary rather than asserting a negative value.
+    #[test]
+    fn stored_head_split_is_negative_when_task_finished_before_await() {
+        let spawn = std::time::Instant::now();
+        let body_begin = spawn + std::time::Duration::from_millis(5);
+        let body_end = body_begin + std::time::Duration::from_millis(4);
+        // Await starts after the task already finished.
+        let await_start = body_end + std::time::Duration::from_millis(6);
+
+        let (queue, body, leg_gap) =
+            stored_head_split(spawn, body_begin, body_end, await_start);
+        assert_eq!(queue, std::time::Duration::from_millis(5));
+        assert_eq!(body, std::time::Duration::from_millis(4));
+        assert_eq!(leg_gap, std::time::Duration::from_millis(15));
+        // The analytic reconciliation is negative here (floored to zero by the
+        // reader); the function itself only reports the raw spans.
+        assert!(
+            queue + body < leg_gap,
+            "a task finished before the await makes queue + body < leg_gap"
+        );
+    }
+
+    /// When the read does NOT overlap the legs (it is first polled at the
+    /// await), `queue` is close to `leg_gap`. This is the load-bearing fact
+    /// behind "not scheduling starvation": a starved worker would show
+    /// `queue >> leg_gap` while a non-overlapping task shows `queue ≈ leg_gap`.
+    #[test]
+    fn stored_head_split_queue_tracks_leg_gap_when_not_overlapping() {
+        let spawn = std::time::Instant::now();
+        // Task body only begins at the await: queue == leg_gap.
+        let body_begin = spawn + std::time::Duration::from_millis(16);
+        let body_end = body_begin + std::time::Duration::from_millis(5);
+        let await_start = body_begin;
+
+        let (queue, body, leg_gap) = stored_head_split(spawn, body_begin, body_end, await_start);
+        assert_eq!(queue, leg_gap, "no overlap: queue must equal leg_gap");
+        assert_eq!(queue, std::time::Duration::from_millis(16));
+        assert_eq!(body, std::time::Duration::from_millis(5));
+        assert_ne!(queue, body, "queue and body must be distinct spans");
+    }
+
+    /// A starved worker (long spawn->begin, short body) must be distinguishable
+    /// from a slow body (short spawn->begin, long body): the split preserves the
+    /// two as independent measurements, not the same value.
+    #[test]
+    fn stored_head_split_keeps_queue_and_body_independent() {
+        let spawn = std::time::Instant::now();
+        let body_begin = spawn + std::time::Duration::from_millis(20); // queued
+        let body_end = body_begin + std::time::Duration::from_millis(2); // fast
+        let await_start = spawn + std::time::Duration::from_millis(30);
+
+        let (queue, body, leg_gap) = stored_head_split(spawn, body_begin, body_end, await_start);
+        assert_eq!(queue, std::time::Duration::from_millis(20));
+        assert_eq!(body, std::time::Duration::from_millis(2));
+        assert_eq!(leg_gap, std::time::Duration::from_millis(30));
+        assert_ne!(queue, body);
+    }
 
     /// Only resumed sessions can already have a stored head. If this ever
     /// flips, `Session::new` would either scan for a head that cannot exist
