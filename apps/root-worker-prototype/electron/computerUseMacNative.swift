@@ -6619,7 +6619,12 @@ final class ComputerUseHttpServer {
       status == 401 ? "Unauthorized" : status == 413 ? "Payload Too Large" : "Bad Request"
     var headers = "HTTP/1.1 \(status) \(reason)\r\n"
     headers += "Connection: close\r\n"
-    headers += "Mcp-Session-Id: \(instanceId)\r\n"
+    // No `Mcp-Session-Id`: this server is stateless (it keeps no session and
+    // only dispatches POST /mcp by Authorization). Announcing a session id would
+    // make a spec-compliant client record it and DELETE it on every transport
+    // exit, but this server has no DELETE semantics, so every close would log a
+    // spurious "DELETE returned HTTP 400". The instance id stays available via
+    // the GET /health body for readiness identity checks.
     headers += "Content-Length: \(payload.count)\r\n"
     if !payload.isEmpty { headers += "Content-Type: application/json\r\n" }
     headers += "\r\n"
