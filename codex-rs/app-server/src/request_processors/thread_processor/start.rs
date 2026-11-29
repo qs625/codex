@@ -2020,6 +2020,14 @@ impl ThreadRequestProcessor {
             timings.resume_restore_prepare = restore_timings.resume_prepare;
             timings.resume_restore_agent_path = restore_timings.agent_path_materialization;
             timings.resume_restore_spawn_thread = restore_timings.spawn_thread;
+            timings.resume_restore_spawn_thread_permit = restore_timings.spawn_thread_permit;
+            timings.resume_restore_spawn_thread_live = restore_timings.spawn_thread_live;
+            timings.resume_restore_spawn_thread_env = restore_timings.spawn_thread_env;
+            timings.resume_restore_spawn_thread_codex_spawn =
+                restore_timings.spawn_thread_codex_spawn;
+            timings.resume_restore_spawn_thread_finalize = restore_timings.spawn_thread_finalize;
+            timings.resume_restore_spawn_thread_lifecycle = restore_timings.spawn_thread_lifecycle;
+            timings.resume_restore_spawn_id = restore_timings.spawn_id.map(|id| id.to_string());
             timings.resume_restore_persist_metadata = restore_timings.persist_metadata;
         }
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), restore_started) {

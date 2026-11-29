@@ -180,6 +180,17 @@ struct ThreadReadTimings {
     resume_restore_prepare: Option<std::time::Duration>,
     resume_restore_agent_path: Option<std::time::Duration>,
     resume_restore_spawn_thread: Option<std::time::Duration>,
+    /// Sub-laps of `resume_restore_spawn_thread`, filled by the thread service.
+    /// `None` unless the provider-phase gate is on; they tile the wrapper around
+    /// `Codex::spawn`, whose inner event is `session_spawn_phases`.
+    resume_restore_spawn_thread_permit: Option<std::time::Duration>,
+    resume_restore_spawn_thread_live: Option<std::time::Duration>,
+    resume_restore_spawn_thread_env: Option<std::time::Duration>,
+    resume_restore_spawn_thread_codex_spawn: Option<std::time::Duration>,
+    resume_restore_spawn_thread_finalize: Option<std::time::Duration>,
+    resume_restore_spawn_thread_lifecycle: Option<std::time::Duration>,
+    /// Shared with the `session_spawn_phases` event for the same spawn.
+    resume_restore_spawn_id: Option<String>,
     resume_restore_persist_metadata: Option<std::time::Duration>,
     /// Whether the thread was already live when the full resume began. Lets
     /// post-restart first reads be separated from in-process later reads.
@@ -251,6 +262,33 @@ impl ThreadReadTimings {
         debug_assert!(
             sum <= parent,
             "view_proj_* inner laps sum to {sum:?}, exceeding view_project_snapshots {parent:?}"
+        );
+    }
+
+    /// The `resume_restore_spawn_thread_*` laps tile `resume_restore_spawn_thread`:
+    /// they are the wrapper work around `Codex::spawn` (whose inner cost is the
+    /// `session_spawn_phases` event). Guard that they never sum past the parent,
+    /// which catches a lap whose `elapsed()` is taken too late. `debug_assert!`,
+    /// so inert in release builds.
+    fn assert_spawn_thread_decomposition(&self) {
+        let Some(parent) = self.resume_restore_spawn_thread else {
+            return;
+        };
+        let segments = [
+            self.resume_restore_spawn_thread_permit,
+            self.resume_restore_spawn_thread_live,
+            self.resume_restore_spawn_thread_env,
+            self.resume_restore_spawn_thread_codex_spawn,
+            self.resume_restore_spawn_thread_finalize,
+            self.resume_restore_spawn_thread_lifecycle,
+        ];
+        let mut sum = std::time::Duration::ZERO;
+        for segment in segments.into_iter().flatten() {
+            sum += segment;
+        }
+        debug_assert!(
+            sum <= parent,
+            "resume_restore_spawn_thread_* sub-laps sum to {sum:?}, exceeding resume_restore_spawn_thread {parent:?}"
         );
     }
 }
@@ -590,6 +628,39 @@ mod thread_read_timings_tests {
             ..ThreadReadTimings::default()
         };
         timings.assert_projection_decomposition();
+    }
+
+    /// The outer spawn-thread laps tile `resume_restore_spawn_thread`; a valid
+    /// decomposition (sum at or below the parent) must pass.
+    #[test]
+    fn spawn_thread_decomposition_holds_within_parent() {
+        let timings = ThreadReadTimings {
+            trace_enabled: true,
+            resume_restore_spawn_thread: Some(Duration::from_millis(400)),
+            resume_restore_spawn_thread_permit: Some(Duration::from_millis(2)),
+            resume_restore_spawn_thread_live: Some(Duration::from_millis(1)),
+            resume_restore_spawn_thread_env: Some(Duration::from_millis(1)),
+            resume_restore_spawn_thread_codex_spawn: Some(Duration::from_millis(300)),
+            resume_restore_spawn_thread_finalize: Some(Duration::from_millis(90)),
+            resume_restore_spawn_thread_lifecycle: Some(Duration::from_millis(5)),
+            ..ThreadReadTimings::default()
+        };
+        timings.assert_spawn_thread_decomposition();
+    }
+
+    /// A late `elapsed()` inflates a sub-lap past the parent; the guard must
+    /// reject it rather than let it masquerade as a hotspot.
+    #[test]
+    #[should_panic(expected = "exceeding resume_restore_spawn_thread")]
+    fn spawn_thread_decomposition_rejects_overflow() {
+        let timings = ThreadReadTimings {
+            trace_enabled: true,
+            resume_restore_spawn_thread: Some(Duration::from_millis(100)),
+            resume_restore_spawn_thread_codex_spawn: Some(Duration::from_millis(80)),
+            resume_restore_spawn_thread_finalize: Some(Duration::from_millis(40)),
+            ..ThreadReadTimings::default()
+        };
+        timings.assert_spawn_thread_decomposition();
     }
 
     /// With tracing off, the timed projection builder must leave every view
@@ -2112,6 +2183,7 @@ impl ThreadRequestProcessor {
         let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;
         phases.assert_auto_resume_decomposition();
         phases.assert_projection_decomposition();
+        phases.assert_spawn_thread_decomposition();
         let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
         let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
         macro_rules! summary {
@@ -2170,6 +2242,27 @@ impl ThreadRequestProcessor {
                         phases.resume_restore_agent_path.map(|d| d.as_secs_f64() * 1000.0),
                     resume_restore_spawn_thread_ms =
                         phases.resume_restore_spawn_thread.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `resume_restore_spawn_thread_ms`, from the
+                    // thread service; they tile the wrapper around `Codex::spawn`.
+                    resume_restore_spawn_thread_permit_ms = phases
+                        .resume_restore_spawn_thread_permit
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_live_ms = phases
+                        .resume_restore_spawn_thread_live
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_env_ms = phases
+                        .resume_restore_spawn_thread_env
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_codex_spawn_ms = phases
+                        .resume_restore_spawn_thread_codex_spawn
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_finalize_ms = phases
+                        .resume_restore_spawn_thread_finalize
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_thread_lifecycle_ms = phases
+                        .resume_restore_spawn_thread_lifecycle
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    resume_restore_spawn_id = phases.resume_restore_spawn_id.as_deref(),
                     resume_restore_persist_metadata_ms =
                         phases.resume_restore_persist_metadata.map(|d| d.as_secs_f64() * 1000.0),
                     resume_full_live_before = phases.resume_full_live_before,

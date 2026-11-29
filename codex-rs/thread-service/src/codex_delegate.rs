@@ -136,6 +136,7 @@ pub(crate) async fn run_codex_thread_interactive(
         goal_service: Arc::clone(&parent_session.services.goal_service),
         tool_service: Arc::clone(&parent_session.services.tool_service),
         startup_prewarm_policy: crate::StartupPrewarmPolicy::Schedule,
+        spawn_id: None,
     }))
     .or_cancel(&cancel_token)
     .await

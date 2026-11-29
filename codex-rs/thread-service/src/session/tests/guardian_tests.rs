@@ -687,6 +687,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         goal_service: Arc::new(goal_service::GoalService),
         tool_service: Arc::new(DisabledToolServiceForTests),
         startup_prewarm_policy: crate::StartupPrewarmPolicy::Schedule,
+        spawn_id: None,
     })
     .await
     .expect("spawn guardian subagent");
