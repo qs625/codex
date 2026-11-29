@@ -86,6 +86,76 @@ pub struct ContextManager {
     reference_context_item: Option<TurnContextItem>,
 }
 
+/// The narrow subset of a [`TurnContextItem`] that user-instruction assembly
+/// reads: the combined `user_instructions` string plus the previous turn's
+/// `contextual_user_sections` (if any). Built without cloning the multi-MB
+/// prepared-display payload; see
+/// [`ContextManager::reference_user_instructions_view`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReferenceUserInstructionsView {
+    pub user_instructions: Option<String>,
+    /// `None` exactly when the reference had no `init_context_snapshot`.
+    pub contextual_user_sections: Option<Vec<String>>,
+}
+
+/// Clone a [`TurnContextItem`] keeping every field verbatim except the multi-MB
+/// section payloads: `prepared_display_item.sections` and `assembly.sections`
+/// become empty, while their identities (id/kind/title/preview and the
+/// envelope id/reason) are preserved. `codex-context-manager`'s settings-diff
+/// helpers never read those payloads, so feeding them this slim item yields the
+/// same update items as the full clone.
+fn slim_turn_context_item(item: &TurnContextItem) -> TurnContextItem {
+    // Build directly rather than `item.clone()`: cloning would deep-copy the
+    // multi-MB section payloads before we drop them, which is exactly the cost
+    // this exists to avoid. Every non-payload field is cloned verbatim so the
+    // settings diff sees the same values.
+    TurnContextItem {
+        turn_id: item.turn_id.clone(),
+        trace_id: item.trace_id.clone(),
+        cwd: item.cwd.clone(),
+        current_date: item.current_date.clone(),
+        timezone: item.timezone.clone(),
+        approval_policy: item.approval_policy.clone(),
+        sandbox_policy: item.sandbox_policy.clone(),
+        permission_profile: item.permission_profile.clone(),
+        network: item.network.clone(),
+        file_system_sandbox_policy: item.file_system_sandbox_policy.clone(),
+        model: item.model.clone(),
+        personality: item.personality.clone(),
+        collaboration_mode: item.collaboration_mode.clone(),
+        realtime_active: item.realtime_active,
+        effort: item.effort,
+        summary: item.summary,
+        user_instructions: item.user_instructions.clone(),
+        developer_instructions: item.developer_instructions.clone(),
+        init_context_snapshot: item.init_context_snapshot.as_ref().map(|snapshot| {
+            protocol::protocol::InitContextSnapshot {
+                developer_sections: snapshot.developer_sections.clone(),
+                contextual_user_sections: snapshot.contextual_user_sections.clone(),
+                prepared_display_item: snapshot.prepared_display_item.as_ref().map(|prepared| {
+                    protocol::items::InjectedContextItem {
+                        id: prepared.id.clone(),
+                        kind: prepared.kind.clone(),
+                        injection_reason: prepared.injection_reason.clone(),
+                        title: prepared.title.clone(),
+                        preview: prepared.preview.clone(),
+                        sections: Vec::new(),
+                    }
+                }),
+                assembly: snapshot.assembly.as_ref().map(|assembly| {
+                    protocol::protocol::InjectedContextEnvelope {
+                        id: assembly.id.clone(),
+                        injection_reason: assembly.injection_reason.clone(),
+                        sections: Vec::new(),
+                    }
+                }),
+            }
+        }),
+        final_output_json_schema: item.final_output_json_schema.clone(),
+        truncation_policy: item.truncation_policy,
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TotalTokenUsageBreakdown {
     pub last_api_response_total_tokens: i64,
@@ -288,6 +358,85 @@ impl ContextManager {
 
     pub fn reference_context_item(&self) -> Option<TurnContextItem> {
         self.reference_context_item.clone()
+    }
+
+    /// Build a "slim" clone of the previous reference item for callers that
+    /// only diff narrow settings fields. The returned item carries the same
+    /// scalar/identity fields and the same `developer_sections`/
+    /// `contextual_user_sections`/`prepared`/`assembly` *identities* as
+    /// [`Self::reference_context_item`], but with the multi-MB
+    /// `prepared_display_item.sections` and `assembly.sections` payloads
+    /// dropped. `codex-context-manager`'s settings-diff helpers never read
+    /// those payloads, so the produced update items are byte-identical.
+    pub fn reference_context_item_slim(&self) -> Option<TurnContextItem> {
+        self.reference_context_item.as_ref().map(slim_turn_context_item)
+    }
+
+    /// Replace the reference item while *moving* the previous reference's
+    /// prepared-display payload into it (and reducing the assembly to identity
+    /// only). Ordinary turns inherit the prepared payload verbatim, so this
+    /// keeps the single durable copy in memory without deep-copying its
+    /// multi-MB sections. Runs entirely under the caller's existing lock, so
+    /// the reference is never observable as `None`.
+    ///
+    /// The carried prepared payload is taken from the *current* reference at
+    /// call time, so callers must only replace the reference from the single
+    /// serial turn owner for this session (as the ordinary-turn path does).
+    /// If two turns for one session could run concurrently, the later setter
+    /// could move a prepared payload whose identity no longer matches `item`.
+    pub fn set_reference_context_item_preserving_prepared(&mut self, mut item: TurnContextItem) {
+        let (previous_prepared, previous_assembly_identity) =
+            match self.reference_context_item.as_mut() {
+                Some(previous) => match previous.init_context_snapshot.as_mut() {
+                    Some(previous_snapshot) => {
+                        let prepared = previous_snapshot.prepared_display_item.take();
+                        let assembly = previous_snapshot.assembly.take().map(|mut assembly| {
+                            assembly.sections = Vec::new();
+                            assembly
+                        });
+                        (prepared, assembly)
+                    }
+                    None => (None, None),
+                },
+                None => (None, None),
+            };
+        match item.init_context_snapshot.as_mut() {
+            Some(snapshot) => {
+                snapshot.prepared_display_item = previous_prepared;
+                snapshot.assembly = previous_assembly_identity;
+            }
+            None => {
+                if previous_prepared.is_some() || previous_assembly_identity.is_some() {
+                    item.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+                        prepared_display_item: previous_prepared,
+                        assembly: previous_assembly_identity,
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        self.reference_context_item = Some(item);
+    }
+
+    /// Narrow view of the previous reference item that only carries the
+    /// user-instruction fields some callers actually read. Unlike
+    /// [`Self::reference_context_item`] this never clones the multi-MB
+    /// `prepared_display_item`/`assembly` payload, so a caller that only needs
+    /// these fields avoids the deep copy while holding the same (single) lock.
+    ///
+    /// Returns `None` exactly when the full reference is `None`; the inner
+    /// `contextual_user_sections` is `None` exactly when the reference has no
+    /// `init_context_snapshot` (mirroring `init_context_snapshot.map(|s| ...)`).
+    pub fn reference_user_instructions_view(&self) -> Option<ReferenceUserInstructionsView> {
+        self.reference_context_item
+            .as_ref()
+            .map(|item| ReferenceUserInstructionsView {
+                user_instructions: item.user_instructions.clone(),
+                contextual_user_sections: item
+                    .init_context_snapshot
+                    .as_ref()
+                    .map(|snapshot| snapshot.contextual_user_sections.clone()),
+            })
     }
 
     pub fn set_token_usage_full(&mut self, context_window: i64) {
