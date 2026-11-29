@@ -63,26 +63,45 @@ pub struct GitDiffToRemote {
 /// Collect git repository information from the given working directory using command-line git.
 /// Returns None if no git repository is found or if git operations fail.
 /// Uses timeouts to prevent freezing on large repositories.
-/// All git commands (except the initial repo check) run in parallel for better performance.
+/// Uses two git subprocesses: one combined `rev-parse` (repo check + HEAD sha +
+/// branch) and one `remote get-url origin`, run in parallel.
 pub async fn collect_git_info(cwd: &Path) -> Option<GitInfo> {
-    #[cfg(feature = "collect-counter")]
+    #[cfg(any(test, feature = "collect-counter"))]
     crate::counter::record_collect_git_info_call(cwd);
-    // Check if we're in a git repository first
-    let is_git_repo = run_git_command_with_timeout(&["rev-parse", "--git-dir"], cwd)
-        .await?
-        .status
-        .success();
 
-    if !is_git_repo {
-        return None;
-    }
-
-    // Run all git info collection commands in parallel
-    let (commit_result, branch_result, url_result) = tokio::join!(
-        run_git_command_with_timeout(&["rev-parse", "HEAD"], cwd),
-        run_git_command_with_timeout(&["rev-parse", "--abbrev-ref", "HEAD"], cwd),
+    // Fold the repo check, HEAD sha, and branch into a single `rev-parse` and
+    // run it in parallel with the origin URL lookup. This is two subprocesses
+    // (down from a serial `rev-parse --git-dir` probe plus three parallel
+    // commands = four), with the same results.
+    //
+    // Argument order is load-bearing: `--abbrev-ref` is a sticky flag that
+    // applies to every following revision, so `--git-dir --abbrev-ref HEAD HEAD`
+    // would abbreviate BOTH revisions to branch names (`.git / main / main`) and
+    // never yield the sha. Putting the bare `HEAD` before `--abbrev-ref HEAD`
+    // makes `rev-parse` emit, in order:
+    //   repo     -> ".git" / "<40-hex sha>" / "<branch>"
+    //   detached -> ".git" / "<sha>" / "HEAD"
+    //   unborn   -> ".git" / "HEAD"        (HEAD unresolved, rc != 0)
+    //   non-git  -> ""                     (nothing resolves, rc != 0)
+    let (combined, url_result) = tokio::join!(
+        run_git_command_with_timeout(
+            &["rev-parse", "--git-dir", "HEAD", "--abbrev-ref", "HEAD"],
+            cwd
+        ),
         run_git_command_with_timeout(&["remote", "get-url", "origin"], cwd)
     );
+
+    let combined = combined?;
+
+    // `rev-parse` writes each resolved argument to stdout in order and only then
+    // fails, so a resolved `--git-dir` line is our repo signal even when HEAD is
+    // unborn (rc != 0). A non-git cwd resolves nothing and prints no stdout.
+    let stdout = String::from_utf8_lossy(&combined.stdout);
+    let mut lines = stdout.lines();
+    let git_dir = lines.next().unwrap_or("").trim();
+    if git_dir.is_empty() {
+        return None;
+    }
 
     let mut git_info = GitInfo {
         commit_hash: None,
@@ -90,23 +109,23 @@ pub async fn collect_git_info(cwd: &Path) -> Option<GitInfo> {
         repository_url: None,
     };
 
-    // Process commit hash
-    if let Some(output) = commit_result
-        && output.status.success()
-        && let Ok(hash) = String::from_utf8(output.stdout)
+    // Line 2 is the HEAD sha and line 3 is the abbreviated branch. Either may be
+    // missing (unborn repo) or literally "HEAD" (detached / unresolved); in
+    // those cases the field stays None rather than storing a sentinel, matching
+    // the previous per-command behavior.
+    if let Some(sha) = lines
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "HEAD")
     {
-        git_info.commit_hash = Some(GitSha::new(hash.trim()));
+        git_info.commit_hash = Some(GitSha::new(sha));
     }
-
-    // Process branch name
-    if let Some(output) = branch_result
-        && output.status.success()
-        && let Ok(branch) = String::from_utf8(output.stdout)
+    if let Some(branch) = lines
+        .next()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "HEAD")
     {
-        let branch = branch.trim();
-        if branch != "HEAD" {
-            git_info.branch = Some(branch.to_string());
-        }
+        git_info.branch = Some(branch.to_string());
     }
 
     // Process repository URL
@@ -361,6 +380,8 @@ pub async fn git_diff_to_remote(cwd: &Path) -> Option<GitDiffToRemote> {
 
 /// Run a git command with a timeout to prevent blocking on large repositories
 async fn run_git_command_with_timeout(args: &[&str], cwd: &Path) -> Option<std::process::Output> {
+    #[cfg(any(test, feature = "collect-counter"))]
+    crate::counter::record_git_spawn(cwd);
     let mut command = Command::new("git");
     command
         .env("GIT_OPTIONAL_LOCKS", "0")
