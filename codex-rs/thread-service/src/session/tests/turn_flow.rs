@@ -192,6 +192,52 @@ async fn prepared_dispatch_lineage_read_does_not_stop_at_first_match() {
     );
 }
 
+/// Single-segment fast path: when the rollout is a single segment, the live
+/// display scan must return exactly what the durable lineage fold would, so the
+/// fast path (skip fold) cannot change selection. This pins the equivalence the
+/// fast path relies on for both the prepared and sibling facts.
+#[tokio::test]
+async fn prepared_dispatch_single_segment_live_scan_matches_durable_fold() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session.record_initial_context_and_set_reference_context_item(&turn_context).await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session.reference_context_item().await.unwrap()
+        .init_context_snapshot.unwrap().prepared_display_item.unwrap();
+
+    // No segment manifest: `segment_paths_for_rollout` returns the single head
+    // file, which is exactly what the display mirror was seeded from.
+    assert_eq!(
+        rollout::segment_paths_for_rollout(&rollout_path).unwrap().len(),
+        1,
+        "fixture must be a single-segment rollout"
+    );
+
+    let (fast_prepared, fast_sibling) = session
+        .prepared_dispatch_display_facts(&initialization.id).await.unwrap();
+    // The initialization fact is present, so the fast path is non-empty here.
+    assert!(fast_prepared.is_some(), "initialization fact must be recovered");
+    // Durable fold reference result (the slow path the fast path replaces).
+    let (durable_prepared, durable_sibling) =
+        crate::session::events_history::prepared_dispatch_lineage_facts_for_test(
+        rollout::segment_paths_for_rollout(&rollout_path).unwrap(),
+        &initialization.id,
+    ).await.unwrap();
+
+    let j = |o: &Option<RolloutItem>| o.as_ref().map(|i| serde_json::to_value(i).unwrap());
+    assert_eq!(
+        j(&fast_prepared.map(|f| f.item)),
+        j(&durable_prepared),
+        "single-segment prepared fact must equal the durable fold result"
+    );
+    assert_eq!(
+        j(&fast_sibling.map(|f| f.item)),
+        j(&durable_sibling),
+        "single-segment sibling fact must equal the durable fold result"
+    );
+}
+
 #[tokio::test]
 async fn new_tool_images_are_admitted_before_durable_write_and_reload() {
     use protocol::models::FunctionCallOutputContentItem as Part;

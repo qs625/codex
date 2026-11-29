@@ -96,6 +96,17 @@ async fn prepared_dispatch_lineage_facts(
     Ok(merged)
 }
 
+/// Test-only access to the durable lineage fold so a test can assert the
+/// single-segment fast path returns exactly what the fold would.
+#[cfg(test)]
+pub(crate) async fn prepared_dispatch_lineage_facts_for_test(
+    segment_paths: Vec<std::path::PathBuf>,
+    initialization_id: &str,
+) -> CodexResult<(Option<RolloutItem>, Option<RolloutItem>)> {
+    let facts = prepared_dispatch_lineage_facts(segment_paths, initialization_id).await?;
+    Ok((facts.prepared, facts.sibling))
+}
+
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
     cancellation_token: &CancellationToken,
     mut operation: F,
@@ -3710,6 +3721,23 @@ impl Session {
                 "failed to enumerate rollout lineage for compact boundary recovery: {err}"
             ))
         })?;
+        // Single-segment lineage fast path: when the rollout is a single segment
+        // (a flat rollout file, or a one-entry segment manifest), the display
+        // mirror was seeded from that exact segment on resume
+        // (`load_rollout_snapshot` reads the resolved current segment) and every
+        // later append updates it, so its live scan already sees the same items
+        // the durable fold would. The two selectors are equivalent
+        // (rank + "later wins" for prepared; identical stop state machine for
+        // sibling), so re-reading the segment on every dispatch is pure waste.
+        // This skips only the read: the durable audit bytes are unchanged, and
+        // multi-segment (compacted) lineages still take the fold below because
+        // the mirror only holds the current segment.
+        if segment_paths.len() <= 1 {
+            return Ok((
+                live_prepared.map(|item| DisplayFact { item }),
+                live_sibling.map(|item| DisplayFact { item }),
+            ));
+        }
         // The lineage read is the dominant cost of a dispatch on a heavily
         // compacted thread (~1.5-2s of JSONL parsing over 40 segments on the
         // measured 877MB rollout). Every segment must still be read and any
