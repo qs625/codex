@@ -906,47 +906,6 @@ impl Session {
         Box::pin(async move { self.start_goal_continuation_turn().await })
     }
 
-    /// Close the ordinary between-turn goal continuation gap before the restart
-    /// snapshot. This borrows the manager's drained permit rather than reacquiring
-    /// the closed gate. All work still launches through the normal goal owner.
-    pub(crate) async fn prepare_goal_turn_for_runtime_restart(
-        self: &Arc<Self>,
-        _permit: &crate::thread::RuntimeRestartPermit,
-    ) -> anyhow::Result<Option<String>> {
-        if let Some(turn_id) = self.active_turn_id().await {
-            return Ok(Some(turn_id));
-        }
-        if !self.enabled(Feature::Goals)
-            || should_ignore_goal_for_mode(self.collaboration_mode().await.mode)
-        {
-            return Ok(None);
-        }
-        let Some(state_db) = self.state_db_for_thread_goals().await? else {
-            return Ok(None);
-        };
-        let Some(goal) = self.read_goal_for_continuation(state_db.as_ref()).await? else {
-            return Ok(None);
-        };
-        if goal.status != state_api::ThreadGoalStatus::Active {
-            return Ok(None);
-        }
-        self.start_goal_continuation_turn().await?;
-        let current = self.read_goal_for_continuation(state_db.as_ref()).await?;
-        anyhow::ensure!(
-            current
-                .as_ref()
-                .is_some_and(|current| current.goal_id == goal.goal_id),
-            "goal changed while preparing runtime restart"
-        );
-        let turn_id = self.active_turn_id().await;
-        anyhow::ensure!(
-            current.is_some_and(|current| current.status != state_api::ThreadGoalStatus::Active)
-                || turn_id.is_some(),
-            "active goal continuation did not launch before runtime restart"
-        );
-        Ok(turn_id)
-    }
-
     async fn check_goal_continuation_after_reservation(
         &self,
         goal_id: &str,

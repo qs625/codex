@@ -384,7 +384,7 @@ fn stage_filter_normalize<'a>(
     slots: Vec<DisplaySlot<'a>>,
     requested_thread_id: Option<ThreadId>,
     owned: bool,
-    needs_owned: &mut bool,
+    _needs_owned: &mut bool,
 ) -> Vec<DisplaySlot<'a>> {
     let mut kept = Vec::with_capacity(slots.len());
     for slot in slots {
