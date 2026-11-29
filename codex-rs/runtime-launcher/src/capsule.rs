@@ -677,10 +677,9 @@ fn incoming_release_digest(incoming: &Path) -> Option<String> {
     Some(digest)
 }
 
-/// Best-effort GC of orphaned `incoming/<activation>` directories and stale
-/// import receipts, run at the same safe boundary as the artifact GC (the
-/// caller holds the launcher state lock, so no `select-candidate`/`import` can
-/// be racing).
+/// Best-effort GC of orphaned `incoming/<activation>` directories, run at the
+/// same safe boundary as the artifact GC (the caller holds the launcher state
+/// lock, so no `select-candidate`/`import` can be racing).
 ///
 /// An incoming directory is removed only when all of the following hold:
 /// - it has no durable import receipt (`artifacts/.temp/<activation>.import.json`);
@@ -688,11 +687,13 @@ fn incoming_release_digest(incoming: &Path) -> Option<String> {
 /// - it is not referenced by `control.json` (external current / previous / selected);
 /// - its mtime is older than `INCOMING_GC_GRACE`, so an in-progress build is safe.
 ///
-/// Import receipts are pruned only when their activation is no longer in flight:
-/// the matching `.temp/<activation>` content directory is gone, so the import
-/// has either published to `artifacts/<digest>` or been cleaned up. A receipt
-/// whose owned content dir still exists is kept so a crash-interrupted import
-/// stays resumable. `.temp/<activation>` content directories are never touched.
+/// Import receipts are never removed: a receipt is the durable idempotency
+/// credential that "this activation was imported", so a repeated
+/// `select-candidate` for the same activation still resolves to the existing
+/// capsule instead of failing. Deleting it would turn an idempotent retry into a
+/// hard `InvalidRequest`. The `receipt.exists()` guard above already protects
+/// the resumable path, so there is nothing to reclaim here. `.temp/<activation>`
+/// content directories are never touched.
 pub fn gc_orphaned_incoming(
     state_root: &Path,
     protected_digests: &BTreeSet<String>,
@@ -746,50 +747,6 @@ pub fn gc_orphaned_incoming(
             }
         }
         let _ = sync_directory(&incoming_store);
-    }
-
-    removed += gc_stale_import_receipts(&temp_store)?;
-    Ok(removed)
-}
-
-/// Remove import receipts that no longer guard an in-flight or resumable import.
-///
-/// A receipt is kept when its `.temp/<activation>` content directory still
-/// exists: that is exactly the state `import_incoming` resumes from after a
-/// crash between acquiring the incoming tree and publishing it. Otherwise the
-/// receipt is stale (its content is gone) and is removed. This only deletes the
-/// `.import.json` receipt; it never removes a `.temp/<activation>` directory.
-fn gc_stale_import_receipts(temp_store: &Path) -> Result<usize> {
-    let Ok(entries) = std::fs::read_dir(temp_store) else {
-        return Ok(0);
-    };
-    let mut removed = 0;
-    for entry in entries.flatten() {
-        let Ok(file_name) = entry.file_name().into_string() else {
-            continue;
-        };
-        let Some(activation) = file_name.strip_suffix(".import.json") else {
-            continue;
-        };
-        if validate_activation_id(activation).is_err() {
-            continue;
-        }
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_symlink() || !file_type.is_file() {
-            continue;
-        }
-        // In-flight / resumable import: the owned content dir still exists.
-        if temp_store.join(activation).exists() {
-            continue;
-        }
-        if std::fs::remove_file(entry.path()).is_ok() {
-            removed += 1;
-        }
-    }
-    if removed > 0 {
-        let _ = sync_directory(temp_store);
     }
     Ok(removed)
 }
@@ -2887,42 +2844,53 @@ mod tests {
         assert!(incoming.is_dir(), "a control.json-referenced dir must be kept");
     }
 
-    /// Stale import receipts (owned content dir gone) are pruned; a receipt
-    /// whose owned dir still exists is kept so the resumable import survives.
+    /// A published import leaves a permanent receipt: it is the durable
+    /// idempotency credential, so a repeated `select-candidate` for the same
+    /// activation resolves to the existing capsule instead of failing. The
+    /// incoming GC must never delete it, and must not break that idempotent
+    /// retry.
+    #[cfg(unix)]
     #[test]
-    fn incoming_gc_prunes_only_stale_receipts() {
+    fn incoming_gc_preserves_published_receipt_idempotency() {
         let state = tempfile::tempdir().expect("state");
-        let temp_store = state.path().join("artifacts/.temp");
-        std::fs::create_dir_all(&temp_store).expect("temp");
-        let make_receipt = |activation: &str| ImportReceipt {
-            schema_version: 1,
-            activation_id: activation.to_string(),
-            release_id: format!("sha256:{}", "b".repeat(64)),
-            digest: "b".repeat(64),
+        let target = CapsuleTarget {
+            os: "toy-os".to_string(),
+            arch: "toy-arch".to_string(),
         };
-        // Stale: no matching owned dir.
-        crate::control::write_json_atomic(
-            &temp_store.join("stale.import.json"),
-            &make_receipt("stale"),
-        )
-        .expect("stale receipt");
-        // In-flight: owned content dir still present.
-        crate::control::write_json_atomic(
-            &temp_store.join("inflight.import.json"),
-            &make_receipt("inflight"),
-        )
-        .expect("inflight receipt");
-        std::fs::create_dir_all(temp_store.join("inflight")).expect("owned dir");
-
-        let removed =
-            gc_orphaned_incoming(state.path(), &BTreeSet::new()).expect("gc");
-        assert_eq!(removed, 1);
-        assert!(!temp_store.join("stale.import.json").exists());
-        assert!(temp_store.join("inflight.import.json").is_file());
+        let activation = "published";
+        let incoming = state.path().join("incoming").join(activation);
+        write_test_capsule(&incoming, &target, b"published runtime");
+        // Drive the real import to completion: it renames incoming -> .temp,
+        // writes the receipt, then publishes to artifacts/<digest>.
+        let published = import_incoming(state.path(), activation, &target).expect("import");
+        let temp_store = state.path().join("artifacts/.temp");
+        let receipt = temp_store.join(format!("{activation}.import.json"));
+        // Published state: receipt present, incoming and owned content both gone.
+        assert!(receipt.is_file(), "publish must leave a durable receipt");
+        assert!(!incoming.exists(), "incoming must be consumed on publish");
         assert!(
-            temp_store.join("inflight").is_dir(),
-            "the owned content dir must never be removed"
+            !temp_store.join(activation).exists(),
+            "owned content dir must be renamed into artifacts on publish"
         );
+        assert!(published.root.is_dir());
+
+        // A repeated import is idempotent (returns the existing capsule).
+        let repeated =
+            import_incoming(state.path(), activation, &target).expect("idempotent retry");
+        assert_eq!(repeated.release_id, published.release_id);
+        assert_eq!(repeated.root, published.root);
+
+        // The GC must keep the receipt and the idempotent retry must still hold.
+        let protected = BTreeSet::from([published.digest.clone()]);
+        gc_orphaned_incoming(state.path(), &protected).expect("gc");
+        assert!(
+            receipt.is_file(),
+            "the published receipt is an idempotency credential and must be kept"
+        );
+        let after_gc =
+            import_incoming(state.path(), activation, &target).expect("idempotent retry after gc");
+        assert_eq!(after_gc.release_id, published.release_id);
+        assert_eq!(after_gc.root, published.root);
     }
 
     #[cfg(unix)]
