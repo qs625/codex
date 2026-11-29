@@ -1015,6 +1015,75 @@ async fn concurrent_runtime_restart_shutdown_returns_one_prepared_and_one_duplic
     );
 }
 
+// Invariant: once a restart prepare is queued for the write guard, a spawn that
+// arrives later must be rejected (no queue-jumping) instead of sneaking in ahead
+// of the drain. tokio's `RwLock` is FIFO-fair, so a read requested after the
+// pending write is parked behind it; the gate's second `closed` check then turns
+// it into `RuntimeRestartPreparing`.
+#[tokio::test]
+async fn spawn_after_pending_restart_prepare_is_rejected_not_queued_ahead() {
+    let config = test_config().await;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+
+    // A live read permit keeps the write guard (and thus prepare's drain) parked.
+    let held_read = Arc::clone(&manager.state.restart_prepare_gate.lock)
+        .read_owned()
+        .await;
+
+    // Queue a restart prepare on its own task; it sets `closed = true` then
+    // blocks on the write guard behind our read permit.
+    let manager = Arc::new(manager);
+    let prepare = tokio::spawn({
+        let manager = Arc::clone(&manager);
+        async move {
+            manager
+                .shutdown_for_runtime_restart(
+                    thread_service_api::RuntimeRestartPrepareRequest {},
+                )
+                .await
+        }
+    });
+    // Drive the prepare until it has flipped `closed` and parked on the write.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if manager
+                .state
+                .restart_prepare_gate
+                .closed
+                .load(Ordering::Acquire)
+            {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("prepare should observe the gate as closed before draining");
+
+    // A spawn arriving now must be rejected, not allowed to run ahead of the
+    // pending drain.
+    assert!(matches!(
+        manager.state.acquire_runtime_restart_permit().await,
+        Err(CodexErr::RuntimeRestartPreparing)
+    ));
+
+    // Release the read permit so prepare can drain and finish.
+    drop(held_read);
+    let _ = tokio::time::timeout(Duration::from_secs(10), prepare)
+        .await
+        .expect("prepare task should not panic")
+        .expect("prepare should complete after the read permit is released");
+}
+
 #[tokio::test]
 async fn waiting_restart_request_rechecks_gate_after_preflight_reopens() {
     let config = test_config().await;
@@ -1028,8 +1097,8 @@ async fn waiting_restart_request_rechecks_gate_after_preflight_reopens() {
         state_db,
         TEST_INSTALLATION_ID.to_string(),
     );
-    let held_permit = Arc::clone(&manager.state.restart_prepare_gate.mutex)
-        .lock_owned()
+    let held_permit = Arc::clone(&manager.state.restart_prepare_gate.lock)
+        .read_owned()
         .await;
     manager
         .state
@@ -1069,8 +1138,8 @@ async fn runtime_restart_prepare_drain_timeout_is_blocked_and_reopens_gate() {
         state_db,
         TEST_INSTALLATION_ID.to_string(),
     );
-    let held_permit = Arc::clone(&manager.state.restart_prepare_gate.mutex)
-        .lock_owned()
+    let held_permit = Arc::clone(&manager.state.restart_prepare_gate.lock)
+        .read_owned()
         .await;
     let request = thread_service_api::RuntimeRestartPrepareRequest {};
     let (report, ()) = tokio::join!(manager.shutdown_for_runtime_restart(request), async {
@@ -2495,6 +2564,73 @@ async fn start_thread_rejects_duplicate_root_scope_agent_path() {
     };
     assert!(error.to_string().contains("already exists"));
     assert_eq!(manager.list_thread_ids().await.len(), 1);
+}
+
+// Two independent sessions must be able to hold the restart-admission permit at
+// the same time. The hook parks every spawn that acquired the permit on a shared
+// barrier of size 2: it only releases once both spawns are simultaneously past
+// `acquire_runtime_restart_permit`. With the old exclusive `Mutex<()>` the first
+// spawn holds the lock while waiting at the barrier, the second can never reach
+// it, and the spawn never returns (the guard would have to fail to prove it).
+// Reverse-verified: reverting `RestartPrepareGate` to `Mutex` makes this deadlock
+// and fail the surrounding timeout.
+#[tokio::test]
+async fn concurrent_spawns_hold_restart_permit_simultaneously() {
+    let temp_dir = tempdir().expect("tempdir");
+    let mut base_config = test_config().await;
+    base_config.codex_home = temp_dir.path().join("codex-home").abs();
+    std::fs::create_dir_all(&base_config.codex_home).expect("create codex home");
+
+    let auth_manager =
+        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&base_config).await;
+    let manager = Arc::new(test_thread_service_manager(
+        &base_config,
+        auth_manager,
+        thread_store_from_config(&base_config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    ));
+
+    *manager
+        .state
+        .spawn_permit_hook
+        .lock()
+        .expect("lock spawn permit hook") = Some(Arc::new(SpawnPermitHook {
+        barrier: Arc::new(tokio::sync::Barrier::new(2)),
+    }));
+
+    let config_for = |name: &str| {
+        let mut config = base_config.clone();
+        let cwd = temp_dir.path().join(name).abs();
+        std::fs::create_dir_all(&cwd).expect("create cwd");
+        config.cwd = cwd;
+        config
+    };
+    let first = config_for("first");
+    let second = config_for("second");
+
+    // A barrier of 2 only resolves if both spawns reach it while holding the
+    // permit. If they serialized, the first would block forever and this timeout
+    // would fire.
+    let started = tokio::time::Instant::now();
+    let (first_result, second_result) = tokio::time::timeout(
+        Duration::from_secs(30),
+        async {
+            tokio::join!(manager.start_thread(first), manager.start_thread(second))
+        },
+    )
+    .await
+    .expect("two spawns must reach the permit barrier concurrently");
+    let elapsed = started.elapsed();
+
+    first_result.expect("first concurrent spawn should succeed");
+    second_result.expect("second concurrent spawn should succeed");
+    assert_eq!(manager.list_thread_ids().await.len(), 2);
+    assert!(
+        elapsed < Duration::from_secs(20),
+        "concurrent spawns should overlap, took {elapsed:?}",
+    );
 }
 
 #[tokio::test]
