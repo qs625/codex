@@ -311,6 +311,50 @@ async fn test_collect_git_info_with_branch() {
 }
 
 #[tokio::test]
+async fn test_collect_git_info_spawns_exactly_two_git_processes() {
+    let temp_dir = TempDir::new().expect("Failed to create temp dir");
+    let repo_path = create_test_git_repo(&temp_dir).await;
+
+    crate::counter::reset_git_spawn_count(&repo_path);
+    let git_info = collect_git_info(&repo_path)
+        .await
+        .expect("Should collect git info from repo");
+    let spawns = crate::counter::git_spawn_count(&repo_path);
+
+    // One combined `rev-parse` (repo + sha + branch) and one `remote get-url`.
+    assert_eq!(
+        spawns, 2,
+        "collect_git_info must spawn exactly 2 git processes, got {spawns}"
+    );
+    // Sanity: the reduced spawn count still yields the full info.
+    assert!(git_info.commit_hash.is_some());
+    assert!(git_info.branch.is_some());
+}
+
+/// An initialized-but-empty repository (unborn HEAD) has no commit or branch to
+/// report. The previous implementation returned `Some` with every field `None`
+/// (`rev-parse --git-dir` succeeds, then HEAD lookups fail), and this refactor
+/// preserves that exact behavior rather than returning `None`.
+#[tokio::test]
+async fn test_collect_git_info_unborn_repository_reports_empty_info() {
+    let temp_dir = TempDir::new().expect("Failed to create temp dir");
+    let repo_path = temp_dir.path().join("empty-repo");
+    fs::create_dir(&repo_path).expect("Failed to create repo dir");
+    Command::new("git")
+        .args(["init"])
+        .current_dir(&repo_path)
+        .output()
+        .await
+        .expect("Failed to init git repo");
+
+    let git_info = collect_git_info(&repo_path)
+        .await
+        .expect("An empty git repo is still a repo, so info is Some");
+    assert!(git_info.commit_hash.is_none());
+    assert!(git_info.branch.is_none());
+}
+
+#[tokio::test]
 async fn test_get_has_changes_non_git_directory_returns_none() {
     let temp_dir = TempDir::new().expect("Failed to create temp dir");
     assert_eq!(get_has_changes(temp_dir.path()).await, None);

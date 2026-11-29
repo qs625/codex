@@ -5,7 +5,7 @@ mod info;
 mod object_id;
 mod operations;
 
-#[cfg(feature = "collect-counter")]
+#[cfg(any(test, feature = "collect-counter"))]
 pub mod counter;
 
 pub use apply::ApplyGitRequest;
