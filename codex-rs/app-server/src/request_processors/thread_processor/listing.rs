@@ -2869,10 +2869,11 @@ mod tests {
         assert_eq!(scanned, 0, "inactive goals are rejected before the probe");
     }
 
-    /// A goal-gap candidate (Final{Completed} + Active goal) that still has an
-    /// active turn must be rejected as `active_turn`, not resumed. The
-    /// active-turn check runs unconditionally after the probe, so this locks in
-    /// that a running turn always vetoes a gap candidate.
+    /// A goal-gap candidate (Final{Completed} + Active goal) whose runtime still
+    /// reports live work is rejected as `active_turn` by the pre-probe
+    /// `native_veto`, and no durable probe is issued (`scanned == 0`). This
+    /// locks in that the widened lifecycle gate does not let a still-live gap
+    /// candidate through, and that it is vetoed before the expensive scan.
     #[tokio::test]
     async fn goal_gap_with_active_turn_is_not_eligible() {
         let cases = vec![RestartRecoveryCase {
