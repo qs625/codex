@@ -1640,6 +1640,14 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "view_place_init_ms",
                 "view_restore_facts_ms",
                 "view_lifecycle_overlay_ms",
+                // Sub-laps of `view_lifecycle_overlay_ms` share the same trace
+                // gate; none may leak when tracing is off.
+                "view_overlay_is_loaded_ms",
+                "view_overlay_agent_status_ms",
+                "view_overlay_runtime_status_ms",
+                "view_overlay_watch_status_ms",
+                "view_overlay_active_turn_ms",
+                "view_overlay_set_status_ms",
                 "view_reconcile_commands_ms",
                 // Live runtime-projection view sub-laps share the same trace
                 // gate; none may leak when tracing is off.
@@ -1919,6 +1927,39 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
             assert!(
                 inner_sum <= parent + 1.0,
                 "inner laps sum to {inner_sum}ms, exceeding parent {parent}ms: {fields:?}"
+            );
+
+            // The lifecycle-overlay sub-laps must be present on the live path
+            // (the thread is loaded, so the overlay does not short-circuit
+            // cold) and must tile the parent overlay lap.
+            for reported in [
+                "view_overlay_is_loaded_ms",
+                "view_overlay_agent_status_ms",
+                "view_overlay_runtime_status_ms",
+                "view_overlay_watch_status_ms",
+                "view_overlay_active_turn_ms",
+                "view_overlay_set_status_ms",
+            ] {
+                assert!(
+                    fields.contains_key(reported),
+                    "trace-on live read must report overlay sub-lap {reported}"
+                );
+            }
+            let overlay_parent = ms("view_lifecycle_overlay_ms");
+            let overlay_sum = [
+                "view_overlay_is_loaded_ms",
+                "view_overlay_agent_status_ms",
+                "view_overlay_runtime_status_ms",
+                "view_overlay_watch_status_ms",
+                "view_overlay_active_turn_ms",
+                "view_overlay_set_status_ms",
+            ]
+            .into_iter()
+            .map(ms)
+            .sum::<f64>();
+            assert!(
+                overlay_sum <= overlay_parent + 1.0,
+                "overlay sub-laps sum to {overlay_sum}ms, exceeding view_lifecycle_overlay_ms {overlay_parent}ms: {fields:?}"
             );
             // Reset the process-wide gate so later tests in this binary start
             // from the off state.

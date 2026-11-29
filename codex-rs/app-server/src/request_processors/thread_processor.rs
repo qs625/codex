@@ -106,6 +106,19 @@ struct ThreadReadTimings {
     view_restore_facts: Option<std::time::Duration>,
     /// Tail steps that run on both the live and persisted paths.
     view_lifecycle_overlay: Option<std::time::Duration>,
+    /// Sub-laps of `view_lifecycle_overlay`, filled in
+    /// `live_thread_lifecycle_overlay`. Each is `None` unless tracing is enabled,
+    /// so a normal install reads no clock for them. They tile the overlay
+    /// function body: the first four bracket the individual awaits and
+    /// `overlay_set_status` brackets the final `set_thread_status_and_interrupt_stale_turns`
+    /// call, so their sum is at or below `view_lifecycle_overlay` (which also
+    /// includes the cold short-circuit and the call overhead).
+    view_overlay_is_loaded: Option<std::time::Duration>,
+    view_overlay_agent_status: Option<std::time::Duration>,
+    view_overlay_runtime_status: Option<std::time::Duration>,
+    view_overlay_watch_status: Option<std::time::Duration>,
+    view_overlay_active_turn: Option<std::time::Duration>,
+    view_overlay_set_status: Option<std::time::Duration>,
     view_reconcile_commands: Option<std::time::Duration>,
     /// Sub-laps of `view` for the live runtime-projection path
     /// (`project_runtime_thread_for_read`). Each is `None` unless tracing is
@@ -289,6 +302,33 @@ impl ThreadReadTimings {
         debug_assert!(
             sum <= parent,
             "resume_restore_spawn_thread_* sub-laps sum to {sum:?}, exceeding resume_restore_spawn_thread {parent:?}"
+        );
+    }
+
+    /// The `view_overlay_*` sub-laps tile the `live_thread_lifecycle_overlay`
+    /// body: the first four bracket the per-step awaits and the last brackets
+    /// the final status write. Guard that they never sum past the parent
+    /// `view_lifecycle_overlay`, which catches a lap whose `elapsed()` is taken
+    /// too late. `debug_assert!`, so inert in release builds.
+    fn assert_lifecycle_overlay_decomposition(&self) {
+        let Some(parent) = self.view_lifecycle_overlay else {
+            return;
+        };
+        let segments = [
+            self.view_overlay_is_loaded,
+            self.view_overlay_agent_status,
+            self.view_overlay_runtime_status,
+            self.view_overlay_watch_status,
+            self.view_overlay_active_turn,
+            self.view_overlay_set_status,
+        ];
+        let mut sum = std::time::Duration::ZERO;
+        for segment in segments.into_iter().flatten() {
+            sum += segment;
+        }
+        debug_assert!(
+            sum <= parent,
+            "view_overlay_* sub-laps sum to {sum:?}, exceeding view_lifecycle_overlay {parent:?}"
         );
     }
 }
@@ -547,6 +587,12 @@ mod thread_read_timings_tests {
         assert_eq!(timings.view_place_init, None);
         assert_eq!(timings.view_restore_facts, None);
         assert_eq!(timings.view_lifecycle_overlay, None);
+        assert_eq!(timings.view_overlay_is_loaded, None);
+        assert_eq!(timings.view_overlay_agent_status, None);
+        assert_eq!(timings.view_overlay_runtime_status, None);
+        assert_eq!(timings.view_overlay_watch_status, None);
+        assert_eq!(timings.view_overlay_active_turn, None);
+        assert_eq!(timings.view_overlay_set_status, None);
         assert_eq!(timings.view_reconcile_commands, None);
         // Live runtime-projection view sub-laps: also unset until tracing
         // fills them.
@@ -2184,6 +2230,7 @@ impl ThreadRequestProcessor {
         phases.assert_auto_resume_decomposition();
         phases.assert_projection_decomposition();
         phases.assert_spawn_thread_decomposition();
+        phases.assert_lifecycle_overlay_decomposition();
         let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
         let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
         macro_rules! summary {
@@ -2295,6 +2342,26 @@ impl ThreadRequestProcessor {
                         phases.view_restore_facts.map(|d| d.as_secs_f64() * 1000.0),
                     view_lifecycle_overlay_ms =
                         phases.view_lifecycle_overlay.map(|d| d.as_secs_f64() * 1000.0),
+                    // Sub-laps of `view_lifecycle_overlay_ms`; `None` when
+                    // tracing is off or the overlay short-circuited cold.
+                    view_overlay_is_loaded_ms = phases
+                        .view_overlay_is_loaded
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_agent_status_ms = phases
+                        .view_overlay_agent_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_runtime_status_ms = phases
+                        .view_overlay_runtime_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_watch_status_ms = phases
+                        .view_overlay_watch_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_active_turn_ms = phases
+                        .view_overlay_active_turn
+                        .map(|d| d.as_secs_f64() * 1000.0),
+                    view_overlay_set_status_ms = phases
+                        .view_overlay_set_status
+                        .map(|d| d.as_secs_f64() * 1000.0),
                     view_reconcile_commands_ms =
                         phases.view_reconcile_commands.map(|d| d.as_secs_f64() * 1000.0),
                     // Sub-laps of `view_ms` for the live runtime-projection

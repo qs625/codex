@@ -654,8 +654,13 @@ impl ThreadRequestProcessor {
                             .as_ref()
                             .unwrap_or(&ThreadLifecycleStatus::NotLoaded),
                     );
+                    let mut overlay_timings = ThreadReadTimings::default();
                     let lifecycle_overlay = self
-                        .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
+                        .live_thread_lifecycle_overlay(
+                            thread_id,
+                            thread.lifecycle_status.clone(),
+                            &mut overlay_timings,
+                        )
                         .await;
                     ListedThreadProjection {
                         thread_id,
@@ -705,8 +710,13 @@ impl ThreadRequestProcessor {
                 threads,
                 THREAD_LIST_READ_CONCURRENCY,
                 |(thread_id, thread, stored_lifecycle_status)| async move {
+                    let mut overlay_timings = ThreadReadTimings::default();
                     let lifecycle_overlay = self
-                        .live_thread_lifecycle_overlay(thread_id, thread.lifecycle_status.clone())
+                        .live_thread_lifecycle_overlay(
+                            thread_id,
+                            thread.lifecycle_status.clone(),
+                            &mut overlay_timings,
+                        )
                         .await;
                     ListedThreadProjection {
                         thread_id,
@@ -944,13 +954,21 @@ impl ThreadRequestProcessor {
             has_live_in_progress_turn,
             ..
         } = self
-            .live_thread_lifecycle_overlay(thread_id, view.thread.lifecycle_status.clone())
+            .live_thread_lifecycle_overlay(
+                thread_id,
+                view.thread.lifecycle_status.clone(),
+                timings,
+            )
             .await;
+        let set_status_started = timings.trace_enabled.then(std::time::Instant::now);
         set_thread_status_and_interrupt_stale_turns(
             &mut view.thread,
             status,
             has_live_in_progress_turn,
         );
+        if let Some(started) = set_status_started {
+            timings.view_overlay_set_status = Some(started.elapsed());
+        }
         if let Some(started) = lifecycle_started {
             timings.view_lifecycle_overlay = Some(started.elapsed());
         }
@@ -1008,36 +1026,57 @@ impl ThreadRequestProcessor {
         &self,
         thread_id: ThreadId,
         stored_status: ThreadLifecycleStatus,
+        timings: &mut ThreadReadTimings,
     ) -> LiveThreadLifecycleOverlay {
-        if !self
+        let is_loaded_started = timings.trace_enabled.then(std::time::Instant::now);
+        let is_loaded = self
             .live_thread_inspection
             .is_live_thread_loaded(thread_id)
-            .await
-        {
+            .await;
+        if let Some(started) = is_loaded_started {
+            timings.view_overlay_is_loaded = Some(started.elapsed());
+        }
+        if !is_loaded {
             return LiveThreadLifecycleOverlay::new(
                 cold_thread_lifecycle_status(&stored_status),
                 false,
                 false,
             );
         }
+        let agent_status_started = timings.trace_enabled.then(std::time::Instant::now);
         let live_agent_status = self
             .thread_lifecycle_runtime
             .live_thread_agent_status(thread_id)
             .await
             .ok();
+        if let Some(started) = agent_status_started {
+            timings.view_overlay_agent_status = Some(started.elapsed());
+        }
+        let runtime_status_started = timings.trace_enabled.then(std::time::Instant::now);
         let runtime_status = self
             .thread_lifecycle_runtime
             .live_thread_runtime_status(thread_id)
             .await
             .ok();
+        if let Some(started) = runtime_status_started {
+            timings.view_overlay_runtime_status = Some(started.elapsed());
+        }
+        let watch_status_started = timings.trace_enabled.then(std::time::Instant::now);
         let watch_status = self
             .thread_watch_manager
             .loaded_status_for_thread(&thread_id.to_string())
             .await;
+        if let Some(started) = watch_status_started {
+            timings.view_overlay_watch_status = Some(started.elapsed());
+        }
+        let active_turn_started = timings.trace_enabled.then(std::time::Instant::now);
         let has_live_in_progress_turn = matches!(
             runtime_status,
             Some(thread_service_api::ThreadRuntimeStatus::Active)
         ) || self.has_active_in_progress_turn(thread_id).await;
+        if let Some(started) = active_turn_started {
+            timings.view_overlay_active_turn = Some(started.elapsed());
+        }
         live_thread_lifecycle_overlay_from_facts(
             stored_status,
             watch_status,
