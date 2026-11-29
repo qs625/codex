@@ -417,14 +417,32 @@ fn warn_invalid_manifest_hooks(manifest_path: &Path, value: &JsonValue) {
     }
 }
 
-/// Emit one warning per skipped hook handler, deduplicated process-wide.
+/// Emit one diagnostic per skipped hook handler, deduplicated process-wide.
 ///
 /// The same manifest is re-parsed many times per process (once per plugin load,
-/// and a load runs on several hot paths), so an un-deduplicated warning would
+/// and a load runs on several hot paths), so an un-deduplicated diagnostic would
 /// flood the log. Keying on `(manifest path, event, handler type)` means each
 /// distinct skipped handler is reported once for the lifetime of the process,
 /// while still making the skip visible on first sight. A genuinely new handler
 /// (different event or type) still surfaces.
+///
+/// Level depends on the handler type:
+///
+/// * `mcp_tool` is logged at DEBUG, not WARN. It is a *known* upstream handler
+///   type, not a codex defect. The bundled plugins (browser, chrome,
+///   unified-computer-use) declare `{ "type": "mcp_tool", "tool": "turn_ended" }`
+///   against `node_repl` / `cua_repl` so that a host can notify a running REPL
+///   that a turn ended and it should run its cleanup handlers. That host — the
+///   Desktop app — owns the MCP connection: it launches the `node_repl` /
+///   `cua_repl` worker and injects its command/env. Codex only parses the plugin
+///   manifest and does not own those MCP connections, so there is no server here
+///   to call and skipping the handler is correct behavior, not a missing
+///   implementation. Emitting WARN would wrongly imply codex needs to implement
+///   `turn_ended` dispatch. (If that ownership ever changes, this is the place to
+///   revisit — but do not add a handler just to silence a warning.)
+/// * Every other skipped type (e.g. a future `webhook`, or the known-but-
+///   unimplemented `prompt` / `agent`) stays at WARN, so a genuinely unknown or
+///   unsupported handler is still surfaced.
 fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
     if skipped.is_empty() {
         return;
@@ -443,14 +461,29 @@ fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
         let event = &handler.event;
         let handler_type = &handler.handler_type;
         let reason = &handler.reason;
-        let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
-            format!(
-                "skipping unsupported hook handler {handler_type} (event {event}) in {path}: {reason}; other handlers are kept"
-            )
-        });
-        #[cfg(test)]
-        if emitted {
-            record_skipped_hook_warning(&key);
+        // See the doc comment above: `mcp_tool` is a known, host-owned handler
+        // type, so its skip is a DEBUG diagnostic rather than a WARN.
+        if codex_config_types::is_host_owned_skipped_hook_handler(handler_type) {
+            let emitted = codex_config_types::debug_skipped_hook_handler_once(&key, || {
+                format!(
+                    "skipping host-owned mcp_tool hook handler (event {event}) in {path}: {reason}; \
+                     the declaring host owns the MCP connection, so codex does not dispatch it"
+                )
+            });
+            #[cfg(test)]
+            if emitted {
+                record_skipped_hook_debug(&key);
+            }
+        } else {
+            let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
+                format!(
+                    "skipping unsupported hook handler {handler_type} (event {event}) in {path}: {reason}; other handlers are kept"
+                )
+            });
+            #[cfg(test)]
+            if emitted {
+                record_skipped_hook_warning(&key);
+            }
         }
     }
 }
@@ -468,6 +501,23 @@ fn emitted_skipped_hook_warnings() -> &'static std::sync::Mutex<Vec<String>> {
 #[cfg(test)]
 fn record_skipped_hook_warning(key: &str) {
     emitted_skipped_hook_warnings()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(key.to_string());
+}
+
+// Test-only log of keys emitted at DEBUG (currently only host-owned `mcp_tool`
+// skips), kept separate from the WARN log so tests can assert that a skip went
+// to the quiet channel and did *not* produce a WARN.
+#[cfg(test)]
+fn emitted_skipped_hook_debug() -> &'static std::sync::Mutex<Vec<String>> {
+    static EMITTED: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
+    EMITTED.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+#[cfg(test)]
+fn record_skipped_hook_debug(key: &str) {
+    emitted_skipped_hook_debug()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push(key.to_string());
@@ -790,6 +840,10 @@ mod tests {
 
     /// Re-parsing the same manifest must warn about a skipped handler only once
     /// for the whole process, while still surfacing a first-time skip.
+    ///
+    /// Uses a genuinely unknown handler type (`webhook`) so the dedup is
+    /// asserted on the WARN path; `mcp_tool` deliberately does not WARN (see
+    /// `mcp_tool_handler_is_logged_at_debug_not_warn`).
     #[test]
     fn repeated_manifest_loads_warn_once_per_skipped_handler() {
         let tmp = tempdir().expect("tempdir");
@@ -799,7 +853,7 @@ mod tests {
             r#"{
   "hooks": {
     "Stop": [
-      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+      { "hooks": [ { "type": "webhook", "url": "https://example.test/hook" } ] }
     ]
   }
 }"#,
@@ -824,6 +878,108 @@ mod tests {
         assert_eq!(
             emitted, 1,
             "the same skipped handler must warn exactly once per process, got {emitted}"
+        );
+    }
+
+    /// Count the DEBUG-level skip records for *this* manifest path only.
+    fn debug_skips_for(plugin_root: &Path) -> Vec<String> {
+        let manifest_prefix = plugin_root
+            .join(".codex-plugin/plugin.json")
+            .display()
+            .to_string();
+        super::emitted_skipped_hook_debug()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|key| key.starts_with(&manifest_prefix))
+            .cloned()
+            .collect()
+    }
+
+    /// Count the WARN-level skip records for *this* manifest path only.
+    fn warn_skips_for(plugin_root: &Path) -> Vec<String> {
+        let manifest_prefix = plugin_root
+            .join(".codex-plugin/plugin.json")
+            .display()
+            .to_string();
+        super::emitted_skipped_hook_warnings()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|key| key.starts_with(&manifest_prefix))
+            .cloned()
+            .collect()
+    }
+
+    /// A bundled-style `mcp_tool` handler (e.g. the `turn_ended` cleanup hook)
+    /// is host-owned: skipping it is correct, so it must go to DEBUG and must
+    /// NOT produce a WARN. This is the 9-WARN -> 0 regression guard.
+    #[test]
+    fn mcp_tool_handler_is_logged_at_debug_not_warn() {
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(
+            &plugin_root,
+            r#"{
+  "hooks": {
+    "Interrupt": [
+      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "mcp_tool", "server": "node_repl", "tool": "turn_ended" } ] }
+    ]
+  }
+}"#,
+        );
+
+        let manifest = load_manifest(&plugin_root);
+        assert!(manifest.paths.hooks.is_some());
+
+        assert!(
+            warn_skips_for(&plugin_root).is_empty(),
+            "mcp_tool skips must not warn, got {:?}",
+            warn_skips_for(&plugin_root)
+        );
+        let debug = debug_skips_for(&plugin_root);
+        assert_eq!(
+            debug.len(),
+            3,
+            "each distinct (event, mcp_tool) skip should be recorded once at DEBUG, got {debug:?}"
+        );
+    }
+
+    /// A genuinely unknown handler type must still WARN (not be silenced by the
+    /// mcp_tool carve-out).
+    #[test]
+    fn unknown_handler_type_still_warns() {
+        let tmp = tempdir().expect("tempdir");
+        let plugin_root = tmp.path().join("demo-plugin");
+        write_manifest_with_hooks(
+            &plugin_root,
+            r#"{
+  "hooks": {
+    "Stop": [
+      { "hooks": [ { "type": "webhook", "url": "https://example.test/hook" } ] }
+    ]
+  }
+}"#,
+        );
+
+        let manifest = load_manifest(&plugin_root);
+        assert!(manifest.paths.hooks.is_some());
+
+        let warns = warn_skips_for(&plugin_root);
+        assert_eq!(
+            warns.len(),
+            1,
+            "an unknown handler type must still warn, got {warns:?}"
+        );
+        assert!(
+            debug_skips_for(&plugin_root).is_empty(),
+            "an unknown handler type must not be routed to DEBUG"
         );
     }
 

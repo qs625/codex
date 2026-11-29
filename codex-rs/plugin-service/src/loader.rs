@@ -1048,6 +1048,23 @@ async fn append_plugin_hook_file(
             skipped.event,
             skipped.handler_type
         );
+        // `mcp_tool` is a known, host-owned handler type (the Desktop app owns
+        // the `node_repl` / `cua_repl` MCP connection), so skipping it is
+        // correct, not a missing implementation. Log it quietly at DEBUG and
+        // keep it out of the surfaced warnings; only genuinely unknown types
+        // warn. See `codex_config_types::is_host_owned_skipped_hook_handler`.
+        if codex_config_types::is_host_owned_skipped_hook_handler(&skipped.handler_type) {
+            codex_config_types::debug_skipped_hook_handler_once(&key, || {
+                format!(
+                    "skipping host-owned {} hook handler in {} (event {}): {}",
+                    skipped.handler_type,
+                    path.display(),
+                    skipped.event,
+                    skipped.reason
+                )
+            });
+            continue;
+        }
         let message = || {
             format!(
                 "skipping unsupported hook handler {} in {} (event {}): {}",

@@ -298,6 +298,37 @@ pub fn info_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> Strin
     log_once_at(tracing::Level::INFO, key, message)
 }
 
+/// Like [`warn_skipped_hook_handler_once`], but emits at DEBUG.
+///
+/// Use this for skipped handlers that are *known* but not this layer's
+/// responsibility (for example an upstream `mcp_tool` handler whose declaring
+/// host owns the MCP connection). A WARN would imply the codex side has a
+/// missing implementation to fix, which is misleading. Deduplication is shared
+/// with the WARN variant, so a given key is still reported at most once per
+/// process.
+pub fn debug_skipped_hook_handler_once(key: &str, message: impl FnOnce() -> String) -> bool {
+    log_once_at(tracing::Level::DEBUG, key, message)
+}
+
+/// Returns `true` for a skipped handler `type` that is a *known* upstream type
+/// whose runtime is owned by the declaring host rather than by codex.
+///
+/// `mcp_tool` is the only such type today. The bundled plugins (browser,
+/// chrome, unified-computer-use) declare `{ "type": "mcp_tool", "tool":
+/// "turn_ended" }` against `node_repl` / `cua_repl` so a host can notify a
+/// running REPL that a turn ended and it should run its cleanup handlers. That
+/// host — the Desktop app — launches the REPL worker and injects its
+/// command/env; codex only parses the plugin manifest and does not own those MCP
+/// connections. Skipping the handler is therefore correct behavior, not a
+/// missing implementation, so callers should log it at DEBUG (see
+/// [`debug_skipped_hook_handler_once`]) instead of WARN.
+///
+/// Every other skipped type is *not* host-owned and must keep warning, so a
+/// genuinely unknown handler (e.g. a future `webhook`) still surfaces.
+pub fn is_host_owned_skipped_hook_handler(handler_type: &str) -> bool {
+    handler_type == "mcp_tool"
+}
+
 fn log_once_at(level: tracing::Level, key: &str, message: impl FnOnce() -> String) -> bool {
     if !skipped_hook_warning_is_new(key) {
         return false;
