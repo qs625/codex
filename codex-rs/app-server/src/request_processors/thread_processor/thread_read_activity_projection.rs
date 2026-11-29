@@ -294,9 +294,11 @@ fn classify_injected_context_for_display(item: &RolloutItem) -> DisplayContextDi
 }
 
 /// Whether the borrowed display projection would still need the full owned
-/// fallback (duplicate compaction-boundary collapse or legacy summary
-/// insertion). Single injected-context kind rewrites are handled in place and
-/// no longer require it.
+/// fallback. Single injected-context kind rewrites, duplicate
+/// compaction-boundary collapse and legacy summary insertion are all handled in
+/// place now, so no stage currently sets `needs_owned`; the mechanism (and this
+/// probe) is intentionally retained so the probe and the builder keep running
+/// the same pipeline and future whole-history rewrites have a same-sourced hook.
 ///
 /// Runs the same [`project_display_slots`] pipeline as the borrowed builder in
 /// probe mode, so the probe and the transform cannot drift apart. The production
@@ -333,10 +335,11 @@ pub(crate) fn build_display_turns_from_owned_rollout_items_for_thread(
 /// Borrowed projection fast path.
 ///
 /// Runs the same pipeline as the probe. A single injected-context kind rewrite
-/// is materialized in place (one owned clone) and handled here. Returns `None`
-/// only when the projection needs a whole-history owned fallback that cannot be
-/// expressed per item (duplicate compaction-boundary collapse or legacy summary
-/// insertion); the caller must then run the owned path.
+/// and legacy summary insertion are materialized in place (one owned clone each)
+/// and handled here; duplicate compaction-boundary collapse is also handled in
+/// place. No stage currently sets `needs_owned`, so this returns `Some` today;
+/// it still returns `None` defensively if a future whole-history rewrite ever
+/// sets `needs_owned`, in which case the caller runs the owned path.
 fn build_display_turns_from_borrowed_rollout_items(
     rollout_items: &[&RolloutItem],
     requested_thread_id: Option<ThreadId>,
@@ -366,8 +369,9 @@ fn build_display_turns_from_borrowed_rollout_items(
 /// initialization before the legacy-summary scan sees the prefix, and collapse
 /// replaces a boundary's payload with the newest copy while keeping its first
 /// position. In borrowed mode (`owned == false`) a single injected-context kind
-/// rewrite clones just that one item; stages that would need a whole-history
-/// rewrite instead set `needs_owned`.
+/// rewrite and the synthesized legacy summary clone just their one item. No
+/// stage currently sets `needs_owned`; it remains as the same-sourced hook for
+/// any future whole-history rewrite.
 fn project_display_slots<'a>(
     mut slots: Vec<DisplaySlot<'a>>,
     requested_thread_id: Option<ThreadId>,
@@ -480,8 +484,8 @@ fn stage_collapse_boundaries<'a>(
 
 fn stage_insert_legacy_summary<'a>(
     mut slots: Vec<DisplaySlot<'a>>,
-    owned: bool,
-    needs_owned: &mut bool,
+    _owned: bool,
+    _needs_owned: &mut bool,
 ) -> Vec<DisplaySlot<'a>> {
     if slots
         .iter()
@@ -494,10 +498,10 @@ fn stage_insert_legacy_summary<'a>(
     else {
         return slots;
     };
-    if !owned {
-        *needs_owned = true;
-        return slots;
-    }
+    // Materialize only the synthesized legacy-summary `Compacted` item in place;
+    // every other slot keeps its borrowed (or already-owned) form. The owned
+    // path inserts the identical item at the same index, so both paths hand the
+    // same projection item sequence to the history builder.
     slots.insert(
         insert_index,
         DisplaySlot::Owned(RolloutItem::Compacted(CompactedItem {
@@ -528,7 +532,11 @@ fn compaction_boundary_item_id(item: &RolloutItem) -> Option<String> {
 
 /// Test-only helper: returns the surviving references from a borrowed-mode
 /// projection. The production borrowed path borrows from the live slot vector
-/// instead, because it may hold one owned (rewritten) slot.
+/// instead, because it may hold owned (rewritten / synthesized) slots.
+///
+/// Only valid for inputs whose projection stays fully borrowed: any single-item
+/// rewrite or legacy-summary insertion materializes an owned slot, which this
+/// reference-returning helper cannot represent, so it panics on `Owned` slots.
 #[cfg(test)]
 fn slots_into_refs(slots: Vec<DisplaySlot<'_>>) -> Vec<&RolloutItem> {
     slots
@@ -4753,7 +4761,7 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn shared_projection_falls_back_for_legacy_compact_summary_insertion() {
+    fn shared_projection_inserts_legacy_compact_summary_on_borrowed_path() {
         let thread_id = ThreadId::new();
         let items = vec![
             assistant_response("legacy summary"),
@@ -4767,15 +4775,20 @@ mod restore_persisted_injected_context_turns_tests {
             }),
             RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
         ];
-        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+        // Legacy summary insertion is now materialized in place on the borrowed
+        // path (only the synthesized `Compacted` slot is owned), so the probe
+        // reports no fallback and the borrowed turns equal the owned projection.
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
     }
 
     #[test]
     fn shared_projection_drops_ordinary_initialization_before_legacy_summary_scan() {
         // The owned path removes ordinary initialization items *before*
-        // scanning the prefix for a legacy summary. If the probe forgets that,
-        // it sees the dropped initialization as the first prefix item, misses
-        // the summary insertion, and wrongly takes the borrowed fast path.
+        // scanning the prefix for a legacy summary. The borrowed path must run
+        // the same ordered pipeline so it also drops the initialization before
+        // the scan, then inserts the synthesized legacy summary in place while
+        // keeping every other slot borrowed. It must therefore take the borrowed
+        // fast path and produce turns byte-identical to the owned projection.
         let thread_id = ThreadId::new();
         let mut ordinary = completed_context_for_thread(
             thread_id,
@@ -4801,7 +4814,68 @@ mod restore_persisted_injected_context_turns_tests {
             }),
             RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
         ];
-        assert!(assert_shared_projection_matches_owned(&items, thread_id));
+        // Legacy summary insertion no longer forces the owned fallback, so the
+        // borrowed path runs and matches the owned projection byte for byte.
+        assert!(!assert_shared_projection_matches_owned(&items, thread_id));
+    }
+
+    /// Legacy summary insertion must stay on the borrowed fast path: only the
+    /// synthesized `Compacted` slot is materialized as owned, every other slot
+    /// keeps borrowing the input. The result must equal the owned projection
+    /// byte for byte, and the probe must report no owned fallback.
+    #[test]
+    fn legacy_summary_inserts_on_borrowed_path_with_owned_parity() {
+        let thread_id = ThreadId::new();
+        let mut ordinary = completed_context_for_thread(
+            thread_id,
+            "ordinary-init",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut ordinary
+            && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
+        {
+            context.injection_reason = Some("initialization".to_string());
+        }
+        let items = vec![
+            ordinary,
+            assistant_response("legacy summary"),
+            RolloutItem::ResponseItem(ResponseItem::Message {
+                id: None,
+                role: "developer".to_string(),
+                content: vec![ContentItem::InputText {
+                    text: "developer context".to_string(),
+                }],
+                phase: None,
+            }),
+            RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {})),
+        ];
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+
+        // No full owned fallback is required.
+        assert!(
+            !display_projection_requires_owned_rewrite(&refs, Some(thread_id)),
+            "legacy summary insertion must not force the owned fallback"
+        );
+
+        let owned = build_display_turns_from_owned_rollout_items_for_thread(
+            items.clone(),
+            thread_id,
+        );
+        let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+            .expect("legacy summary must be inserted on the borrowed path");
+        assert_eq!(
+            turns_json(&owned),
+            turns_json(&borrowed),
+            "borrowed legacy-summary projection must equal the owned projection"
+        );
+        // The synthesized legacy summary must actually be present.
+        assert!(
+            serde_json::to_string(&borrowed)
+                .expect("turns serialize")
+                .contains("legacy summary"),
+            "the inserted legacy summary text must appear in the projection"
+        );
     }
 
     /// Runs the borrowed projection and returns the surviving references, or
