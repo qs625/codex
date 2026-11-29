@@ -89,7 +89,9 @@ where
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<K, Slot<T, E>>> {
-        self.in_flight.lock().unwrap_or_else(|err| err.into_inner())
+        self.in_flight
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn remove_if_same(&self, key: &K, rx: &Slot<T, E>) {
@@ -137,7 +139,7 @@ where
         let mut map = self
             .in_flight
             .lock()
-            .unwrap_or_else(|err| err.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if map
             .get(&self.key)
             .is_some_and(|slot| slot.same_channel(&self.rx))

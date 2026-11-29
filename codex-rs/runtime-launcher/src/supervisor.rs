@@ -271,7 +271,7 @@ fn supervise_cycle(
                 best_effort_diagnostic(
                     paths,
                     &candidate.release_id,
-                    exit_diagnostic_code(&status),
+                    exit_diagnostic_code(status),
                     &format!("long-running payload exited unexpectedly: {status}"),
                 );
                 return Err(LauncherError::Launch(format!(
@@ -710,7 +710,7 @@ fn validate_arm_candidate(request: &ArmCandidateRequest) -> Result<()> {
     Ok(())
 }
 
-fn exit_diagnostic_code(status: &ExitStatus) -> &'static str {
+fn exit_diagnostic_code(status: ExitStatus) -> &'static str {
     if status.signal().is_some() {
         "payload_exit_signal"
     } else {

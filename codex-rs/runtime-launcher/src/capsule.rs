@@ -591,7 +591,7 @@ fn gc_unreferenced_external_artifacts_with<F>(
 where
     F: FnMut(&Path, &str) -> Result<bool>,
 {
-    let candidates = unreferenced_artifact_digests(&artifacts, protected_digests)?;
+    let candidates = unreferenced_artifact_digests(artifacts, protected_digests)?;
     let mut removed = 0;
     for digest in candidates {
         removed += usize::from(remove(artifacts, &digest)?);
@@ -646,7 +646,7 @@ fn remove_external_artifact_by_digest(artifacts: &Path, digest: &str) -> Result<
     }
     std::fs::remove_dir_all(&expected)
         .map_err(|error| io_error(format!("remove {}", expected.display()), error))?;
-    sync_directory(&artifacts)?;
+    sync_directory(artifacts)?;
     Ok(true)
 }
 
