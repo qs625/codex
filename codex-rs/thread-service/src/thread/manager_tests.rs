@@ -1016,10 +1016,18 @@ async fn concurrent_runtime_restart_shutdown_returns_one_prepared_and_one_duplic
 }
 
 // Invariant: once a restart prepare is queued for the write guard, a spawn that
-// arrives later must be rejected (no queue-jumping) instead of sneaking in ahead
-// of the drain. tokio's `RwLock` is FIFO-fair, so a read requested after the
-// pending write is parked behind it; the gate's second `closed` check then turns
-// it into `RuntimeRestartPreparing`.
+// arrives later must be *rejected* (`RuntimeRestartPreparing`), not merely
+// queued behind the drain. The rejection comes from the gate's `closed` check,
+// not from the lock: `closed` is set before the write guard is queued, so the
+// late spawn's first `closed` check fails and it never reaches `read_owned`.
+//
+// This was verified by experiment: replacing the FIFO-fair `read_owned` with a
+// reader-preferring `try_read` spin (which ignores the writer wait-queue) still
+// makes this test pass, because the `closed` check rejects the late spawn before
+// any lock is acquired. Do not delete the `closed` check believing the RwLock's
+// fairness covers correctness — fairness only helps liveness (a spawn that
+// already passed the first check and is waiting on `read` will not be starved by
+// later reads); it does not reject anything.
 #[tokio::test]
 async fn spawn_after_pending_restart_prepare_is_rejected_not_queued_ahead() {
     let config = test_config().await;

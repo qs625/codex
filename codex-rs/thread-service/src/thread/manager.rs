@@ -410,6 +410,16 @@ struct RestartPrepareGate {
     // the whole drain. The previous plain mutex serialized unrelated resumes
     // against each other, which is what made concurrent `thread/read` restores
     // queue behind one another for the full spawn duration.
+    //
+    // Responsibility split: correctness (a spawn arriving during a drain is
+    // rejected, never runs ahead) is enforced by `closed` in `acquire`. The
+    // first `closed` check fails *before* touching this lock, so a spawn that
+    // arrives after a drain started is rejected without ever queuing; the
+    // post-`read` recheck covers the narrower race where a drain starts
+    // mid-admission. The RwLock only adds liveness: an admission that already
+    // passed the first `closed` check and is parked on `read` cannot be starved
+    // by later readers (FIFO/write-preferring ordering), and independent
+    // admissions still run concurrently.
     lock: Arc<RwLock<()>>,
     pending_turns: Mutex<HashMap<ThreadId, (Arc<CodexThread>, String)>>,
     accepted_operations: Mutex<HashMap<ThreadId, (Arc<CodexThread>, String)>>,
