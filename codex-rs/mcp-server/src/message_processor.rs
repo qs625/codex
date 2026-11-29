@@ -130,7 +130,7 @@ impl MessageProcessor {
                 Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
                 Arc::new(codex_openai_files::ReqwestOpenAiFileUploader),
                 Arc::new(permissions_service::StarlarkExecPolicyLoader),
-                Arc::new(model_service::DefaultApiRuntimeFactory),
+                Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                 Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
                 Arc::new(codex_sandboxing::SandboxManager::new()),
                 Arc::new(codex_otel::OtelSessionTelemetryFactory),

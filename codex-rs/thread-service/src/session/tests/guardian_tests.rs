@@ -634,7 +634,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         provider_auth_manager,
         model_transport_state: Arc::new(model_service::ModelTransportStateRegistry::default()),
         model_provider_factory: crate::test_support::model_provider_factory_for_tests(),
-        api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+        api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
         session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
         memory_tool_developer_instructions_provider: Arc::new(
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,

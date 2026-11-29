@@ -930,7 +930,7 @@ impl ThreadService {
                 ModelServiceRuntimeDeps {
                     codex_home,
                     config_model_catalog: None,
-                    api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+                    api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                     provider_auth_manager: provider_auth_manager.clone(),
                     model_provider_factory: Arc::clone(&model_provider_factory),
                     default_provider_id: Some(OPENAI_PROVIDER_ID.to_string()),

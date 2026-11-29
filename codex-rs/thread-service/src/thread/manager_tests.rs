@@ -546,7 +546,7 @@ async fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_
         std::fs::create_dir_all(&config.cwd)?;
         let manager = Arc::new(test_thread_service_manager_with_api_runtime(&config, test.auth_manager.clone(),
             thread_store_from_config(&config, None), None, TEST_INSTALLATION_ID.to_string(),
-            Arc::new(model_service::DefaultApiRuntimeFactory)));
+            Arc::new(model_service::DefaultApiRuntimeFactory::default())));
         let thread = manager.start_thread(config).await?.thread;
         let id = thread.codex.session.conversation_id;
         let context = thread.codex.session.new_default_turn_with_sub_id("restart-origin".into()).await;
@@ -638,7 +638,7 @@ async fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_o
         std::fs::create_dir_all(&config.cwd)?;
         let manager = Arc::new(test_thread_service_manager_with_api_runtime(&config, test.auth_manager.clone(),
             thread_store_from_config(&config, None), None, TEST_INSTALLATION_ID.to_string(),
-            Arc::new(model_service::DefaultApiRuntimeFactory)));
+            Arc::new(model_service::DefaultApiRuntimeFactory::default())));
         let thread = manager.start_thread(config).await?.thread;
         let context = thread.codex.session.new_default_turn_with_sub_id("restart-origin".into()).await;
         thread.codex.session.record_conversation_items(&context, &[ResponseItem::FunctionCall {

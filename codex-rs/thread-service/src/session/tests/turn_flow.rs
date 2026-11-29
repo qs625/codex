@@ -2741,7 +2741,7 @@ pub(crate) fn build_test_model_service_with_transport_state(
         ModelServiceRuntimeDeps {
             codex_home: config.codex_home.to_path_buf(),
             config_model_catalog: config.model_catalog.clone(),
-            api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+            api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
             provider_auth_manager,
             model_provider_factory,
             default_provider_id: Some(default_provider_id),
@@ -2768,7 +2768,7 @@ pub(crate) fn build_test_model_service_for_config(
     Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
         codex_home: config.codex_home.to_path_buf(),
         config_model_catalog: config.model_catalog.clone(),
-        api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+        api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
         provider_auth_manager,
         model_provider_factory,
         default_provider_id: Some(config.model_provider_id.clone()),

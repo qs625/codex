@@ -616,7 +616,7 @@ mod tests {
             model_service::ModelServiceRuntimeDeps {
                 codex_home: config.codex_home.to_path_buf(),
                 config_model_catalog: config.model_catalog.clone(),
-                api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+                api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                 provider_auth_manager: None,
                 model_provider_factory: Arc::new(model_service::DefaultModelProviderFactory),
                 default_provider_id: Some(config.model_provider_id.clone()),

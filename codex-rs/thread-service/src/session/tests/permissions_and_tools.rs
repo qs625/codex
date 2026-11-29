@@ -2042,7 +2042,7 @@ where
         codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
-        Arc::new(model_service::DefaultApiRuntimeFactory);
+        Arc::new(model_service::DefaultApiRuntimeFactory::default());
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let default_provider_id = session_configuration
         .original_config_do_not_use

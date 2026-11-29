@@ -2041,7 +2041,7 @@ fn model_service_with_overrides_for_tests(
     crate::ModelService::new(crate::ModelServiceDeps {
         models_manager: Arc::new(models_manager),
         model_catalog_provider_id: provider.name.clone(),
-        api_runtime_factory: Arc::new(crate::DefaultApiRuntimeFactory),
+        api_runtime_factory: Arc::new(crate::DefaultApiRuntimeFactory::default()),
         provider_auth_manager: None,
         model_provider_factory: Arc::new(crate::DefaultModelProviderFactory),
         default_provider: Some(provider.clone()),
