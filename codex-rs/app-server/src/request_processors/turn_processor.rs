@@ -2715,7 +2715,16 @@ mod tests {
         phases.resume.cold_restore_probe = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_prepare = Some(std::time::Duration::from_micros(6));
         phases.resume.cold_restore_agent_path = Some(std::time::Duration::from_micros(2));
-        phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_micros(3));
+        phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_micros(8));
+        // Outer spawn-thread laps and the shared spawn id are emitted under
+        // their own `resume_cold_restore_spawn_thread_*` keys on the same line.
+        phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_thread_codex_spawn = Some(std::time::Duration::from_micros(3));
+        phases.resume.cold_restore_spawn_thread_finalize = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_thread_lifecycle = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_id = Some("spawn-id-1".to_string());
         phases.resume.cold_restore_persist_metadata = Some(std::time::Duration::from_micros(4));
         super::mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
         super::mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);
@@ -2738,12 +2747,22 @@ mod tests {
             "resume_cold_restore_prepare_ms",
             "resume_cold_restore_agent_path_ms",
             "resume_cold_restore_spawn_thread_ms",
+            "resume_cold_restore_spawn_thread_permit_ms",
+            "resume_cold_restore_spawn_thread_live_ms",
+            "resume_cold_restore_spawn_thread_env_ms",
+            "resume_cold_restore_spawn_thread_codex_spawn_ms",
+            "resume_cold_restore_spawn_thread_finalize_ms",
+            "resume_cold_restore_spawn_thread_lifecycle_ms",
             "resume_cold_restore_persist_metadata_ms",
         ] {
             events[0].fields[key]
                 .parse::<f64>()
                 .unwrap_or_else(|_| panic!("cold restore sub-lap {key} must be emitted"));
         }
+        assert_eq!(
+            events[0].fields["resume_cold_restore_spawn_id"], "spawn-id-1",
+            "the shared spawn id must be emitted verbatim"
+        );
         // Emission coverage only: both cold keys exist and are independently
         // parseable. Which work each lap encloses is a code-review invariant,
         // not something this synthetic timing test can prove.
