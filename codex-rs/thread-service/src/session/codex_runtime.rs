@@ -158,6 +158,17 @@ pub(crate) struct SessionInitTimings {
     /// The `build_initial_context_with_overrides` call inside
     /// `record_initial_context_and_set_reference_context_item`.
     pub(crate) initial_context_build: Option<std::time::Duration>,
+    /// Sub-laps of `initial_context`, in call order. They tile the black box
+    /// between `initial_context_build` and the end of
+    /// `record_initial_context_and_set_reference_context_item`, so their sum
+    /// plus `initial_context_build` must reconstruct `initial_context`. All
+    /// `None` unless tracing is on, so a normal install reads no clock.
+    pub(crate) initial_context_display_clone: Option<std::time::Duration>,
+    pub(crate) initial_context_turn_item: Option<std::time::Duration>,
+    pub(crate) initial_context_record_items: Option<std::time::Duration>,
+    pub(crate) initial_context_persist: Option<std::time::Duration>,
+    pub(crate) initial_context_deliver: Option<std::time::Duration>,
+    pub(crate) initial_context_set_reference: Option<std::time::Duration>,
     pub(crate) ensure_materialized: Option<std::time::Duration>,
     pub(crate) flush_rollout: Option<std::time::Duration>,
     /// Sub-laps of `new_default_turn_ms`. On a resume spawn this is where the
@@ -351,6 +362,14 @@ impl SpawnPhases {
             new_default_turn_ms = ms(self.session_init.new_default_turn),
             initial_context_ms = ms(self.session_init.initial_context),
             initial_context_build_ms = ms(self.session_init.initial_context_build),
+            // Sub-laps of `initial_context_ms` (after the build); they tile the
+            // rest of the call in order.
+            initial_context_display_clone_ms = ms(self.session_init.initial_context_display_clone),
+            initial_context_turn_item_ms = ms(self.session_init.initial_context_turn_item),
+            initial_context_record_items_ms = ms(self.session_init.initial_context_record_items),
+            initial_context_persist_ms = ms(self.session_init.initial_context_persist),
+            initial_context_deliver_ms = ms(self.session_init.initial_context_deliver),
+            initial_context_set_reference_ms = ms(self.session_init.initial_context_set_reference),
             ensure_materialized_ms = ms(self.session_init.ensure_materialized),
             flush_rollout_ms = ms(self.session_init.flush_rollout),
             // Sub-laps of `new_default_turn_ms`, in call order. Not disjoint

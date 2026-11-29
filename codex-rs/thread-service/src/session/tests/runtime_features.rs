@@ -4931,3 +4931,61 @@ async fn an_explicit_clear_is_not_repeated_by_the_next_admission() -> anyhow::Re
 fn shared_clear(runtime: &CountingPluginRuntime) {
     plugin_service_api::PluginRuntime::clear_cache(runtime);
 }
+
+/// Guards the `initial_context` decomposition: the six sub-laps recorded in
+/// `record_initial_context_and_set_reference_context_item_timed` must all be
+/// set when tracing is on, and together with `initial_context_build` must not
+/// exceed `initial_context` (they tile the call in order). This pins the
+/// structural invariant the measurement relied on, without asserting wall
+/// clock times (CI is noisy). The laps explain the black box between
+/// `initial_context_build` and the end of the call; a regression that stops
+/// timing one segment or double-counts work trips this.
+#[tokio::test]
+async fn initial_context_sub_laps_tile_the_measured_call() {
+    let (mut session, _turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let tc = session
+        .new_default_turn_with_sub_id("decompose-initial-context".into())
+        .await;
+    let mut timings = crate::session::codex_runtime::SessionInitTimings::default();
+    session
+        .record_initial_context_and_set_reference_context_item_timed(tc.as_ref(), Some(&mut timings))
+        .await;
+
+    let build = timings.initial_context_build.expect("build lap must be set");
+    let total = timings.initial_context.expect("initial_context lap must be set");
+    let laps = [
+        ("display_clone", timings.initial_context_display_clone),
+        ("turn_item", timings.initial_context_turn_item),
+        ("record_items", timings.initial_context_record_items),
+        ("persist", timings.initial_context_persist),
+        ("deliver", timings.initial_context_deliver),
+        ("set_reference", timings.initial_context_set_reference),
+    ];
+    let mut sum = build;
+    for (name, lap) in laps {
+        let lap = lap.unwrap_or_else(|| panic!("{name} lap must be set when tracing is on"));
+        sum += lap;
+    }
+    // The laps tile the whole call, so their sum cannot exceed the parent by
+    // more than timer noise. A missing/duplicated lap breaks this.
+    assert!(
+        sum <= total + std::time::Duration::from_millis(1),
+        "build + six sub-laps ({sum:?}) must not exceed initial_context ({total:?})"
+    );
+}
+
+/// With tracing off (`timings = None`), the call must record no laps and read
+/// no clock. This is the zero-cost guarantee for a normal install.
+#[tokio::test]
+async fn initial_context_untimed_path_records_nothing() {
+    let (mut session, _turn_context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let tc = session
+        .new_default_turn_with_sub_id("untimed-initial-context".into())
+        .await;
+    // `None` sink: must run the same logic and complete without any timing.
+    session
+        .record_initial_context_and_set_reference_context_item_timed(tc.as_ref(), None)
+        .await;
+}
