@@ -474,6 +474,9 @@ fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
             if emitted {
                 record_skipped_hook_debug(&key);
             }
+            // `emitted` only feeds the test-only recorder above; consume it so a
+            // non-test build does not flag it as unused.
+            let _ = emitted;
         } else {
             let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
                 format!(
@@ -484,6 +487,7 @@ fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
             if emitted {
                 record_skipped_hook_warning(&key);
             }
+            let _ = emitted;
         }
     }
 }
