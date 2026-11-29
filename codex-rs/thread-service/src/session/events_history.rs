@@ -4614,6 +4614,11 @@ impl Session {
                 result = Ok(());
             }
         }
+        // The display mirror intentionally advances even when the durable append
+        // above failed: the writer buffers unwritten items and a later flush
+        // converges disk. So "present in the mirror" never means "durable". Any
+        // reader that needs durable proof must re-append and flush itself, as
+        // `persist_initial_tools_before_dispatch` does.
         self.append_display_rollout_items(items).await;
         result
     }
