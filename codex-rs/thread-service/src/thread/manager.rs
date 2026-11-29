@@ -147,7 +147,8 @@ use thread_store_api::UpdateThreadMetadataParams;
 use thread_store_api::external_live_restore_eligibility;
 use thread_store_api::persisted_external_provider_id;
 use tokio::sync::Mutex;
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::OwnedRwLockReadGuard;
+use tokio::sync::OwnedRwLockWriteGuard;
 use tokio::sync::RwLock;
 use tokio::sync::broadcast;
 use tracing::warn;
@@ -345,6 +346,8 @@ pub(crate) struct ThreadServiceState {
     resumed_thread_materializations: std::sync::Mutex<HashSet<ThreadId>>,
     #[cfg(test)]
     resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
+    #[cfg(test)]
+    spawn_permit_hook: std::sync::Mutex<Option<Arc<SpawnPermitHook>>>,
     external_live_threads: Arc<RwLock<HashMap<ThreadId, ExternalLiveThreadRecord>>>,
     external_agents: SharedExternalAgentRegistry,
     thread_created_tx: broadcast::Sender<ThreadCreatedEvent>,
@@ -388,12 +391,26 @@ pub(crate) struct ThreadServiceState {
 }
 
 pub(crate) struct RuntimeRestartPermit {
-    _guard: OwnedMutexGuard<()>,
+    _guard: RuntimeRestartGuard,
+}
+
+// The guards are held purely for their RAII `Drop`; the inner values are never
+// read, so silence the "field is never read" lint for the wrapper variants.
+#[allow(dead_code)]
+enum RuntimeRestartGuard {
+    Shared(OwnedRwLockReadGuard<()>),
+    Exclusive(OwnedRwLockWriteGuard<()>),
 }
 
 struct RestartPrepareGate {
     closed: AtomicBool,
-    mutex: Arc<Mutex<()>>,
+    // Admission (spawn, turn admission, agent creation) takes a *read* guard so
+    // independent sessions may be created concurrently; a runtime restart
+    // prepare takes the *write* guard so it still excludes every admission for
+    // the whole drain. The previous plain mutex serialized unrelated resumes
+    // against each other, which is what made concurrent `thread/read` restores
+    // queue behind one another for the full spawn duration.
+    lock: Arc<RwLock<()>>,
     pending_turns: Mutex<HashMap<ThreadId, (Arc<CodexThread>, String)>>,
     accepted_operations: Mutex<HashMap<ThreadId, (Arc<CodexThread>, String)>>,
     #[cfg(test)]
@@ -404,7 +421,7 @@ impl RestartPrepareGate {
     fn new() -> Self {
         Self {
             closed: AtomicBool::new(false),
-            mutex: Arc::new(Mutex::new(())),
+            lock: Arc::new(RwLock::new(())),
             pending_turns: Mutex::new(HashMap::new()),
             accepted_operations: Mutex::new(HashMap::new()),
             #[cfg(test)]
@@ -416,11 +433,13 @@ impl RestartPrepareGate {
         if self.closed.load(Ordering::Acquire) {
             return Err(CodexErr::RuntimeRestartPreparing);
         }
-        let guard = Arc::clone(&self.mutex).lock_owned().await;
+        let guard = Arc::clone(&self.lock).read_owned().await;
         if self.closed.load(Ordering::Acquire) {
             return Err(CodexErr::RuntimeRestartPreparing);
         }
-        Ok(RuntimeRestartPermit { _guard: guard })
+        Ok(RuntimeRestartPermit {
+            _guard: RuntimeRestartGuard::Shared(guard),
+        })
     }
 }
 
@@ -515,6 +534,17 @@ impl RestoreSpawnThreadLaps {
 pub(crate) struct ResumeBeforeClaimHook {
     pub(crate) missed_tx: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub(crate) continue_rx: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+/// Test-only rendezvous placed immediately after `spawn_thread_with_source`
+/// acquires its restart permit. Every spawn that holds the permit waits on the
+/// shared barrier before proceeding. A barrier of `N` therefore only completes
+/// if `N` spawns hold the permit *simultaneously*: a plain mutex deadlocks the
+/// suite (each spawn waits for the next while still holding the lock), whereas
+/// shared read guards let all `N` arrive and the barrier release them together.
+#[cfg(test)]
+pub(crate) struct SpawnPermitHook {
+    pub(crate) barrier: Arc<tokio::sync::Barrier>,
 }
 
 impl Drop for ResumedThreadMaterializationReservation<'_> {
@@ -754,6 +784,8 @@ impl ThreadService {
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
+                #[cfg(test)]
+                spawn_permit_hook: std::sync::Mutex::new(None),
                 external_live_threads: Arc::new(RwLock::new(HashMap::new())),
                 external_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
@@ -908,6 +940,8 @@ impl ThreadService {
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
+                #[cfg(test)]
+                spawn_permit_hook: std::sync::Mutex::new(None),
                 external_live_threads: Arc::new(RwLock::new(HashMap::new())),
                 external_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
@@ -2029,7 +2063,9 @@ impl ThreadService {
                 codex_error_info: Some(protocol::protocol::CodexErrorInfo::Other),
             }),
         }).await;
-        let guard = Arc::clone(&self.state.restart_prepare_gate.mutex).lock_owned().await;
+        let guard = Arc::clone(&self.state.restart_prepare_gate.lock)
+            .write_owned()
+            .await;
         let pending = self.state.restart_prepare_gate.accepted_operations.lock().await
             .values().cloned().collect::<Vec<_>>();
         for (thread, operation_id) in pending {
@@ -2259,11 +2295,13 @@ impl ThreadServiceState {
 
     pub(crate) async fn acquire_runtime_restart_completion_permit(&self) -> RuntimeRestartPermit {
         // Existing tasks may finish while prepare drains in-flight scheduling.
-        // Once prepare owns this mutex they wait, cancellably, for its outcome.
+        // Once prepare owns the write guard they wait, cancellably, for its outcome.
         RuntimeRestartPermit {
-            _guard: Arc::clone(&self.restart_prepare_gate.mutex)
-                .lock_owned()
-                .await,
+            _guard: RuntimeRestartGuard::Exclusive(
+                Arc::clone(&self.restart_prepare_gate.lock)
+                    .write_owned()
+                    .await,
+            ),
         }
     }
 
@@ -2293,7 +2331,7 @@ impl ThreadServiceState {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         let Ok(drained) = tokio::time::timeout_at(
             deadline,
-            Arc::clone(&self.restart_prepare_gate.mutex).lock_owned(),
+            Arc::clone(&self.restart_prepare_gate.lock).write_owned(),
         )
         .await
         else {
@@ -2310,7 +2348,9 @@ impl ThreadServiceState {
                 None,
             );
         };
-        let restart_shutdown_permit = RuntimeRestartPermit { _guard: drained };
+        let restart_shutdown_permit = RuntimeRestartPermit {
+            _guard: RuntimeRestartGuard::Exclusive(drained),
+        };
         let fresh = if self.restart_prepare_gate.closed.load(Ordering::Acquire) {
             !observed_closed
         } else {
@@ -2636,6 +2676,19 @@ impl ThreadServiceState {
         if let Some(continue_rx) = hook.continue_rx.lock().await.take() {
             let _ = continue_rx.await;
         }
+    }
+
+    #[cfg(test)]
+    async fn pause_spawn_after_permit_for_test(&self) {
+        let hook = self
+            .spawn_permit_hook
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(hook) = hook else {
+            return;
+        };
+        hook.barrier.wait().await;
     }
 
     pub(crate) fn reserve_resumed_thread_id_materialization(
@@ -3752,6 +3805,8 @@ impl ThreadServiceState {
         let mut laps = RestoreSpawnThreadLaps::start(trace);
         let _restart_permit = self.acquire_runtime_restart_permit().await?;
         laps.mark_permit();
+        #[cfg(test)]
+        self.pause_spawn_after_permit_for_test().await;
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
         if let Some(new_thread) = self.resume_live_thread_if_running(&initial_history).await? {
             return Ok(new_thread);
