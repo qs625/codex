@@ -294,9 +294,11 @@ fn classify_injected_context_for_display(item: &RolloutItem) -> DisplayContextDi
 }
 
 /// Whether the borrowed display projection would still need the full owned
-/// fallback (duplicate compaction-boundary collapse or legacy summary
-/// insertion). Single injected-context kind rewrites are handled in place and
-/// no longer require it.
+/// fallback. Single injected-context kind rewrites, duplicate
+/// compaction-boundary collapse and legacy summary insertion are all handled in
+/// place now, so no stage currently sets `needs_owned`; the mechanism (and this
+/// probe) is intentionally retained so the probe and the builder keep running
+/// the same pipeline and future whole-history rewrites have a same-sourced hook.
 ///
 /// Runs the same [`project_display_slots`] pipeline as the borrowed builder in
 /// probe mode, so the probe and the transform cannot drift apart. The production
@@ -333,10 +335,11 @@ pub(crate) fn build_display_turns_from_owned_rollout_items_for_thread(
 /// Borrowed projection fast path.
 ///
 /// Runs the same pipeline as the probe. A single injected-context kind rewrite
-/// is materialized in place (one owned clone) and handled here. Returns `None`
-/// only when the projection needs a whole-history owned fallback that cannot be
-/// expressed per item (duplicate compaction-boundary collapse or legacy summary
-/// insertion); the caller must then run the owned path.
+/// and legacy summary insertion are materialized in place (one owned clone each)
+/// and handled here; duplicate compaction-boundary collapse is also handled in
+/// place. No stage currently sets `needs_owned`, so this returns `Some` today;
+/// it still returns `None` defensively if a future whole-history rewrite ever
+/// sets `needs_owned`, in which case the caller runs the owned path.
 fn build_display_turns_from_borrowed_rollout_items(
     rollout_items: &[&RolloutItem],
     requested_thread_id: Option<ThreadId>,
@@ -366,8 +369,9 @@ fn build_display_turns_from_borrowed_rollout_items(
 /// initialization before the legacy-summary scan sees the prefix, and collapse
 /// replaces a boundary's payload with the newest copy while keeping its first
 /// position. In borrowed mode (`owned == false`) a single injected-context kind
-/// rewrite clones just that one item; stages that would need a whole-history
-/// rewrite instead set `needs_owned`.
+/// rewrite and the synthesized legacy summary clone just their one item. No
+/// stage currently sets `needs_owned`; it remains as the same-sourced hook for
+/// any future whole-history rewrite.
 fn project_display_slots<'a>(
     mut slots: Vec<DisplaySlot<'a>>,
     requested_thread_id: Option<ThreadId>,
@@ -528,7 +532,11 @@ fn compaction_boundary_item_id(item: &RolloutItem) -> Option<String> {
 
 /// Test-only helper: returns the surviving references from a borrowed-mode
 /// projection. The production borrowed path borrows from the live slot vector
-/// instead, because it may hold one owned (rewritten) slot.
+/// instead, because it may hold owned (rewritten / synthesized) slots.
+///
+/// Only valid for inputs whose projection stays fully borrowed: any single-item
+/// rewrite or legacy-summary insertion materializes an owned slot, which this
+/// reference-returning helper cannot represent, so it panics on `Owned` slots.
 #[cfg(test)]
 fn slots_into_refs(slots: Vec<DisplaySlot<'_>>) -> Vec<&RolloutItem> {
     slots
