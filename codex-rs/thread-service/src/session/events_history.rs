@@ -1503,13 +1503,50 @@ fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
 pub(crate) fn durable_turn_context_item(
     item: &protocol::protocol::TurnContextItem,
 ) -> protocol::protocol::TurnContextItem {
-    let mut durable = item.clone();
-    if let Some(snapshot) = durable.init_context_snapshot.as_mut()
-        && let Some(prepared) = snapshot.prepared_display_item.as_mut()
-    {
-        prepared.sections = Vec::new();
+    // Build the identity-only durable copy directly instead of cloning the
+    // whole item (which deep-copies the multi-MB `prepared_display_item.sections`
+    // Vec) and then dropping that Vec. The previous implementation cleared only
+    // `prepared_display_item.sections`; `assembly.sections` and every other field
+    // were preserved verbatim, so this keeps byte-identical output.
+    protocol::protocol::TurnContextItem {
+        turn_id: item.turn_id.clone(),
+        trace_id: item.trace_id.clone(),
+        cwd: item.cwd.clone(),
+        current_date: item.current_date.clone(),
+        timezone: item.timezone.clone(),
+        approval_policy: item.approval_policy.clone(),
+        sandbox_policy: item.sandbox_policy.clone(),
+        permission_profile: item.permission_profile.clone(),
+        network: item.network.clone(),
+        file_system_sandbox_policy: item.file_system_sandbox_policy.clone(),
+        model: item.model.clone(),
+        personality: item.personality.clone(),
+        collaboration_mode: item.collaboration_mode.clone(),
+        realtime_active: item.realtime_active,
+        effort: item.effort,
+        summary: item.summary,
+        user_instructions: item.user_instructions.clone(),
+        developer_instructions: item.developer_instructions.clone(),
+        init_context_snapshot: item.init_context_snapshot.as_ref().map(|snapshot| {
+            protocol::protocol::InitContextSnapshot {
+                developer_sections: snapshot.developer_sections.clone(),
+                contextual_user_sections: snapshot.contextual_user_sections.clone(),
+                prepared_display_item: snapshot.prepared_display_item.as_ref().map(|prepared| {
+                    protocol::items::InjectedContextItem {
+                        id: prepared.id.clone(),
+                        kind: prepared.kind.clone(),
+                        injection_reason: prepared.injection_reason.clone(),
+                        title: prepared.title.clone(),
+                        preview: prepared.preview.clone(),
+                        sections: Vec::new(),
+                    }
+                }),
+                assembly: snapshot.assembly.clone(),
+            }
+        }),
+        final_output_json_schema: item.final_output_json_schema.clone(),
+        truncation_policy: item.truncation_policy,
     }
-    durable
 }
 
 fn developer_instructions_contains_section(
@@ -4880,7 +4917,7 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) {
-        let reference_context_item = {
+        let mut reference_context_item = {
             let state = self.state.lock().await;
             state.reference_context_item()
         };
@@ -4894,9 +4931,20 @@ impl Session {
         // rollouts still carry a copy in the envelope, so inherit the envelope
         // identity without that copy instead of propagating it into every
         // subsequent turn of a resumed thread.
+        //
+        // The prepared display item is *moved* out of the owned previous
+        // reference rather than cloned: this runs on every ordinary turn, and a
+        // clone deep-copies the multi-MB `prepared_display_item.sections` Vec
+        // (~2-3ms on a real resumed thread). The moved payload becomes this
+        // turn's in-memory reference and (when no durable full record exists)
+        // the bootstrap-persist source, so it must stay complete — which the
+        // move preserves exactly. `reference_context_item` is not read for its
+        // prepared payload after this point (`build_settings_update_items` only
+        // reads `developer_sections`/`contextual_user_sections` and identity
+        // fields), so taking it here does not change any output.
         let prior_snapshot_identity = reference_context_item
-            .as_ref()
-            .and_then(|item| item.init_context_snapshot.as_ref())
+            .as_mut()
+            .and_then(|item| item.init_context_snapshot.as_mut())
             .map(|snapshot| {
                 let assembly = snapshot.assembly.as_ref().map(|assembly| {
                     InjectedContextEnvelope {
@@ -4905,7 +4953,7 @@ impl Session {
                         sections: Vec::new(),
                     }
                 });
-                (snapshot.prepared_display_item.clone(), assembly)
+                (snapshot.prepared_display_item.take(), assembly)
             });
         if let Some((prepared_display_item, assembly)) = prior_snapshot_identity {
             match turn_context_item.init_context_snapshot.as_mut() {
