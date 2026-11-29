@@ -141,8 +141,14 @@ test("Swift helper exposes only the direct loopback HTTP server entrypoint", () 
   );
   assert.match(
     source,
-    /message\["id"\] == nil[\s\S]*status: 202[\s\S]*Mcp-Session-Id: \\\(instanceId\)/,
+    /message\["id"\] == nil[\s\S]*status: 202/,
   );
+  // The HTTP server is stateless and must not advertise an MCP session id: a
+  // spec-compliant client would DELETE it on every transport exit, but this
+  // server has no DELETE handling and would answer every DELETE with HTTP 400.
+  // Anchor to the actual header emission so the assertion locks behavior
+  // without coupling to the wording of the explanatory comment above.
+  assert.doesNotMatch(source, /headers \+= "Mcp-Session-Id:/);
   assert.match(
     source,
     /FileHandle\.standardInput\.readabilityHandler[\s\S]*availableData\.isEmpty[\s\S]*Darwin\._exit\(0\)/,
@@ -4568,10 +4574,7 @@ async function createSwiftHttpMcp(t, binaryPath) {
       body: message,
       ...options,
     });
-    assert.equal(
-      response.headers["mcp-session-id"],
-      ready.instanceId,
-    );
+    assert.equal(response.headers["mcp-session-id"], undefined);
     return response;
   };
   return {
@@ -4890,10 +4893,7 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
     path: "/health",
   });
   assert.equal(unauthorized.status, 401);
-  assert.equal(
-    unauthorized.headers["mcp-session-id"],
-    server.ready.instanceId,
-  );
+  assert.equal(unauthorized.headers["mcp-session-id"], undefined);
   const wrongToken = await requestComputerUseHttp({
     port: server.port,
     token: `${server.token}-wrong`,
@@ -4901,10 +4901,7 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
     path: "/health",
   });
   assert.equal(wrongToken.status, 401);
-  assert.equal(
-    wrongToken.headers["mcp-session-id"],
-    server.ready.instanceId,
-  );
+  assert.equal(wrongToken.headers["mcp-session-id"], undefined);
 
   const health = await requestComputerUseHttp({
     port: server.port,
@@ -4913,7 +4910,7 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
     path: "/health",
   });
   assert.equal(health.status, 200);
-  assert.equal(health.headers["mcp-session-id"], server.ready.instanceId);
+  assert.equal(health.headers["mcp-session-id"], undefined);
   assert.deepEqual(health.body, {
     ok: true,
     pid: server.ready.pid,
@@ -4926,7 +4923,7 @@ test("direct HTTP Swift MCP owns one isolated in-memory scope", async (t) => {
     path: "/mcp",
   });
   assert.equal(wrongPath.status, 400);
-  assert.equal(wrongPath.headers["mcp-session-id"], server.ready.instanceId);
+  assert.equal(wrongPath.headers["mcp-session-id"], undefined);
 
   const wrongContentType = await server.send(
     { jsonrpc: "2.0", id: 100, method: "initialize", params: {} },
