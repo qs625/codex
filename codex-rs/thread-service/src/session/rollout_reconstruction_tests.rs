@@ -285,7 +285,7 @@ fn turn_context_with_display(
 #[test]
 fn durable_turn_context_item_keeps_identity_and_drops_only_sections() {
     let display = prepared_display_item("ctx-1", 3);
-    let mut item = protocol::protocol::TurnContextItem {
+    let item = protocol::protocol::TurnContextItem {
         turn_id: Some("turn-1".to_string()),
         trace_id: None,
         cwd: PathBuf::from("/tmp"),

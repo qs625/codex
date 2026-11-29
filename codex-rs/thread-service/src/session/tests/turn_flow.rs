@@ -4921,7 +4921,7 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
             }
             http_request_count.fetch_add(1, AtomicOrdering::SeqCst);
             if http_failures_remaining
-                .fetch_update(
+                .try_update(
                     AtomicOrdering::SeqCst,
                     AtomicOrdering::SeqCst,
                     |remaining| {

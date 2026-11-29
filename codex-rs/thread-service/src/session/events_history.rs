@@ -634,8 +634,11 @@ mod init_context_tool_fact_tests {
             let snapshot = context.init_context_snapshot.as_ref().unwrap();
             let display = snapshot.prepared_display_item.as_ref().unwrap();
             assert!(snapshot.assembly.as_ref().unwrap().sections.is_empty());
-            *prepared_id.get_or_insert_with(|| display.id.clone()) == display.id
-                || panic!("ordinary turns must keep one stable prepared id");
+            assert_eq!(
+                *prepared_id.get_or_insert_with(|| display.id.clone()),
+                display.id,
+                "ordinary turns must keep one stable prepared id",
+            );
             if display.sections.is_empty() {
                 ordinary_turns += 1;
             } else {

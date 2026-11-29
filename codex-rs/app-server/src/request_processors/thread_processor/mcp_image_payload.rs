@@ -409,7 +409,7 @@ mod tests {
             &rollout_items,
             thread_id,
         );
-        let mut unbounded = thread_with(unbounded_turns);
+        let unbounded = thread_with(unbounded_turns);
         assert_eq!(
             first_image_data(&unbounded),
             Some(base64.clone()),
