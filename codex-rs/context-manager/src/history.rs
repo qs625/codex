@@ -505,7 +505,7 @@ impl ContextManager {
     /// normalization and drops un-suited items. When `input_modalities` does not
     /// include `InputModality::Image`, images are stripped from messages and tool
     /// outputs.
-    pub fn for_prompt(mut self, input_modalities: &[InputModality]) -> Vec<ResponseItem> {
+    pub fn for_prompt(self, input_modalities: &[InputModality]) -> Vec<ResponseItem> {
         self.project_for_model_input(input_modalities, /*synthesize_missing_outputs*/ true)
     }
 

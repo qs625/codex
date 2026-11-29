@@ -587,8 +587,6 @@ fn skill_config_changed_since_last_load(
 /// Split of `build_hooks_for_config` for diagnostics only.
 #[derive(Clone, Copy, Debug, Default)]
 struct BuildHooksTimings {
-    /// Whole `build_hooks_for_config` call.
-    total: Duration,
     /// `plugin_hook_sources_for_config` (plugin load + hook source walk).
     plugin_sources: Duration,
     /// `hook_runtime_factory.create` (discovery + runtime construction).
@@ -1831,6 +1829,7 @@ impl Session {
         state.clear_connector_selection();
     }
 
+    #[cfg(test)]
     async fn record_initial_history(&self, conversation_history: InitialHistory) {
         self.record_initial_history_timed(conversation_history, None)
             .await;
@@ -3310,7 +3309,6 @@ async fn build_hooks_for_config_timed(
     user_shell: &crate::runtime_shell_model::Shell,
     hook_runtime_factory: &dyn hooks_api::HookRuntimeFactory,
 ) -> (SharedHookRuntime, BuildHooksTimings) {
-    let total_started = Instant::now();
     let mut hook_shell_argv = user_shell.derive_exec_args("", /*use_login_shell*/ false);
     let hook_shell_program = hook_shell_argv.remove(0);
     let _ = hook_shell_argv.pop();
@@ -3341,7 +3339,6 @@ async fn build_hooks_for_config_timed(
     (
         hooks,
         BuildHooksTimings {
-            total: total_started.elapsed(),
             plugin_sources,
             runtime_create,
         },

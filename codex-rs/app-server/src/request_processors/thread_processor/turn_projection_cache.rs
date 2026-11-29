@@ -200,6 +200,7 @@ impl TurnProjectionCache {
     }
 
     /// Drop a thread's entry.
+    #[cfg(test)]
     pub(crate) fn remove(&self, thread_id: ThreadId) {
         let mut entries = self
             .entries
@@ -219,6 +220,7 @@ impl TurnProjectionCache {
 /// Returns whether the projection was served from the cache. Callers that need
 /// to time the (potentially large) clone into `thread.turns` separately should
 /// use [`projected_display_turns_cached`] and write the turns themselves.
+#[cfg(test)]
 pub(crate) fn populate_projected_display_turns_cached(
     thread: &mut Thread,
     items: &[Arc<RolloutItem>],

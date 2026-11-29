@@ -5056,6 +5056,7 @@ impl Session {
         state.set_reference_context_item_preserving_prepared(turn_context_item);
     }
 
+    #[cfg(test)]
     pub(crate) async fn record_initial_context_and_set_reference_context_item(
         &self,
         turn_context: &TurnContext,

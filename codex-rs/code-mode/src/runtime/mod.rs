@@ -152,7 +152,6 @@ fn spawn_runtime_with_options(
         .collect::<Vec<_>>();
     let config = RuntimeConfig {
         background,
-        tool_call_id: request.tool_call_id,
         enabled_tools,
         source: request.source,
         stored_values: request.stored_values,
@@ -185,7 +184,6 @@ fn spawn_runtime_with_options(
 #[derive(Clone)]
 struct RuntimeConfig {
     background: bool,
-    tool_call_id: String,
     enabled_tools: Vec<EnabledToolMetadata>,
     source: String,
     stored_values: HashMap<String, JsonValue>,
@@ -204,7 +202,6 @@ pub(super) struct RuntimeState {
     enabled_tools: Vec<EnabledToolMetadata>,
     next_tool_call_id: u64,
     next_timeout_id: u64,
-    tool_call_id: String,
     runtime_command_tx: std_mpsc::Sender<RuntimeCommand>,
     exit_requested: bool,
 }
@@ -292,7 +289,6 @@ fn run_runtime(
         enabled_tools: config.enabled_tools,
         next_tool_call_id: 1,
         next_timeout_id: 1,
-        tool_call_id: config.tool_call_id,
         runtime_command_tx,
         exit_requested: false,
     });

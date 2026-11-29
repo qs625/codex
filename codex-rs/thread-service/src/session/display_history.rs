@@ -1967,6 +1967,7 @@ impl DisplayRolloutItems {
         self.groups.iter().map(Group::len).sum()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn to_vec(&self) -> Vec<RolloutItem> {
         #[cfg(test)]
         self.full_materializations
