@@ -592,6 +592,7 @@ fn gc_unreferenced_external_artifacts_at_safe_boundary(paths: &LauncherPaths) {
     for capsule in [
         state.external_current.as_ref(),
         state.external_previous.as_ref(),
+        Some(state.selected.capsule()),
     ]
     .into_iter()
     .flatten()
@@ -601,6 +602,10 @@ fn gc_unreferenced_external_artifacts_at_safe_boundary(paths: &LauncherPaths) {
         }
     }
     let _ = gc_unreferenced_external_artifacts(&paths.root, &protected);
+    // Orphaned `incoming/<activation>` trees (never selected) and stale import
+    // receipts share this lock-protected boundary, so no import/select races
+    // the cleanup. Errors are swallowed like the artifact GC above.
+    let _ = crate::capsule::gc_orphaned_incoming(&paths.root, &protected);
 }
 
 fn canonical_artifact_digest(artifacts: &Path, capsule: &CapsuleRef) -> Option<String> {

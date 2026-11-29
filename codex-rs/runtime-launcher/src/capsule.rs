@@ -657,6 +657,100 @@ fn is_artifact_digest(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// Age below which an `incoming/<activation>` directory is never GC'd.
+///
+/// The packaging script writes the incoming tree and only later runs
+/// `select-candidate`. A directory younger than this may belong to a build that
+/// is still copying, so it must be left alone even if it has no receipt yet.
+pub(crate) const INCOMING_GC_GRACE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Digest an incoming capsule resolves to, if it is a complete, valid capsule.
+///
+/// A partial or corrupt incoming tree returns `None`; such a directory has no
+/// published artifact, so it can never be matched against `control.json` and is
+/// treated as unreferenced (still subject to the grace window by the caller).
+fn incoming_release_digest(incoming: &Path) -> Option<String> {
+    let manifest_path = incoming.join(CAPSULE_MANIFEST);
+    let bytes = std::fs::read(&manifest_path).ok()?;
+    let manifest: CapsuleManifest = serde_json::from_slice(&bytes).ok()?;
+    let digest = release_digest(&manifest.release_id).ok()?.to_string();
+    Some(digest)
+}
+
+/// Best-effort GC of orphaned `incoming/<activation>` directories, run at the
+/// same safe boundary as the artifact GC (the caller holds the launcher state
+/// lock, so no `select-candidate`/`import` can be racing).
+///
+/// An incoming directory is removed only when all of the following hold:
+/// - it has no durable import receipt (`artifacts/.temp/<activation>.import.json`);
+///   a receipt marks an interrupted import that must stay resumable, never deleted;
+/// - it is not referenced by `control.json` (external current / previous / selected);
+/// - its mtime is older than `INCOMING_GC_GRACE`, so an in-progress build is safe.
+///
+/// Import receipts are never removed: a receipt is the durable idempotency
+/// credential that "this activation was imported", so a repeated
+/// `select-candidate` for the same activation still resolves to the existing
+/// capsule instead of failing. Deleting it would turn an idempotent retry into a
+/// hard `InvalidRequest`. The `receipt.exists()` guard above already protects
+/// the resumable path, so there is nothing to reclaim here. `.temp/<activation>`
+/// content directories are never touched.
+pub fn gc_orphaned_incoming(
+    state_root: &Path,
+    protected_digests: &BTreeSet<String>,
+) -> Result<usize> {
+    let incoming_store = state_root.join("incoming");
+    let temp_store = state_root.join("artifacts").join(".temp");
+    let now = std::time::SystemTime::now();
+    let mut removed = 0;
+
+    if let Ok(entries) = std::fs::read_dir(&incoming_store) {
+        for entry in entries.flatten() {
+            let Ok(file_name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if validate_activation_id(&file_name).is_err() {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() || !file_type.is_dir() {
+                continue;
+            }
+            // A durable receipt means an import started and must stay resumable.
+            if temp_store
+                .join(format!("{file_name}.import.json"))
+                .exists()
+            {
+                continue;
+            }
+            // Referenced by control.json (current/previous/selected) => keep.
+            if let Some(digest) = incoming_release_digest(&path)
+                && protected_digests.contains(&digest)
+            {
+                continue;
+            }
+            // Only reap directories that have aged past the build grace window.
+            let old_enough = entry
+                .metadata()
+                .ok()
+                .and_then(|metadata| metadata.modified().ok())
+                .and_then(|modified| now.duration_since(modified).ok())
+                .is_some_and(|age| age >= INCOMING_GC_GRACE);
+            if !old_enough {
+                continue;
+            }
+            match std::fs::remove_dir_all(&path) {
+                Ok(()) => removed += 1,
+                Err(_) => continue,
+            }
+        }
+        let _ = sync_directory(&incoming_store);
+    }
+    Ok(removed)
+}
+
 fn finish_idempotent_import(
     candidate: CapsuleRecord,
     owned: &Path,
@@ -2657,6 +2751,146 @@ mod tests {
             1
         );
         assert!(!artifacts.join(retired).exists());
+    }
+
+    /// Make `path` look older than the incoming-GC grace window so the age
+    /// guard passes; production reaps only directories that have aged out.
+    fn age_past_grace(path: &Path) {
+        let ancient = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        filetime::set_file_mtime(path, filetime::FileTime::from_system_time(ancient))
+            .expect("age incoming dir");
+    }
+
+    /// (a) An unreferenced incoming directory with no receipt and an mtime past
+    /// the grace window is reclaimed. This is the leak the GC exists to fix.
+    #[test]
+    fn incoming_gc_reaps_orphaned_unreferenced_dir_past_grace() {
+        let state = tempfile::tempdir().expect("state");
+        let incoming = state.path().join("incoming/orphan");
+        std::fs::create_dir_all(&incoming).expect("incoming");
+        age_past_grace(&incoming);
+
+        let removed =
+            gc_orphaned_incoming(state.path(), &BTreeSet::new()).expect("gc");
+        assert_eq!(removed, 1);
+        assert!(!incoming.exists(), "orphaned incoming dir must be reaped");
+    }
+
+    /// (b) An incoming directory with a durable import receipt is a resumable
+    /// import and must never be deleted, even when it is old.
+    #[test]
+    fn incoming_gc_keeps_dir_with_import_receipt() {
+        let state = tempfile::tempdir().expect("state");
+        let incoming = state.path().join("incoming/resumable");
+        std::fs::create_dir_all(&incoming).expect("incoming");
+        age_past_grace(&incoming);
+        let temp_store = state.path().join("artifacts/.temp");
+        std::fs::create_dir_all(&temp_store).expect("temp");
+        let receipt = ImportReceipt {
+            schema_version: 1,
+            activation_id: "resumable".to_string(),
+            release_id: format!("sha256:{}", "a".repeat(64)),
+            digest: "a".repeat(64),
+        };
+        crate::control::write_json_atomic(
+            &temp_store.join("resumable.import.json"),
+            &receipt,
+        )
+        .expect("receipt");
+        // A real interrupted import also owns its content dir under `.temp`.
+        std::fs::create_dir_all(temp_store.join("resumable")).expect("owned dir");
+
+        let removed =
+            gc_orphaned_incoming(state.path(), &BTreeSet::new()).expect("gc");
+        assert_eq!(removed, 0);
+        assert!(incoming.is_dir(), "a resumable import must be kept");
+        assert!(
+            temp_store.join("resumable.import.json").is_file(),
+            "the in-flight receipt must be kept"
+        );
+    }
+
+    /// (c) An incoming directory younger than the grace window may belong to a
+    /// build still copying its tree, so it must be kept regardless of receipts.
+    #[test]
+    fn incoming_gc_keeps_dir_within_grace_window() {
+        let state = tempfile::tempdir().expect("state");
+        let incoming = state.path().join("incoming/fresh");
+        std::fs::create_dir_all(&incoming).expect("incoming");
+
+        let removed =
+            gc_orphaned_incoming(state.path(), &BTreeSet::new()).expect("gc");
+        assert_eq!(removed, 0);
+        assert!(incoming.is_dir(), "a fresh build must not be reaped");
+    }
+
+    /// A directory whose published digest is still referenced by control.json
+    /// is protected even when it is old and has no receipt.
+    #[test]
+    fn incoming_gc_keeps_referenced_digest() {
+        let state = tempfile::tempdir().expect("state");
+        let target = CapsuleTarget {
+            os: "toy-os".to_string(),
+            arch: "toy-arch".to_string(),
+        };
+        let incoming = state.path().join("incoming/referenced");
+        write_test_capsule(&incoming, &target, b"referenced runtime");
+        age_past_grace(&incoming);
+        let digest = incoming_release_digest(&incoming).expect("digest");
+
+        let protected = BTreeSet::from([digest]);
+        let removed = gc_orphaned_incoming(state.path(), &protected).expect("gc");
+        assert_eq!(removed, 0);
+        assert!(incoming.is_dir(), "a control.json-referenced dir must be kept");
+    }
+
+    /// A published import leaves a permanent receipt: it is the durable
+    /// idempotency credential, so a repeated `select-candidate` for the same
+    /// activation resolves to the existing capsule instead of failing. The
+    /// incoming GC must never delete it, and must not break that idempotent
+    /// retry.
+    #[cfg(unix)]
+    #[test]
+    fn incoming_gc_preserves_published_receipt_idempotency() {
+        let state = tempfile::tempdir().expect("state");
+        let target = CapsuleTarget {
+            os: "toy-os".to_string(),
+            arch: "toy-arch".to_string(),
+        };
+        let activation = "published";
+        let incoming = state.path().join("incoming").join(activation);
+        write_test_capsule(&incoming, &target, b"published runtime");
+        // Drive the real import to completion: it renames incoming -> .temp,
+        // writes the receipt, then publishes to artifacts/<digest>.
+        let published = import_incoming(state.path(), activation, &target).expect("import");
+        let temp_store = state.path().join("artifacts/.temp");
+        let receipt = temp_store.join(format!("{activation}.import.json"));
+        // Published state: receipt present, incoming and owned content both gone.
+        assert!(receipt.is_file(), "publish must leave a durable receipt");
+        assert!(!incoming.exists(), "incoming must be consumed on publish");
+        assert!(
+            !temp_store.join(activation).exists(),
+            "owned content dir must be renamed into artifacts on publish"
+        );
+        assert!(published.root.is_dir());
+
+        // A repeated import is idempotent (returns the existing capsule).
+        let repeated =
+            import_incoming(state.path(), activation, &target).expect("idempotent retry");
+        assert_eq!(repeated.release_id, published.release_id);
+        assert_eq!(repeated.root, published.root);
+
+        // The GC must keep the receipt and the idempotent retry must still hold.
+        let protected = BTreeSet::from([published.digest.clone()]);
+        gc_orphaned_incoming(state.path(), &protected).expect("gc");
+        assert!(
+            receipt.is_file(),
+            "the published receipt is an idempotency credential and must be kept"
+        );
+        let after_gc =
+            import_incoming(state.path(), activation, &target).expect("idempotent retry after gc");
+        assert_eq!(after_gc.release_id, published.release_id);
+        assert_eq!(after_gc.root, published.root);
     }
 
     #[cfg(unix)]
