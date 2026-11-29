@@ -187,7 +187,7 @@ pub(crate) fn build_test_model_service(
     Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
         codex_home: codex_home.to_path_buf(),
         config_model_catalog: None,
-        api_runtime_factory: Arc::new(DefaultApiRuntimeFactory),
+        api_runtime_factory: Arc::new(DefaultApiRuntimeFactory::default()),
         provider_auth_manager,
         model_provider_factory: Arc::new(DefaultModelProviderFactory),
         default_provider_id: Some(OPENAI_PROVIDER_ID.to_string()),

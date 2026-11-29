@@ -280,7 +280,7 @@ async fn run_debug_models_command(
         Arc::new(ModelService::from_runtime_deps(ModelServiceRuntimeDeps {
             codex_home: config.codex_home.to_path_buf(),
             config_model_catalog: config.model_catalog.clone(),
-            api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory),
+            api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
             provider_auth_manager: codex_login::model_provider_auth_manager(Some(auth_manager)),
             model_provider_factory: Arc::new(model_service::DefaultModelProviderFactory),
             default_provider_id: Some(config.model_provider_id.clone()),

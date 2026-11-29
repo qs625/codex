@@ -14,7 +14,7 @@ mod service_tier_tests {
             SessionId::new(),
             ThreadId::new(),
             "tier-test".to_string(),
-            Arc::new(crate::DefaultApiRuntimeFactory),
+            Arc::new(crate::DefaultApiRuntimeFactory::default()),
             Arc::new(crate::DefaultModelProviderFactory),
             provider_info,
             SessionSource::Exec,

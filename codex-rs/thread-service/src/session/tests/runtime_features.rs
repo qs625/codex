@@ -2191,7 +2191,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-        Arc::new(model_service::DefaultApiRuntimeFactory),
+        Arc::new(model_service::DefaultApiRuntimeFactory::default()),
         Arc::new(codex_otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
@@ -3121,7 +3121,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         codex_login::model_provider_auth_manager(Some(auth_manager.clone()));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
-        Arc::new(model_service::DefaultApiRuntimeFactory);
+        Arc::new(model_service::DefaultApiRuntimeFactory::default());
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let default_provider_id = session_configuration
         .original_config_do_not_use
@@ -3517,7 +3517,7 @@ async fn make_session_with_shared_plugin_runtime(
         mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-        Arc::new(model_service::DefaultApiRuntimeFactory),
+        Arc::new(model_service::DefaultApiRuntimeFactory::default()),
         Arc::new(codex_otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
@@ -3721,7 +3721,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
         mcp_service,
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-        Arc::new(model_service::DefaultApiRuntimeFactory),
+        Arc::new(model_service::DefaultApiRuntimeFactory::default()),
         Arc::new(codex_otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
