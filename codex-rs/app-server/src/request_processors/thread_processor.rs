@@ -109,10 +109,12 @@ struct ThreadReadTimings {
     /// Sub-laps of `view_lifecycle_overlay`, filled in
     /// `live_thread_lifecycle_overlay`. Each is `None` unless tracing is enabled,
     /// so a normal install reads no clock for them. They tile the overlay
-    /// function body: the first four bracket the individual awaits and
+    /// function body: the first five bracket the individual awaits and
     /// `overlay_set_status` brackets the final `set_thread_status_and_interrupt_stale_turns`
     /// call, so their sum is at or below `view_lifecycle_overlay` (which also
-    /// includes the cold short-circuit and the call overhead).
+    /// includes the cold short-circuit and the call overhead). On the cold
+    /// short-circuit only `is_loaded` and `set_status` are set; the other four
+    /// stay `None` because their awaits are skipped.
     view_overlay_is_loaded: Option<std::time::Duration>,
     view_overlay_agent_status: Option<std::time::Duration>,
     view_overlay_runtime_status: Option<std::time::Duration>,
