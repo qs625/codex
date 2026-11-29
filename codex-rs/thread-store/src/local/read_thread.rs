@@ -15,6 +15,7 @@ use rollout::read_session_meta_line;
 use rollout::read_thread_item_from_rollout;
 use rollout::resolve_current_segment_path;
 use state::ThreadMetadata;
+use std::path::PathBuf;
 
 use super::LocalThreadStore;
 use super::helpers::matching_rollout_file_name;
@@ -532,6 +533,22 @@ pub(super) async fn latest_restart_interruption(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
 ) -> bool {
+    restart_recovery_probe(store, thread_id)
+        .await
+        .interrupted
+}
+
+/// Like [`latest_restart_interruption`], but also reports whether the verdict
+/// was served from the process-local result cache. The verdict itself is
+/// identical either way; `cache_hit` only feeds observability.
+pub(super) async fn restart_recovery_probe(
+    store: &LocalThreadStore,
+    thread_id: protocol::ThreadId,
+) -> thread_store_api::RestartRecoveryProbe {
+    let not_interrupted = thread_store_api::RestartRecoveryProbe {
+        interrupted: false,
+        cache_hit: false,
+    };
     let state_db = store.state_db().await;
     let Ok(Some(path)) = find_thread_path_by_id_str(
         store.config.codex_home.as_path(),
@@ -540,17 +557,59 @@ pub(super) async fn latest_restart_interruption(
     )
     .await
     else {
-        return false;
+        return not_interrupted;
     };
     let Ok(head) = rollout::resolve_current_segment_path_for_recovery(&path).await else {
-        return false;
+        return not_interrupted;
     };
     if !read_session_meta_line(&head)
         .await
         .is_ok_and(|line| line.meta.id == thread_id)
     {
-        return false;
+        return not_interrupted;
     }
+    // Identify the exact head bytes. A grown or rewritten rollout changes
+    // `len`/`mtime`, invalidating any cached verdict so the tail is re-scanned.
+    let (modified, len) = match tokio::fs::metadata(&head).await {
+        Ok(meta) => (meta.modified().ok(), meta.len()),
+        // Without a stable identity we cannot safely cache; fall back to an
+        // uncached scan so the verdict stays correct.
+        Err(_) => {
+            return thread_store_api::RestartRecoveryProbe {
+                interrupted: scan_head_for_restart_interruption(head).await,
+                cache_hit: false,
+            };
+        }
+    };
+    let key = super::RestartRecoveryKey {
+        path: head.clone(),
+        modified,
+        len,
+    };
+    if let Some(interrupted) = store
+        .restart_recovery_cache
+        .lock()
+        .await
+        .get(&key)
+    {
+        return thread_store_api::RestartRecoveryProbe {
+            interrupted,
+            cache_hit: true,
+        };
+    }
+    let interrupted = scan_head_for_restart_interruption(head).await;
+    store
+        .restart_recovery_cache
+        .lock()
+        .await
+        .insert(key, interrupted);
+    thread_store_api::RestartRecoveryProbe {
+        interrupted,
+        cache_hit: false,
+    }
+}
+
+async fn scan_head_for_restart_interruption(head: PathBuf) -> bool {
     tokio::task::spawn_blocking(move || {
         rollout::latest_turn_was_interrupted_for_runtime_restart(&head)
     })
@@ -988,6 +1047,88 @@ fn thread_skills_from_items(items: &[RolloutItem]) -> Vec<ThreadSkill> {
 
 #[cfg(test)]
 mod tests {
+    /// Write a single-segment rollout whose tail ends in `turn_aborted`
+    /// (interrupted) or `task_complete` (not interrupted).
+    fn write_restart_rollout(
+        home: &std::path::Path,
+        thread_id: ThreadId,
+        interrupted: bool,
+    ) -> std::path::PathBuf {
+        let day = home.join("sessions/2025/01/03");
+        std::fs::create_dir_all(&day).unwrap();
+        let base = day.join(format!("rollout-2025-01-03T12-00-00-{thread_id}.jsonl"));
+        let metadata = serde_json::json!({
+            "timestamp": "2025-01-03T12:00:00Z", "type": "session_meta",
+            "payload": {"id": thread_id, "timestamp": "2025-01-03T12:00:00Z",
+                "cwd": home, "originator": "test", "cli_version": "test", "source": "cli"}
+        });
+        let tail = if interrupted {
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
+                "payload": {"type": "turn_aborted", "turn_id": "t1", "reason": "runtime_restart_interrupted"}
+            })
+        } else {
+            serde_json::json!({
+                "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
+                "payload": {"type": "task_complete", "turn_id": "t1"}
+            })
+        };
+        std::fs::write(&base, format!("{metadata}\n{tail}\n")).unwrap();
+        base
+    }
+
+    #[tokio::test]
+    async fn restart_recovery_cache_hit_matches_uncached_verdict() {
+        for interrupted in [true, false] {
+            let home = TempDir::new().expect("temp dir");
+            let store = LocalThreadStore::new(test_config(home.path()), None);
+            let thread_id = ThreadId::new();
+            write_restart_rollout(home.path(), thread_id, interrupted);
+
+            let first = super::restart_recovery_probe(&store, thread_id).await;
+            let second = super::restart_recovery_probe(&store, thread_id).await;
+
+            assert_eq!(first.interrupted, interrupted);
+            assert!(!first.cache_hit, "first probe must be a miss");
+            assert_eq!(
+                second.interrupted, first.interrupted,
+                "hit must return the identical verdict"
+            );
+            assert!(second.cache_hit, "second probe must hit the cache");
+            assert_eq!(
+                super::latest_restart_interruption(&store, thread_id).await,
+                interrupted
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn restart_recovery_cache_invalidates_when_rollout_grows() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), None);
+        let thread_id = ThreadId::new();
+        let path = write_restart_rollout(home.path(), thread_id, /*interrupted*/ false);
+
+        let first = super::restart_recovery_probe(&store, thread_id).await;
+        assert!(!first.interrupted);
+        assert!(!first.cache_hit);
+
+        let abort = serde_json::json!({
+            "timestamp": "2025-01-03T12:05:00Z", "type": "event_msg",
+            "payload": {"type": "turn_aborted", "turn_id": "t2", "reason": "runtime_restart_interrupted"}
+        });
+        let mut existing = std::fs::read_to_string(&path).unwrap();
+        existing.push_str(&format!("{abort}\n"));
+        std::fs::write(&path, existing).unwrap();
+
+        let second = super::restart_recovery_probe(&store, thread_id).await;
+        assert!(
+            second.interrupted,
+            "a grown rollout must be re-scanned, not served stale from cache"
+        );
+        assert!(!second.cache_hit, "changed head identity must miss the cache");
+    }
+
     #[tokio::test]
     async fn restart_provenance_rejects_missing_head() {
         let home = TempDir::new().expect("temp dir");

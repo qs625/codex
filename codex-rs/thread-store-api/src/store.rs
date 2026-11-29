@@ -26,6 +26,18 @@ use crate::ThreadTitleUpdate;
 use crate::TurnPage;
 use crate::UpdateThreadMetadataParams;
 
+/// Outcome of one restart-recovery durable-boundary probe.
+///
+/// `interrupted` is the verdict the caller must act on (identical whether or
+/// not the probe was served from a cache). `cache_hit` is purely observational:
+/// it lets the caller report how many probes were served from the process-local
+/// result cache instead of re-reading the rollout tail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestartRecoveryProbe {
+    pub interrupted: bool,
+    pub cache_hit: bool,
+}
+
 /// Storage-neutral thread persistence boundary.
 pub trait ThreadStore: Any + Send + Sync {
     /// Return this store as [`Any`] for implementation-owned escape hatches.
@@ -200,6 +212,29 @@ pub trait ThreadStore: Any + Send + Sync {
         _thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, bool> {
         Box::pin(async { false })
+    }
+
+    /// Whether the most recent durable turn ended in a runtime restart abort,
+    /// additionally reporting whether the answer came from a process-local
+    /// result cache. Stores that do not cache return `cache_hit = false`.
+    ///
+    /// The default forwards to
+    /// [`ThreadStore::latest_turn_was_interrupted_for_runtime_restart`] so
+    /// implementors that never cache need not override it; the verdict is
+    /// identical by construction.
+    fn restart_recovery_probe(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, RestartRecoveryProbe> {
+        Box::pin(async move {
+            let interrupted = self
+                .latest_turn_was_interrupted_for_runtime_restart(thread_id)
+                .await;
+            RestartRecoveryProbe {
+                interrupted,
+                cache_hit: false,
+            }
+        })
     }
 
     /// Reads a rollout-backed thread by path when the store supports path-addressed lookups.

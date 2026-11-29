@@ -91,6 +91,10 @@ struct RestartRecoveryVerdict {
     /// feeds `restart_recovery_scanned_threads` with the same meaning as the
     /// serial pass.
     scanned: bool,
+    /// Whether this row's durable-boundary probe was served from the
+    /// process-local result cache instead of re-reading the rollout tail.
+    /// Purely observational; feeds `restart_recovery_cache_hits`.
+    cache_hit: bool,
 }
 
 /// Phase timings for one `thread/list` handler. Each bucket is only filled when
@@ -108,6 +112,14 @@ pub(super) struct ThreadListTimings {
     /// native veto checks, and the on-disk boundary scan (not scan time alone).
     pub(super) restart_recovery: Option<std::time::Duration>,
     pub(super) restart_recovery_scanned_threads: usize,
+    /// Rows whose durable-boundary probe was answered by the process-local
+    /// result cache. `scanned_threads` counts every row that issued the probe
+    /// (including a timed-out or early-returning one); `cache_hits` is the
+    /// subset served from the cache. So `scanned_threads - cache_hits` is the
+    /// number of probes that were *not* cache hits, not a count of rows that
+    /// necessarily read a rollout tail (a miss may still early-return or time
+    /// out without reading one).
+    pub(super) restart_recovery_cache_hits: usize,
 }
 
 impl ThreadListTimings {
@@ -339,7 +351,7 @@ impl ThreadRequestProcessor {
                         self.live_thread_inspection.as_ref(),
                         |thread_id| {
                             self.thread_store
-                                .latest_turn_was_interrupted_for_runtime_restart(thread_id)
+                                .restart_recovery_probe(thread_id)
                         },
                         &self.thread_state_manager,
                     )
@@ -347,10 +359,11 @@ impl ThreadRequestProcessor {
                 },
             )
             .await;
-            let (ids, scanned_threads) =
+            let (ids, scanned_threads, cache_hits) =
                 apply_restart_recovery_verdicts(&data, &verdicts, marker_count);
             timings.restart_recovery = restart_recovery_started.map(|started| started.elapsed());
             timings.restart_recovery_scanned_threads = scanned_threads;
+            timings.restart_recovery_cache_hits = cache_hits;
             Some(ids)
         } else {
             None
@@ -1984,13 +1997,18 @@ async fn restart_recovery_row_verdict<'a>(
     thread: &Thread,
     thread_watch_manager: &ThreadWatchManager,
     live_thread_inspection: &dyn LiveThreadInspectionRuntime,
-    scan_durable_boundary: impl Fn(ThreadId) -> thread_store::ThreadStoreFuture<'a, bool>,
+    scan_durable_boundary:
+        impl Fn(ThreadId) -> thread_store::ThreadStoreFuture<'a, thread_store::RestartRecoveryProbe>,
     thread_state_manager: &ThreadStateManager,
 ) -> RestartRecoveryVerdict {
     use app_server_protocol::ThreadLifecycleFinalStatus;
-    let verdict = |decision, scanned| RestartRecoveryVerdict { decision, scanned };
+    let verdict = |decision, scanned, cache_hit| RestartRecoveryVerdict {
+        decision,
+        scanned,
+        cache_hit,
+    };
     if thread.ephemeral {
-        return verdict("ephemeral", false);
+        return verdict("ephemeral", false, false);
     }
     match &thread.lifecycle_status {
         ThreadLifecycleStatus::Active { .. }
@@ -2000,10 +2018,10 @@ async fn restart_recovery_row_verdict<'a>(
                 ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
                 | ThreadLifecycleFinalStatus::Interrupted,
         } => {}
-        _ => return verdict("lifecycle", false),
+        _ => return verdict("lifecycle", false, false),
     }
     let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
-        return verdict("invalid_id", false);
+        return verdict("invalid_id", false, false);
     };
     // The transition guard serializes watch publication, lifecycle persistence
     // and watch removal for this row. Distinct rows take distinct locks, so
@@ -2023,24 +2041,27 @@ async fn restart_recovery_row_verdict<'a>(
     // Reject already admitted native work before reading the durable boundary,
     // and sample it again at publication.
     if let Some(decision) = native_veto() {
-        return verdict(decision, false);
+        return verdict(decision, false, false);
     }
     // Bound disk lookup/scan time while holding the transition guard.
-    match tokio::time::timeout(
+    let probe = match tokio::time::timeout(
         std::time::Duration::from_millis(250),
         scan_durable_boundary(thread_id),
     )
     .await
     {
-        Ok(true) => {}
-        Ok(false) => return verdict("provenance", true),
-        Err(_) => return verdict("provenance_busy", true),
+        Ok(probe) => probe,
+        Err(_) => return verdict("provenance_busy", true, false),
+    };
+    if !probe.interrupted {
+        return verdict("provenance", true, probe.cache_hit);
     }
+    let cache_hit = probe.cache_hit;
     let status = thread_watch_manager
         .loaded_status_for_thread(&thread.id)
         .await;
     if !matches!(status, ThreadLifecycleStatus::NotLoaded) && status != thread.lifecycle_status {
-        return verdict("watch_mismatch", true);
+        return verdict("watch_mismatch", true, cache_hit);
     }
     let active_turn = {
         let thread_state = thread_state_manager.thread_state(thread_id).await;
@@ -2048,17 +2069,17 @@ async fn restart_recovery_row_verdict<'a>(
         state.active_in_progress_turn_snapshot()
     };
     if active_turn.is_some_and(|turn| turn.started_at.is_some()) {
-        return verdict("active_turn", true);
+        return verdict("active_turn", true, cache_hit);
     }
     // Sample native work at the end, without waiting on owner locks. A
     // subsequent admission is outside this snapshot.
     if let Some(decision) = native_veto() {
-        return verdict(decision, true);
+        return verdict(decision, true, cache_hit);
     }
     if admission_revision != live_thread_inspection.native_admission_revision() {
-        return verdict("admission_changed", true);
+        return verdict("admission_changed", true, cache_hit);
     }
-    verdict("eligible", true)
+    verdict("eligible", true, cache_hit)
 }
 
 /// Folds per-row verdicts (already in `data` order) into the response's
@@ -2066,11 +2087,16 @@ async fn restart_recovery_row_verdict<'a>(
 /// `self_marker` diagnostic. Keeping this separate from the fan-out lets the
 /// equivalence tests assert the ordering, count and marker semantics against
 /// the exact production code.
+///
+/// Returns `(eligible ids, scanned count, cache-hit count)`. The scanned count
+/// keeps its original meaning (rows that issued the durable boundary probe);
+/// cache hits are a subset of those whose probe was answered from the
+/// process-local cache instead of a fresh tail read.
 fn apply_restart_recovery_verdicts(
     data: &[Thread],
     verdicts: &[RestartRecoveryVerdict],
     marker_count: usize,
-) -> (Vec<String>, usize) {
+) -> (Vec<String>, usize, usize) {
     debug_assert_eq!(
         data.len(),
         verdicts.len(),
@@ -2078,9 +2104,13 @@ fn apply_restart_recovery_verdicts(
     );
     let mut ids = Vec::new();
     let mut scanned_threads = 0usize;
+    let mut cache_hits = 0usize;
     for (thread, verdict) in data.iter().zip(verdicts) {
         if verdict.scanned {
             scanned_threads += 1;
+        }
+        if verdict.cache_hit {
+            cache_hits += 1;
         }
         if verdict.decision == "eligible" {
             ids.push(thread.id.clone());
@@ -2095,7 +2125,7 @@ fn apply_restart_recovery_verdicts(
     if marker_count > 1 {
         tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = "ambiguous", "self_marker");
     }
-    (ids, scanned_threads)
+    (ids, scanned_threads, cache_hits)
 }
 
 fn trim_owned_nonempty(mut value: String) -> Option<String> {
@@ -2525,7 +2555,7 @@ mod tests {
                                 .copied()
                                 .unwrap_or(StoreScan::NotInterrupted);
                             Box::pin(async move {
-                                match scan {
+                                let interrupted = match scan {
                                     StoreScan::Interrupted => true,
                                     StoreScan::NotInterrupted => false,
                                     StoreScan::Hang => {
@@ -2533,6 +2563,10 @@ mod tests {
                                             .await;
                                         true
                                     }
+                                };
+                                thread_store::RestartRecoveryProbe {
+                                    interrupted,
+                                    cache_hit: false,
                                 }
                             })
                         },
@@ -2554,7 +2588,8 @@ mod tests {
                     || thread.name.as_deref() == Some("/self")
             })
             .count();
-        let (ids, scanned) = apply_restart_recovery_verdicts(&threads, &verdicts, marker_count);
+        let (ids, scanned, _cache_hits) =
+            apply_restart_recovery_verdicts(&threads, &verdicts, marker_count);
         (per_row, ids, scanned)
     }
 
@@ -2743,27 +2778,64 @@ mod tests {
             RestartRecoveryVerdict {
                 decision: "eligible",
                 scanned: true,
+                cache_hit: false,
             },
             RestartRecoveryVerdict {
                 decision: "provenance",
                 scanned: true,
+                cache_hit: false,
             },
         ];
 
         let captured = Captured::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
-        let (ids, scanned) = tracing::subscriber::with_default(subscriber, || {
+        let (ids, scanned, cache_hits) = tracing::subscriber::with_default(subscriber, || {
             apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 2)
         });
 
         assert_eq!(ids, vec![data[0].id.clone()]);
         assert_eq!(scanned, 2);
+        assert_eq!(cache_hits, 0);
         let decisions = captured.decisions.lock().unwrap().clone();
         assert_eq!(
             decisions,
             vec!["ambiguous".to_string()],
             "marker_count > 1 must emit exactly one ambiguous warn"
         );
+    }
+
+    /// `apply_restart_recovery_verdicts` must count cache hits independently of
+    /// the scanned-thread count, so the install-time log can prove the cache
+    /// engaged. `scanned` keeps its original meaning (rows that issued the
+    /// probe); `cache_hits` is the subset served from the process cache.
+    #[test]
+    fn apply_verdicts_counts_cache_hits_separately_from_scanned() {
+        let data = vec![
+            recovery_thread(ThreadId::new(), interrupted(), false),
+            recovery_thread(ThreadId::new(), interrupted(), false),
+            recovery_thread(ThreadId::new(), interrupted(), false),
+        ];
+        let verdicts = vec![
+            RestartRecoveryVerdict {
+                decision: "eligible",
+                scanned: true,
+                cache_hit: false,
+            },
+            RestartRecoveryVerdict {
+                decision: "eligible",
+                scanned: true,
+                cache_hit: true,
+            },
+            RestartRecoveryVerdict {
+                decision: "lifecycle",
+                scanned: false,
+                cache_hit: false,
+            },
+        ];
+        let (_ids, scanned, cache_hits) =
+            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 0);
+        assert_eq!(scanned, 2, "two rows issued the durable probe");
+        assert_eq!(cache_hits, 1, "one of those probes was a cache hit");
     }
 
     /// Reverse guard for the fan-out: the bounded collection must both cap
