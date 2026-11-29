@@ -2869,6 +2869,33 @@ mod tests {
         assert_eq!(scanned, 0, "inactive goals are rejected before the probe");
     }
 
+    /// A goal-gap candidate (Final{Completed} + Active goal) that still has an
+    /// active turn must be rejected as `active_turn`, not resumed. The
+    /// active-turn check runs unconditionally after the probe, so this locks in
+    /// that a running turn always vetoes a gap candidate.
+    #[tokio::test]
+    async fn goal_gap_with_active_turn_is_not_eligible() {
+        let cases = vec![RestartRecoveryCase {
+            thread: recovery_thread(
+                ThreadId::new(),
+                ThreadLifecycleStatus::completed(None),
+                false,
+            ),
+            live_veto: LiveVeto::LiveWork,
+            store_scan: StoreScan::NotInterrupted,
+            goal_status: Some(state::ThreadGoalStatus::Active),
+        }];
+
+        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            verdicts,
+            vec![("active_turn".to_string(), false)],
+            "a goal-gap candidate with an active turn must not be eligible"
+        );
+        assert!(ids.is_empty(), "active-turn gap candidate must not resume");
+        assert_eq!(scanned, 0, "native veto rejects before the probe");
+    }
+
     /// A row whose durable scan exceeds 250ms is judged `provenance_busy`
     /// without affecting the rows evaluated alongside it.
     #[tokio::test]
