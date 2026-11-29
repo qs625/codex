@@ -8405,3 +8405,79 @@ async fn prune_orphan_outputs_shifts_compact_window_start() {
     );
     assert_eq!(state.history.raw_items().len(), 2);
 }
+
+/// Bootstrap safety: when no durable full record exists yet, an ordinary turn
+/// must persist the FULL prepared sections (not identity-only), otherwise a
+/// later resume would find no payload. This pins the `else` branch of
+/// `record_context_updates_and_set_reference_context_item`.
+#[tokio::test]
+async fn record_context_updates_bootstrap_persists_full_sections_when_no_durable_record() {
+    let (mut session, turn_context) = make_session_and_context().await;
+
+    // Install an in-memory reference whose prepared display item owns a
+    // non-empty section payload, but seed the display mirror so that NO durable
+    // full record for that id exists yet (fresh session: nothing persisted).
+    let full_display = protocol::items::InjectedContextItem {
+        id: "bootstrap-ctx".to_string(),
+        kind: Some(protocol::items::InjectedContextKind::Initialization),
+        injection_reason: Some("initialization".to_string()),
+        title: "Initialization Context".to_string(),
+        preview: "2 sections".to_string(),
+        sections: (0..2)
+            .map(|order| protocol::items::InjectedContextSection {
+                id: Some(format!("bootstrap-ctx:{order}")),
+                kind: "other".to_string(),
+                channel: Some("developer".to_string()),
+                placement: Some("initialContext".to_string()),
+                order: Some(order as u32),
+                label: format!("section {order}"),
+                text: format!("payload {order}"),
+                structured: None,
+            })
+            .collect(),
+    };
+    let mut reference_item = session.reference_context_item_for_turn(&turn_context).await;
+    reference_item.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: Vec::new(),
+        contextual_user_sections: Vec::new(),
+        prepared_display_item: Some(full_display.clone()),
+        assembly: None,
+    });
+    {
+        let mut state = session.state.lock().await;
+        state.set_reference_context_item(Some(reference_item));
+    }
+    let rollout_path = attach_thread_persistence(&mut session).await;
+
+    session
+        .record_context_updates_and_set_reference_context_item(&turn_context)
+        .await;
+    session.ensure_rollout_materialized().await;
+    session.flush_rollout().await.expect("rollout should flush");
+
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await
+        .expect("read rollout history")
+    else {
+        panic!("expected resumed rollout history");
+    };
+    let persisted_display = resumed
+        .history
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::TurnContext(ctx) => ctx
+                .init_context_snapshot
+                .as_ref()
+                .and_then(|s| s.prepared_display_item.as_ref())
+                .filter(|d| d.id == "bootstrap-ctx")
+                .cloned(),
+            _ => None,
+        })
+        .expect("a persisted TurnContext carrying the bootstrap display id");
+    assert_eq!(
+        persisted_display.sections.len(),
+        2,
+        "bootstrap must persist the FULL sections when no durable full record exists"
+    );
+    assert_eq!(persisted_display.sections, full_display.sections);
+}

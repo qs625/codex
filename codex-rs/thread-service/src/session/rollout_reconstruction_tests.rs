@@ -740,3 +740,112 @@ async fn ordinary_turns_do_not_rewrite_the_full_prepared_payload() {
         "at least the bootstrap turn owns the full payload"
     );
 }
+
+/// The direct-build `durable_turn_context_item` must produce byte-identical
+/// JSON to the legacy clone-then-clear implementation across every shape:
+/// with/without prepared, with/without assembly, non-empty/empty sections.
+fn legacy_durable_turn_context_item(
+    item: &protocol::protocol::TurnContextItem,
+) -> protocol::protocol::TurnContextItem {
+    let mut durable = item.clone();
+    if let Some(snapshot) = durable.init_context_snapshot.as_mut()
+        && let Some(prepared) = snapshot.prepared_display_item.as_mut()
+    {
+        prepared.sections = Vec::new();
+    }
+    durable
+}
+
+fn base_turn_context_item() -> protocol::protocol::TurnContextItem {
+    protocol::protocol::TurnContextItem {
+        turn_id: Some("turn-x".to_string()),
+        trace_id: Some("trace-x".to_string()),
+        cwd: PathBuf::from("/tmp/ws"),
+        current_date: Some("2026-01-01".to_string()),
+        timezone: Some("UTC".to_string()),
+        approval_policy: protocol::protocol::AskForApproval::Never,
+        sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+        permission_profile: None,
+        network: None,
+        file_system_sandbox_policy: None,
+        model: "model".to_string(),
+        personality: None,
+        collaboration_mode: None,
+        realtime_active: Some(true),
+        effort: None,
+        summary: protocol::config_types::ReasoningSummary::Auto,
+        user_instructions: Some("ui".to_string()),
+        developer_instructions: Some("di".to_string()),
+        init_context_snapshot: None,
+        final_output_json_schema: None,
+        truncation_policy: None,
+    }
+}
+
+#[test]
+fn durable_turn_context_item_matches_legacy_clone_and_clear_byte_for_byte() {
+    let display_full = prepared_display_item("ctx-1", 3);
+    let mut display_empty = display_full.clone();
+    display_empty.sections = Vec::new();
+
+    // (prepared, assembly) shapes covering every branch.
+    let snapshot_shapes: Vec<Option<protocol::protocol::InitContextSnapshot>> = vec![
+        None,
+        Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["d".to_string()],
+            contextual_user_sections: vec!["u".to_string()],
+            prepared_display_item: None,
+            assembly: None,
+        }),
+        Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["d".to_string()],
+            contextual_user_sections: Vec::new(),
+            prepared_display_item: Some(display_full.clone()),
+            assembly: None,
+        }),
+        Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: Vec::new(),
+            contextual_user_sections: vec!["u".to_string()],
+            prepared_display_item: Some(display_full.clone()),
+            assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                id: display_full.id.clone(),
+                injection_reason: display_full.injection_reason.clone(),
+                sections: Vec::new(),
+            }),
+        }),
+        Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: Vec::new(),
+            contextual_user_sections: Vec::new(),
+            prepared_display_item: Some(display_empty.clone()),
+            assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                id: display_empty.id.clone(),
+                injection_reason: display_empty.injection_reason.clone(),
+                sections: Vec::new(),
+            }),
+        }),
+        Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["d".to_string()],
+            contextual_user_sections: vec!["u".to_string()],
+            prepared_display_item: Some(display_full.clone()),
+            // Assembly that carries a (legacy) section copy must be preserved
+            // verbatim — only prepared sections are cleared.
+            assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                id: display_full.id.clone(),
+                injection_reason: display_full.injection_reason.clone(),
+                sections: display_full.sections.clone(),
+            }),
+        }),
+    ];
+
+    for snapshot in snapshot_shapes {
+        let mut item = base_turn_context_item();
+        item.init_context_snapshot = snapshot;
+        let new = super::durable_turn_context_item(&item);
+        let legacy = legacy_durable_turn_context_item(&item);
+        assert_eq!(
+            serde_json::to_value(&new).unwrap(),
+            serde_json::to_value(&legacy).unwrap(),
+            "durable_turn_context_item must be byte-identical to clone+clear"
+        );
+    }
+}
