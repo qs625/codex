@@ -1614,6 +1614,15 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "resume_restore_prepare_ms",
                 "resume_restore_agent_path_ms",
                 "resume_restore_spawn_thread_ms",
+                // Sub-laps of `resume_restore_spawn_thread_ms`; they share the
+                // same trace gate and must not leak when tracing is off.
+                "resume_restore_spawn_thread_permit_ms",
+                "resume_restore_spawn_thread_live_ms",
+                "resume_restore_spawn_thread_env_ms",
+                "resume_restore_spawn_thread_codex_spawn_ms",
+                "resume_restore_spawn_thread_finalize_ms",
+                "resume_restore_spawn_thread_lifecycle_ms",
+                "resume_restore_spawn_id",
                 "resume_restore_persist_metadata_ms",
                 "resume_full_live_before",
                 // Cold view sub-laps share the same trace gate; none may leak
@@ -1739,6 +1748,16 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
                 "resume_restore_probe_ms",
                 "resume_restore_prepare_ms",
                 "resume_restore_spawn_thread_ms",
+                // Outer-lap tiling of `resume_restore_spawn_thread_ms` and the
+                // shared spawn id; a cold restore always spawns a session, so
+                // every outer lap and the id are reported.
+                "resume_restore_spawn_thread_permit_ms",
+                "resume_restore_spawn_thread_live_ms",
+                "resume_restore_spawn_thread_env_ms",
+                "resume_restore_spawn_thread_codex_spawn_ms",
+                "resume_restore_spawn_thread_finalize_ms",
+                "resume_restore_spawn_thread_lifecycle_ms",
+                "resume_restore_spawn_id",
                 "resume_full_live_before",
                 // `thread/read` auto-resumes this fixture before the view is
                 // built, so the view runs the live branch; only the two tail

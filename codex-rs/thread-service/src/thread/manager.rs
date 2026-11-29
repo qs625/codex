@@ -429,6 +429,88 @@ pub(crate) struct ResumedThreadMaterializationReservation<'a> {
     thread_id: ThreadId,
 }
 
+/// Outer-lap timer for `spawn_thread_with_source`.
+///
+/// The inner `session_spawn_phases` event covers only `Codex::spawn`, so the
+/// wrapper work around it (restart permit, stale-session teardown, env
+/// resolution, finalize, resume lifecycle) was unmeasured. These laps tile that
+/// wrapper in call order, so their sum is bounded by `spawn_thread`. The clock
+/// is read only when `enabled` (provider-phase gate on) is true; otherwise the
+/// whole struct is inert and `start()` reads no clock.
+struct RestoreSpawnThreadLaps {
+    enabled: bool,
+    lap: Option<std::time::Instant>,
+    permit: Option<std::time::Duration>,
+    live: Option<std::time::Duration>,
+    env: Option<std::time::Duration>,
+    codex_spawn: Option<std::time::Duration>,
+    finalize: Option<std::time::Duration>,
+    lifecycle: Option<std::time::Duration>,
+}
+
+impl RestoreSpawnThreadLaps {
+    fn start(enabled: bool) -> Self {
+        Self {
+            enabled,
+            lap: enabled.then(std::time::Instant::now),
+            permit: None,
+            live: None,
+            env: None,
+            codex_spawn: None,
+            finalize: None,
+            lifecycle: None,
+        }
+    }
+
+    fn take(&mut self) -> Option<std::time::Duration> {
+        let started = self.lap?;
+        let elapsed = started.elapsed();
+        self.lap = Some(std::time::Instant::now());
+        Some(elapsed)
+    }
+
+    fn mark_permit(&mut self) {
+        self.permit = self.take();
+    }
+
+    fn mark_live(&mut self) {
+        self.live = self.take();
+    }
+
+    fn mark_env(&mut self) {
+        self.env = self.take();
+    }
+
+    fn mark_codex_spawn(&mut self) {
+        self.codex_spawn = self.take();
+    }
+
+    fn mark_finalize(&mut self) {
+        self.finalize = self.take();
+    }
+
+    fn mark_lifecycle(&mut self) {
+        self.lifecycle = self.take();
+    }
+
+    fn write_into(
+        self,
+        timings: &mut thread_service_api::RestoreTimings,
+        spawn_id: Option<ThreadId>,
+    ) {
+        if !self.enabled {
+            return;
+        }
+        timings.spawn_thread_permit = self.permit;
+        timings.spawn_thread_live = self.live;
+        timings.spawn_thread_env = self.env;
+        timings.spawn_thread_codex_spawn = self.codex_spawn;
+        timings.spawn_thread_finalize = self.finalize;
+        timings.spawn_thread_lifecycle = self.lifecycle;
+        timings.spawn_id = spawn_id;
+    }
+}
+
 #[cfg(test)]
 pub(crate) struct ResumeBeforeClaimHook {
     pub(crate) missed_tx: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
@@ -1408,6 +1490,7 @@ impl ThreadService {
             options.environments,
             /*user_shell_override*/ None,
             startup_prewarm_policy,
+            timings.as_deref_mut(),
         ))
         .await?;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), spawn_thread_started) {
@@ -3556,6 +3639,7 @@ impl ThreadServiceState {
             environments,
             /*user_shell_override*/ None,
             crate::StartupPrewarmPolicy::Schedule,
+            /*timings*/ None,
         ))
         .await
     }
@@ -3592,6 +3676,7 @@ impl ThreadServiceState {
             environments,
             /*user_shell_override*/ None,
             crate::StartupPrewarmPolicy::Schedule,
+            /*timings*/ None,
         ))
         .await
     }
@@ -3630,6 +3715,7 @@ impl ThreadServiceState {
             environments,
             user_shell_override,
             startup_prewarm_policy,
+            /*timings*/ None,
         ))
         .await
     }
@@ -3653,17 +3739,30 @@ impl ThreadServiceState {
         environments: Vec<TurnEnvironmentSelection>,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
+        mut timings: Option<&mut thread_service_api::RestoreTimings>,
     ) -> CodexResult<NewThread> {
+        // Outer-lap timing sink. The `session_spawn_phases` event only covers
+        // `Codex::spawn`; everything in this wrapper around it (restart permit,
+        // stale-session teardown, env resolution, finalize, resume lifecycle)
+        // was previously invisible. Each clock is read only when the
+        // provider-phase gate is on, so a normal install reads none. The shared
+        // `spawn_id` ties these laps to the inner event without wall-clock joins.
+        let trace = timings.is_some() && model_service::ProviderPhase::enabled();
+        let spawn_id = trace.then(protocol::ThreadId::new);
+        let mut laps = RestoreSpawnThreadLaps::start(trace);
         let _restart_permit = self.acquire_runtime_restart_permit().await?;
+        laps.mark_permit();
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
         if let Some(new_thread) = self.resume_live_thread_if_running(&initial_history).await? {
             return Ok(new_thread);
         }
+        laps.mark_live();
         let environment_selections =
             resolve_environment_selections(self.environment_manager.as_ref(), &environments)?;
         let parent_rollout_thread_trace = self
             .parent_rollout_thread_trace_for_source(&session_source, &initial_history)
             .await;
+        laps.mark_env();
         let tracked_session_source = session_source.clone();
         let environment_manager: Arc<dyn ExecEnvironmentProvider> =
             self.environment_manager.clone();
@@ -3722,16 +3821,23 @@ impl ThreadServiceState {
             goal_service: Arc::clone(&self.goal_service),
             tool_service: Arc::clone(&self.tool_service),
             startup_prewarm_policy,
+            spawn_id,
         })
         .await?;
+        laps.mark_codex_spawn();
         let new_thread = self
             .finalize_thread_spawn(codex, thread_id, tracked_session_source)
             .await?;
+        laps.mark_finalize();
         if is_resumed_thread {
             new_thread.thread.emit_thread_resume_lifecycle();
             if let Err(err) = new_thread.thread.apply_goal_resume_runtime_effects().await {
                 warn!("failed to apply goal resume runtime effects: {err}");
             }
+        }
+        laps.mark_lifecycle();
+        if let Some(timings) = timings.as_deref_mut() {
+            laps.write_into(timings, spawn_id);
         }
         Ok(new_thread)
     }

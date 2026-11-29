@@ -208,6 +208,8 @@ struct SpawnPhases {
     exec_policy: Option<std::time::Duration>,
     session_new: Option<std::time::Duration>,
     session_init: SessionInitTimings,
+    /// Shared with the outer restore event so the two can be correlated.
+    spawn_id: Option<protocol::ThreadId>,
 }
 
 impl SpawnPhases {
@@ -226,6 +228,7 @@ impl SpawnPhases {
             exec_policy: None,
             session_new: None,
             session_init: SessionInitTimings::default(),
+            spawn_id: None,
         }
     }
 
@@ -289,6 +292,7 @@ impl SpawnPhases {
         // `thread_id` for filtering and retention partitions. `None` records no
         // field at all, so a missing id never becomes an empty-string partition.
         let thread_id = thread_id.map(tracing::field::display);
+        let spawn_id = self.spawn_id.map(tracing::field::display);
         let ms = |value: Option<std::time::Duration>| {
             value.map(|duration| duration.as_secs_f64() * 1000.0)
         };
@@ -311,6 +315,7 @@ impl SpawnPhases {
         tracing::warn!(
             target: "app_server.performance",
             event = "session_spawn_phases", provider_id, thread_id = thread_id.as_ref(), ok, trigger,
+            spawn_id = spawn_id.as_ref(),
             total_ms = ms(self.total),
             unaccounted_ms = ms(unaccounted),
             merge_plugin_agent_roles_ms = ms(self.merge_plugin_agent_roles),
@@ -475,6 +480,11 @@ pub(crate) struct CodexSpawnArgs {
     pub(crate) goal_service: Arc<dyn goal_service_api::GoalServiceApi>,
     pub(crate) tool_service: Arc<crate::ToolServiceApi>,
     pub(crate) startup_prewarm_policy: crate::StartupPrewarmPolicy,
+    /// Spawn id shared with the outer `spawn_thread_with_source` restore event
+    /// (see `RestoreTimings::spawn_id`). `None` on call sites that do not
+    /// correlate with a restore (delegate, tests); then the event simply omits
+    /// the field.
+    pub(crate) spawn_id: Option<protocol::ThreadId>,
 }
 
 pub(crate) const INITIAL_SUBMIT_ID: &str = "";
@@ -627,12 +637,14 @@ impl Codex {
             tool_service,
             memory_tool_developer_instructions_provider,
             startup_prewarm_policy,
+            spawn_id,
         } = args;
         let (tx_sub, rx_sub) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
         let (tx_event, rx_event) = async_channel::unbounded();
         let fs = environment_selections.primary_filesystem();
         let plugins_input = config.plugins_config_input();
         let mut spawn_phases = SpawnPhases::start();
+        spawn_phases.spawn_id = spawn_id;
         merge_plugin_agent_roles_for_config(
             plugins_manager.as_ref(),
             &plugins_input,
@@ -1188,6 +1200,30 @@ mod spawn_phase_tests {
         phases.emit("test-provider", thread_id, true, policy);
     }
 
+    fn emit_one_with_spawn_id(
+        thread_id: Option<ThreadId>,
+        spawn_id: Option<ThreadId>,
+    ) -> String {
+        let home = tempfile::tempdir().unwrap();
+        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+        let _reset = ResetGate(home.path().to_path_buf());
+        std::fs::write(&flag, b"1").unwrap();
+        model_service::initialize_provider_phase_trace(home.path());
+        let (captured, _guard) = capture();
+        let mut phases = SpawnPhases::start();
+        phases.spawn_id = spawn_id;
+        phases.mark(SpawnPhase::SessionNew);
+        phases.emit(
+            "test-provider",
+            thread_id,
+            true,
+            crate::StartupPrewarmPolicy::Schedule,
+        );
+        let bytes = captured.lock().unwrap().clone();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
     fn run_gated(thread_id: Option<ThreadId>, enabled: bool) -> String {
         run_gated_with_policy(thread_id, enabled, crate::StartupPrewarmPolicy::Schedule)
     }
@@ -1235,6 +1271,25 @@ mod spawn_phase_tests {
         assert!(
             logged.contains("trigger=\"turn\""),
             "a Schedule (turn) spawn must be labelled trigger=turn: {logged}"
+        );
+    }
+
+    /// The shared `spawn_id` is the only exact link between this inner event
+    /// and the outer restore event; wall-clock pairing is unreliable. It must
+    /// be emitted verbatim when set, and omitted entirely when `None`.
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn spawn_phases_emit_shared_spawn_id() {
+        let spawn_id = ThreadId::new();
+        let logged = emit_one_with_spawn_id(Some(ThreadId::new()), Some(spawn_id));
+        assert!(
+            logged.contains(&format!("spawn_id={spawn_id}")),
+            "spawn_id must be emitted verbatim: {logged}"
+        );
+        let absent = emit_one_with_spawn_id(Some(ThreadId::new()), None);
+        assert!(
+            !absent.contains("spawn_id="),
+            "a None spawn_id must omit the field entirely: {absent}"
         );
     }
 

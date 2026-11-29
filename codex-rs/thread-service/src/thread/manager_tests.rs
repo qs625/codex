@@ -5531,3 +5531,47 @@ async fn unknown_thread_source_falls_back_to_the_full_read() {
         "the fallback must still return the thread's rollout path"
     );
 }
+
+/// With the provider-phase gate off, the outer spawn-thread laps must read no
+/// clock and leave every bucket unset; the sink is written only when enabled.
+#[test]
+fn restore_spawn_thread_laps_inert_when_disabled() {
+    let mut laps = RestoreSpawnThreadLaps::start(/*enabled*/ false);
+    laps.mark_permit();
+    laps.mark_live();
+    laps.mark_env();
+    laps.mark_codex_spawn();
+    laps.mark_finalize();
+    laps.mark_lifecycle();
+    let mut timings = thread_service_api::RestoreTimings::default();
+    laps.write_into(&mut timings, None);
+    assert_eq!(timings.spawn_thread_permit, None);
+    assert_eq!(timings.spawn_thread_live, None);
+    assert_eq!(timings.spawn_thread_env, None);
+    assert_eq!(timings.spawn_thread_codex_spawn, None);
+    assert_eq!(timings.spawn_thread_finalize, None);
+    assert_eq!(timings.spawn_thread_lifecycle, None);
+    assert_eq!(timings.spawn_id, None);
+}
+
+/// When enabled, the laps are recorded in call order and tile the wrapper.
+#[test]
+fn restore_spawn_thread_laps_record_when_enabled() {
+    let mut laps = RestoreSpawnThreadLaps::start(/*enabled*/ true);
+    laps.mark_permit();
+    laps.mark_live();
+    laps.mark_env();
+    laps.mark_codex_spawn();
+    laps.mark_finalize();
+    laps.mark_lifecycle();
+    let spawn_id = protocol::ThreadId::new();
+    let mut timings = thread_service_api::RestoreTimings::default();
+    laps.write_into(&mut timings, Some(spawn_id));
+    assert!(timings.spawn_thread_permit.is_some());
+    assert!(timings.spawn_thread_live.is_some());
+    assert!(timings.spawn_thread_env.is_some());
+    assert!(timings.spawn_thread_codex_spawn.is_some());
+    assert!(timings.spawn_thread_finalize.is_some());
+    assert!(timings.spawn_thread_lifecycle.is_some());
+    assert_eq!(timings.spawn_id, Some(spawn_id));
+}

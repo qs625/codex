@@ -96,6 +96,17 @@ struct ResumePhases {
     cold_restore_prepare: Option<std::time::Duration>,
     cold_restore_agent_path: Option<std::time::Duration>,
     cold_restore_spawn_thread: Option<std::time::Duration>,
+    // Sub-laps of `cold_restore_spawn_thread`, filled by the thread service.
+    // `None` unless the provider-phase gate is on; together they tile the lap.
+    cold_restore_spawn_thread_permit: Option<std::time::Duration>,
+    cold_restore_spawn_thread_live: Option<std::time::Duration>,
+    cold_restore_spawn_thread_env: Option<std::time::Duration>,
+    cold_restore_spawn_thread_codex_spawn: Option<std::time::Duration>,
+    cold_restore_spawn_thread_finalize: Option<std::time::Duration>,
+    cold_restore_spawn_thread_lifecycle: Option<std::time::Duration>,
+    // Shared with the `session_spawn_phases` event emitted inside `Codex::spawn`
+    // so the two lines can be correlated exactly.
+    cold_restore_spawn_id: Option<String>,
     cold_restore_persist_metadata: Option<std::time::Duration>,
     cold_config_snapshot: Option<std::time::Duration>,
     cold_build_thread: Option<std::time::Duration>,
@@ -117,6 +128,35 @@ fn mark(lap: &mut Option<std::time::Instant>, slot: &mut Option<std::time::Durat
     *slot = take_lap(lap);
 }
 
+impl ResumePhases {
+    /// The `cold_restore_spawn_thread_*` laps tile `cold_restore_spawn_thread`:
+    /// they are the wrapper work around `Codex::spawn` (whose inner cost is the
+    /// `session_spawn_phases` event). Guard that they never sum past the parent,
+    /// which catches a lap whose `elapsed()` is taken too late and turns into
+    /// "start to function end". `debug_assert!`, so inert in release builds.
+    fn assert_spawn_thread_decomposition(&self) {
+        let Some(parent) = self.cold_restore_spawn_thread else {
+            return;
+        };
+        let segments = [
+            self.cold_restore_spawn_thread_permit,
+            self.cold_restore_spawn_thread_live,
+            self.cold_restore_spawn_thread_env,
+            self.cold_restore_spawn_thread_codex_spawn,
+            self.cold_restore_spawn_thread_finalize,
+            self.cold_restore_spawn_thread_lifecycle,
+        ];
+        let mut sum = std::time::Duration::ZERO;
+        for segment in segments.into_iter().flatten() {
+            sum += segment;
+        }
+        debug_assert!(
+            sum <= parent,
+            "cold_restore_spawn_thread_* sub-laps sum to {sum:?}, exceeding cold_restore_spawn_thread {parent:?}"
+        );
+    }
+}
+
 impl TurnStartPhases {
     fn start() -> Self {
         let enabled = model_service::ProviderPhase::enabled();
@@ -131,6 +171,7 @@ impl TurnStartPhases {
         if !self.enabled {
             return;
         }
+        self.resume.assert_spawn_thread_decomposition();
         let thread_id = self.thread_id.as_deref();
         let ms = |value: Option<std::time::Duration>| {
             value.map(|duration| duration.as_secs_f64() * 1000.0)
@@ -228,6 +269,21 @@ impl TurnStartPhases {
             resume_cold_restore_prepare_ms = ms(self.resume.cold_restore_prepare),
             resume_cold_restore_agent_path_ms = ms(self.resume.cold_restore_agent_path),
             resume_cold_restore_spawn_thread_ms = ms(self.resume.cold_restore_spawn_thread),
+            // Sub-laps of `resume_cold_restore_spawn_thread_ms`, from the thread
+            // service; they tile the wrapper around `Codex::spawn`.
+            resume_cold_restore_spawn_thread_permit_ms =
+                ms(self.resume.cold_restore_spawn_thread_permit),
+            resume_cold_restore_spawn_thread_live_ms =
+                ms(self.resume.cold_restore_spawn_thread_live),
+            resume_cold_restore_spawn_thread_env_ms =
+                ms(self.resume.cold_restore_spawn_thread_env),
+            resume_cold_restore_spawn_thread_codex_spawn_ms =
+                ms(self.resume.cold_restore_spawn_thread_codex_spawn),
+            resume_cold_restore_spawn_thread_finalize_ms =
+                ms(self.resume.cold_restore_spawn_thread_finalize),
+            resume_cold_restore_spawn_thread_lifecycle_ms =
+                ms(self.resume.cold_restore_spawn_thread_lifecycle),
+            resume_cold_restore_spawn_id = self.resume.cold_restore_spawn_id.as_deref(),
             resume_cold_restore_persist_metadata_ms = ms(self.resume.cold_restore_persist_metadata),
             resume_cold_config_snapshot_ms = ms(self.resume.cold_config_snapshot),
             resume_cold_build_thread_ms = ms(self.resume.cold_build_thread),
@@ -1610,6 +1666,17 @@ impl TurnRequestProcessor {
             phases.resume.cold_restore_prepare = restore_timings.resume_prepare;
             phases.resume.cold_restore_agent_path = restore_timings.agent_path_materialization;
             phases.resume.cold_restore_spawn_thread = restore_timings.spawn_thread;
+            phases.resume.cold_restore_spawn_thread_permit = restore_timings.spawn_thread_permit;
+            phases.resume.cold_restore_spawn_thread_live = restore_timings.spawn_thread_live;
+            phases.resume.cold_restore_spawn_thread_env = restore_timings.spawn_thread_env;
+            phases.resume.cold_restore_spawn_thread_codex_spawn =
+                restore_timings.spawn_thread_codex_spawn;
+            phases.resume.cold_restore_spawn_thread_finalize =
+                restore_timings.spawn_thread_finalize;
+            phases.resume.cold_restore_spawn_thread_lifecycle =
+                restore_timings.spawn_thread_lifecycle;
+            phases.resume.cold_restore_spawn_id =
+                restore_timings.spawn_id.map(|id| id.to_string());
             phases.resume.cold_restore_persist_metadata = restore_timings.persist_metadata;
         }
         let new_thread = thread_processor_new_thread(new_thread);
@@ -2514,6 +2581,38 @@ mod tests {
     use protocol::error::CodexErr;
     use protocol::user_input::ConversationAnnotationSelection;
     use protocol::user_input::ConversationAnnotationSource;
+
+    /// The outer spawn-thread laps tile `cold_restore_spawn_thread`; a valid
+    /// decomposition (sum at or below the parent) must pass.
+    #[test]
+    fn spawn_thread_decomposition_holds_within_parent() {
+        let mut phases = super::TurnStartPhases::default();
+        phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_millis(400));
+        phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_millis(2));
+        phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_millis(1));
+        phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_millis(1));
+        phases.resume.cold_restore_spawn_thread_codex_spawn =
+            Some(std::time::Duration::from_millis(300));
+        phases.resume.cold_restore_spawn_thread_finalize =
+            Some(std::time::Duration::from_millis(90));
+        phases.resume.cold_restore_spawn_thread_lifecycle =
+            Some(std::time::Duration::from_millis(5));
+        phases.resume.assert_spawn_thread_decomposition();
+    }
+
+    /// A late `elapsed()` inflates a sub-lap past the parent; the guard must
+    /// reject it rather than let it masquerade as a hotspot.
+    #[test]
+    #[should_panic(expected = "exceeding cold_restore_spawn_thread")]
+    fn spawn_thread_decomposition_rejects_overflow() {
+        let mut phases = super::TurnStartPhases::default();
+        phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_millis(100));
+        phases.resume.cold_restore_spawn_thread_codex_spawn =
+            Some(std::time::Duration::from_millis(80));
+        phases.resume.cold_restore_spawn_thread_finalize =
+            Some(std::time::Duration::from_millis(40));
+        phases.resume.assert_spawn_thread_decomposition();
+    }
 
     fn text(value: &str) -> UserInput {
         UserInput::Text {
