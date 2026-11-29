@@ -737,7 +737,8 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
         // only the compacted turn carries these facts; every later turn was
         // being cloned for nothing.
         if !skip_compaction_free_turns || turn_has_compaction_facts(turn) {
-            turn.items = normalize_compaction_display_items(&turn.items);
+            let items = std::mem::take(&mut turn.items);
+            turn.items = normalize_compaction_display_items_owned(items);
         }
     }
     dedupe_compaction_display_pairs_impl(turns, skip_compaction_free_turns);
@@ -767,8 +768,12 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
         };
         let mut retained_prefix = retain_compaction_display_pairs(&turn.items[..prefix_end]);
         if index == turn_index {
-            retained_prefix.extend(retain_committed_compaction_head_and_continuation(
-                &turn.items,
+            // Move the committed head/continuation out of the turn instead of
+            // cloning it: this slice carries the (possibly multi-MB) compaction
+            // boundary payload, and `turn.items` is replaced below anyway.
+            let items = std::mem::take(&mut turn.items);
+            retained_prefix.extend(retain_committed_compaction_head_and_continuation_owned(
+                items,
                 item_index,
             ));
         }
@@ -799,6 +804,145 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
 #[cfg(test)]
 pub(crate) fn prune_turns_reference(turns: &mut Vec<Turn>) {
     prune_turns_impl(turns, /*skip_compaction_free_turns*/ false);
+}
+
+/// Test-only reference: the exact pre-optimization clone-based prune. The
+/// production `prune_turns_impl` now moves items out of each turn instead of
+/// deep-cloning them; this keeps the old clone-per-stage implementation verbatim
+/// so a parity test can prove the move-based path produces byte-identical turns.
+#[cfg(test)]
+pub(crate) fn prune_turns_legacy_clone_reference(turns: &mut Vec<Turn>) {
+    // Fact collection: clone the boundary items (the unavoidable copy).
+    let initialization_fact = turns.iter().find_map(|turn| {
+        turn.items.iter().find_map(|item| {
+            is_initialization_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
+        })
+    });
+    let compaction_boundary_fact = turns.iter().rev().find_map(|turn| {
+        turn.items.iter().find_map(|item| {
+            is_compaction_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
+        })
+    });
+    let (compaction_fact, same_compaction_boundary) =
+        if let Some(fact) = compaction_boundary_fact {
+            (Some(fact), is_compaction_boundary_item as fn(&ThreadItem) -> bool)
+        } else {
+            (
+                turns.iter().rev().find_map(|turn| {
+                    turn.items.iter().find_map(|item| {
+                        is_compaction_tools_item(item)
+                            .then(|| (turn_metadata_shell(turn), item.clone()))
+                    })
+                }),
+                is_compaction_tools_item as fn(&ThreadItem) -> bool,
+            )
+        };
+    for turn in turns.iter_mut() {
+        if turn_has_compaction_facts(turn) {
+            turn.items = normalize_compaction_display_items(&turn.items);
+        }
+    }
+    dedupe_compaction_display_pairs_legacy_clone(turns);
+    let latest_compaction = turns
+        .iter()
+        .enumerate()
+        .flat_map(|(turn_index, turn)| {
+            turn.items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| matches!(item, ThreadItem::ContextCompaction { .. }))
+                .map(move |(item_index, _)| (turn_index, item_index))
+        })
+        .last();
+    let Some((turn_index, item_index)) = latest_compaction else {
+        return;
+    };
+    for (index, turn) in turns.iter_mut().enumerate() {
+        if index > turn_index {
+            continue;
+        }
+        let prefix_end = if index == turn_index { item_index } else { turn.items.len() };
+        let mut retained_prefix = retain_compaction_display_pairs(&turn.items[..prefix_end]);
+        if index == turn_index {
+            retained_prefix.extend(retain_committed_compaction_head_and_continuation(
+                &turn.items,
+                item_index,
+            ));
+        }
+        turn.items = retained_prefix;
+    }
+    turns.retain(|turn| turn.id != "active-subscriptions" && turn.id != "active-commands");
+    turns.retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
+    let active_segment_has_compact_initialization = turns.iter().any(|turn| {
+        turn.items.iter().any(|item| {
+            matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    injection_reason: Some(reason),
+                    ..
+                } if reason == "compaction"
+            )
+        })
+    });
+    if !active_segment_has_compact_initialization {
+        restore_boundary_fact(turns, initialization_fact, is_initialization_boundary_item);
+    }
+    restore_boundary_fact(turns, compaction_fact, same_compaction_boundary);
+}
+
+/// Test-only clone-based twin of the (now move-based) dedupe stage, used by the
+/// legacy reference above.
+#[cfg(test)]
+fn dedupe_compaction_display_pairs_legacy_clone(turns: &mut [Turn]) {
+    let mut latest_marker_positions = HashMap::new();
+    let mut summary_items = HashMap::new();
+    for (turn_index, turn) in turns.iter().enumerate() {
+        for (item_index, item) in turn.items.iter().enumerate() {
+            match item {
+                ThreadItem::ContextCompaction { id, .. } => {
+                    latest_marker_positions.insert(id.clone(), (turn_index, item_index));
+                }
+                ThreadItem::AgentMessage { id, .. } => {
+                    if let Some(compaction_id) = id.strip_suffix(":summary") {
+                        summary_items
+                            .entry(compaction_id.to_string())
+                            .and_modify(|existing| {
+                                *existing = merge_compaction_summary_items(existing, item);
+                            })
+                            .or_insert_with(|| item.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let compaction_ids = latest_marker_positions.keys().cloned().collect::<HashSet<_>>();
+    for (turn_index, turn) in turns.iter_mut().enumerate() {
+        if !turn_has_compaction_facts(turn) {
+            continue;
+        }
+        let mut items = Vec::new();
+        for (item_index, item) in turn.items.iter().enumerate() {
+            match item {
+                ThreadItem::ContextCompaction { id, .. } => {
+                    if latest_marker_positions.get(id) != Some(&(turn_index, item_index)) {
+                        continue;
+                    }
+                    items.push(item.clone());
+                    if let Some(summary_item) = summary_items.get(id) {
+                        items.push(summary_item.clone());
+                    }
+                }
+                ThreadItem::AgentMessage { id, .. }
+                    if id
+                        .strip_suffix(":summary")
+                        .is_some_and(|compaction_id| compaction_ids.contains(compaction_id)) => {}
+                _ => items.push(item.clone()),
+            }
+        }
+        turn.items = items;
+    }
 }
 
 /// Whether a turn can be affected by the compaction-display normalization.
@@ -935,6 +1079,43 @@ fn retain_committed_compaction_head_and_continuation(
     retained
 }
 
+/// Move-based twin of [`retain_committed_compaction_head_and_continuation`].
+/// Takes ownership of the turn's items so the retained head pair and the
+/// continuation tail (which may carry a multi-MB boundary payload) are moved,
+/// not cloned.
+fn retain_committed_compaction_head_and_continuation_owned(
+    items: Vec<ThreadItem>,
+    marker_index: usize,
+) -> Vec<ThreadItem> {
+    let Some(ThreadItem::ContextCompaction { id, .. }) = items.get(marker_index) else {
+        return Vec::new();
+    };
+    let summary_id = format!("{id}:summary");
+    let pair_end = if matches!(
+        items.get(marker_index + 1),
+        Some(ThreadItem::AgentMessage { id, .. }) if id == &summary_id
+    ) {
+        marker_index + 2
+    } else {
+        marker_index + 1
+    };
+    let continuation_index = items[pair_end..]
+        .iter()
+        .position(|item| matches!(item, ThreadItem::InjectedContext { .. }))
+        .map(|index| pair_end + index);
+
+    let mut iter = items.into_iter();
+    // Drop everything before the marker.
+    iter.by_ref().take(marker_index).for_each(drop);
+    let mut retained: Vec<ThreadItem> = iter.by_ref().take(pair_end - marker_index).collect();
+    if let Some(continuation_index) = continuation_index {
+        // Skip the gap between pair_end and the continuation, keep the tail.
+        iter.by_ref().take(continuation_index - pair_end).for_each(drop);
+        retained.extend(iter);
+    }
+    retained
+}
+
 /// `skip_compaction_free_turns` is a pure fast-path switch: when true, turns
 /// without compaction facts are left untouched (they would be rebuilt to an
 /// identical value anyway). The reference path passes false.
@@ -972,15 +1153,19 @@ fn dedupe_compaction_display_pairs_impl(turns: &mut [Turn], skip_compaction_free
         if skip_compaction_free_turns && !turn_has_compaction_facts(turn) {
             continue;
         }
-        let mut items = Vec::new();
-        for (item_index, item) in turn.items.iter().enumerate() {
-            match item {
+        // Move items out of the turn and rebuild by moving, so a multi-MB
+        // payload on a kept item is not deep-cloned just to survive the dedupe.
+        let owned = std::mem::take(&mut turn.items);
+        let mut items = Vec::with_capacity(owned.len());
+        for (item_index, item) in owned.into_iter().enumerate() {
+            match &item {
                 ThreadItem::ContextCompaction { id, .. } => {
                     if latest_marker_positions.get(id) != Some(&(turn_index, item_index)) {
                         continue;
                     }
-                    items.push(item.clone());
-                    if let Some(summary_item) = summary_items.get(id) {
+                    let id = id.clone();
+                    items.push(item);
+                    if let Some(summary_item) = summary_items.get(&id) {
                         items.push(summary_item.clone());
                     }
                 }
@@ -988,7 +1173,7 @@ fn dedupe_compaction_display_pairs_impl(turns: &mut [Turn], skip_compaction_free
                     if id
                         .strip_suffix(":summary")
                         .is_some_and(|compaction_id| compaction_ids.contains(compaction_id)) => {}
-                _ => items.push(item.clone()),
+                _ => items.push(item),
             }
         }
         turn.items = items;
@@ -1087,6 +1272,83 @@ fn normalize_compaction_display_items(items: &[ThreadItem]) -> Vec<ThreadItem> {
                     .strip_suffix(":summary")
                     .is_some_and(|compaction_id| compaction_ids.contains(compaction_id)) => {}
             _ => normalized.push(item.clone()),
+        }
+    }
+
+    normalized
+}
+
+/// Move-based twin of [`normalize_compaction_display_items`] for callers that
+/// own the items (prune). Produces the identical `Vec<ThreadItem>` but moves
+/// each kept item instead of cloning it, so a multi-MB `InjectedContext`
+/// payload is not deep-copied just to survive the rebuild.
+fn normalize_compaction_display_items_owned(items: Vec<ThreadItem>) -> Vec<ThreadItem> {
+    // Own the id set / summary map so `items` can be moved in the loop below.
+    let compaction_ids = items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::ContextCompaction { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect::<HashSet<String>>();
+    // Owned clone of each compaction summary message (a small AgentMessage, not
+    // the multi-MB boundary payload) so `items` can be moved in the loop below.
+    let summary_items = items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::AgentMessage { id, .. } => id
+                .strip_suffix(":summary")
+                .filter(|compaction_id| compaction_ids.contains(*compaction_id))
+                .map(|compaction_id| (compaction_id.to_string(), item.clone())),
+            _ => None,
+        })
+        .collect::<HashMap<String, ThreadItem>>();
+    let mut normalized = Vec::with_capacity(items.len());
+
+    for item in items {
+        match item {
+            ThreadItem::ContextCompaction { id, summary } => {
+                let typed_summary = summary_items.get(id.as_str());
+                let typed_summary_text = typed_summary.and_then(|item| match item {
+                    ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
+                    _ => None,
+                });
+                let (summary_text, preserve_whitespace) = prefer_compaction_summary_text(
+                    summary.as_deref().unwrap_or_default(),
+                    typed_summary_text.unwrap_or_default(),
+                );
+                let summary_text = if preserve_whitespace {
+                    summary_text
+                } else {
+                    summary_text.trim()
+                };
+                let summary_meta = if !summary_text.trim().is_empty() {
+                    let (phase, memory_citation) = typed_summary
+                        .and_then(|item| match item {
+                            ThreadItem::AgentMessage { phase, memory_citation, .. } =>
+                                Some((phase.clone(), memory_citation.clone())),
+                            _ => None,
+                        })
+                        .unwrap_or((None, None));
+                    Some((summary_text.to_string(), phase, memory_citation))
+                } else {
+                    None
+                };
+                normalized.push(ThreadItem::ContextCompaction { id: id.clone(), summary: None });
+                if let Some((text, phase, memory_citation)) = summary_meta {
+                    normalized.push(ThreadItem::AgentMessage {
+                        id: format!("{id}:summary"),
+                        text,
+                        phase,
+                        memory_citation,
+                    });
+                }
+            }
+            ThreadItem::AgentMessage { ref id, .. }
+                if id
+                    .strip_suffix(":summary")
+                    .is_some_and(|compaction_id| compaction_ids.contains(compaction_id)) => {}
+            other => normalized.push(other),
         }
     }
 
@@ -1969,6 +2231,91 @@ mod build_api_turns_from_rollout_items_tests {
             &turns[1].items[0],
             ThreadItem::InjectedContext { title, .. } if title == "Init Context"
         ));
+    }
+
+    /// Byte-equality parity: the move-based prune must produce serde_json
+    /// output identical to the pre-optimization clone-based prune on the real
+    /// 01a1e3d3 shape (a turn holding a multi-MB InjectedContext boundary plus a
+    /// compaction marker/summary). This is the proof that avoiding the deep
+    /// clones does not change any output byte.
+    #[test]
+    fn move_based_prune_is_byte_identical_to_legacy_clone_prune() {
+        let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
+            eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
+            return;
+        };
+        let text = std::fs::read_to_string(&path).expect("read rollout");
+        let items = rollout_items_from_jsonl(&text);
+        let built = build_api_turns_from_rollout_items(&items);
+
+        let mut optimized = built.clone();
+        prune_turns_to_latest_compaction_boundary(&mut optimized);
+        let mut legacy = built;
+        super::prune_turns_legacy_clone_reference(&mut legacy);
+
+        let opt_bytes = serde_json::to_vec(&optimized).expect("serialize optimized");
+        let legacy_bytes = serde_json::to_vec(&legacy).expect("serialize legacy");
+        assert_eq!(
+            opt_bytes.len(),
+            legacy_bytes.len(),
+            "byte length must match ({}, {})",
+            opt_bytes.len(),
+            legacy_bytes.len()
+        );
+        assert!(
+            opt_bytes == legacy_bytes,
+            "move-based prune must be byte-identical to legacy clone prune"
+        );
+    }
+
+    /// Same parity on a synthetic history with a large InjectedContext payload
+    /// and cross-turn duplicate markers, so the test is meaningful even without
+    /// the external fixture (and exercises dedupe/normalize paths).
+    #[test]
+    fn move_based_prune_is_byte_identical_to_legacy_on_synthetic_bulk() {
+        let bulky_ctx = |id: &str| ThreadItem::InjectedContext {
+            id: id.into(),
+            kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+            injection_reason: Some("compaction".into()),
+            title: "Boundary".into(),
+            preview: "p".into(),
+            sections: vec![app_server_protocol::InjectedContextSection {
+                id: Some(format!("{id}:0")),
+                kind: "tools".into(),
+                channel: None,
+                placement: None,
+                order: Some(0),
+                label: "Tools".into(),
+                text: "x".repeat(200_000),
+                structured: None,
+            }],
+        };
+        let history = || {
+            vec![
+                completed_turn(
+                    "compact-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", "summary"),
+                        bulky_ctx("bnd-1"),
+                        agent_message("after", "after"),
+                    ],
+                ),
+                completed_turn("free", vec![agent_message("free-a", "a")]),
+                completed_turn(
+                    "dup",
+                    vec![context_compaction("compact-1"), agent_message("x", "x")],
+                ),
+            ]
+        };
+        let mut optimized = history();
+        prune_turns_to_latest_compaction_boundary(&mut optimized);
+        let mut legacy = history();
+        super::prune_turns_legacy_clone_reference(&mut legacy);
+        assert_eq!(
+            serde_json::to_vec(&optimized).unwrap(),
+            serde_json::to_vec(&legacy).unwrap(),
+        );
     }
 
     #[test]

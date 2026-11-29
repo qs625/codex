@@ -1061,7 +1061,12 @@ fn collapse_updated_injected_context_facts<'a>(
     // Iterating the slots in order and overwriting would clone once per
     // occurrence — on a thread where every turn re-records the same boundary
     // that is the whole point of this fast path.
+    // Newest payload per boundary id plus how many times each id occurs. The
+    // payload is cloned at most once per id (only when the kept first
+    // occurrence is not itself the newest); an id seen exactly once keeps its
+    // own slot unchanged, so a lone boundary is never deep-copied here.
     let mut latest_item_by_id: HashMap<String, protocol::items::TurnItem> = HashMap::new();
+    let mut occurrences_by_id: HashMap<String, usize> = HashMap::new();
     for slot in slots.iter().rev() {
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = slot.item()
             && matches!(
@@ -1074,8 +1079,10 @@ fn collapse_updated_injected_context_facts<'a>(
                 )
             )
         {
+            let id = event.item.id().to_string();
+            *occurrences_by_id.entry(id.clone()).or_insert(0) += 1;
             latest_item_by_id
-                .entry(event.item.id().to_string())
+                .entry(id)
                 .or_insert_with(|| event.item.clone());
         }
     }
@@ -1088,6 +1095,11 @@ fn collapse_updated_injected_context_facts<'a>(
             };
             if !emitted.insert(id.clone()) {
                 return None;
+            }
+            // A boundary id that appears only once is already the newest
+            // payload at its (only) position: keep the slot untouched.
+            if occurrences_by_id.get(&id).copied().unwrap_or(0) <= 1 {
+                return Some(slot);
             }
             let Some(latest_item) = latest_item_by_id.get(&id) else {
                 return Some(slot);
@@ -5221,6 +5233,74 @@ mod restore_persisted_injected_context_turns_tests {
                 "repeats={repeats}: surviving boundary must carry the newest payload"
             );
         }
+    }
+
+    /// A boundary id seen exactly once is already its own newest payload, so
+    /// the single-occurrence fast path keeps the slot without cloning it. That
+    /// must still serialize byte-for-byte identically to the legacy owned
+    /// algorithm (which always cloned).
+    #[test]
+    fn single_occurrence_boundary_matches_legacy_byte_for_byte() {
+        let thread_id = ThreadId::new();
+        let shared_id = "b1a1e3d3-0000-4000-8000-000000000001";
+        let mut items: Vec<RolloutItem> = Vec::new();
+        items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
+            ItemCompletedEvent {
+                thread_id,
+                turn_id: "turn-0".into(),
+                item: protocol::items::TurnItem::UserMessage(protocol::items::UserMessageItem {
+                    id: "user-0".into(),
+                    content: vec![protocol::user_input::UserInput::Text {
+                        text: "question".into(),
+                        text_elements: Vec::new(),
+                    }],
+                    model_input_provenance: None,
+                }),
+                completed_at_ms: 1,
+            },
+        )));
+        let mut boundary = completed_context_for_thread(
+            thread_id,
+            shared_id,
+            protocol::items::InjectedContextKind::CompactionBoundary,
+            vec![protocol::items::InjectedContextSection {
+                id: Some(format!("{shared_id}:0")),
+                kind: "tools".to_string(),
+                channel: Some("developer".to_string()),
+                placement: Some("compactionBoundary".to_string()),
+                order: Some(0),
+                label: "Tools".to_string(),
+                text: "only payload".to_string(),
+                structured: None,
+            }],
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut boundary {
+            event.turn_id = "turn-0".into();
+        }
+        items.push(boundary);
+
+        let legacy =
+            build_display_turns_from_owned_rollout_items_for_thread_legacy(items.clone(), thread_id);
+        let refs: Vec<&RolloutItem> = items.iter().collect();
+        let new_borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+            .expect("single-occurrence boundary must stay on borrowed path");
+        let new_owned =
+            build_display_turns_from_owned_rollout_items_for_thread(items, thread_id);
+        assert_eq!(turns_json(&new_borrowed), turns_json(&legacy));
+        assert_eq!(turns_json(&new_owned), turns_json(&legacy));
+        // Exactly one boundary survives, carrying its own payload.
+        let boundaries = new_borrowed
+            .iter()
+            .flat_map(|t| t.items.iter())
+            .filter(|item| matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    ..
+                }
+            ))
+            .count();
+        assert_eq!(boundaries, 1);
     }
 
     /// Both `include_turns` modes must go through the cached projection helper
