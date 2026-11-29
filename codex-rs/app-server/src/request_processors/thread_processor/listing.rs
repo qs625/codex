@@ -354,6 +354,18 @@ impl ThreadRequestProcessor {
                                 .restart_recovery_probe(thread_id)
                         },
                         &self.thread_state_manager,
+                        |thread_id| {
+                            let state_db = self.state_db.clone();
+                            Box::pin(async move {
+                                match state_db {
+                                    Some(state_db) => state_db
+                                        .get_thread_goal(thread_id)
+                                        .await
+                                        .map(|goal| goal.map(|goal| goal.status)),
+                                    None => Ok(None),
+                                }
+                            })
+                        },
                     )
                     .await
                 },
@@ -2039,6 +2051,8 @@ async fn restart_recovery_row_verdict<'a>(
     scan_durable_boundary:
         impl Fn(ThreadId) -> thread_store::ThreadStoreFuture<'a, thread_store::RestartRecoveryProbe>,
     thread_state_manager: &ThreadStateManager,
+    read_goal_status:
+        impl Fn(ThreadId) -> state_api::StateApiFuture<'a, Option<state::ThreadGoalStatus>>,
 ) -> RestartRecoveryVerdict {
     use app_server_protocol::ThreadLifecycleFinalStatus;
     let verdict = |decision, scanned, cache_hit| RestartRecoveryVerdict {
@@ -2049,18 +2063,27 @@ async fn restart_recovery_row_verdict<'a>(
     if thread.ephemeral {
         return verdict("ephemeral", false, false);
     }
-    match &thread.lifecycle_status {
+    let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
+        return verdict("invalid_id", false, false);
+    };
+    // Lifecycle gate. The original set (Active / Waiting / an already-interrupted
+    // final) is always admitted. A goal-gap thread — a turn that completed
+    // normally while an active goal's continuation had not yet started — persists
+    // `Final{Completed}` and would otherwise be rejected here; it is admitted as
+    // a *candidate* only, then must still pass the active-goal, probe and
+    // active-turn checks below before becoming eligible.
+    let goal_gap_candidate = match &thread.lifecycle_status {
         ThreadLifecycleStatus::Active { .. }
         | ThreadLifecycleStatus::Waiting { .. }
         | ThreadLifecycleStatus::Final {
             result:
                 ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
                 | ThreadLifecycleFinalStatus::Interrupted,
-        } => {}
+        } => false,
+        ThreadLifecycleStatus::Final {
+            result: ThreadLifecycleFinalStatus::Completed { .. },
+        } => true,
         _ => return verdict("lifecycle", false, false),
-    }
-    let Ok(thread_id) = ThreadId::from_string(&thread.id) else {
-        return verdict("invalid_id", false, false);
     };
     // The transition guard serializes watch publication, lifecycle persistence
     // and watch removal for this row. Distinct rows take distinct locks, so
@@ -2082,6 +2105,19 @@ async fn restart_recovery_row_verdict<'a>(
     if let Some(decision) = native_veto() {
         return verdict(decision, false, false);
     }
+    // A goal-gap thread has no interrupted turn, so it must own an active goal
+    // to be worth recovering. This cheap status read runs before the expensive
+    // durable scan so that ordinary completed threads (no goal / Paused /
+    // BudgetLimited / Complete) are rejected without issuing a probe.
+    if goal_gap_candidate {
+        let active_goal = matches!(
+            read_goal_status(thread_id).await,
+            Ok(Some(state::ThreadGoalStatus::Active))
+        );
+        if !active_goal {
+            return verdict("goal_inactive", false, false);
+        }
+    }
     // Bound disk lookup/scan time while holding the transition guard.
     let probe = match tokio::time::timeout(
         std::time::Duration::from_millis(250),
@@ -2092,7 +2128,10 @@ async fn restart_recovery_row_verdict<'a>(
         Ok(probe) => probe,
         Err(_) => return verdict("provenance_busy", true, false),
     };
-    if !probe.interrupted {
+    // A goal-gap thread has no interrupted turn in its rollout, so a clean
+    // completed boundary is expected; only non-gap rows require the durable
+    // boundary to prove an interruption.
+    if !probe.interrupted && !goal_gap_candidate {
         return verdict("provenance", true, probe.cache_hit);
     }
     let cache_hit = probe.cache_hit;
@@ -2412,6 +2451,7 @@ mod tests {
         thread: Thread,
         live_veto: LiveVeto,
         store_scan: StoreScan,
+        goal_status: Option<state::ThreadGoalStatus>,
     }
 
     #[derive(Clone, Copy)]
@@ -2574,6 +2614,15 @@ mod tests {
                 ))
             })
             .collect();
+        let goals: HashMap<ThreadId, Option<state::ThreadGoalStatus>> = cases
+            .iter()
+            .filter_map(|case| {
+                Some((
+                    ThreadId::from_string(&case.thread.id).ok()?,
+                    case.goal_status,
+                ))
+            })
+            .collect();
         let threads: Vec<Thread> = cases.iter().map(|case| case.thread.clone()).collect();
         let verdicts = collect_bounded_ordered(
             threads.clone(),
@@ -2582,6 +2631,7 @@ mod tests {
                 let watch_manager = &watch_manager;
                 let inspection = &inspection;
                 let scans = &scans;
+                let goals = &goals;
                 let thread_state_manager = &thread_state_manager;
                 async move {
                     restart_recovery_row_verdict(
@@ -2610,6 +2660,10 @@ mod tests {
                             })
                         },
                         thread_state_manager,
+                        |thread_id| {
+                            let goal_status = goals.get(&thread_id).copied().flatten();
+                            Box::pin(async move { Ok(goal_status) })
+                        },
                     )
                     .await
                 }
@@ -2649,21 +2703,25 @@ mod tests {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), true),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
                 live_veto: LiveVeto::LiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::NotInterrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(
@@ -2673,6 +2731,7 @@ mod tests {
                 ),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
         ];
 
@@ -2684,7 +2743,7 @@ mod tests {
                 ("ephemeral".to_string(), false),
                 ("active_turn".to_string(), false),
                 ("provenance".to_string(), true),
-                ("lifecycle".to_string(), false),
+                ("goal_inactive".to_string(), false),
             ],
             "decisions must follow data order regardless of completion order"
         );
@@ -2694,6 +2753,147 @@ mod tests {
             "only the eligible row is collected, in data order"
         );
         assert_eq!(scanned, 2, "eligible + provenance rows issue the scan");
+    }
+
+    /// Confirms the persisted lifecycle of a goal-gap thread: a turn that
+    /// completed normally while an active goal's continuation has not yet
+    /// started. On `TurnComplete` the runtime reports `Active` (the goal
+    /// continuation reserves the next idle turn), but `post_turn_runtime_status_flags`
+    /// deliberately discards that stale in-turn snapshot, so the thread's
+    /// projected lifecycle is `Final{Completed}` — not `Active`. This is the
+    /// state the widened restart-recovery gate must admit.
+    #[tokio::test]
+    async fn goal_gap_thread_persists_final_completed_lifecycle() {
+        let watch_manager = ThreadWatchManager::new();
+        let thread = recovery_thread(ThreadId::new(), ThreadLifecycleStatus::NotLoaded, false);
+        let thread_id = thread.id.clone();
+        watch_manager.upsert_thread(thread).await;
+
+        watch_manager.note_turn_started(&thread_id).await;
+        assert!(matches!(
+            watch_manager.loaded_status_for_thread(&thread_id).await,
+            ThreadLifecycleStatus::Active { .. }
+        ));
+
+        // The goal continuation reports `Active` after the turn completes, but
+        // `post_turn_runtime_status_flags(Active)` is `(false, false, false)`
+        // (proven by `post_turn_runtime_status_flags_discard_stale_active_after_turn_complete`
+        // in `bespoke_event_handling::tests`), so the post-turn snapshot
+        // discards the stale in-turn `Active`.
+        watch_manager
+            .note_turn_completed(
+                &thread_id,
+                Some("done".to_string()),
+                None,
+                /*wait_child*/ false,
+                /*wait_command*/ false,
+                /*wait_event_subscription*/ false,
+            )
+            .await;
+
+        assert_eq!(
+            watch_manager.loaded_status_for_thread(&thread_id).await,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Completed {
+                    last_agent_message: Some("done".to_string()),
+                },
+            },
+            "goal-gap thread must persist Final{{Completed}}, not Active",
+        );
+    }
+
+    /// (a) A goal-gap thread — `Final{Completed}` with an Active goal and no
+    /// active turn — is admitted by the widened lifecycle gate and becomes
+    /// eligible, so restart recovery resumes it.
+    #[tokio::test]
+    async fn goal_gap_completed_with_active_goal_is_eligible() {
+        let cases = vec![RestartRecoveryCase {
+            thread: recovery_thread(
+                ThreadId::new(),
+                ThreadLifecycleStatus::completed(None),
+                false,
+            ),
+            live_veto: LiveVeto::NoLiveWork,
+            store_scan: StoreScan::NotInterrupted,
+            goal_status: Some(state::ThreadGoalStatus::Active),
+        }];
+
+        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            verdicts,
+            vec![("eligible".to_string(), true)],
+            "a completed goal-gap thread with an active goal must be eligible"
+        );
+        assert_eq!(ids, vec![cases[0].thread.id.clone()]);
+        assert_eq!(scanned, 1, "the goal-gap candidate issues the probe");
+    }
+
+    /// (b)+(c) A `Final{Completed}` thread without an Active goal — no goal at
+    /// all, or a Paused goal (e.g. user stopped it) — must stay ineligible, so
+    /// the widened gate never auto-resumes finished/stopped threads.
+    #[tokio::test]
+    async fn completed_without_active_goal_is_not_eligible() {
+        let cases = vec![
+            RestartRecoveryCase {
+                thread: recovery_thread(
+                    ThreadId::new(),
+                    ThreadLifecycleStatus::completed(None),
+                    false,
+                ),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::NotInterrupted,
+                goal_status: None,
+            },
+            RestartRecoveryCase {
+                thread: recovery_thread(
+                    ThreadId::new(),
+                    ThreadLifecycleStatus::completed(None),
+                    false,
+                ),
+                live_veto: LiveVeto::NoLiveWork,
+                store_scan: StoreScan::NotInterrupted,
+                goal_status: Some(state::ThreadGoalStatus::Paused),
+            },
+        ];
+
+        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            verdicts,
+            vec![
+                ("goal_inactive".to_string(), false),
+                ("goal_inactive".to_string(), false),
+            ],
+            "completed threads without an active goal must not be eligible"
+        );
+        assert!(ids.is_empty(), "no completed-without-active-goal row resumes");
+        assert_eq!(scanned, 0, "inactive goals are rejected before the probe");
+    }
+
+    /// A goal-gap candidate (Final{Completed} + Active goal) that still has an
+    /// active turn must be rejected as `active_turn`, not resumed. The
+    /// active-turn check runs unconditionally after the probe, so this locks in
+    /// that a running turn always vetoes a gap candidate.
+    #[tokio::test]
+    async fn goal_gap_with_active_turn_is_not_eligible() {
+        let cases = vec![RestartRecoveryCase {
+            thread: recovery_thread(
+                ThreadId::new(),
+                ThreadLifecycleStatus::completed(None),
+                false,
+            ),
+            live_veto: LiveVeto::LiveWork,
+            store_scan: StoreScan::NotInterrupted,
+            goal_status: Some(state::ThreadGoalStatus::Active),
+        }];
+
+        let (verdicts, ids, scanned) = evaluate_cases(&cases).await;
+        assert_eq!(
+            verdicts,
+            vec![("active_turn".to_string(), false)],
+            "a goal-gap candidate with an active turn must not be eligible"
+        );
+        assert!(ids.is_empty(), "active-turn gap candidate must not resume");
+        assert_eq!(scanned, 0, "native veto rejects before the probe");
     }
 
     /// A row whose durable scan exceeds 250ms is judged `provenance_busy`
@@ -2707,11 +2907,13 @@ mod tests {
                 thread: slow.clone(),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Hang,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: fast.clone(),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
         ];
 
@@ -2737,21 +2939,25 @@ mod tests {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), true),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
                 live_veto: LiveVeto::LiveWork,
                 store_scan: StoreScan::Interrupted,
+                goal_status: None,
             },
             RestartRecoveryCase {
                 thread: recovery_thread(ThreadId::new(), interrupted(), false),
                 live_veto: LiveVeto::NoLiveWork,
                 store_scan: StoreScan::Hang,
+                goal_status: None,
             },
         ];
 
