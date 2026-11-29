@@ -378,6 +378,12 @@ impl ContextManager {
     /// keeps the single durable copy in memory without deep-copying its
     /// multi-MB sections. Runs entirely under the caller's existing lock, so
     /// the reference is never observable as `None`.
+    ///
+    /// The carried prepared payload is taken from the *current* reference at
+    /// call time, so callers must only replace the reference from the single
+    /// serial turn owner for this session (as the ordinary-turn path does).
+    /// If two turns for one session could run concurrently, the later setter
+    /// could move a prepared payload whose identity no longer matches `item`.
     pub fn set_reference_context_item_preserving_prepared(&mut self, mut item: TurnContextItem) {
         let (previous_prepared, previous_assembly_identity) =
             match self.reference_context_item.as_mut() {

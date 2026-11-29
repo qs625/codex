@@ -374,14 +374,19 @@ fn custom_tool_call_output(call_id: &str, output: &str) -> ResponseItem {
     }
 }
 
-fn reference_with_snapshot(snapshot: Option<protocol::protocol::InitContextSnapshot>) -> TurnContextItem {
+fn reference_with_snapshot(
+    snapshot: Option<protocol::protocol::InitContextSnapshot>,
+) -> TurnContextItem {
     let mut item = reference_context_item();
     item.user_instructions = Some("combined-user-instructions".to_string());
     item.init_context_snapshot = snapshot;
     item
 }
 
-fn prepared_item(id: &str, sections: Vec<protocol::items::InjectedContextSection>) -> protocol::items::InjectedContextItem {
+fn prepared_item(
+    id: &str,
+    sections: Vec<protocol::items::InjectedContextSection>,
+) -> protocol::items::InjectedContextItem {
     protocol::items::InjectedContextItem {
         id: id.to_string(),
         kind: Some(protocol::items::InjectedContextKind::Initialization),
@@ -489,6 +494,91 @@ fn reference_context_item_slim_matches_full_clone_except_sections() {
 
     let history = ContextManager::new();
     assert!(history.reference_context_item_slim().is_none());
+}
+
+/// Partial shapes: snapshot present but prepared/assembly `None`, and snapshot
+/// present with developer sections only. The slim view must keep those fields
+/// verbatim and stay None-free where the full item is Some.
+#[test]
+fn reference_context_item_slim_handles_partial_snapshots() {
+    let shapes = vec![
+        // snapshot with sections but no prepared/assembly.
+        protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["dev".to_string()],
+            contextual_user_sections: vec!["ctx".to_string()],
+            prepared_display_item: None,
+            assembly: None,
+        },
+        // snapshot with prepared but no assembly.
+        protocol::protocol::InitContextSnapshot {
+            developer_sections: Vec::new(),
+            contextual_user_sections: Vec::new(),
+            prepared_display_item: Some(prepared_item("p2", vec![one_section("big2")])),
+            assembly: None,
+        },
+        // snapshot with assembly but no prepared.
+        protocol::protocol::InitContextSnapshot {
+            developer_sections: Vec::new(),
+            contextual_user_sections: Vec::new(),
+            prepared_display_item: None,
+            assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                id: "env2".to_string(),
+                injection_reason: None,
+                sections: vec![one_section("asm2")],
+            }),
+        },
+    ];
+
+    for snapshot in shapes {
+        let full = reference_with_snapshot(Some(snapshot));
+        let mut history = ContextManager::new();
+        history.set_reference_context_item(Some(full.clone()));
+        let slim = history.reference_context_item_slim().expect("Some");
+
+        let mut expected = full;
+        if let Some(snapshot) = expected.init_context_snapshot.as_mut() {
+            if let Some(prepared) = snapshot.prepared_display_item.as_mut() {
+                prepared.sections.clear();
+            }
+            if let Some(assembly) = snapshot.assembly.as_mut() {
+                assembly.sections.clear();
+            }
+        }
+        assert_eq!(
+            serde_json::to_value(&slim).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+    }
+}
+
+/// The preserving setter's defensive `None` branch: when the incoming item has
+/// no `init_context_snapshot` but the previous reference carried a prepared
+/// payload, the setter must build a snapshot to carry it forward.
+#[test]
+fn set_reference_context_item_preserving_prepared_builds_snapshot_when_absent() {
+    let previous = reference_with_snapshot(Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: Vec::new(),
+        contextual_user_sections: Vec::new(),
+        prepared_display_item: Some(prepared_item("p", vec![one_section("big")])),
+        assembly: None,
+    }));
+    let mut history = ContextManager::new();
+    history.set_reference_context_item(Some(previous));
+
+    // Incoming item has no snapshot at all.
+    let mut next = reference_context_item();
+    next.init_context_snapshot = None;
+    history.set_reference_context_item_preserving_prepared(next);
+
+    let after = history.reference_context_item().expect("still Some");
+    let snap = after
+        .init_context_snapshot
+        .as_ref()
+        .expect("snapshot built to carry prepared");
+    assert_eq!(
+        snap.prepared_display_item.as_ref().unwrap().sections,
+        vec![one_section("big")]
+    );
 }
 
 /// The preserving setter must move the previous reference's prepared payload
