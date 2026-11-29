@@ -118,6 +118,13 @@ pub enum RolloutRecorderParams {
 
 enum RolloutCmd {
     AddItems(Vec<RolloutItem>),
+    /// Provide a pre-collected git snapshot for the first `session_meta` write.
+    ///
+    /// `Some(git)` means "use this snapshot verbatim"; the inner `None` means
+    /// "the cwd is not a git repo / collection already decided there is no
+    /// git". When this command is never sent, the recorder collects git itself
+    /// on first write, preserving legacy behavior.
+    SetInitialGit(Option<ProtocolGitInfo>),
     Persist {
         ack: oneshot::Sender<std::io::Result<()>>,
     },
@@ -821,6 +828,27 @@ impl RolloutRecorder {
             .map_err(|e| {
                 self.writer_task.terminal_failure().unwrap_or_else(|| {
                     IoError::other(format!("failed to queue rollout items: {e}"))
+                })
+            })
+    }
+
+    /// Provide a pre-collected git snapshot to write in the first `session_meta`
+    /// line, so the recorder does not collect git itself on first append.
+    ///
+    /// `git` is `Some` when the caller collected git, and `None` when the caller
+    /// already determined the cwd is not a git repository (no git to write).
+    /// Callers that never invoke this keep the legacy behavior: the recorder
+    /// collects git on the first `session_meta` write.
+    ///
+    /// This only queues the snapshot; it does not materialize the rollout. The
+    /// `session_meta` line is still written lazily on the first persist/flush.
+    pub async fn set_initial_git(&self, git: Option<ProtocolGitInfo>) -> std::io::Result<()> {
+        self.tx
+            .send(RolloutCmd::SetInitialGit(git))
+            .await
+            .map_err(|e| {
+                self.writer_task.terminal_failure().unwrap_or_else(|| {
+                    IoError::other(format!("failed to queue rollout initial git: {e}"))
                 })
             })
     }
@@ -3502,6 +3530,14 @@ struct RolloutWriterState {
     deferred_log_file_info: Option<LogFileInfo>,
     pending_items: Vec<RolloutItem>,
     meta: Option<SessionMeta>,
+    /// Pre-collected git snapshot for the first `session_meta` write.
+    ///
+    /// * `None` — no snapshot was provided; collect git on first write
+    ///   (legacy behavior).
+    /// * `Some(Some(git))` — write this git verbatim.
+    /// * `Some(None)` — the caller already determined there is no git; write
+    ///   `git: None` without invoking git.
+    initial_git: Option<Option<ProtocolGitInfo>>,
     cwd: PathBuf,
     rollout_path: PathBuf,
     current_rollout_path: Arc<Mutex<PathBuf>>,
@@ -3525,6 +3561,7 @@ impl RolloutWriterState {
             deferred_log_file_info,
             pending_items: Vec::new(),
             meta,
+            initial_git: None,
             cwd,
             rollout_path,
             current_rollout_path,
@@ -3628,7 +3665,11 @@ impl RolloutWriterState {
         let Some(session_meta) = self.meta.as_ref().cloned() else {
             return Ok(());
         };
-        write_session_meta(self.writer.as_mut(), session_meta, &self.cwd).await?;
+        // `initial_git` is consumed once: the first `session_meta` write uses it,
+        // and any later segment write (which reuses the stored meta) falls back
+        // to collecting git, matching the prior behavior for new segments.
+        let initial_git = self.initial_git.take();
+        write_session_meta(self.writer.as_mut(), session_meta, &self.cwd, initial_git).await?;
         self.meta = None;
         Ok(())
     }
@@ -3838,6 +3879,11 @@ async fn rollout_writer(
                 state.add_items(items);
                 state.flush_if_materialized().await;
             }
+            RolloutCmd::SetInitialGit(git) => {
+                // Record the caller-provided snapshot so the first `session_meta`
+                // write reuses it instead of collecting git again.
+                state.initial_git = Some(git);
+            }
             RolloutCmd::Persist { ack } => {
                 let _ = ack.send(state.persist().await);
             }
@@ -3863,15 +3909,24 @@ async fn write_session_meta(
     writer: Option<&mut JsonlWriter>,
     session_meta: SessionMeta,
     cwd: &Path,
+    initial_git: Option<Option<ProtocolGitInfo>>,
 ) -> std::io::Result<()> {
-    let git_info = if get_git_repo_root(cwd).is_some() {
-        collect_git_info(cwd).await.map(|info| ProtocolGitInfo {
-            commit_hash: info.commit_hash,
-            branch: info.branch,
-            repository_url: info.repository_url,
-        })
-    } else {
-        None
+    // Three-state: a provided snapshot (some/none) is written verbatim; only an
+    // absent snapshot falls back to collecting git here, preserving the legacy
+    // default for any caller that never supplied one.
+    let git_info = match initial_git {
+        Some(snapshot) => snapshot,
+        None => {
+            if get_git_repo_root(cwd).is_some() {
+                collect_git_info(cwd).await.map(|info| ProtocolGitInfo {
+                    commit_hash: info.commit_hash,
+                    branch: info.branch,
+                    repository_url: info.repository_url,
+                })
+            } else {
+                None
+            }
+        }
     };
     let session_meta_line = SessionMetaLine {
         meta: session_meta,

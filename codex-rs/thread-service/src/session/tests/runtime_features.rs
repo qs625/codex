@@ -3006,9 +3006,16 @@ async fn compact_during_settings_side_effects_does_not_forge_commit() {
 
 // todo: use online model info
 pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
-    let (tx_event, _rx_event) = async_channel::unbounded();
     let codex_home = tempfile::tempdir().expect("create temp dir");
-    let config = build_test_config(codex_home.path()).await;
+    make_session_and_context_in_home(codex_home.path()).await
+}
+
+/// Same as [`make_session_and_context`], but builds the session with an explicit
+/// codex home (which also becomes the default cwd). Used by tests that need the
+/// session cwd to be a real git repository so `collect_git_info` does real work.
+pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Session, TurnContext) {
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    let config = build_test_config(codex_home).await;
     let config = Arc::new(config);
     let thread_id = ThreadId::default();
     let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
@@ -4988,4 +4995,67 @@ async fn initial_context_untimed_path_records_nothing() {
     session
         .record_initial_context_and_set_reference_context_item_timed(tc.as_ref(), None)
         .await;
+}
+
+/// Real New-thread path: git must be collected exactly once across create +
+/// the first `session_meta` write, and the JSONL `session_meta` must still carry
+/// the git snapshot (SQLite-rebuild safety). Before the fix, `LiveThread::create`
+/// (`for_create`) and the recorder's first `write_session_meta` each collected
+/// git, so this asserts 2 -> 1 on the actual session flow.
+#[tokio::test]
+async fn new_thread_collects_git_once_on_real_create_path() {
+    // A throwaway git repo used as codex_home, so the session cwd (defaulted to
+    // codex_home) is a real git repository and `collect_git_info` does real work.
+    let repo_home = tempfile::tempdir().expect("repo home");
+    let run = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(repo_home.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("spawn git");
+        assert!(status.success(), "git {args:?} failed");
+    };
+    run(&["init", "-q"]);
+    run(&[
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "init",
+    ]);
+
+    let (mut session, _turn_context) = make_session_and_context_in_home(repo_home.path()).await;
+
+    codex_git_info::counter::reset_collect_git_info_call_count(repo_home.path());
+    // Attaching persistence calls `LiveThread::create` (collects git once and
+    // seeds the recorder), then materializes + flushes the rollout, which writes
+    // the first `session_meta` (must reuse the seeded snapshot).
+    let rollout_path = attach_thread_persistence(&mut session).await;
+
+    let calls = codex_git_info::counter::collect_git_info_call_count(repo_home.path());
+    assert_eq!(
+        calls, 1,
+        "git must be collected exactly once on the real create path, got {calls}"
+    );
+
+    // The JSONL session_meta must still carry git (rebuild-from-rollout safety).
+    let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(rollout_path.as_path())
+        .await
+        .expect("load rollout items");
+    let git = items
+        .into_iter()
+        .find_map(|item| match item {
+            protocol::protocol::RolloutItem::SessionMeta(line) => Some(line.git),
+            _ => None,
+        })
+        .flatten()
+        .expect("jsonl session_meta must carry git on a git cwd");
+    assert!(git.commit_hash.is_some(), "jsonl git commit sha should be set");
+    assert!(git.branch.is_some(), "jsonl git branch should be set");
 }

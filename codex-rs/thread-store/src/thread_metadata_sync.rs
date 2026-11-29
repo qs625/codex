@@ -4,8 +4,6 @@ use std::time::Instant;
 use chrono::DateTime;
 use chrono::NaiveDateTime;
 use chrono::Utc;
-use codex_git_info::collect_git_info;
-use codex_git_info::get_git_repo_root;
 use protocol::ThreadId;
 use protocol::protocol::EventMsg;
 use protocol::protocol::GitInfo;
@@ -51,18 +49,18 @@ pub(crate) struct PendingThreadMetadataPatch {
 }
 
 impl ThreadMetadataSync {
-    pub(crate) async fn for_create(params: &CreateThreadParams) -> Self {
+    /// Build the create-time metadata sync from an already-collected git
+    /// snapshot.
+    ///
+    /// The caller (`LiveThread::create`) collects git once and feeds the same
+    /// snapshot here and to the recorder, so this function must not collect git
+    /// itself. `git_info` is `None` when the cwd is not a git repository.
+    pub(crate) fn for_create(
+        params: &CreateThreadParams,
+        git_info: Option<GitInfo>,
+    ) -> Self {
         let created_at = Utc::now();
         let cwd = params.metadata.cwd.clone().unwrap_or_default();
-        let git_info = if get_git_repo_root(cwd.as_path()).is_some() {
-            collect_git_info(cwd.as_path()).await.map(|info| GitInfo {
-                commit_hash: info.commit_hash,
-                branch: info.branch,
-                repository_url: info.repository_url,
-            })
-        } else {
-            None
-        };
         let dynamic_tools =
             (!params.dynamic_tools.is_empty()).then(|| params.dynamic_tools.clone());
         let update = ThreadMetadataPatch {
@@ -449,8 +447,7 @@ mod tests {
                 root_thread_mode: Some(protocol::protocol::RootThreadMode::Project),
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
-        })
-        .await;
+        }, /*git_info*/ None);
 
         let update = sync.take_pending_update().expect("pending metadata update");
         assert_eq!(
@@ -486,8 +483,7 @@ mod tests {
                 root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
-        })
-        .await;
+        }, /*git_info*/ None);
 
         let update = sync.take_pending_update().expect("pending metadata update");
         assert_eq!(update.patch.agent_nickname, None);

@@ -49,6 +49,24 @@ pub trait ThreadStore: Any + Send + Sync {
         params: CreateThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>>;
 
+    /// Seed the first `session_meta` write with a pre-collected git snapshot.
+    ///
+    /// `git` is `Some` when the caller collected git and `None` when the caller
+    /// already determined the cwd is not a git repository. The default
+    /// implementation is a no-op so stores that do not persist a JSONL
+    /// `session_meta` line (e.g. the in-memory store) need no change; such
+    /// stores must still call `create_thread` normally.
+    ///
+    /// This never materializes the rollout on its own; it only affects the
+    /// lazily written first `session_meta` line.
+    fn set_initial_git(
+        &self,
+        _thread_id: ThreadId,
+        _git: Option<protocol::protocol::GitInfo>,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Reopens an existing thread for live appends.
     fn resume_thread(
         &self,
