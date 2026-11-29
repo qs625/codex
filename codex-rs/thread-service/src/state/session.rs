@@ -245,6 +245,24 @@ impl SessionState {
         self.history.reference_context_item()
     }
 
+    pub(crate) fn reference_user_instructions_view(
+        &self,
+    ) -> Option<codex_context_manager::ReferenceUserInstructionsView> {
+        self.history.reference_user_instructions_view()
+    }
+
+    pub(crate) fn reference_context_item_slim(&self) -> Option<TurnContextItem> {
+        self.history.reference_context_item_slim()
+    }
+
+    pub(crate) fn set_reference_context_item_preserving_prepared(
+        &mut self,
+        item: TurnContextItem,
+    ) {
+        self.history
+            .set_reference_context_item_preserving_prepared(item);
+    }
+
     pub(crate) fn compact_replacement_history_len(&self) -> Option<usize> {
         self.compact_window_start
     }

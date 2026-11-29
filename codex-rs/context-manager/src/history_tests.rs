@@ -374,6 +374,162 @@ fn custom_tool_call_output(call_id: &str, output: &str) -> ResponseItem {
     }
 }
 
+fn reference_with_snapshot(snapshot: Option<protocol::protocol::InitContextSnapshot>) -> TurnContextItem {
+    let mut item = reference_context_item();
+    item.user_instructions = Some("combined-user-instructions".to_string());
+    item.init_context_snapshot = snapshot;
+    item
+}
+
+fn prepared_item(id: &str, sections: Vec<protocol::items::InjectedContextSection>) -> protocol::items::InjectedContextItem {
+    protocol::items::InjectedContextItem {
+        id: id.to_string(),
+        kind: Some(protocol::items::InjectedContextKind::Initialization),
+        injection_reason: Some("initialization".to_string()),
+        title: "Init".to_string(),
+        preview: "preview".to_string(),
+        sections,
+    }
+}
+
+fn one_section(text: &str) -> protocol::items::InjectedContextSection {
+    protocol::items::InjectedContextSection {
+        id: Some("s".to_string()),
+        kind: "other".to_string(),
+        channel: None,
+        placement: None,
+        order: Some(0),
+        label: "label".to_string(),
+        text: text.to_string(),
+        structured: None,
+    }
+}
+
+/// Equivalence for the user-instructions narrow view across every shape:
+/// no snapshot, snapshot without sections, and a full snapshot. The view must
+/// match "full clone then read the same fields" field-for-field, and must be
+/// `None` exactly when the full reference is `None`.
+#[test]
+fn reference_user_instructions_view_matches_full_clone() {
+    let shapes = vec![
+        None,
+        Some(protocol::protocol::InitContextSnapshot::default()),
+        Some(protocol::protocol::InitContextSnapshot {
+            developer_sections: vec!["dev".to_string()],
+            contextual_user_sections: vec!["ctx-a".to_string(), "ctx-b".to_string()],
+            prepared_display_item: Some(prepared_item("p", vec![one_section("big")])),
+            assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                id: "env".to_string(),
+                injection_reason: Some("reason".to_string()),
+                sections: vec![one_section("asm")],
+            }),
+        }),
+    ];
+
+    for snapshot in shapes {
+        let full = reference_with_snapshot(snapshot);
+
+        // Expected values, read from a full clone exactly like the consumer did.
+        let expected_user = full.user_instructions.clone();
+        let expected_ctx = full
+            .init_context_snapshot
+            .as_ref()
+            .map(|s| s.contextual_user_sections.clone());
+
+        let mut history = ContextManager::new();
+        history.set_reference_context_item(Some(full));
+        let view = history
+            .reference_user_instructions_view()
+            .expect("reference is Some");
+        assert_eq!(view.user_instructions, expected_user);
+        assert_eq!(view.contextual_user_sections, expected_ctx);
+    }
+
+    // None reference must yield None view (not Default).
+    let history = ContextManager::new();
+    assert!(history.reference_user_instructions_view().is_none());
+}
+
+/// Equivalence for the slim settings-diff view: every field except the section
+/// payloads must equal the full clone; payloads must be empty while identities
+/// are preserved. None reference stays None.
+#[test]
+fn reference_context_item_slim_matches_full_clone_except_sections() {
+    let full = reference_with_snapshot(Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: vec!["dev".to_string()],
+        contextual_user_sections: vec!["ctx".to_string()],
+        prepared_display_item: Some(prepared_item("p", vec![one_section("big")])),
+        assembly: Some(protocol::protocol::InjectedContextEnvelope {
+            id: "env".to_string(),
+            injection_reason: Some("reason".to_string()),
+            sections: vec![one_section("asm")],
+        }),
+    }));
+
+    let mut history = ContextManager::new();
+    history.set_reference_context_item(Some(full.clone()));
+    let slim = history.reference_context_item_slim().expect("Some");
+
+    // Full clone with section payloads cleared is the expected slim shape.
+    let mut expected = full.clone();
+    let snapshot = expected.init_context_snapshot.as_mut().unwrap();
+    snapshot.prepared_display_item.as_mut().unwrap().sections.clear();
+    snapshot.assembly.as_mut().unwrap().sections.clear();
+    assert_eq!(
+        serde_json::to_value(&slim).unwrap(),
+        serde_json::to_value(&expected).unwrap()
+    );
+
+    // Identity must survive even though sections are empty.
+    let snap = slim.init_context_snapshot.as_ref().unwrap();
+    assert_eq!(snap.prepared_display_item.as_ref().unwrap().id, "p");
+    assert!(snap.prepared_display_item.as_ref().unwrap().sections.is_empty());
+    assert_eq!(snap.assembly.as_ref().unwrap().id, "env");
+    assert!(snap.assembly.as_ref().unwrap().sections.is_empty());
+
+    let history = ContextManager::new();
+    assert!(history.reference_context_item_slim().is_none());
+}
+
+/// The preserving setter must move the previous reference's prepared payload
+/// (full sections) into the new item, leave the reference as Some (never None
+/// mid-update), and reduce the assembly to identity only.
+#[test]
+fn set_reference_context_item_preserving_prepared_moves_full_payload() {
+    let previous = reference_with_snapshot(Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: Vec::new(),
+        contextual_user_sections: Vec::new(),
+        prepared_display_item: Some(prepared_item("p", vec![one_section("big")])),
+        assembly: Some(protocol::protocol::InjectedContextEnvelope {
+            id: "env".to_string(),
+            injection_reason: None,
+            sections: vec![one_section("asm")],
+        }),
+    }));
+    let mut history = ContextManager::new();
+    history.set_reference_context_item(Some(previous));
+
+    // New item carries only identity (as the steady path produces).
+    let mut next = reference_context_item();
+    next.init_context_snapshot = Some(protocol::protocol::InitContextSnapshot {
+        developer_sections: vec!["new-dev".to_string()],
+        contextual_user_sections: Vec::new(),
+        prepared_display_item: Some(prepared_item("p", Vec::new())),
+        assembly: None,
+    });
+    history.set_reference_context_item_preserving_prepared(next);
+
+    let after = history.reference_context_item().expect("still Some");
+    let snap = after.init_context_snapshot.as_ref().unwrap();
+    // Full payload moved over from previous.
+    assert_eq!(snap.prepared_display_item.as_ref().unwrap().sections, vec![one_section("big")]);
+    // Assembly identity preserved but sections dropped.
+    assert_eq!(snap.assembly.as_ref().unwrap().id, "env");
+    assert!(snap.assembly.as_ref().unwrap().sections.is_empty());
+    // New turn's own sections preserved.
+    assert_eq!(snap.developer_sections, vec!["new-dev".to_string()]);
+}
+
 fn reasoning_msg(text: &str) -> ResponseItem {
     ResponseItem::Reasoning {
         id: String::new(),

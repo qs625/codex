@@ -1911,13 +1911,11 @@ impl Session {
             (
                 state.session_configuration.session_source.clone(),
                 state
-                    .reference_context_item()
+                    .reference_user_instructions_view()
                     .map(|reference| {
                         UserInstructionsAssembly::restored(
                             reference.user_instructions,
-                            reference
-                                .init_context_snapshot
-                                .map(|snapshot| snapshot.contextual_user_sections),
+                            reference.contextual_user_sections,
                         )
                     })
                     .unwrap_or_else(|| state.session_configuration.user_instructions.clone()),
@@ -4917,54 +4915,41 @@ impl Session {
         &self,
         turn_context: &TurnContext,
     ) {
-        let mut reference_context_item = {
+        // Read a *slim* clone of the previous reference: same identity fields
+        // and the same developer/contextual sections, but without the multi-MB
+        // `prepared_display_item.sections` / `assembly.sections` payload. The
+        // settings-diff helpers only read narrow fields, so this keeps their
+        // output byte-identical while avoiding a ~2.6ms deep copy every turn.
+        let slim_reference = {
             let state = self.state.lock().await;
-            state.reference_context_item()
+            state.reference_context_item_slim()
         };
-        if reference_context_item.is_none() {
+        if slim_reference.is_none() {
             warn!(
                 "ordinary context update missing reference context baseline; installing diagnostic baseline without full init context reinjection"
             );
         }
         let mut turn_context_item = self.reference_context_item_for_turn(turn_context).await;
-        // Only the prepared display item owns the section payload. Legacy
-        // rollouts still carry a copy in the envelope, so inherit the envelope
-        // identity without that copy instead of propagating it into every
-        // subsequent turn of a resumed thread.
-        //
-        // The prepared display item is *moved* out of the owned previous
-        // reference rather than cloned: this runs on every ordinary turn, and a
-        // clone deep-copies the multi-MB `prepared_display_item.sections` Vec
-        // (~2-3ms on a real resumed thread). The moved payload becomes this
-        // turn's in-memory reference and (when no durable full record exists)
-        // the bootstrap-persist source, so it must stay complete — which the
-        // move preserves exactly. `reference_context_item` is not read for its
-        // prepared payload after this point (`build_settings_update_items` only
-        // reads `developer_sections`/`contextual_user_sections` and identity
-        // fields), so taking it here does not change any output.
-        let prior_snapshot_identity = reference_context_item
-            .as_mut()
-            .and_then(|item| item.init_context_snapshot.as_mut())
-            .map(|snapshot| {
-                let assembly = snapshot.assembly.as_ref().map(|assembly| {
-                    InjectedContextEnvelope {
-                        id: assembly.id.clone(),
-                        injection_reason: assembly.injection_reason.clone(),
-                        sections: Vec::new(),
-                    }
-                });
-                (snapshot.prepared_display_item.take(), assembly)
-            });
-        if let Some((prepared_display_item, assembly)) = prior_snapshot_identity {
+        // Inherit the previous reference's prepared-display *identity* (and
+        // envelope identity) into this turn's item. Only the identity travels
+        // here; the multi-MB section payload is moved onto the in-memory
+        // reference atomically at the end (see the preserving setter below), so
+        // no turn ever deep-copies it. The settings-diff helpers never read the
+        // prepared payload, so carrying identity only here changes no output.
+        if let Some(slim) = slim_reference.as_ref()
+            && let Some(slim_snapshot) = slim.init_context_snapshot.as_ref()
+        {
+            let prepared_identity = slim_snapshot.prepared_display_item.clone();
+            let assembly_identity = slim_snapshot.assembly.clone();
             match turn_context_item.init_context_snapshot.as_mut() {
                 Some(snapshot) => {
-                    snapshot.prepared_display_item = prepared_display_item;
-                    snapshot.assembly = assembly;
+                    snapshot.prepared_display_item = prepared_identity;
+                    snapshot.assembly = assembly_identity;
                 }
                 None => {
                     turn_context_item.init_context_snapshot = Some(InitContextSnapshot {
-                        prepared_display_item,
-                        assembly,
+                        prepared_display_item: prepared_identity,
+                        assembly: assembly_identity,
                         ..Default::default()
                     });
                 }
@@ -4972,7 +4957,7 @@ impl Session {
         }
         let context_items = self
             .build_settings_update_items(
-                reference_context_item.as_ref(),
+                slim_reference.as_ref(),
                 turn_context_item.init_context_snapshot.as_ref(),
                 turn_context,
             )
@@ -4998,15 +4983,44 @@ impl Session {
         let durable_item = if has_durable_full_record {
             durable_turn_context_item(&turn_context_item)
         } else {
-            turn_context_item.clone()
+            // Bootstrap: no earlier durable record owns the full sections yet,
+            // so this turn must persist them. Pull the full prepared payload
+            // from the still-intact live reference (rare first-turn-after-resume
+            // path; the steady path above never reaches here).
+            let mut full = turn_context_item.clone();
+            let full_prepared = {
+                let state = self.state.lock().await;
+                state
+                    .reference_context_item()
+                    .and_then(|item| item.init_context_snapshot)
+                    .and_then(|snapshot| snapshot.prepared_display_item)
+            };
+            match full.init_context_snapshot.as_mut() {
+                Some(snapshot) => snapshot.prepared_display_item = full_prepared,
+                None => {
+                    if let Some(prepared) = full_prepared {
+                        full.init_context_snapshot =
+                            Some(InitContextSnapshot {
+                                prepared_display_item: Some(prepared),
+                                ..Default::default()
+                            });
+                    }
+                }
+            }
+            full
         };
         self.persist_rollout_items(&[RolloutItem::TurnContext(durable_item)])
             .await;
 
         // Advance the in-memory diff baseline even when this turn emitted no model-visible
         // context items. This keeps later runtime diffing aligned with the current turn state.
+        //
+        // The full prepared payload is *moved* from the live reference into the
+        // new item under this single lock, so the in-memory reference stays
+        // complete (invariant) without any deep copy, and there is no window in
+        // which the reference is observable as `None`.
         let mut state = self.state.lock().await;
-        state.set_reference_context_item(Some(turn_context_item));
+        state.set_reference_context_item_preserving_prepared(turn_context_item);
     }
 
     pub(crate) async fn record_initial_context_and_set_reference_context_item(
