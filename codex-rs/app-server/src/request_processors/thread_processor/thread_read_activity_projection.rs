@@ -1055,17 +1055,7 @@ fn apply_projected_display_turns(thread: &mut Thread, turns: Vec<Turn>) {
 fn collapse_updated_injected_context_facts<'a>(
     slots: Vec<DisplaySlot<'a>>,
 ) -> Vec<DisplaySlot<'a>> {
-    // Newest payload per boundary id. Iterate in reverse and insert only the
-    // first (i.e. latest-in-order) occurrence of each id, so exactly one clone
-    // happens per unique boundary id regardless of how many turns repeat it.
-    // Iterating the slots in order and overwriting would clone once per
-    // occurrence — on a thread where every turn re-records the same boundary
-    // that is the whole point of this fast path.
-    // Newest payload per boundary id plus how many times each id occurs. The
-    // payload is cloned at most once per id (only when the kept first
-    // occurrence is not itself the newest); an id seen exactly once keeps its
-    // own slot unchanged, so a lone boundary is never deep-copied here.
-    let mut latest_item_by_id: HashMap<String, protocol::items::TurnItem> = HashMap::new();
+    // Count how many times each boundary id occurs first (no payload clone).
     let mut occurrences_by_id: HashMap<String, usize> = HashMap::new();
     for slot in slots.iter().rev() {
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = slot.item()
@@ -1079,11 +1069,34 @@ fn collapse_updated_injected_context_facts<'a>(
                 )
             )
         {
+            *occurrences_by_id
+                .entry(event.item.id().to_string())
+                .or_insert(0) += 1;
+        }
+    }
+    // Only duplicate ids need a substitute payload: a lone boundary is already
+    // its own newest payload, so we never deep-clone it here. For each repeated
+    // id, record the newest payload once (the first occurrence seen iterating in
+    // reverse).
+    let mut latest_item_by_id: HashMap<String, protocol::items::TurnItem> = HashMap::new();
+    for slot in slots.iter().rev() {
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = slot.item()
+            && matches!(
+                &event.item,
+                protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        ..
+                    }
+                )
+            )
+        {
             let id = event.item.id().to_string();
-            *occurrences_by_id.entry(id.clone()).or_insert(0) += 1;
-            latest_item_by_id
-                .entry(id)
-                .or_insert_with(|| event.item.clone());
+            if occurrences_by_id.get(&id).copied().unwrap_or(0) > 1 {
+                latest_item_by_id
+                    .entry(id)
+                    .or_insert_with(|| event.item.clone());
+            }
         }
     }
     let mut emitted = HashSet::new();

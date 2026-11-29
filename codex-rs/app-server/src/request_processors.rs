@@ -1051,6 +1051,7 @@ fn restore_boundary_fact(
     }
 }
 
+#[cfg(test)]
 fn retain_committed_compaction_head_and_continuation(
     items: &[ThreadItem],
     marker_index: usize,
@@ -1207,6 +1208,7 @@ fn merge_compaction_summary_items(existing: &ThreadItem, next: &ThreadItem) -> T
     }
 }
 
+#[cfg(test)]
 fn normalize_compaction_display_items(items: &[ThreadItem]) -> Vec<ThreadItem> {
     let compaction_ids = items
         .iter()
@@ -2292,19 +2294,27 @@ mod build_api_turns_from_rollout_items_tests {
         };
         let history = || {
             vec![
+                // Earlier marker turn: a bulky boundary here is dropped by prune.
                 completed_turn(
                     "compact-turn",
                     vec![
                         context_compaction("compact-1"),
                         agent_message("compact-1:summary", "summary"),
-                        bulky_ctx("bnd-1"),
+                        bulky_ctx("bnd-old"),
                         agent_message("after", "after"),
                     ],
                 ),
                 completed_turn("free", vec![agent_message("free-a", "a")]),
+                // Latest marker turn: the bulky boundary sits *after* the marker
+                // pair, so it is retained through the owned continuation tail
+                // move (the path that used to deep-clone the payload).
                 completed_turn(
-                    "dup",
-                    vec![context_compaction("compact-1"), agent_message("x", "x")],
+                    "latest-compact-turn",
+                    vec![
+                        context_compaction("compact-1"),
+                        agent_message("compact-1:summary", "summary"),
+                        bulky_ctx("bnd-latest"),
+                    ],
                 ),
             ]
         };
