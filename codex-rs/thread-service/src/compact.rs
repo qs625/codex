@@ -1397,6 +1397,7 @@ impl CompactSummaryStreamGuard {
         self.suppressed = true;
     }
 
+    #[cfg(test)]
     pub(crate) fn is_suppressed(&self) -> bool {
         self.suppressed
     }

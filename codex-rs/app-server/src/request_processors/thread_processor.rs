@@ -902,7 +902,7 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
     // `Config` and would otherwise drop the fallback warning. The agent-role
     // rebuild below does the same, so the no-role path returns here and the
     // role paths push again after their own rebuild.
-    let mut push_fallback_warning = |config: &mut Config| {
+    let push_fallback_warning = |config: &mut Config| {
         if let Some(warning) = fallback_warning.as_ref() {
             config.startup_warnings.push(warning.clone());
         }

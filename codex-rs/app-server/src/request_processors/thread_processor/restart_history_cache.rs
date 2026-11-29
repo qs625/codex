@@ -201,6 +201,7 @@ impl RestartHistoryCache {
     }
 
     /// Drop a thread's entry.
+    #[cfg(test)]
     pub(crate) fn remove(&self, thread_id: ThreadId) {
         let mut entries = self
             .entries
