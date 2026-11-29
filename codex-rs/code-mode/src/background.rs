@@ -9,7 +9,9 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CodeModeBoxFuture, CodeModeNestedToolCall, CodeModeTurnHost, ExecuteRequest,
-    FunctionCallOutputContentItem, RuntimeResponse, DEFAULT_EXEC_YIELD_TIME_MS};
+    RuntimeResponse, DEFAULT_EXEC_YIELD_TIME_MS};
+#[cfg(test)]
+use crate::FunctionCallOutputContentItem;
 use crate::CodeModeExecutionError;
 use crate::runtime::{PendingRuntimeMode, RuntimeCommand, RuntimeEvent, spawn_runtime_joinable};
 use crate::runtime::bound_error;
@@ -826,7 +828,6 @@ async fn control(
             event = events.recv(), if terminal.is_none() && !terminal_publication && !initial_terminal_sent => {
                 match event {
                     Some(RuntimeEvent::ContentItem(item)) => content.push(item),
-                    Some(RuntimeEvent::Notify { text, .. }) => content.push(FunctionCallOutputContentItem::InputText { text }),
                     Some(RuntimeEvent::YieldRequested) => {
                         if let Some(initial) = initial.take() {
                             let response = RuntimeResponse::Yielded {

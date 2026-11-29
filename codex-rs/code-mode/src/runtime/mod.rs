@@ -59,12 +59,6 @@ pub enum WaitToPendingOutcome {
 #[derive(Debug)]
 pub(crate) enum TurnMessage {
     ToolCall(CodeModeNestedToolCall, tokio_util::sync::CancellationToken),
-    Notify {
-        cell_id: String,
-        call_id: String,
-        text: String,
-        cancellation: tokio_util::sync::CancellationToken,
-    },
 }
 
 #[derive(Debug)]
@@ -98,10 +92,6 @@ pub(crate) enum RuntimeEvent {
         name: ToolName,
         kind: CodeModeToolKind,
         input: Option<JsonValue>,
-    },
-    Notify {
-        call_id: String,
-        text: String,
     },
     Result {
         stored_values: HashMap<String, JsonValue>,

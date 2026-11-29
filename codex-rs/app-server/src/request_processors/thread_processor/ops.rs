@@ -510,7 +510,6 @@ impl ThreadRequestProcessor {
         let mut shutdown = None;
         let mut shutdown_timed_out = None;
         let mut remove_live_thread = None;
-        let mut finalize_teardown = None;
         let inspect_started = trace_enabled.then(std::time::Instant::now);
         let is_live = self
             .live_thread_inspection
@@ -549,7 +548,7 @@ impl ThreadRequestProcessor {
         }
         let started = trace_enabled.then(std::time::Instant::now);
         self.finalize_thread_teardown(thread_id).await;
-        finalize_teardown = started.map(|started| started.elapsed());
+        let finalize_teardown = started.map(|started| started.elapsed());
         let total = total_started.map(|started| started.elapsed());
         if let Some(total) = total
             && total >= Duration::from_millis(200)

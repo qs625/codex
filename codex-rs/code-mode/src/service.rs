@@ -6,7 +6,6 @@ use serde_json::Value as JsonValue;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
-use tracing::warn;
 
 use crate::CodeModeBoxFuture;
 use crate::CodeModeBoxResultFuture;
@@ -342,22 +341,6 @@ impl CodeModeService {
                     break;
                 };
                 match next_message {
-                    TurnMessage::Notify {
-                        cell_id,
-                        call_id,
-                        text,
-                        cancellation,
-                    } => {
-                        if cancellation.is_cancelled() {
-                            continue;
-                        }
-                        if let Err(err) = host.notify(call_id, cell_id.clone(), text).await {
-                            warn!(
-                                "failed to deliver code mode notification for cell {cell_id}: {err}"
-                            );
-                            *inner.legacy_error.lock().await = Some(err);
-                        }
-                    }
                     TurnMessage::ToolCall(invocation, cancellation) => {
                         let host = Arc::clone(&host);
                         let inner = Arc::clone(&inner);
@@ -755,14 +738,6 @@ async fn run_session_control(
                         if !termination_requested {
                             send_yield_response(&cell_id, &mut content_items, &mut response_tx);
                         }
-                    }
-                    RuntimeEvent::Notify { call_id, text } => {
-                        let _ = inner.turn_message_tx.send(TurnMessage::Notify {
-                            cell_id: cell_id.clone(),
-                            call_id,
-                            text,
-                            cancellation: cell_cancellation.clone(),
-                        }).await;
                     }
                     RuntimeEvent::ToolCall {
                         id,
