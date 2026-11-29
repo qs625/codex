@@ -130,7 +130,7 @@ impl Sample {
     }
 
     pub(super) fn emit(self, owner: ThreadId) {
-        tracing::warn!(
+        tracing::info!(
             target: "codex_otel.trace_safe.payload_capacity",
             parent: None,
             thread_id = %owner,
