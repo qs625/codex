@@ -415,6 +415,9 @@ fn warn_invalid_manifest_hooks(manifest_path: &Path, value: &JsonValue) {
     if emitted {
         record_skipped_hook_warning(&key);
     }
+    // `emitted` only feeds the test-only recorder above; consume it so a
+    // non-test build does not flag it as unused.
+    let _ = emitted;
 }
 
 /// Emit one diagnostic per skipped hook handler, deduplicated process-wide.

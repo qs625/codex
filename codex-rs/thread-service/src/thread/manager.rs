@@ -2298,15 +2298,6 @@ impl ThreadServiceState {
         }
     }
 
-    async fn shutdown_for_runtime_restart_with_timeout(
-        &self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-        _timeout: Duration,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let (report, _restart_shutdown_permit) = self.prepare_runtime_restart(request, None).await;
-        report
-    }
-
     async fn prepare_runtime_restart(
         &self,
         _request: thread_service_api::RuntimeRestartPrepareRequest,
