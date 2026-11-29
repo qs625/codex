@@ -827,7 +827,7 @@ async fn ignores_invalid_brand_color() {
 }
 
 #[tokio::test]
-async fn ignores_default_prompt_over_max_length() {
+async fn truncates_default_prompt_over_max_length() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let skill_path = write_skill(&codex_home, "demo", "ui-skill", "from json");
     let skill_dir = skill_path.parent().expect("skill dir");
@@ -869,7 +869,7 @@ async fn ignores_default_prompt_over_max_length() {
                 icon_small: Some(normalized_skill_dir.join("assets/small-400px.png")),
                 icon_large: None,
                 brand_color: None,
-                default_prompt: None,
+                default_prompt: Some("x".repeat(MAX_DEFAULT_PROMPT_LEN)),
             }),
             dependencies: None,
             policy: None,
@@ -878,6 +878,72 @@ async fn ignores_default_prompt_over_max_length() {
             plugin_id: None,
         }]
     );
+}
+
+#[tokio::test]
+async fn truncates_default_prompt_on_a_char_boundary() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let skill_path = write_skill(&codex_home, "demo", "ui-skill", "from json");
+    let skill_dir = skill_path.parent().expect("skill dir");
+    // 4096 emoji = 4096 chars but 16384 bytes; the extra char proves the limit
+    // counts chars, not bytes, and the cut lands on a char boundary.
+    let too_long = "\u{1F4A1}".repeat(MAX_DEFAULT_PROMPT_LEN + 1);
+    write_skill_interface_at(
+        skill_dir,
+        &format!(
+            r##"
+{{
+  "interface": {{
+    "default_prompt": "{too_long}"
+  }}
+}}
+"##
+        ),
+    );
+
+    let cfg = make_config(&codex_home).await;
+    let outcome = load_skills_for_test(&cfg).await;
+    assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+    let prompt = outcome.skills[0]
+        .interface
+        .as_ref()
+        .and_then(|interface| interface.default_prompt.as_deref())
+        .expect("prompt must survive truncation");
+    assert_eq!(prompt.chars().count(), MAX_DEFAULT_PROMPT_LEN);
+    assert_eq!(prompt, "\u{1F4A1}".repeat(MAX_DEFAULT_PROMPT_LEN));
+}
+
+#[tokio::test]
+async fn keeps_default_prompt_under_sanity_bound() {
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let skill_path = write_skill(&codex_home, "demo", "ui-skill", "from json");
+    let skill_dir = skill_path.parent().expect("skill dir");
+    // 1202 chars is the real length of the shipped babysit-pr prompt: long
+    // enough to have tripped the old 1024 limit, well under the new bound.
+    let prompt = "p".repeat(1202);
+    assert!(prompt.chars().count() < MAX_DEFAULT_PROMPT_LEN);
+    write_skill_interface_at(
+        skill_dir,
+        &format!(
+            r##"
+{{
+  "interface": {{
+    "default_prompt": "{prompt}"
+  }}
+}}
+"##
+        ),
+    );
+
+    let cfg = make_config(&codex_home).await;
+    let outcome = load_skills_for_test(&cfg).await;
+    assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+    let stored = outcome.skills[0]
+        .interface
+        .as_ref()
+        .and_then(|interface| interface.default_prompt.as_deref())
+        .expect("prompt must be kept");
+    assert_eq!(stored, prompt);
 }
 
 #[tokio::test]
@@ -2448,5 +2514,97 @@ async fn directory_limit_truncation_matches_serial_walk() {
     assert!(
         actual.iter().all(|path| !excluded.contains(&path)),
         "skills discovered after the cap must not be loaded"
+    );
+}
+
+/// Every metadata validation warning must name the offending `openai.yaml`, so a
+/// single log line is enough to find the skill that needs fixing.
+#[tokio::test]
+async fn metadata_warnings_name_the_source_openai_yaml() {
+    use std::sync::Mutex as StdMutex;
+
+    #[derive(Clone)]
+    struct Capture(Arc<StdMutex<Vec<u8>>>);
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let captured = Arc::new(StdMutex::new(Vec::new()));
+    let writer = Capture(Arc::clone(&captured));
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+
+    let codex_home = tempfile::tempdir().expect("tempdir");
+    let skill_path = write_skill(&codex_home, "demo", "ui-skill", "from json");
+    let skill_dir = skill_path.parent().expect("skill dir");
+    let metadata_path = normalized(skill_dir).join("agents").join("openai.yaml");
+    let too_long = "x".repeat(MAX_DEFAULT_PROMPT_LEN + 1);
+    write_skill_interface_at(
+        skill_dir,
+        &format!(
+            r##"
+{{
+  "interface": {{
+    "display_name": "{}",
+    "short_description": "{}",
+    "brand_color": "red",
+    "default_prompt": "{too_long}"
+  }}
+}}
+"##,
+            "n".repeat(MAX_NAME_LEN + 1),
+            "s".repeat(MAX_SHORT_DESCRIPTION_LEN + 1),
+        ),
+    );
+
+    let cfg = make_config(&codex_home).await;
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let outcome = load_skills_for_test(&cfg).await;
+    drop(_guard);
+    assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+
+    let logged = String::from_utf8(captured.lock().unwrap().clone()).expect("utf8 log");
+    let expected_path = metadata_path.display().to_string();
+    for field in [
+        "interface.display_name",
+        "interface.short_description",
+        "interface.brand_color",
+        // `default_prompt` is now truncated rather than dropped, so its warning
+        // says "truncating", not "ignoring" — but it must still name the file.
+        "interface.default_prompt",
+    ] {
+        let line = logged
+            .lines()
+            .find(|line| line.contains(field))
+            .unwrap_or_else(|| panic!("no warning for {field} in:\n{logged}"));
+        assert!(
+            line.contains(&expected_path),
+            "warning for {field} must name {expected_path}, got: {line}"
+        );
+    }
+    let prompt_line = logged
+        .lines()
+        .find(|line| line.contains("interface.default_prompt"))
+        .expect("prompt warning");
+    assert!(
+        prompt_line.contains("truncating"),
+        "an over-long default_prompt must report truncation, got: {prompt_line}"
+    );
+    assert!(
+        prompt_line.contains(&format!(
+            "{actual} characters exceeds maximum of {max}; kept the first {max}",
+            actual = MAX_DEFAULT_PROMPT_LEN + 1,
+            max = MAX_DEFAULT_PROMPT_LEN,
+        )),
+        "truncation warning must report the actual and kept lengths, got: {prompt_line}"
     );
 }

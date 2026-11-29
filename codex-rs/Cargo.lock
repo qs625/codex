@@ -12478,6 +12478,7 @@ dependencies = [
  "tokio",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
+ "tracing-subscriber",
  "transport-client-types",
  "zip 2.4.2",
 ]

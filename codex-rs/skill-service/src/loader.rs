@@ -114,7 +114,13 @@ const SKILLS_DIR_NAME: &str = "skills";
 const MAX_NAME_LEN: usize = 64;
 const MAX_DESCRIPTION_LEN: usize = 1024;
 const MAX_SHORT_DESCRIPTION_LEN: usize = MAX_DESCRIPTION_LEN;
-const MAX_DEFAULT_PROMPT_LEN: usize = MAX_DESCRIPTION_LEN;
+// `default_prompt` is only prefilled into the composer, so the 1024-char
+// single-line list constraint that applies to descriptions does not apply here.
+// Keep a separate sanity bound so a long but legitimate prompt is preserved
+// while still guarding against unbounded metadata. 4096 is a chosen hard cap
+// (several times the longest known prompt), not an external contract, and it is
+// a backstop rather than a length to target.
+const MAX_DEFAULT_PROMPT_LEN: usize = 4096;
 const MAX_DEPENDENCY_TYPE_LEN: usize = MAX_NAME_LEN;
 const MAX_DEPENDENCY_TRANSPORT_LEN: usize = MAX_NAME_LEN;
 const MAX_DEPENDENCY_VALUE_LEN: usize = MAX_DESCRIPTION_LEN;
@@ -1010,8 +1016,8 @@ async fn load_skill_metadata(
         policy,
     } = parsed;
     LoadedSkillMetadata {
-        interface: resolve_interface(interface, &skill_dir),
-        dependencies: resolve_dependencies(dependencies),
+        interface: resolve_interface(interface, &skill_dir, &metadata_path),
+        dependencies: resolve_dependencies(dependencies, &metadata_path),
         policy: resolve_policy(policy),
     }
 }
@@ -1019,6 +1025,7 @@ async fn load_skill_metadata(
 fn resolve_interface(
     interface: Option<Interface>,
     skill_dir: &AbsolutePathBuf,
+    source: &AbsolutePathBuf,
 ) -> Option<SkillInterface> {
     let interface = interface?;
     let interface = SkillInterface {
@@ -1026,19 +1033,32 @@ fn resolve_interface(
             interface.display_name,
             MAX_NAME_LEN,
             "interface.display_name",
+            source,
         ),
         short_description: resolve_str(
             interface.short_description,
             MAX_SHORT_DESCRIPTION_LEN,
             "interface.short_description",
+            source,
         ),
-        icon_small: resolve_asset_path(skill_dir, "interface.icon_small", interface.icon_small),
-        icon_large: resolve_asset_path(skill_dir, "interface.icon_large", interface.icon_large),
-        brand_color: resolve_color_str(interface.brand_color, "interface.brand_color"),
-        default_prompt: resolve_str(
+        icon_small: resolve_asset_path(
+            skill_dir,
+            "interface.icon_small",
+            interface.icon_small,
+            source,
+        ),
+        icon_large: resolve_asset_path(
+            skill_dir,
+            "interface.icon_large",
+            interface.icon_large,
+            source,
+        ),
+        brand_color: resolve_color_str(interface.brand_color, "interface.brand_color", source),
+        default_prompt: resolve_truncated_str(
             interface.default_prompt,
             MAX_DEFAULT_PROMPT_LEN,
             "interface.default_prompt",
+            source,
         ),
     };
     let has_fields = interface.display_name.is_some()
@@ -1050,12 +1070,15 @@ fn resolve_interface(
     if has_fields { Some(interface) } else { None }
 }
 
-fn resolve_dependencies(dependencies: Option<Dependencies>) -> Option<SkillDependencies> {
+fn resolve_dependencies(
+    dependencies: Option<Dependencies>,
+    source: &AbsolutePathBuf,
+) -> Option<SkillDependencies> {
     let dependencies = dependencies?;
     let tools: Vec<SkillToolDependency> = dependencies
         .tools
         .into_iter()
-        .filter_map(resolve_dependency_tool)
+        .filter_map(|tool| resolve_dependency_tool(tool, source))
         .collect();
     if tools.is_empty() {
         None
@@ -1071,33 +1094,46 @@ fn resolve_policy(policy: Option<Policy>) -> Option<SkillPolicy> {
     })
 }
 
-fn resolve_dependency_tool(tool: DependencyTool) -> Option<SkillToolDependency> {
+fn resolve_dependency_tool(
+    tool: DependencyTool,
+    source: &AbsolutePathBuf,
+) -> Option<SkillToolDependency> {
     let r#type = resolve_required_str(
         tool.kind,
         MAX_DEPENDENCY_TYPE_LEN,
         "dependencies.tools.type",
+        source,
     )?;
     let value = resolve_required_str(
         tool.value,
         MAX_DEPENDENCY_VALUE_LEN,
         "dependencies.tools.value",
+        source,
     )?;
     let description = resolve_str(
         tool.description,
         MAX_DEPENDENCY_DESCRIPTION_LEN,
         "dependencies.tools.description",
+        source,
     );
     let transport = resolve_str(
         tool.transport,
         MAX_DEPENDENCY_TRANSPORT_LEN,
         "dependencies.tools.transport",
+        source,
     );
     let command = resolve_str(
         tool.command,
         MAX_DEPENDENCY_COMMAND_LEN,
         "dependencies.tools.command",
+        source,
     );
-    let url = resolve_str(tool.url, MAX_DEPENDENCY_URL_LEN, "dependencies.tools.url");
+    let url = resolve_str(
+        tool.url,
+        MAX_DEPENDENCY_URL_LEN,
+        "dependencies.tools.url",
+        source,
+    );
 
     Some(SkillToolDependency {
         r#type,
@@ -1113,6 +1149,7 @@ fn resolve_asset_path(
     skill_dir: &AbsolutePathBuf,
     field: &'static str,
     path: Option<PathBuf>,
+    source: &AbsolutePathBuf,
 ) -> Option<AbsolutePathBuf> {
     // Icons must be relative paths under the skill's assets/ directory; otherwise return None.
     let path = path?;
@@ -1123,8 +1160,9 @@ fn resolve_asset_path(
     let assets_dir = skill_dir.join("assets");
     if path.is_absolute() {
         tracing::warn!(
-            "ignoring {field}: icon must be a relative assets path (not {})",
-            assets_dir.display()
+            "ignoring {field} in {source}: icon must be a relative assets path (not {assets})",
+            source = source.display(),
+            assets = assets_dir.display()
         );
         return None;
     }
@@ -1135,11 +1173,17 @@ fn resolve_asset_path(
             Component::CurDir => {}
             Component::Normal(component) => normalized.push(component),
             Component::ParentDir => {
-                tracing::warn!("ignoring {field}: icon path must not contain '..'");
+                tracing::warn!(
+                    "ignoring {field} in {source}: icon path must not contain '..'",
+                    source = source.display()
+                );
                 return None;
             }
             _ => {
-                tracing::warn!("ignoring {field}: icon path must be under assets/");
+                tracing::warn!(
+                    "ignoring {field} in {source}: icon path must be under assets/",
+                    source = source.display()
+                );
                 return None;
             }
         }
@@ -1149,7 +1193,10 @@ fn resolve_asset_path(
     match components.next() {
         Some(Component::Normal(component)) if component == "assets" => {}
         _ => {
-            tracing::warn!("ignoring {field}: icon path must be under assets/");
+            tracing::warn!(
+                "ignoring {field} in {source}: icon path must be under assets/",
+                source = source.display()
+            );
             return None;
         }
     }
@@ -1178,44 +1225,105 @@ fn validate_len(
     Ok(())
 }
 
-fn resolve_str(value: Option<String>, max_len: usize, field: &'static str) -> Option<String> {
+fn resolve_str(
+    value: Option<String>,
+    max_len: usize,
+    field: &'static str,
+    source: &AbsolutePathBuf,
+) -> Option<String> {
     let value = value?;
     let value = sanitize_single_line(&value);
     if value.is_empty() {
-        tracing::warn!("ignoring {field}: value is empty");
+        tracing::warn!(
+            "ignoring {field} in {path}: value is empty",
+            path = source.display()
+        );
         return None;
     }
     if value.chars().count() > max_len {
-        tracing::warn!("ignoring {field}: exceeds maximum length of {max_len} characters");
+        tracing::warn!(
+            "ignoring {field} in {path}: exceeds maximum length of {max_len} characters (got {actual})",
+            path = source.display(),
+            actual = value.chars().count()
+        );
         return None;
     }
     Some(value)
+}
+
+/// Resolve a user-facing prompt string, truncating at a char boundary instead of
+/// dropping the whole value.
+///
+/// `default_prompt` is only rendered in a composer; it is not a protocol- or
+/// schema-length-constrained field (the protocol carries it as a plain
+/// `Option<String>`). The limit here is a sanity bound, so a slightly long
+/// prompt should still be usable rather than silently disappearing. The
+/// truncation is reported so the source skill can be found and fixed.
+fn resolve_truncated_str(
+    value: Option<String>,
+    max_len: usize,
+    field: &'static str,
+    source: &AbsolutePathBuf,
+) -> Option<String> {
+    let value = value?;
+    let value = sanitize_single_line(&value);
+    if value.is_empty() {
+        tracing::warn!(
+            "ignoring {field} in {path}: value is empty",
+            path = source.display()
+        );
+        return None;
+    }
+    let char_count = value.chars().count();
+    if char_count <= max_len {
+        return Some(value);
+    }
+    let truncated: String = value.chars().take(max_len).collect();
+    tracing::warn!(
+        "truncating {field} in {path}: {char_count} characters exceeds maximum of {max_len}; kept the first {max_len}",
+        path = source.display()
+    );
+    Some(truncated)
 }
 
 fn resolve_required_str(
     value: Option<String>,
     max_len: usize,
     field: &'static str,
+    source: &AbsolutePathBuf,
 ) -> Option<String> {
     let Some(value) = value else {
-        tracing::warn!("ignoring {field}: value is missing");
+        tracing::warn!(
+            "ignoring {field} in {path}: value is missing",
+            path = source.display()
+        );
         return None;
     };
-    resolve_str(Some(value), max_len, field)
+    resolve_str(Some(value), max_len, field, source)
 }
 
-fn resolve_color_str(value: Option<String>, field: &'static str) -> Option<String> {
+fn resolve_color_str(
+    value: Option<String>,
+    field: &'static str,
+    source: &AbsolutePathBuf,
+) -> Option<String> {
     let value = value?;
     let value = value.trim();
     if value.is_empty() {
-        tracing::warn!("ignoring {field}: value is empty");
+        tracing::warn!(
+            "ignoring {field} in {path}: value is empty",
+            path = source.display()
+        );
         return None;
     }
     let mut chars = value.chars();
     if value.len() == 7 && chars.next() == Some('#') && chars.all(|c| c.is_ascii_hexdigit()) {
         Some(value.to_string())
     } else {
-        tracing::warn!("ignoring {field}: expected #RRGGBB, got {value}");
+        tracing::warn!(
+            "ignoring {field} in {path}: expected #RRGGBB, got {value}",
+            path = source.display()
+        );
         None
     }
 }
