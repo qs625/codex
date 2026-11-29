@@ -124,7 +124,7 @@ impl SkillsForConfigPhases {
             .sum::<std::time::Duration>();
             total.map(|total| total.saturating_sub(named))
         });
-        tracing::warn!(
+        tracing::info!(
             target: "app_server.performance",
             event = "skills_for_config_phases",
             cache_hit,

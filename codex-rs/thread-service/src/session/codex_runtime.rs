@@ -65,14 +65,25 @@ impl CatalogTiming {
         let ms = |value: Option<std::time::Duration>| {
             value.map(|duration| duration.as_secs_f64() * 1000.0)
         };
-        tracing::warn!(
-            target: "app_server.performance",
-            event = "session_catalog_lookup", provider_id, ok,
-            refresh = ?refresh,
-            list_models_ms = ms(self.list_models),
-            resolve_default_model_ms = ms(self.resolve_default_model),
-            "session catalog lookup timing"
-        );
+        if ok {
+            tracing::info!(
+                target: "app_server.performance",
+                event = "session_catalog_lookup", provider_id, ok,
+                refresh = ?refresh,
+                list_models_ms = ms(self.list_models),
+                resolve_default_model_ms = ms(self.resolve_default_model),
+                "session catalog lookup timing"
+            );
+        } else {
+            tracing::warn!(
+                target: "app_server.performance",
+                event = "session_catalog_lookup", provider_id, ok,
+                refresh = ?refresh,
+                list_models_ms = ms(self.list_models),
+                resolve_default_model_ms = ms(self.resolve_default_model),
+                "session catalog lookup timing"
+            );
+        }
     }
 }
 
@@ -341,9 +352,14 @@ impl SpawnPhases {
             .sum::<std::time::Duration>();
             total.saturating_sub(named)
         });
-        tracing::warn!(
-            target: "app_server.performance",
-            event = "session_spawn_phases", provider_id, thread_id = thread_id.as_ref(), ok, trigger,
+        // Single field set, level chosen by outcome: success is an INFO
+        // diagnostic, failure stays WARN.
+        macro_rules! emit_spawn_phases {
+            ($level:expr) => {
+                tracing::event!(
+                    target: "app_server.performance",
+                    $level,
+                    event = "session_spawn_phases", provider_id, thread_id = thread_id.as_ref(), ok, trigger,
             spawn_id = spawn_id.as_ref(),
             total_ms = ms(self.total),
             unaccounted_ms = ms(unaccounted),
@@ -410,6 +426,13 @@ impl SpawnPhases {
             turn_tools_config_ms = ms(self.session_init.turn_tools_config),
             "session spawn phase timing"
         );
+            };
+        }
+        if ok {
+            emit_spawn_phases!(tracing::Level::INFO);
+        } else {
+            emit_spawn_phases!(tracing::Level::WARN);
+        }
     }
 }
 
