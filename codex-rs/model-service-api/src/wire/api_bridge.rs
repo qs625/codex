@@ -251,12 +251,12 @@ fn contains_whole_word_phrase(haystack: &str, phrases: &[&str]) -> bool {
                 || !haystack[..start]
                     .chars()
                     .next_back()
-                    .is_some_and(|c| c.is_alphanumeric());
+                    .is_some_and(char::is_alphanumeric);
             let after_ok = end == haystack.len()
                 || !haystack[end..]
                     .chars()
                     .next()
-                    .is_some_and(|c| c.is_alphanumeric());
+                    .is_some_and(char::is_alphanumeric);
             if before_ok && after_ok {
                 return true;
             }

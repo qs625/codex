@@ -121,6 +121,10 @@ pub enum ProviderRequestCompression {
 }
 
 impl ProviderRequestCompression {
+    // `&self` is required: this is the `skip_serializing_if` predicate, which
+    // serde invokes as `fn(&T) -> bool`. Taking `self` by value breaks the
+    // generated Serialize/JsonSchema impls.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
     fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }
