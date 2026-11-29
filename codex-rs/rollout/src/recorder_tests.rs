@@ -6429,3 +6429,74 @@ async fn forked_compaction_prefers_latest_child_metadata_update() -> std::io::Re
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn seeded_initial_git_survives_first_write_failure_and_retry() -> std::io::Result<()> {
+    use protocol::protocol::GitInfo;
+    use protocol::protocol::GitSha;
+
+    let home = TempDir::new().expect("temp dir");
+    let rollout_path = home.path().join("rollout.jsonl");
+    File::create(&rollout_path)?;
+    let read_only_file = std::fs::OpenOptions::new().read(true).open(&rollout_path)?;
+    let thread_id = ThreadId::new();
+    let mut state = RolloutWriterState::new(
+        Some(tokio::fs::File::from_std(read_only_file)),
+        /*deferred_log_file_info*/ None,
+        Some(SessionMeta {
+            id: thread_id,
+            forked_from_id: None,
+            timestamp: "2025-01-03T12:00:00.000Z".to_string(),
+            cwd: home.path().to_path_buf(),
+            originator: "test".to_string(),
+            cli_version: "test".to_string(),
+            source: SessionSource::Exec,
+            thread_source: None,
+            root_thread_mode: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            model_provider: Some("test-provider".to_string()),
+            base_instructions: None,
+            dynamic_tools: None,
+            memory_mode: None,
+            subscriptions: None,
+            external_reconnect: None,
+        }),
+        home.path().to_path_buf(),
+        rollout_path.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new(rollout_path.clone())),
+        SegmentChain::new(rollout_path.clone(), thread_id),
+    );
+    let seeded = GitInfo {
+        commit_hash: Some(GitSha::new("deadbeef")),
+        branch: Some("seeded-branch".to_string()),
+        repository_url: Some("https://example.com/seeded.git".to_string()),
+    };
+    state.initial_git = Some(Some(seeded));
+
+    // First attempt fails: the read-only writer cannot append the session_meta.
+    state
+        .write_pending_once()
+        .await
+        .expect_err("read-only writer should reject the session_meta write");
+    // The seeded snapshot must still be present so the retry reuses it instead of
+    // re-collecting git.
+    assert!(
+        state.initial_git.is_some(),
+        "initial_git must survive a failed first write"
+    );
+
+    // Retry with a fresh writable handle.
+    state.writer = None;
+    state.deferred_log_file_info = None;
+    state.write_pending_once().await?;
+
+    let text = std::fs::read_to_string(&rollout_path)?;
+    assert!(
+        text.contains("seeded-branch"),
+        "retry must write the seeded git branch, got: {text}"
+    );
+    assert!(text.contains("deadbeef"), "retry must write the seeded commit");
+    Ok(())
+}

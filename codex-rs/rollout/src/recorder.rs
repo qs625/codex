@@ -3665,11 +3665,14 @@ impl RolloutWriterState {
         let Some(session_meta) = self.meta.as_ref().cloned() else {
             return Ok(());
         };
-        // `initial_git` is consumed once: the first `session_meta` write uses it,
-        // and any later segment write (which reuses the stored meta) falls back
-        // to collecting git, matching the prior behavior for new segments.
-        let initial_git = self.initial_git.take();
+        // Reuse the seeded snapshot on the first `session_meta` write. Clear it
+        // only after the write succeeds, so an I/O failure that retries the same
+        // first write still reuses the snapshot instead of re-collecting git.
+        // Any later segment write (which reuses the stored meta) falls back to
+        // collecting git, matching the prior behavior for new segments.
+        let initial_git = self.initial_git.clone();
         write_session_meta(self.writer.as_mut(), session_meta, &self.cwd, initial_git).await?;
+        self.initial_git = None;
         self.meta = None;
         Ok(())
     }
