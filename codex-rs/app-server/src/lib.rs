@@ -84,13 +84,25 @@ pub(crate) fn config_builder() -> ConfigBuilder {
 /// timings at INFO. `codex_otel.trace_safe.phase` carries the opt-in provider
 /// phase diagnostics at INFO; those events are only emitted when the
 /// `provider-phase-trace` marker is present, so admitting the target at INFO
-/// keeps diagnostics visible without adding routine chatter. Everything else
-/// stays WARN so the log DB does not grow from ordinary request chatter.
+/// keeps diagnostics visible without adding routine chatter.
+///
+/// `codex_otel.trace_safe.payload_capacity` carries the one-shot payload
+/// capacity sample at INFO. It is gated by the same `ProviderPhase` opt-in and
+/// capped per owner, so the target only appears under the phase-trace marker.
+/// `app_server.restart_recovery` carries the `self_marker` decision at INFO on
+/// the normal `eligible` path; the `ambiguous` (multiple `/self` markers)
+/// anomaly stays WARN. Both are rare, bounded events, not routine request
+/// chatter, so admitting them at INFO keeps the signal visible.
+///
+/// Everything else stays WARN so the log DB does not grow from ordinary
+/// request chatter.
 pub(crate) fn log_db_targets() -> Targets {
     Targets::new()
         .with_default(Level::WARN)
         .with_target("app_server.performance", Level::INFO)
         .with_target("codex_otel.trace_safe.phase", Level::INFO)
+        .with_target("codex_otel.trace_safe.payload_capacity", Level::INFO)
+        .with_target("app_server.restart_recovery", Level::INFO)
 }
 
 mod analytics_utils;
@@ -1313,6 +1325,16 @@ mod tests {
                 event = "dropped",
                 "phase debug"
             );
+            tracing::info!(
+                target: "codex_otel.trace_safe.payload_capacity",
+                event = "kept",
+                "payload capacity info"
+            );
+            tracing::info!(
+                target: "app_server.restart_recovery",
+                event = "kept",
+                "self marker info"
+            );
             tracing::info!(target: "codex_core", event = "dropped", "info");
             tracing::warn!(target: "codex_core", event = "kept", "warn");
         });
@@ -1323,9 +1345,14 @@ mod tests {
             &[
                 ("app_server.performance", tracing::Level::INFO),
                 ("codex_otel.trace_safe.phase", tracing::Level::INFO),
+                (
+                    "codex_otel.trace_safe.payload_capacity",
+                    tracing::Level::INFO
+                ),
+                ("app_server.restart_recovery", tracing::Level::INFO),
                 ("codex_core", tracing::Level::WARN),
             ],
-            "only performance/phase INFO and other-target WARN may reach the log DB"
+            "only the whitelisted INFO targets and other-target WARN may reach the log DB"
         );
     }
 

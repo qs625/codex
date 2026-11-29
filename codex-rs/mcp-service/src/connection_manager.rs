@@ -1988,7 +1988,7 @@ fn emit_mcp_child_lifecycle(
             );
         }
         None => {
-            tracing::warn!(
+            tracing::info!(
                 target: "app_server.performance",
                 event = "mcp_child_lifecycle",
                 action = action.as_str(),

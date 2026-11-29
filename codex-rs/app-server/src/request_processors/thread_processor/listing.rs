@@ -2197,7 +2197,7 @@ fn apply_restart_recovery_verdicts(
             && (thread.agent_path.as_deref() == Some("/self")
                 || thread.name.as_deref() == Some("/self"))
         {
-            tracing::warn!(target: "app_server.restart_recovery", marker_count, decision = verdict.decision, "self_marker");
+            tracing::info!(target: "app_server.restart_recovery", marker_count, decision = verdict.decision, "self_marker");
         }
     }
     if marker_count > 1 {
@@ -2981,7 +2981,7 @@ mod tests {
 
         #[derive(Clone, Default)]
         struct Captured {
-            decisions: Arc<StdMutex<Vec<String>>>,
+            decisions: Arc<StdMutex<Vec<(String, tracing::Level)>>>,
         }
         #[derive(Default)]
         struct Fields(Vec<(String, String)>);
@@ -3011,7 +3011,10 @@ mod tests {
                     .find(|(name, _)| name == "decision")
                     .map(|(_, value)| value.clone())
                     .unwrap_or_default();
-                self.decisions.lock().unwrap().push(decision);
+                self.decisions
+                    .lock()
+                    .unwrap()
+                    .push((decision, *event.metadata().level()));
             }
         }
 
@@ -3045,8 +3048,80 @@ mod tests {
         let decisions = captured.decisions.lock().unwrap().clone();
         assert_eq!(
             decisions,
-            vec!["ambiguous".to_string()],
-            "marker_count > 1 must emit exactly one ambiguous warn"
+            vec![("ambiguous".to_string(), tracing::Level::WARN)],
+            "marker_count > 1 must emit exactly one ambiguous WARN"
+        );
+    }
+
+    /// A single `/self` marker on the normal path is a routine recovery
+    /// decision, not an error: it must be INFO. The `ambiguous` anomaly (more
+    /// than one marker) stays WARN.
+    #[tokio::test]
+    async fn single_self_marker_eligible_emits_info() {
+        use std::sync::Mutex as StdMutex;
+        use tracing::field::Field;
+        use tracing::field::Visit;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        #[derive(Clone, Default)]
+        struct Captured {
+            events: Arc<StdMutex<Vec<(String, tracing::Level)>>>,
+        }
+        #[derive(Default)]
+        struct Fields(Vec<(String, String)>);
+        impl Visit for Fields {
+            fn record_str(&mut self, field: &Field, value: &str) {
+                self.0.push((field.name().to_string(), value.to_string()));
+            }
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                self.0
+                    .push((field.name().to_string(), format!("{value:?}")));
+            }
+        }
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Captured {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                if event.metadata().target() != "app_server.restart_recovery" {
+                    return;
+                }
+                let mut fields = Fields::default();
+                event.record(&mut fields);
+                let decision = fields
+                    .0
+                    .iter()
+                    .find(|(name, _)| name == "decision")
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_default();
+                self.events
+                    .lock()
+                    .unwrap()
+                    .push((decision, *event.metadata().level()));
+            }
+        }
+
+        let mut thread = recovery_thread(ThreadId::new(), interrupted(), false);
+        thread.agent_path = Some("/self".to_string());
+        let data = vec![thread];
+        let verdicts = vec![RestartRecoveryVerdict {
+            decision: "eligible",
+            scanned: true,
+            cache_hit: false,
+        }];
+
+        let captured = Captured::default();
+        let subscriber = tracing_subscriber::registry().with(captured.clone());
+        let _ = tracing::subscriber::with_default(subscriber, || {
+            apply_restart_recovery_verdicts(&data, &verdicts, /*marker_count*/ 1)
+        });
+
+        let events = captured.events.lock().unwrap().clone();
+        assert_eq!(
+            events,
+            vec![("eligible".to_string(), tracing::Level::INFO)],
+            "single-marker eligible self_marker must be exactly one INFO"
         );
     }
 

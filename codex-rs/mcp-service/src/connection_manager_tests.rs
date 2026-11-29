@@ -1588,6 +1588,22 @@ fn mcp_child_lifecycle_emits_start_and_shutdown_with_fields() {
             || logs.contains("app_server.performance"),
         "missing performance target: {logs}"
     );
+    // Start/shutdown are routine lifecycle diagnostics (no error): INFO, not
+    // WARN. Only a failed launch carries a real error and stays WARN.
+    for action in ["start", "shutdown"] {
+        let line = logs
+            .lines()
+            .find(|line| line.contains(&format!("action=\"{action}\"")))
+            .unwrap_or_else(|| panic!("missing {action} line: {logs}"));
+        assert!(
+            line.contains("INFO"),
+            "non-failed lifecycle {action} must be INFO: {line}"
+        );
+        assert!(
+            !line.contains("WARN"),
+            "non-failed lifecycle {action} must not be WARN: {line}"
+        );
+    }
 }
 
 /// A failed launch must leave exactly one `action="failed"` event carrying the
@@ -1655,6 +1671,12 @@ async fn failed_launch_logs_one_failed_lifecycle_event_with_server_and_error() {
     assert!(
         failed_line.contains("Auth required"),
         "failed line must carry the cause: {failed_line}"
+    );
+    // A real launch failure carries an error and must stay WARN, unlike the
+    // routine start/shutdown lifecycle events.
+    assert!(
+        failed_line.contains("WARN"),
+        "failed lifecycle must stay WARN: {failed_line}"
     );
 }
 
