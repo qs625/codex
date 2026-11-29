@@ -238,6 +238,154 @@ async fn prepared_dispatch_single_segment_live_scan_matches_durable_fold() {
     );
 }
 
+/// Disk-fail self-heal: an initialization fact can be present in the in-memory
+/// display mirror while absent from disk (a pre-existing
+/// `persist_rollout_items_checked` quirk: it updates the mirror even when the
+/// append fails). On the next dispatch, `persist_initial_tools_before_dispatch`
+/// must still WRITE the tools-bearing audit to disk rather than treat the
+/// mirror-only fact as already durable. Both the old (`durable.or(live)`) and
+/// the new single-segment fast path (`live`) select this init fact, and because
+/// it carries no tools the audit `requires_tools_upgrade` path falls through to
+/// a durable append. This pins that contract so a future change to the fast
+/// path cannot silently turn "mirror has it" into "skip the disk write".
+#[tokio::test]
+async fn prepared_dispatch_mirror_only_init_fact_is_healed_to_disk() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session.record_initial_context_and_set_reference_context_item(&turn_context).await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session.reference_context_item().await.unwrap()
+        .init_context_snapshot.unwrap().prepared_display_item.unwrap();
+
+    // Simulate "init fact in mirror, absent on disk": write the init fact to the
+    // display mirror only (append_display_rollout_items never touches disk),
+    // and point the reference at it. Disk still lacks any tools-bearing audit.
+    let init_fact = RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id: session.conversation_id,
+        turn_id: turn_context.sub_id.clone(),
+        item: TurnItem::InjectedContext(initialization.clone()),
+        completed_at_ms: 1,
+    }));
+    session
+        .append_display_rollout_items(std::slice::from_ref(&init_fact))
+        .await;
+
+    // Precondition: the mirror scan sees the init fact (so the fast path, like
+    // the old `durable.or(live)`, returns Some here).
+    let (before_prepared, _) = session
+        .prepared_dispatch_display_facts(&initialization.id).await.unwrap();
+    assert!(before_prepared.is_some(), "mirror must already hold the init fact");
+
+    // Dispatch must heal: write the tools-bearing audit to disk.
+    session
+        .persist_initial_tools_before_dispatch(
+            &turn_context,
+            &[serde_json::json!({
+                "type": "function",
+                "name": "heal",
+                "parameters": {"type": "object"}
+            })],
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .await
+        .expect("dispatch must succeed and heal the audit to disk");
+    session.flush_rollout().await.expect("flush healed audit");
+
+    // Disk now carries a tools-bearing audit for this prepared id.
+    let InitialHistory::Resumed(resumed) = RolloutRecorder::get_rollout_history(&rollout_path)
+        .await.expect("read durable history") else { panic!("resumed history") };
+    let disk_has_tools_audit = resumed.history.iter().any(|item| match item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            TurnItem::InjectedContext(context) => {
+                context.id == initialization.id
+                    && context.sections.iter().any(|section| section.kind == "tools")
+            }
+            _ => false,
+        },
+        _ => false,
+    });
+    assert!(
+        disk_has_tools_audit,
+        "a mirror-only init fact must be healed into a durable tools audit on the next dispatch"
+    );
+}
+
+/// Sibling equivalence, non-empty: a single-segment rollout whose
+/// initialization is followed (same turn) by a compaction boundary makes the
+/// `sibling` fact non-empty, so this pins the sibling selector's equivalence
+/// instead of the trivial `None == None` the basic test exercises.
+#[tokio::test]
+async fn prepared_dispatch_single_segment_sibling_matches_durable_fold() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session.record_initial_context_and_set_reference_context_item(&turn_context).await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session.reference_context_item().await.unwrap()
+        .init_context_snapshot.unwrap().prepared_display_item.unwrap();
+
+    // The initialization fact is already on disk (and in the mirror) from
+    // `record_initial_context`. Append a same-turn compaction boundary into the
+    // single (head) segment so the sibling selector has a real candidate. Do
+    // NOT append a second initialization: a second Initialization terminates
+    // the sibling scan before the boundary.
+    let boundary = legacy_boundary_from_initialization(&initialization);
+    let completed = |item: protocol::items::InjectedContextItem| {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: session.conversation_id,
+            turn_id: turn_context.sub_id.clone(),
+            item: TurnItem::InjectedContext(item),
+            completed_at_ms: 1,
+        }))
+    };
+    session
+        .persist_rollout_items(&[completed(boundary.clone())])
+        .await;
+    session.flush_rollout().await.expect("flush sibling facts");
+
+    assert_eq!(
+        rollout::segment_paths_for_rollout(&rollout_path).unwrap().len(),
+        1,
+        "fixture must remain a single-segment rollout"
+    );
+
+    let (fast_prepared, fast_sibling) = session
+        .prepared_dispatch_display_facts(&initialization.id).await.unwrap();
+    let (durable_prepared, durable_sibling) =
+        crate::session::events_history::prepared_dispatch_lineage_facts_for_test(
+            rollout::segment_paths_for_rollout(&rollout_path).unwrap(),
+            &initialization.id,
+        ).await.unwrap();
+
+    // The sibling must be non-empty here, otherwise the test is not load-bearing.
+    assert!(fast_sibling.is_some(), "sibling fact must be recovered");
+    let fast_sibling_id = fast_sibling.as_ref().and_then(|f| match &f.item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            TurnItem::InjectedContext(context) => Some(context.id.clone()),
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(
+        fast_sibling_id,
+        Some(boundary.id.clone()),
+        "fast-path sibling must be the compaction boundary"
+    );
+
+    let j = |o: &Option<RolloutItem>| o.as_ref().map(|i| serde_json::to_value(i).unwrap());
+    assert_eq!(
+        j(&fast_prepared.map(|f| f.item)),
+        j(&durable_prepared),
+        "single-segment prepared fact must equal the durable fold result"
+    );
+    assert_eq!(
+        j(&fast_sibling.map(|f| f.item)),
+        j(&durable_sibling),
+        "single-segment sibling fact must equal the durable fold result"
+    );
+}
+
 #[tokio::test]
 async fn new_tool_images_are_admitted_before_durable_write_and_reload() {
     use protocol::models::FunctionCallOutputContentItem as Part;
