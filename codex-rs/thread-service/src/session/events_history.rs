@@ -5080,12 +5080,22 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), build_started) {
             timings.initial_context_build = Some(started.elapsed());
         }
+        // The six laps below are contiguous: each starts where the previous one
+        // ended, and the last ends right before `initial_context` is recorded.
+        // Together with `initial_context_build` they tile the whole call, so
+        // their sum reconstructs `initial_context`. Every clock is read only
+        // when the sink is present (tracing on).
+        let display_clone_started = timings.as_ref().map(|_| std::time::Instant::now());
         let initialization_event = EventMsg::ItemCompleted(ItemCompletedEvent {
             thread_id: self.conversation_id,
             turn_id: turn_context.sub_id.clone(),
             item: TurnItem::InjectedContext(assembled.display_item.clone()),
             completed_at_ms: now_unix_timestamp_ms(),
         });
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), display_clone_started) {
+            timings.initial_context_display_clone = Some(started.elapsed());
+        }
+        let turn_item_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut turn_context_item = turn_context.to_turn_context_item();
         turn_context_item.user_instructions = assembled.user_instructions.combined();
         if let Some(role) = assembled.agent_role_instructions.as_ref()
@@ -5100,24 +5110,43 @@ impl Session {
             );
         }
         turn_context_item.init_context_snapshot = Some(assembled.snapshot);
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), turn_item_started) {
+            timings.initial_context_turn_item = Some(started.elapsed());
+        }
         let context_items = assembled.response_items;
+        let record_items_started = timings.as_ref().map(|_| std::time::Instant::now());
         if !context_items.is_empty() {
             self.record_conversation_items(turn_context, &context_items)
                 .await;
         }
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), record_items_started) {
+            timings.initial_context_record_items = Some(started.elapsed());
+        }
+        let persist_started = timings.as_ref().map(|_| std::time::Instant::now());
         self.persist_rollout_items(&[
             RolloutItem::TurnContext(turn_context_item.clone()),
             RolloutItem::EventMsg(initialization_event.clone()),
         ])
         .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), persist_started) {
+            timings.initial_context_persist = Some(started.elapsed());
+        }
+        let deliver_started = timings.as_ref().map(|_| std::time::Instant::now());
         self.deliver_event_raw(Event {
             id: turn_context.sub_id.clone(),
             msg: initialization_event,
         })
         .await;
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), deliver_started) {
+            timings.initial_context_deliver = Some(started.elapsed());
+        }
 
+        let set_reference_started = timings.as_ref().map(|_| std::time::Instant::now());
         let mut state = self.state.lock().await;
         state.set_reference_context_item(Some(turn_context_item));
+        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), set_reference_started) {
+            timings.initial_context_set_reference = Some(started.elapsed());
+        }
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), total_started) {
             timings.initial_context = Some(started.elapsed());
         }
