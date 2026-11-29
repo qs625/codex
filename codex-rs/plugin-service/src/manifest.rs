@@ -1101,6 +1101,29 @@ mod tests {
             .finish();
         let _guard = tracing::subscriber::set_default(subscriber);
 
+        // `info_skipped_hook_handler_once` lives in another crate, so its
+        // `info!` callsite has a *process-global* interest that is computed once
+        // and cached. A sibling test that hits the same callsite without an
+        // INFO-level subscriber can cache it as `never`, after which a
+        // thread-local `set_default` subscriber (which does not participate in
+        // interest rebuilds) can no longer observe it. That is the real reason
+        // this test only failed when run alongside siblings, not a shared dedup
+        // key (the key includes this test's unique tempdir path).
+        //
+        // Fix: force the callsite to be *registered* (one throwaway emit on this
+        // thread, so registration cannot be lost to a concurrent sibling), then
+        // rebuild the interest cache while OUR subscriber is the active
+        // dispatcher so the callsite is re-evaluated as enabled. The throwaway
+        // line is cleared before the measured loop, so it never affects the
+        // assertion below. The dedup key is distinct, so it does not consume the
+        // real key the loop uses.
+        codex_config_types::info_skipped_hook_handler_once(
+            "__default_prompt_warn_once_interest_warmup__",
+            || "interest warmup".to_string(),
+        );
+        buffer.lock().expect("buffer lock").clear();
+        tracing::callsite::rebuild_interest_cache();
+
         for _ in 0..4 {
             let manifest = load_manifest(&plugin_root);
             assert_eq!(manifest.interface.and_then(|i| i.default_prompt), None);
