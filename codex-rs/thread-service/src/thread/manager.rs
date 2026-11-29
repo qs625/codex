@@ -2140,23 +2140,6 @@ impl ThreadService {
         report
     }
 
-    async fn shutdown_all_threads_for_runtime_restart_bounded(
-        &self,
-        timeout: Duration,
-    ) -> ThreadShutdownReport {
-        let mut report = self
-            .state
-            .shutdown_native_threads_for_runtime_restart_bounded(timeout)
-            .await;
-        let external_report = self
-            .root_external_agent_control()
-            .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout)
-            .await;
-        merge_thread_shutdown_report(&mut report, external_report);
-        sort_thread_shutdown_report(&mut report);
-        report
-    }
-
     /// Fork an existing thread by snapshotting rollout history according to
     /// `snapshot` and starting a new thread with identical configuration
     /// (unless overridden by the caller's `config`). The new thread will have
@@ -3359,59 +3342,6 @@ impl ThreadServiceState {
                 let native_shutdown = tokio::time::timeout(timeout, thread.shutdown_and_wait());
                 let external_shutdown =
                     agent_control.shutdown_all_live_external_threads_bounded(timeout);
-                let (native_shutdown, external_report) =
-                    tokio::join!(native_shutdown, external_shutdown);
-                let outcome = match native_shutdown {
-                    Ok(Ok(())) => ShutdownOutcome::Complete,
-                    Ok(Err(_)) => ShutdownOutcome::SubmitFailed,
-                    Err(_) => ShutdownOutcome::TimedOut,
-                };
-                (thread_id, outcome, external_report)
-            })
-            .collect::<FuturesUnordered<_>>();
-        let mut report = ThreadShutdownReport::default();
-
-        while let Some((thread_id, outcome, external_report)) = shutdowns.next().await {
-            merge_thread_shutdown_report(&mut report, external_report);
-            match outcome {
-                ShutdownOutcome::Complete => report.completed.push(thread_id),
-                ShutdownOutcome::SubmitFailed => report.submit_failed.push(thread_id),
-                ShutdownOutcome::TimedOut => report.timed_out.push(thread_id),
-            }
-        }
-
-        let mut tracked_threads = self.threads.write().await;
-        for thread_id in &report.completed {
-            if tracked_threads.remove(thread_id).is_some() {
-                self.root_agent_registry
-                    .release_uncounted_thread_metadata(*thread_id);
-            }
-        }
-
-        sort_thread_shutdown_report(&mut report);
-        report
-    }
-
-    async fn shutdown_native_threads_for_runtime_restart_bounded(
-        &self,
-        timeout: Duration,
-    ) -> ThreadShutdownReport {
-        let threads = {
-            let threads = self.threads.read().await;
-            threads
-                .iter()
-                .map(|(thread_id, thread)| (*thread_id, Arc::clone(thread)))
-                .collect::<Vec<_>>()
-        };
-
-        let mut shutdowns = threads
-            .into_iter()
-            .map(|(thread_id, thread)| async move {
-                let agent_control = thread.codex.session.services.agent_control.clone();
-                let native_shutdown =
-                    tokio::time::timeout(timeout, thread.shutdown_for_runtime_restart_and_wait());
-                let external_shutdown = agent_control
-                    .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout);
                 let (native_shutdown, external_report) =
                     tokio::join!(native_shutdown, external_shutdown);
                 let outcome = match native_shutdown {
