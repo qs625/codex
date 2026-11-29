@@ -4071,17 +4071,29 @@ impl AgentControl {
         let Some(started) = started else {
             return;
         };
-        tracing::warn!(
-            target: "app_server.performance",
-            parent: None,
-            event = "child_status_probe",
-            thread_id = %agent_id,
-            branch,
-            child_count,
-            any_active,
-            probe_ms = started.elapsed().as_secs_f64() * 1000.0,
-            "child status probe timing"
-        );
+        // `open_children_error` is a real failure; the other branches are the
+        // diagnostic success paths and are logged at INFO.
+        macro_rules! emit_child_status_probe {
+            ($level:expr) => {
+                tracing::event!(
+                    target: "app_server.performance",
+                    parent: None,
+                    $level,
+                    event = "child_status_probe",
+                    thread_id = %agent_id,
+                    branch,
+                    child_count,
+                    any_active,
+                    probe_ms = started.elapsed().as_secs_f64() * 1000.0,
+                    "child status probe timing"
+                );
+            };
+        }
+        if branch == "open_children_error" {
+            emit_child_status_probe!(tracing::Level::WARN);
+        } else {
+            emit_child_status_probe!(tracing::Level::INFO);
+        }
     }
 
     pub(crate) fn register_session_root(

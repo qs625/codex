@@ -1323,16 +1323,26 @@ impl MessageProcessor {
                     let handler_ms = started.elapsed().as_secs_f64() * 1000.0;
                     let queue_wait_ms = queue_wait.as_secs_f64() * 1000.0;
                     if measure_turn_ack {
-                        tracing::warn!(
-                            target: "app_server.performance",
-                            parent: None,
-                            event = "turn_start_completed", rpc_method = "turn/start",
-                            thread_id = turn_observation.thread_id.as_deref(),
-                            turn_id = turn_observation.turn_id.as_deref(),
-                            turn_path, queue_wait_ms, handler_ms, handler_failed = failed,
-                            total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
-                            "turn start handler and response enqueue attempt"
-                        );
+                        macro_rules! emit_turn_start_completed {
+                            ($level:expr) => {
+                                tracing::event!(
+                                    target: "app_server.performance",
+                                    parent: None,
+                                    $level,
+                                    event = "turn_start_completed", rpc_method = "turn/start",
+                                    thread_id = turn_observation.thread_id.as_deref(),
+                                    turn_id = turn_observation.turn_id.as_deref(),
+                                    turn_path, queue_wait_ms, handler_ms, handler_failed = failed,
+                                    total_to_enqueue_attempt_ms = handler_ms + queue_wait_ms,
+                                    "turn start handler and response enqueue attempt"
+                                );
+                            };
+                        }
+                        if failed {
+                            emit_turn_start_completed!(tracing::Level::WARN);
+                        } else {
+                            emit_turn_start_completed!(tracing::Level::INFO);
+                        }
                     } else if failed || handler_ms + queue_wait_ms >= 200.0 {
                         tracing::warn!(
                             target: "app_server.performance",

@@ -15399,6 +15399,10 @@ async fn child_status_probe_emits_only_when_gate_is_on() {
         logged.contains("branch=\"open_children_error\""),
         "real error-branch sample must carry its branch: {logged}"
     );
+    assert!(
+        logged.contains("WARN"),
+        "the open_children_error branch is a failure and must stay at WARN: {logged}"
+    );
     drop(_guard);
 
     // Gate off: nothing is emitted.

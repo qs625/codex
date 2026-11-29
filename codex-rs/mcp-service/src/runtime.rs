@@ -98,7 +98,7 @@ pub(crate) fn emit_mcp_child_ready(
         return;
     }
     let rss_bytes = pid.and_then(process_rss_bytes);
-    tracing::warn!(
+    tracing::info!(
         target: "app_server.performance",
         event = "mcp_child_ready",
         server,

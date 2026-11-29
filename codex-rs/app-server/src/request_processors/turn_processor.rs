@@ -176,9 +176,14 @@ impl TurnStartPhases {
         let ms = |value: Option<std::time::Duration>| {
             value.map(|duration| duration.as_secs_f64() * 1000.0)
         };
-        tracing::warn!(
-            target: "app_server.performance",
-            event = "turn_start_phases", rpc_method = "turn/start",
+        // Single field set, level chosen by outcome: success is an INFO
+        // diagnostic, failure stays WARN.
+        macro_rules! emit_turn_start_phases {
+            ($level:expr) => {
+                tracing::event!(
+                    target: "app_server.performance",
+                    $level,
+                    event = "turn_start_phases", rpc_method = "turn/start",
             thread_id, turn_path, ok,
             route_ms = ms(self.route),
             resume_lock_ms = ms(self.resume_lock),
@@ -294,6 +299,13 @@ impl TurnStartPhases {
             resume_cold_upsert_thread_ms = ms(self.resume.cold_upsert_thread),
             "turn start handler phase timing"
         );
+            };
+        }
+        if ok {
+            emit_turn_start_phases!(tracing::Level::INFO);
+        } else {
+            emit_turn_start_phases!(tracing::Level::WARN);
+        }
     }
 }
 
@@ -2626,6 +2638,7 @@ mod tests {
 
     struct CapturedEvent {
         fields: std::collections::BTreeMap<String, String>,
+        level: tracing::Level,
     }
 
     impl CapturedEvents {
@@ -2663,7 +2676,10 @@ mod tests {
                 self.0
                     .lock()
                     .unwrap()
-                    .push(CapturedEvent { fields: fields.0 });
+                    .push(CapturedEvent {
+                        fields: fields.0,
+                        level: *event.metadata().level(),
+                    });
             }
         }
     }
@@ -2737,6 +2753,11 @@ mod tests {
         assert_eq!(events[0].fields["turn_path"], "loaded_projected");
         assert_eq!(events[0].fields["thread_id"], "thread-1");
         assert_eq!(events[0].fields["ok"], "true");
+        assert_eq!(
+            events[0].level,
+            tracing::Level::INFO,
+            "a successful turn/start timing diagnostic is logged at INFO"
+        );
         let cold_ms = events[0].fields["resume_cold_resume_thread_ms"]
             .parse::<f64>()
             .expect("cold sub-lap must be emitted under its own resume_cold_* key");
@@ -2794,6 +2815,11 @@ mod tests {
         assert!(result.is_err(), "the handler error must still propagate");
         assert_eq!(events.len(), 1, "failed requests must stay attributable");
         assert_eq!(events[0].fields["ok"], "false");
+        assert_eq!(
+            events[0].level,
+            tracing::Level::WARN,
+            "a failed turn/start timing diagnostic stays at WARN"
+        );
     }
 
     #[test]
