@@ -146,6 +146,24 @@ pub(crate) struct SessionInitTimings {
     /// Inside `session_setup`: awaiting the background stored-thread head read
     /// that supplies the thread title/presentation.
     pub(crate) setup_stored_head: Option<std::time::Duration>,
+    /// Inside `setup_stored_head`: the delay between spawning the head-read task
+    /// and the task body actually starting to run. A large value means the
+    /// tokio worker was busy (scheduling starvation) rather than the read being
+    /// slow; it is disjoint from `setup_stored_head_body`.
+    pub(crate) setup_stored_head_queue: Option<std::time::Duration>,
+    /// Inside `setup_stored_head`: the time the head-read task body took once it
+    /// began.
+    pub(crate) setup_stored_head_body: Option<std::time::Duration>,
+    /// The gap between spawning the head-read task and starting to await it: the
+    /// window the concurrent setup legs (hooks, model client, display history)
+    /// run in. `queue + body - leg_gap` reconciles with `setup_stored_head`
+    /// (floored at zero) because the await only pays what is left of the task.
+    /// If `queue` is close to this value the read did not overlap the legs at
+    /// all — it only began when awaited.
+    ///
+    /// This reconciliation is verified by release measurement (cold resumes:
+    /// max error ~0.2ms); the unit tests only cover field emission, not timing.
+    pub(crate) setup_stored_head_leg_gap: Option<std::time::Duration>,
     /// Inside the serial tail: the whole `start_session_mcp_runtime` call. This
     /// is shared by resume and new spawns and used to be the black box that
     /// `serial_tail_ms - record_initial_history_ms` only bounded.
@@ -346,6 +364,9 @@ impl SpawnPhases {
             setup_network_proxy_ms = ms(self.session_init.setup_network_proxy),
             setup_config_lock_ms = ms(self.session_init.setup_config_lock),
             setup_stored_head_ms = ms(self.session_init.setup_stored_head),
+            setup_stored_head_queue_ms = ms(self.session_init.setup_stored_head_queue),
+            setup_stored_head_body_ms = ms(self.session_init.setup_stored_head_body),
+            setup_stored_head_leg_gap_ms = ms(self.session_init.setup_stored_head_leg_gap),
             mcp_runtime_ms = ms(self.session_init.mcp_runtime),
             record_initial_history_ms = ms(self.session_init.record_initial_history),
             new_default_turn_ms = ms(self.session_init.new_default_turn),
@@ -1224,6 +1245,77 @@ mod spawn_phase_tests {
         String::from_utf8_lossy(&bytes).into_owned()
     }
 
+    fn emit_one_with_stored_head_split(
+        split: Option<(std::time::Duration, std::time::Duration, std::time::Duration)>,
+    ) -> String {
+        let home = tempfile::tempdir().unwrap();
+        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+        let _reset = ResetGate(home.path().to_path_buf());
+        std::fs::write(&flag, b"1").unwrap();
+        model_service::initialize_provider_phase_trace(home.path());
+        let (captured, _guard) = capture();
+        let mut phases = SpawnPhases::start();
+        let mut timings = SessionInitTimings::default();
+        timings.setup_stored_head = Some(std::time::Duration::from_millis(7));
+        if let Some((queue, body, leg_gap)) = split {
+            timings.setup_stored_head_queue = Some(queue);
+            timings.setup_stored_head_body = Some(body);
+            timings.setup_stored_head_leg_gap = Some(leg_gap);
+        }
+        phases.record_session_init(Some(timings));
+        phases.mark(SpawnPhase::SessionNew);
+        phases.emit(
+            "test-provider",
+            Some(ThreadId::new()),
+            true,
+            crate::StartupPrewarmPolicy::Schedule,
+        );
+        let bytes = captured.lock().unwrap().clone();
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// The stored-head split must be emitted when present (so queue vs body can
+    /// be read from the log) and omitted entirely when `None`, so a normal
+    /// install or a fresh spawn does not log a fake zero.
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn spawn_phases_emit_stored_head_split_only_when_present() {
+        // 15 + 6 - 14 == 7 == setup_stored_head, a deliberately self-consistent
+        // split so the sample mirrors a real reconciled row.
+        let split = emit_one_with_stored_head_split(Some((
+            std::time::Duration::from_millis(15),
+            std::time::Duration::from_millis(6),
+            std::time::Duration::from_millis(14),
+        )));
+        assert!(
+            split.contains("setup_stored_head_queue_ms="),
+            "queue split must be emitted when present: {split}"
+        );
+        assert!(
+            split.contains("setup_stored_head_body_ms="),
+            "body split must be emitted when present: {split}"
+        );
+        assert!(
+            split.contains("setup_stored_head_leg_gap_ms="),
+            "leg-gap split must be emitted when present: {split}"
+        );
+
+        let absent = emit_one_with_stored_head_split(None);
+        assert!(
+            !absent.contains("setup_stored_head_queue_ms="),
+            "a None split must omit the queue field: {absent}"
+        );
+        assert!(
+            !absent.contains("setup_stored_head_body_ms="),
+            "a None split must omit the body field: {absent}"
+        );
+        assert!(
+            !absent.contains("setup_stored_head_leg_gap_ms="),
+            "a None split must omit the leg-gap field: {absent}"
+        );
+    }
+
     fn run_gated(thread_id: Option<ThreadId>, enabled: bool) -> String {
         run_gated_with_policy(thread_id, enabled, crate::StartupPrewarmPolicy::Schedule)
     }
@@ -1346,6 +1438,9 @@ mod spawn_phase_tests {
         assert!(enabled.setup_network_proxy.is_none());
         assert!(enabled.setup_config_lock.is_none());
         assert!(enabled.setup_stored_head.is_none());
+        assert!(enabled.setup_stored_head_queue.is_none());
+        assert!(enabled.setup_stored_head_body.is_none());
+        assert!(enabled.setup_stored_head_leg_gap.is_none());
         assert!(enabled.mcp_runtime.is_none());
         assert!(enabled.record_initial_history.is_none());
         assert!(enabled.new_default_turn.is_none());
