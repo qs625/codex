@@ -870,10 +870,6 @@ fn path_is_within(path: &Path, root: &Path) -> bool {
     path == root || path.starts_with(root)
 }
 
-fn path_is_within_any(path: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().any(|root| path_is_within(path, root))
-}
-
 /// Whether two paths could affect each other, i.e. one contains the other.
 ///
 /// Watcher events can report either a directory that contains a skill root or

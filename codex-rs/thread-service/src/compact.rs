@@ -431,7 +431,7 @@ async fn run_compact_task_inner_impl(
     let mut isolated_compacted_message = None;
     let mut sampled_compacted_message = None;
     let mut summary_retry_issued = false;
-    let mut summary_placeholder_after_retry = false;
+    let summary_placeholder_after_retry;
     let mut retry_correction_input: Option<ResponseItem> = None;
     let (compacted_message, summary_recovered) = loop {
         let mut turn_input = sess
@@ -1204,7 +1204,6 @@ async fn run_isolated_compact_sampling_inner(
                             String::new(),
                         )
                         .await;
-                        summary_started = true;
                     }
                     if !summary_completed {
                         emit_compact_summary_completed(
