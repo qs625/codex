@@ -312,7 +312,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
             }
             http_request_count.fetch_add(1, Ordering::SeqCst);
             if http_failures_remaining
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     (remaining > 0).then(|| remaining - 1)
                 })
                 .is_ok()
@@ -1851,7 +1851,8 @@ fn payload_too_large_error() -> CodexErr {
 
 #[tokio::test]
 async fn staged_compact_fails_cleanly_on_permanent_4xx_without_retrying() {
-    let (session, turn_context, rx) = compact_test_session_with_rx().await;
+    // The receiver is unused here; keep the channel alive without warning.
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
     let (mut client, request_count, http_request_count, _fallback_activations) =
         compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
     client.permanent_error = Some(payload_too_large_error());
