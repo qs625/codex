@@ -151,6 +151,7 @@ openssl-sys = { workspace = true, features = ["vendored"] }
 codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
+codex-git-info = { workspace = true, features = ["collect-counter"] }
 codex-code-mode = { workspace = true }
 approval-service = { workspace = true }
 assert_matches = { workspace = true }

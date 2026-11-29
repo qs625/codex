@@ -48,5 +48,6 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+codex-git-info = { workspace = true, features = ["collect-counter"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }

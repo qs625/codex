@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use codex_git_info::collect_git_info;
+use codex_git_info::get_git_repo_root;
 use protocol::ThreadId;
+use protocol::protocol::GitInfo;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::ThreadMemoryMode;
 use rollout::EventPersistenceMode;
@@ -127,8 +130,22 @@ impl LiveThread {
     ) -> ThreadStoreResult<Self> {
         let thread_id = params.thread_id;
         let event_persistence_mode = event_persistence_mode(params.event_persistence_mode);
-        let metadata_sync = ThreadMetadataSync::for_create(&params).await;
+        // Collect git exactly once for the whole create path, then feed the same
+        // snapshot to both the SQLite metadata patch and the JSONL `session_meta`
+        // line. Without this, `for_create` and the recorder each ran their own
+        // `collect_git_info` (~33ms each in a git repo, doubling the cost).
+        let git_info = collect_git_info_for_create(&params).await;
+        let metadata_sync = ThreadMetadataSync::for_create(&params, git_info.clone());
         thread_store.create_thread(params).await?;
+        // Seed the recorder so the lazily written first `session_meta` reuses the
+        // same snapshot instead of collecting git again. A failure here must not
+        // fail create: the recorder would then fall back to its own collection.
+        if let Err(err) = thread_store.set_initial_git(thread_id, git_info).await {
+            warn!(
+                "failed to seed rollout initial git for thread {thread_id}; \
+                 the rollout writer will collect git on first write: {err}"
+            );
+        }
         Ok(Self {
             thread_id,
             thread_store,
@@ -577,4 +594,25 @@ fn event_persistence_mode(mode: ThreadEventPersistenceMode) -> EventPersistenceM
         ThreadEventPersistenceMode::Limited => EventPersistenceMode::Limited,
         ThreadEventPersistenceMode::Extended => EventPersistenceMode::Extended,
     }
+}
+
+/// Collect the git snapshot for a freshly created thread exactly once.
+///
+/// Returns `None` when the cwd is not inside a git repository (no git to
+/// record) or when collection fails; both cases are non-fatal and simply write
+/// an empty `git` field. The result is fed to both the SQLite metadata patch and
+/// the JSONL `session_meta` line so the two sinks always agree and git is never
+/// collected twice on the create path.
+async fn collect_git_info_for_create(params: &CreateThreadParams) -> Option<GitInfo> {
+    let cwd = params.metadata.cwd.as_ref()?;
+    if get_git_repo_root(cwd.as_path()).is_none() {
+        return None;
+    }
+    collect_git_info(cwd.as_path())
+        .await
+        .map(|info| GitInfo {
+            commit_hash: info.commit_hash,
+            branch: info.branch,
+            repository_url: info.repository_url,
+        })
 }

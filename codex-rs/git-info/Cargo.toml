@@ -36,3 +36,8 @@ tempfile = { workspace = true }
 
 [lib]
 doctest = false
+
+[features]
+## Exposes a process-global counter of `collect_git_info` invocations so
+## cross-crate tests can assert how many times git is collected. Off by default.
+collect-counter = []

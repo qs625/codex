@@ -468,6 +468,22 @@ impl ThreadStore for LocalThreadStore {
         Box::pin(async move { live_writer::create_thread(self, params).await })
     }
 
+    fn set_initial_git(
+        &self,
+        thread_id: ThreadId,
+        git: Option<protocol::protocol::GitInfo>,
+    ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
+        Box::pin(async move {
+            let recorder = self.live_recorder(thread_id).await?;
+            recorder
+                .set_initial_git(git)
+                .await
+                .map_err(|err| ThreadStoreError::Internal {
+                    message: format!("failed to set initial git snapshot: {err}"),
+                })
+        })
+    }
+
     fn resume_thread(
         &self,
         params: ResumeThreadParams,
@@ -2817,5 +2833,204 @@ mod tests {
                 if message == &format!("no rollout found for thread id {thread_id}")),
             "got {err:?}"
         );
+    }
+
+    // ------------------------------------------------------------------
+    // git de-duplication on the create path (task e63b0c26)
+    // ------------------------------------------------------------------
+
+    /// Build a throwaway git repo so `collect_git_info` has real work to do and
+    /// the per-cwd counter is deterministic.
+    fn init_git_repo(dir: &std::path::Path) {
+        let run = |args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .expect("spawn git");
+            assert!(status.success(), "git {args:?} failed");
+        };
+        run(&["init", "-q"]);
+        run(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+    }
+
+    fn create_params_with_cwd(thread_id: ThreadId, cwd: std::path::PathBuf) -> CreateThreadParams {
+        let mut params = create_thread_params(thread_id);
+        params.metadata.cwd = Some(cwd);
+        params
+    }
+
+    /// Read the git snapshot written into the rollout's first `session_meta` line.
+    async fn rollout_git(rollout_path: &std::path::Path) -> Option<protocol::protocol::GitInfo> {
+        let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(rollout_path)
+            .await
+            .expect("load rollout items");
+        items.into_iter().find_map(|item| match item {
+            RolloutItem::SessionMeta(line) => Some(line.git),
+            _ => None,
+        }).flatten()
+    }
+
+    /// One new-thread create in a git repo must collect git exactly once, and
+    /// both the SQLite metadata and the JSONL session_meta must carry the same
+    /// non-empty git snapshot.
+    #[tokio::test]
+    async fn create_collects_git_once_and_both_sinks_agree() {
+        let repo = TempDir::new().expect("repo dir");
+        init_git_repo(repo.path());
+        let home = TempDir::new().expect("home");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db init");
+        let store = Arc::new(LocalThreadStore::new(config.clone(), Some(runtime.clone())));
+        let thread_id = ThreadId::new();
+
+        codex_git_info::counter::reset_collect_git_info_call_count(repo.path());
+        let live = LiveThread::create(
+            store.clone(),
+            create_params_with_cwd(thread_id, repo.path().to_path_buf()),
+        )
+        .await
+        .expect("create live thread");
+        // Path A (JSONL) is written lazily on first persist.
+        live.persist().await.expect("persist");
+        let rollout_path = live
+            .local_rollout_path()
+            .await
+            .expect("rollout path")
+            .expect("materialized rollout path");
+
+        let calls = codex_git_info::counter::collect_git_info_call_count(repo.path());
+        assert_eq!(calls, 1, "git must be collected exactly once per create, got {calls}");
+
+        // SQLite metadata git columns.
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("get thread")
+            .expect("thread metadata row");
+        assert!(metadata.git_sha.is_some(), "sqlite git_sha should be set");
+        assert!(metadata.git_branch.is_some(), "sqlite git_branch should be set");
+
+        // JSONL session_meta git.
+        let jsonl_git = rollout_git(rollout_path.as_path())
+            .await
+            .expect("jsonl session_meta should carry git");
+
+        // Both sinks carry the same commit sha and branch.
+        assert_eq!(
+            metadata.git_sha.clone(),
+            jsonl_git.commit_hash.as_ref().map(|sha| sha.0.clone()),
+            "sqlite and jsonl commit sha must agree"
+        );
+        assert_eq!(
+            metadata.git_branch.clone(),
+            jsonl_git.branch.clone(),
+            "sqlite and jsonl branch must agree"
+        );
+    }
+
+    /// A non-git cwd must not invoke git at all and must write `git: None` to
+    /// both sinks, while create still succeeds.
+    #[tokio::test]
+    async fn create_in_non_git_cwd_skips_git_and_succeeds() {
+        let non_git = TempDir::new().expect("non-git dir");
+        let home = TempDir::new().expect("home");
+        let config = test_config(home.path());
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db init");
+        let store = Arc::new(LocalThreadStore::new(config.clone(), Some(runtime.clone())));
+        let thread_id = ThreadId::new();
+
+        codex_git_info::counter::reset_collect_git_info_call_count(non_git.path());
+        let live = LiveThread::create(
+            store.clone(),
+            create_params_with_cwd(thread_id, non_git.path().to_path_buf()),
+        )
+        .await
+        .expect("create live thread in non-git cwd");
+        live.persist().await.expect("persist");
+        let rollout_path = live
+            .local_rollout_path()
+            .await
+            .expect("rollout path")
+            .expect("materialized rollout path");
+
+        let calls = codex_git_info::counter::collect_git_info_call_count(non_git.path());
+        assert_eq!(calls, 0, "non-git cwd must not collect git, got {calls}");
+        assert!(
+            rollout_git(rollout_path.as_path()).await.is_none(),
+            "non-git cwd jsonl git must be None"
+        );
+        let metadata = runtime
+            .get_thread(thread_id)
+            .await
+            .expect("get thread")
+            .expect("thread metadata row");
+        assert!(metadata.git_sha.is_none() && metadata.git_branch.is_none());
+    }
+
+    /// If a caller never seeds the recorder, the recorder must still collect git
+    /// itself on first write (legacy default preserved). This guards against the
+    /// new interface silently turning the default path into "no git".
+    #[tokio::test]
+    async fn recorder_without_seed_still_collects_git() {
+        use rollout::RolloutConfig;
+        use rollout::RolloutRecorder;
+        use rollout::RolloutRecorderParams;
+
+        let repo = TempDir::new().expect("repo dir");
+        init_git_repo(repo.path());
+        let home = TempDir::new().expect("home");
+        let config = RolloutConfig {
+            codex_home: home.path().to_path_buf(),
+            sqlite_home: home.path().to_path_buf(),
+            cwd: repo.path().to_path_buf(),
+            model_provider_id: "test-provider".to_string(),
+            generate_memories: false,
+        };
+        let thread_id = ThreadId::new();
+        let recorder = RolloutRecorder::new(
+            &config,
+            RolloutRecorderParams::new(
+                thread_id,
+                None,
+                SessionSource::Exec,
+                None,
+                None,
+                None,
+                None,
+                BaseInstructions::default(),
+                Vec::new(),
+            ),
+        )
+        .await
+        .expect("recorder");
+
+        codex_git_info::counter::reset_collect_git_info_call_count(repo.path());
+        // No `set_initial_git`: the recorder must collect on first write.
+        recorder
+            .record_canonical_items(vec![user_message_item("hello")])
+            .await
+            .expect("record");
+        recorder.persist().await.expect("persist");
+
+        let calls = codex_git_info::counter::collect_git_info_call_count(repo.path());
+        assert_eq!(calls, 1, "unseeded recorder must collect git once, got {calls}");
+        assert!(
+            rollout_git(recorder.rollout_path().as_path()).await.is_some(),
+            "unseeded recorder must still write git"
+        );
+        recorder.shutdown().await.expect("shutdown");
     }
 }
