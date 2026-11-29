@@ -2075,6 +2075,7 @@ impl ThreadRequestProcessor {
                 git_info_ms = timings.git_info.map(|d| d.as_secs_f64() * 1000.0),
                 restart_recovery_ms = timings.restart_recovery.map(|d| d.as_secs_f64() * 1000.0),
                 restart_recovery_scanned_threads = timings.restart_recovery_scanned_threads,
+                restart_recovery_cache_hits = timings.restart_recovery_cache_hits,
                 failed = result.is_err(),
                 "thread list handler phase timings"
             );

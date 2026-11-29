@@ -103,7 +103,56 @@ pub struct LocalThreadStore {
     pub(crate) force_preview_probe_negative: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     pub(crate) provider_facts_bytes_read: Arc<std::sync::atomic::AtomicUsize>,
+    /// Process-local memo of restart-recovery verdicts, keyed by the rollout
+    /// head's identity `(path, mtime, len)`. Bounded; see
+    /// [`RESTART_RECOVERY_CACHE_CAPACITY`]. Serves the repeated `thread/list`
+    /// calls in one process without re-reading rollout tails that have not
+    /// changed since the last verdict.
+    restart_recovery_cache: Arc<Mutex<RestartRecoveryCache>>,
     state_db: Option<StateDbHandle>,
+}
+
+/// Upper bound on cached restart-recovery verdicts per store. Each entry is
+/// tiny (a path + two scalars + a bool), so this only exists to keep a
+/// long-lived process from growing the map without limit.
+pub(crate) const RESTART_RECOVERY_CACHE_CAPACITY: usize = 512;
+
+/// Identity of a rollout head file that determines a cached verdict's validity.
+///
+/// Rollouts are append-only: a growing rollout always changes `len` (and
+/// usually `mtime`), so a grown head is re-scanned and an unchanged head is a
+/// stable hit. This identity would *not* detect an in-place same-length
+/// rewrite; production has no such write path, but if one is ever introduced it
+/// must invalidate this cache explicitly. This matches the existing
+/// `head_summary_cache` convention.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct RestartRecoveryKey {
+    pub(crate) path: PathBuf,
+    pub(crate) modified: Option<std::time::SystemTime>,
+    pub(crate) len: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct RestartRecoveryCache {
+    entries: HashMap<RestartRecoveryKey, bool>,
+}
+
+impl RestartRecoveryCache {
+    fn get(&self, key: &RestartRecoveryKey) -> Option<bool> {
+        self.entries.get(key).copied()
+    }
+
+    fn insert(&mut self, key: RestartRecoveryKey, interrupted: bool) {
+        if self.entries.len() >= RESTART_RECOVERY_CACHE_CAPACITY
+            && !self.entries.contains_key(&key)
+        {
+            // Simple bound: drop the whole map rather than track recency. The
+            // cache only saves repeated tail scans within a short window, so a
+            // cold restart on overflow is acceptable and keeps the code simple.
+            self.entries.clear();
+        }
+        self.entries.insert(key, interrupted);
+    }
 }
 
 /// Process-scoped configuration for local thread storage.
@@ -163,6 +212,7 @@ impl LocalThreadStore {
             force_preview_probe_negative: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(test)]
             provider_facts_bytes_read: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            restart_recovery_cache: Arc::new(Mutex::new(RestartRecoveryCache::default())),
             state_db,
         }
     }
@@ -498,6 +548,13 @@ impl ThreadStore for LocalThreadStore {
         thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, bool> {
         Box::pin(read_thread::latest_restart_interruption(self, thread_id))
+    }
+
+    fn restart_recovery_probe(
+        &self,
+        thread_id: ThreadId,
+    ) -> ThreadStoreFuture<'_, thread_store_api::RestartRecoveryProbe> {
+        Box::pin(read_thread::restart_recovery_probe(self, thread_id))
     }
 
     fn read_restart_history_items(
