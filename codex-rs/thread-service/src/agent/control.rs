@@ -4022,15 +4022,17 @@ impl AgentControl {
     /// used by thread status: current turn, active event subscriptions, or
     /// non-final lifecycle status.
     pub(crate) async fn agent_thread_is_active(&self, agent_id: ThreadId) -> bool {
-        // "Is this child active?" only depends on live facts: a running/pending
+        // "Is this child active?" is answered by live facts: a running/pending
         // live agent status, an active turn, or an active event subscription.
-        // The persisted final status cannot make a child active (it is always a
-        // final/interrupted/None value), so resolving it here — which reads the
-        // child's rollout tail — is pure waste. A spawn tree with dozens of
-        // cold children paid that rollout scan for every child on each probe.
-        // Use the live snapshot only, exactly like `agent_thread_is_active_from_
-        // inputs` (which intentionally passes `persisted_final_agent_status:
-        // None`). The result is identical for the active question.
+        // A live-loaded child therefore never needs its persisted status (the
+        // old code skipped it too). A cold child only needs persisted resolution
+        // in one narrow case: when it still holds an active event subscription,
+        // because a *final* persisted status short-circuits ahead of the
+        // subscription check (see normalized_thread_lifecycle_from_inputs). In
+        // every other cold case the persisted status is final/interrupted/None
+        // and cannot make the child active, so reading the rollout tail there is
+        // pure waste. That was the hot path: a spawn tree with dozens of cold
+        // children paid a rollout scan per child on each probe.
         if let Some(run) = self.external_agents.get(agent_id) {
             return agent_thread_is_active_from_inputs(AgentThreadActivityInputs {
                 manager_available: true,
@@ -4044,6 +4046,18 @@ impl AgentControl {
             return agent_thread_is_active_from_inputs(AgentThreadActivityInputs::default());
         };
         let snapshot = state.live_thread_activity_snapshot(agent_id).await;
+        // Reproduce the old ordering exactly for the one case where persisted
+        // status changes the answer: cold child + active event subscription.
+        if snapshot.status.is_none()
+            && snapshot.active_event_subscription_count > 0
+            && self
+                .persisted_final_agent_status(agent_id)
+                .await
+                .as_ref()
+                .is_some_and(is_final)
+        {
+            return false;
+        }
         agent_thread_is_active_from_inputs(AgentThreadActivityInputs {
             manager_available: true,
             active_event_subscription_count: snapshot.active_event_subscription_count,

@@ -1431,10 +1431,10 @@ async fn direct_agent_children_are_active_matches_serial_when_the_kth_child_is_a
     );
 }
 
-// The active-child probe must only consult live facts. A finished (cold) child
-// whose rollout is unreadable must still be treated as inactive, while a
-// live-running child must keep the parent waiting — proving the probe does not
-// depend on reading a child's rollout.
+// The active-child probe must only consult live facts. A truly cold child —
+// finished AND unloaded (not in the live threads map) with an unreadable
+// rollout — must be treated as inactive, while a live-running sibling must keep
+// the parent waiting. This proves the probe does not read a cold child's rollout.
 #[tokio::test]
 async fn direct_agent_children_are_active_ignores_cold_child_rollouts() {
     let mut harness = AgentControlHarness::new().await;
@@ -1442,8 +1442,9 @@ async fn direct_agent_children_are_active_ignores_cold_child_rollouts() {
     let (root_thread_id, _root_thread) = harness.start_thread().await;
     let child_ids = spawn_native_children(&harness, root_thread_id, &["a", "b", "c"]).await;
 
-    // Finish the first two children and delete their rollouts, so any attempt to
-    // resolve their persisted status would fail. The third child keeps running.
+    // Finish the first two children, persist their spawn edges, delete their
+    // rollouts, then unload them so they are genuinely cold (get_thread fails).
+    // The third child keeps running live.
     for child_id in child_ids.iter().take(2) {
         let child = harness
             .manager
@@ -1461,6 +1462,18 @@ async fn direct_agent_children_are_active_ignores_cold_child_rollouts() {
         if let Some(rollout_path) = child.rollout_path() {
             let _ = std::fs::remove_file(rollout_path);
         }
+        // Unload so the probe sees status=None / thread_found=false (cold).
+        assert!(
+            harness.manager.remove_live_thread(*child_id).await,
+            "finished child should unload"
+        );
+        assert!(
+            !harness
+                .manager
+                .is_live_thread_loaded(*child_id)
+                .await,
+            "child must be cold (not live-loaded) for this test"
+        );
     }
     wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &child_ids).await;
 
@@ -1473,7 +1486,7 @@ async fn direct_agent_children_are_active_ignores_cold_child_rollouts() {
         "a live-running child must keep the parent waiting regardless of cold siblings' rollouts"
     );
 
-    // Finish the last child too; now nothing is live-active, and the unreadable
+    // Unload the last child too; now nothing is live-active, and the unreadable
     // cold rollouts must not flip the answer.
     let last_child = harness
         .manager
@@ -1481,13 +1494,60 @@ async fn direct_agent_children_are_active_ignores_cold_child_rollouts() {
         .await
         .expect("child thread");
     emit_turn_complete(&last_child, "child done").await;
+    assert!(
+        harness.manager.remove_live_thread(child_ids[2]).await,
+        "last child should unload"
+    );
     assert_eq!(
         harness
             .control
             .direct_agent_children_are_active(root_thread_id)
             .await,
         false,
-        "finished children with unreadable rollouts must not be reported active"
+        "cold finished children with unreadable rollouts must not be reported active"
+    );
+}
+
+// Narrow edge preserved from the old behavior: a cold (unloaded) child that
+// still holds an active event subscription but has a *final* persisted status
+// must be treated as inactive (a final status short-circuits ahead of the
+// subscription check), matching the pre-change `is_final` ordering. This is the
+// one cold case where resolving the persisted status is load-bearing.
+#[tokio::test]
+async fn cold_child_with_active_subscription_and_final_status_is_inactive() {
+    let mut harness = AgentControlHarness::new().await;
+    harness.config.agent_max_threads = Some(8);
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let child_ids = spawn_native_children(&harness, root_thread_id, &["solo"]).await;
+    let child_id = child_ids[0];
+
+    // Persist a final status, then unload so the child is cold.
+    {
+        let child = harness
+            .manager
+            .get_thread(child_id)
+            .await
+            .expect("child thread");
+        persist_thread_for_tree_resume(&child, "child persisted").await;
+        emit_turn_complete(&child, "child done").await;
+        child
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("child rollout should flush");
+    }
+    assert!(harness.manager.remove_live_thread(child_id).await);
+    assert!(!harness.manager.is_live_thread_loaded(child_id).await);
+    // Cold child still subscribed: the persisted final status must win.
+    harness
+        .manager
+        .active_event_subscriptions()
+        .set_active_count(child_id, 1);
+
+    assert!(
+        !harness.control.agent_thread_is_active(child_id).await,
+        "cold child with active subscription but final persisted status is inactive"
     );
 }
 
