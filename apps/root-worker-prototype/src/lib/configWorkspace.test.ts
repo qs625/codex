@@ -231,13 +231,14 @@ test("retry provider patch preserves 0, clears on null and blocks out-of-range c
 test("removing a provider is not blocked by a historical invalid retry value", () => {
   const original = snapshot();
   // A file with a legacy invalid value (e.g. a 0 backoff start) must still be
-  // removable; only edits/replacements re-validate retry fields.
-  original.providers[0] = { ...original.providers[0]!, requestRetryBaseDelayMs: 0, editableFields: ["id", "name", "baseUrl"] };
+  // removable; only edits/replacements re-validate retry fields. `two` is not the
+  // default provider and is not referenced by any model.
+  original.providers[1] = { ...original.providers[1]!, requestRetryBaseDelayMs: 0, editableFields: ["id", "name", "baseUrl"] };
   const draft = emptyConfigDraft();
-  draft.providers["provider:one"] = { originalId: "one", value: null };
+  draft.providers["provider:two"] = { originalId: "two", value: null };
   assert.deepEqual(validateWorkspaceDraft(original, draft), []);
   assert.deepEqual(buildWorkspaceWrite("user", original, draft)!.providers, [
-    { originalId: "one", value: null },
+    { originalId: "two", value: null },
   ]);
 });
 
