@@ -1414,6 +1414,7 @@ mod tests {
     }
 
     impl LiveThreadListenerHandle for SessionOwnedListenerHandle {
+        #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
         fn next_event<'a>(
             &'a self,
         ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Event>> {
@@ -1783,6 +1784,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn terminal_settles_accepted_commands_and_preserves_replacement_listener() {
         let thread_id = ThreadId::new();
         let session_id = SessionId::new();
@@ -1982,6 +1984,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn shutdown_releases_listener_owner_with_subscriber_and_open_event_sender() {
         for terminal in [
             EventMsg::ShutdownComplete,
@@ -2126,6 +2129,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn listener_attach_second_fence_uses_replacement_session_generation() {
         let thread_id = ThreadId::new();
         let first_session_id = SessionId::new();
@@ -2321,6 +2325,7 @@ mod tests {
             tokio::sync::broadcast::channel(1).1
         }
 
+        #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
         fn live_thread_agent_status<'a>(
             &'a self,
             _thread_id: ThreadId,

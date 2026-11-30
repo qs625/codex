@@ -925,7 +925,7 @@ impl AgentControl {
             })
             .await?;
         let expected_provider = thread_store_api::persisted_external_provider_id(&stored_thread)
-            .ok_or_else(|| CodexErr::ThreadNotFound(thread_id))?;
+            .ok_or(CodexErr::ThreadNotFound(thread_id))?;
         if expected_provider != provider_label(provider) {
             return Err(CodexErr::InvalidRequest(format!(
                 "persisted external thread {thread_id} uses provider '{expected_provider}', not '{}'",
@@ -2970,7 +2970,7 @@ impl AgentControl {
                     "failed to load persisted metadata for live agent {thread_id}: {err}"
                 ))
             })?
-            .ok_or_else(|| CodexErr::ThreadNotFound(thread_id))?;
+            .ok_or(CodexErr::ThreadNotFound(thread_id))?;
         if metadata.id != thread_id {
             return Err(CodexErr::Fatal(format!(
                 "persisted metadata id {} does not match live agent {thread_id}",
@@ -6062,7 +6062,7 @@ impl AgentControl {
                 matches!(latest_status, Some(AgentStatus::Interrupted))
                     .then_some(AgentStatus::Interrupted)
             })
-            .or_else(|| match eligibility {
+            .or(match eligibility {
                 ExternalLiveRestoreEligibility::RunningNoDescriptor
                 | ExternalLiveRestoreEligibility::RunningDescriptorPresentRestoreDisabled {
                     ..

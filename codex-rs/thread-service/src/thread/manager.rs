@@ -1579,7 +1579,7 @@ impl ThreadService {
                     .register_root_scope_agent_metadata(agent_metadata)?;
             }
         }
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), persist_metadata_started) {
+        if let (Some(timings), Some(started)) = (timings, persist_metadata_started) {
             timings.persist_metadata = Some(started.elapsed());
         }
         Ok(new_thread)
@@ -2298,6 +2298,7 @@ impl ThreadServiceState {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the external live-thread read guard is held while scanning for active external threads to decide restart readiness")]
     async fn prepare_runtime_restart(
         &self,
         _request: thread_service_api::RuntimeRestartPrepareRequest,
@@ -2640,6 +2641,7 @@ impl ThreadServiceState {
     }
 
     #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn pause_resume_before_claim_for_test(&self) {
         let hook = self
             .resume_before_claim_hook
@@ -3723,7 +3725,7 @@ impl ThreadServiceState {
         environments: Vec<TurnEnvironmentSelection>,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
-        mut timings: Option<&mut thread_service_api::RestoreTimings>,
+        timings: Option<&mut thread_service_api::RestoreTimings>,
     ) -> CodexResult<NewThread> {
         // Outer-lap timing sink. The `session_spawn_phases` event only covers
         // `Codex::spawn`; everything in this wrapper around it (restart permit,
@@ -3822,7 +3824,7 @@ impl ThreadServiceState {
             }
         }
         laps.mark_lifecycle();
-        if let Some(timings) = timings.as_deref_mut() {
+        if let Some(timings) = timings {
             laps.write_into(timings, spawn_id);
         }
         Ok(new_thread)

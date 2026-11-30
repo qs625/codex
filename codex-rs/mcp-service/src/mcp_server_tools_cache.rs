@@ -95,7 +95,7 @@ fn rea_key_material(transport: &McpServerTransportConfig) -> Option<String> {
     #[cfg(not(unix))]
     let dist_inode: Option<u64> = None;
     let dist_entries = std::fs::read_dir(&dist_dir)
-        .map(|entries| entries.count())
+        .map(std::iter::Iterator::count)
         .ok();
 
     let mut env_keys = env
@@ -116,7 +116,7 @@ fn rea_key_material(transport: &McpServerTransportConfig) -> Option<String> {
         "dist_inode": dist_inode,
         "dist_entries": dist_entries,
     });
-    Some(serde_json::to_string(&material).ok()?)
+    serde_json::to_string(&material).ok()
 }
 
 /// Resolve `<...>/node_modules/rea-agents` from a `rea` command path.

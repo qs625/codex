@@ -10224,7 +10224,7 @@ async fn followup_task_by_path_ignores_archived_old_generation() {
     let expected = (
         current_worker_id,
         Op::InterAgentCommunication {
-            communication: expected_communication.clone(),
+            communication: expected_communication,
         },
     );
     assert!(
@@ -13161,6 +13161,7 @@ async fn exact_thread_directory_metadata_prefers_fresh_external_metadata() {
 
 #[test]
 #[ignore = "isolated delete timing baseline; run explicitly with --ignored --nocapture"]
+#[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
 fn delete_agent_subtree_isolated_timing_baseline() {
     run_large_resume_test(|| {
         let subscriber = tracing_subscriber::fmt()

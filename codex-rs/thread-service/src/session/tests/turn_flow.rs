@@ -25,6 +25,7 @@ const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
 /// Synthetic archives only: no user rollout is read by this fixture.
 #[tokio::test]
 #[ignore = "bounded prepared recovery allocation measurement"]
+#[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
 async fn prepared_dispatch_lineage_read_measurement() {
     use tokio::io::AsyncWriteExt;
     let (mut session, turn_context) = make_session_and_context().await;
@@ -731,7 +732,7 @@ fn local_image_projection_is_repeated_at_the_later_selection_point() {
                 text: "mixed".to_string(),
                 text_elements: Vec::new(),
             },
-            local_image.clone(),
+            local_image,
         ],
     ] {
         assert!(
@@ -2028,31 +2029,32 @@ async fn property_name_error_sse_envelope_quarantines_actual_source_and_retries_
 
     test.submit_turn("continue").await?;
 
-    let requests = captured_requests
-        .lock()
-        .expect("request capture mutex poisoned");
-    assert_eq!(requests.len(), 2);
-    assert!(requests[0]["input"].as_array().is_some_and(|input| {
-        input.iter().any(|item| {
-            item.get("type").and_then(serde_json::Value::as_str) == Some("function_call")
-                && item.get("call_id").and_then(serde_json::Value::as_str)
-                    == Some(target.call_id.as_str())
-        })
-    }));
-    assert!(!requests[1]["input"].as_array().is_some_and(|input| {
-        input.iter().any(|item| {
-            item.get("type").and_then(serde_json::Value::as_str) == Some("function_call")
-                && item.get("call_id").and_then(serde_json::Value::as_str)
-                    == Some(target.call_id.as_str())
-        })
-    }));
-    assert!(
-        requests[1]
-            .to_string()
-            .contains("provider_code=property_name_above_max_length"),
-        "retry should contain the bounded typed quarantine notice"
-    );
-    drop(requests);
+    {
+        let requests = captured_requests
+            .lock()
+            .expect("request capture mutex poisoned");
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0]["input"].as_array().is_some_and(|input| {
+            input.iter().any(|item| {
+                item.get("type").and_then(serde_json::Value::as_str) == Some("function_call")
+                    && item.get("call_id").and_then(serde_json::Value::as_str)
+                        == Some(target.call_id.as_str())
+            })
+        }));
+        assert!(!requests[1]["input"].as_array().is_some_and(|input| {
+            input.iter().any(|item| {
+                item.get("type").and_then(serde_json::Value::as_str) == Some("function_call")
+                    && item.get("call_id").and_then(serde_json::Value::as_str)
+                        == Some(target.call_id.as_str())
+            })
+        }));
+        assert!(
+            requests[1]
+                .to_string()
+                .contains("provider_code=property_name_above_max_length"),
+            "retry should contain the bounded typed quarantine notice"
+        );
+    }
     test.codex.flush_rollout().await?;
     let stored = test.codex.load_history(/*include_archived*/ true).await?;
     assert!(stored.items.iter().any(|item| matches!(
@@ -2312,6 +2314,7 @@ async fn submission_loop_settles_startup_prewarm_on_shutdown_and_eof() {
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn cancelled_shutdown_waiter_still_aborts_startup_prewarm() {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let (session, context, _rx) = make_session_and_context_with_rx().await;
@@ -3197,6 +3200,7 @@ fn compact_trigger_trace_real_context_window_recovery_with_persistence() {
     });
 }
 
+#[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
 async fn compact_trigger_trace_real_context_window_recovery_with_persistence_inner() {
     #[derive(Clone)]
     struct Capture(Arc<StdMutex<Vec<u8>>>);
@@ -4744,7 +4748,7 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
             request_base_instructions
                 .lock()
                 .expect("request base instructions mutex poisoned")
-                .push(request.request.base_instructions.text.clone());
+                .push(request.request.base_instructions.text);
         }
         let response = self
             .responses
@@ -5707,23 +5711,24 @@ async fn sampling_request_continues_from_done_checkpoint_without_partial_payload
         1,
         "continuation must clear incomplete websocket response identity"
     );
-    let inputs = request_inputs
-        .lock()
-        .expect("request inputs mutex poisoned");
-    let continuation = format!("{:?}", inputs.last().expect("continuation request"));
-    assert!(continuation.contains("committed text"));
-    assert!(continuation.contains("second committed text"));
-    assert!(
-        continuation
-            .find("committed text")
-            .expect("first committed item")
-            < continuation
-                .find("second committed text")
-                .expect("second committed item")
-    );
-    assert!(continuation.contains("unfinished preview content was discarded"));
-    assert!(!continuation.contains("discarded text"));
-    drop(inputs);
+    {
+        let inputs = request_inputs
+            .lock()
+            .expect("request inputs mutex poisoned");
+        let continuation = format!("{:?}", inputs.last().expect("continuation request"));
+        assert!(continuation.contains("committed text"));
+        assert!(continuation.contains("second committed text"));
+        assert!(
+            continuation
+                .find("committed text")
+                .expect("first committed item")
+                < continuation
+                    .find("second committed text")
+                    .expect("second committed item")
+        );
+        assert!(continuation.contains("unfinished preview content was discarded"));
+        assert!(!continuation.contains("discarded text"));
+    }
 
     let history = format!("{:?}", session.clone_history().await.raw_items());
     assert!(history.contains("committed text"));
@@ -7744,7 +7749,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
             if context.kind == Some(protocol::items::InjectedContextKind::CompactionTools)
                 && context.sections.len() == 1
                 && context.sections[0].id.as_deref()
-                    == Some(format!("{}:0", tools_id).as_str())
+                    == Some(format!("{tools_id}:0").as_str())
                 && context.sections[0].kind == "tools"
     ));
     assert!(matches!(
@@ -8355,6 +8360,7 @@ async fn legacy_init_snapshot_establishes_stable_tool_audit_identity() {
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn repeated_initial_tool_persistence_reuses_one_canonical_tools_section() {
     let (mut session, mut turn_context) = make_session_and_context().await;
     let mut skills = SkillLoadOutcome::default();

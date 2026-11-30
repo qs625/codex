@@ -522,6 +522,7 @@ impl CodexThread {
         Ok(())
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the client-recovery lock serializes recovery recording against concurrent recoveries")]
     pub async fn record_client_recovery(
         &self,
         event: protocol::protocol::ClientRecoveryEvent,

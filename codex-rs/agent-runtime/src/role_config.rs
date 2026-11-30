@@ -357,7 +357,7 @@ mod reload {
             config_layer_stack,
         )
         .await?;
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), load_started) {
+        if let (Some(timings), Some(started)) = (timings, load_started) {
             timings.load_with_layer_stack = Some(started.elapsed());
         }
         if preserve_current_profile {
@@ -384,7 +384,7 @@ mod reload {
             active_profile_name,
             timings.as_deref_mut(),
         )?;
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), profile_started) {
+        if let (Some(timings), Some(started)) = (timings, profile_started) {
             timings.resolved_profile_layer = Some(started.elapsed());
         }
         if let Some(resolved_profile_layer) = resolved {
@@ -420,7 +420,7 @@ mod reload {
                 config.config_layer_stack.requirements_toml().clone(),
             )?,
         )?;
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), deserialize_started) {
+        if let (Some(timings), Some(started)) = (timings, deserialize_started) {
             timings.resolved_profile_deserialize = Some(started.elapsed());
         }
         let resolved_profile =

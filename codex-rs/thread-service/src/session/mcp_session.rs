@@ -414,6 +414,7 @@ impl Session {
     /// token is also cancelled by a plain user interrupt, which must not stop
     /// idle release, and observing it here would need a busy-wait to tell a
     /// momentary refresh-cancel from a permanent interrupt-cancel.
+    #[expect(clippy::await_holding_invalid_type, reason = "the mcp connection-manager read guard is held across the idle release so a release cannot race a concurrent startup")]
     pub(crate) async fn spawn_mcp_idle_release_scan(
         self: &Arc<Self>,
         scan_interval: Duration,

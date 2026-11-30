@@ -601,7 +601,7 @@ impl ThreadStore for InMemoryThreadStore {
                         .then_some(*thread_id)
                 })
                 .collect::<Vec<_>>();
-            thread_ids.sort_by_key(|thread_id| thread_id.to_string());
+            thread_ids.sort_by_key(std::string::ToString::to_string);
             Ok(thread_ids)
         })
     }

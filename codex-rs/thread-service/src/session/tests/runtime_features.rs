@@ -2452,6 +2452,7 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn turn_rebuilds_from_authoritative_config_when_settings_change_mid_build() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2517,6 +2518,7 @@ async fn turn_rebuilds_from_authoritative_config_when_settings_change_mid_build(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2574,6 +2576,7 @@ async fn turn_rebuilds_when_resume_metadata_changes_model_mid_build() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn turn_never_publishes_stale_snapshot_under_repeated_contention() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2641,6 +2644,7 @@ async fn turn_never_publishes_stale_snapshot_under_repeated_contention() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn conflict_rebuild_preserves_turn_local_environments() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2742,6 +2746,7 @@ async fn apply_compact_with_user_instructions(session: &Session, user_instructio
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn compact_publishes_commit_revision_so_next_turn_builds_unlocked_once() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2799,6 +2804,7 @@ async fn compact_publishes_commit_revision_so_next_turn_builds_unlocked_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn compact_interleaved_with_settings_update_never_publishes_stale_snapshot() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2868,6 +2874,7 @@ async fn compact_interleaved_with_settings_update_never_publishes_stale_snapshot
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn discarded_turn_attempt_does_not_rewrite_mcp_policy() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -2941,6 +2948,7 @@ async fn discarded_turn_attempt_does_not_rewrite_mcp_policy() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn compact_during_settings_side_effects_does_not_forge_commit() {
     let (mut session, _) = make_session_and_context().await;
     attach_thread_persistence(&mut session).await;
@@ -4478,6 +4486,7 @@ fn resume_apply_phase_fields_report_every_measured_phase() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn mcp_policy_sync_measures_time_spent_waiting_for_the_manager_lock() {
     let (session, _turn_context) = make_session_and_context().await;
 
@@ -4630,7 +4639,7 @@ impl plugin_service_api::PluginRuntime for CountingPluginRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cached.as_deref() != Some(key.as_str()) {
             self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            *cached = Some(key.clone());
+            *cached = Some(key);
         }
         if !plugin_hooks_enabled {
             return Box::pin(async { (Vec::new(), Vec::new()) });

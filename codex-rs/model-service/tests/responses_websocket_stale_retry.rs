@@ -309,7 +309,7 @@ impl ResponsesClientRuntime for FakeResponsesClient {
             if self
                 .state
                 .http_failures_remaining
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -353,7 +353,7 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
             if self
                 .state
                 .upgrade_required_connections_remaining
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()
@@ -368,7 +368,7 @@ impl ResponsesWebsocketConnectorRuntime for FakeWebsocketConnector {
             if self
                 .state
                 .unauthorized_connections_remaining
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
                     remaining.checked_sub(1)
                 })
                 .is_ok()

@@ -21,6 +21,7 @@ impl Session {
         approval_support_impl::with_cached_approval(&self.services, tool_name, keys, fetch).await
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the state lock is held across the skill merge and display update so thread skills change atomically")]
     pub(crate) async fn merge_thread_skills(
         &self,
         additions: Vec<ThreadSkill>,
@@ -803,7 +804,7 @@ impl Session {
             // the rollout items as before.
             let stored_presentation = live_thread_init
                 .as_ref()
-                .and_then(|_| stored_thread_head.as_ref())
+                .and(stored_thread_head.as_ref())
                 .map(|stored_thread| {
                     crate::live_thread_presentation::presentation_from_stored_thread(stored_thread)
                 });
@@ -998,7 +999,7 @@ impl Session {
             Ok(sess)
         })
         .await;
-        if let (Some(timings), Some(started)) = (sink.as_deref_mut(), serial_tail_started) {
+        if let (Some(timings), Some(started)) = (sink, serial_tail_started) {
             timings.serial_tail = Some(started.elapsed());
         }
         match session_result {

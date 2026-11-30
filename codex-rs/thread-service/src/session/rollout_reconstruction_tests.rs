@@ -408,7 +408,7 @@ fn turn_context_with_display_and_assembly(
         snapshot.assembly = Some(protocol::protocol::InjectedContextEnvelope {
             id: display.id.clone(),
             injection_reason: display.injection_reason.clone(),
-            sections: display.sections.clone(),
+            sections: display.sections,
         });
     }
     item
@@ -819,7 +819,7 @@ fn durable_turn_context_item_matches_legacy_clone_and_clear_byte_for_byte() {
             prepared_display_item: Some(display_empty.clone()),
             assembly: Some(protocol::protocol::InjectedContextEnvelope {
                 id: display_empty.id.clone(),
-                injection_reason: display_empty.injection_reason.clone(),
+                injection_reason: display_empty.injection_reason,
                 sections: Vec::new(),
             }),
         }),
@@ -832,7 +832,7 @@ fn durable_turn_context_item_matches_legacy_clone_and_clear_byte_for_byte() {
             assembly: Some(protocol::protocol::InjectedContextEnvelope {
                 id: display_full.id.clone(),
                 injection_reason: display_full.injection_reason.clone(),
-                sections: display_full.sections.clone(),
+                sections: display_full.sections,
             }),
         }),
     ];

@@ -98,7 +98,7 @@ async fn restart_prepare_then_teardown_preserves_metadata_candidate_and_accepts_
         }],
     ])
     .await;
-    create_config_toml(home.path(), &server.uri())?;
+    create_config_toml(home.path(), server.uri())?;
     let thread_id = {
         let mut first = McpProcess::new(home.path()).await?;
         first.initialize_with_client_info(ClientInfo {
@@ -401,7 +401,7 @@ async fn restart_waiting_thread_across_processes(
         }
     })
     .await;
-    create_config_toml(home.path(), &server.uri())?;
+    create_config_toml(home.path(), server.uri())?;
     let thread_id = {
         let mut first = McpProcess::new(home.path()).await?;
         first.initialize_with_client_info(ClientInfo {
@@ -799,7 +799,7 @@ async fn new_turn_reopens_persisted_final_status_and_returns_to_final() -> Resul
         ],
     ])
     .await;
-    create_config_toml(codex_home.path(), &server.uri())?;
+    create_config_toml(codex_home.path(), server.uri())?;
 
     let mut mcp =
         McpProcess::new_with_env(codex_home.path(), &[("RUST_LOG", Some("info"))]).await?;

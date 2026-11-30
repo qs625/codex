@@ -332,6 +332,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn listener_baseline_cannot_consume_an_unnotified_rename() {
         let thread_state = Arc::new(Mutex::new(ThreadState::default()));
         let notifications = Arc::new(Mutex::new(Vec::new()));
@@ -560,6 +561,10 @@ impl ThreadState {
     }
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the thread-state lock is held across read_name().await and notify().await so name reconciliation and its notification are atomic per thread"
+)]
 pub(crate) async fn reconcile_thread_name_projection_serialized<
     E,
     ReadName,

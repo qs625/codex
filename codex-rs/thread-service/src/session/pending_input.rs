@@ -242,6 +242,7 @@ impl Session {
     }
 
     #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
         let _scheduler = self.scheduler.lock().await;
         self.sync_mailbox_pending_buffer().await;
@@ -458,6 +459,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "scheduler and active_turn locks are held in fixed order so pending-input counts are read atomically")]
     pub(crate) async fn pending_poll_event_counts(
         &self,
     ) -> std::collections::BTreeMap<String, usize> {
@@ -492,6 +494,7 @@ impl Session {
         counts
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "scheduler and active_turn locks are held in fixed order so pending poll events are read atomically")]
     async fn pending_thread_poll_events(
         &self,
         wake_source: Option<ThreadWaitSource>,

@@ -53,7 +53,7 @@ impl ChatWidget {
             let auth_manager =
                 AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await;
             let auth = auth_manager.auth().await;
-            let auth_snapshot = auth.as_ref().map(|auth| auth.request_auth_snapshot());
+            let auth_snapshot = auth.as_ref().map(codex_login::CodexAuth::request_auth_snapshot);
             let mcp_auth_runtime = mcp_service::DefaultMcpAuthRuntime;
             let mcp_connection_runtime_factory = mcp_service::DefaultMcpConnectionRuntimeFactory;
             let plugin_runtime =
@@ -259,9 +259,9 @@ impl ChatWidget {
             if let Some(install_url) = connector.install_url.clone() {
                 let app_id = connector.id.clone();
                 let is_enabled = connector.is_enabled;
-                let title = connector_title.clone();
+                let title = connector_title;
                 let instructions = instructions.to_string();
-                let description = link_description.clone();
+                let description = link_description;
                 item.actions = vec![Box::new(move |tx| {
                     tx.send(AppEvent::OpenAppLink {
                         app_id: app_id.clone(),

@@ -278,13 +278,14 @@ impl LocalThreadStore {
         &self,
         thread_id: ThreadId,
     ) -> tokio::sync::OwnedMutexGuard<()> {
-        let mut locks = self.thread_name_locks.lock().await;
-        locks.retain(|_, lock| Arc::strong_count(lock) > 1);
-        let lock = locks
-            .entry(thread_id)
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone();
-        drop(locks);
+        let lock = {
+            let mut locks = self.thread_name_locks.lock().await;
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            locks
+                .entry(thread_id)
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
         lock.lock_owned().await
     }
 
@@ -2931,7 +2932,7 @@ mod tests {
         );
         assert_eq!(
             metadata.git_branch.clone(),
-            jsonl_git.branch.clone(),
+            jsonl_git.branch,
             "sqlite and jsonl branch must agree"
         );
     }

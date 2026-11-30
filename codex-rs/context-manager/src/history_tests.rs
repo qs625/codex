@@ -476,7 +476,7 @@ fn reference_context_item_slim_matches_full_clone_except_sections() {
     let slim = history.reference_context_item_slim().expect("Some");
 
     // Full clone with section payloads cleared is the expected slim shape.
-    let mut expected = full.clone();
+    let mut expected = full;
     let snapshot = expected.init_context_snapshot.as_mut().unwrap();
     snapshot.prepared_display_item.as_mut().unwrap().sections.clear();
     snapshot.assembly.as_mut().unwrap().sections.clear();

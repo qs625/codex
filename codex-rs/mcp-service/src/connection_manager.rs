@@ -366,6 +366,14 @@ impl ServerEntry {
     /// (inside `starter.start`), which is why callers that need one server
     /// should prefer this over `ensure_started` (which pays it for every
     /// server). Idempotent: an already-started entry is left untouched.
+    ///
+    /// The `restart` guard is intentionally held across the `state` lock so
+    /// concurrent callers serialize on a single startup (see the field docs on
+    /// `restart`); releasing it between the two locks would allow a double start.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "restart guard must serialize the full startup, so it is held across the state lock"
+    )]
     async fn start_client_if_needed(&self) {
         let _restart = self.restart.lock().await;
         let mut state = self.state.lock().await;
@@ -400,6 +408,10 @@ impl ServerEntry {
     }
 
     /// Return a usable client, restarting a released child on demand.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "restart guard must serialize the full startup, so it is held across the state lock"
+    )]
     async fn ensure_client(&self) -> Result<ManagedClient, StartupOutcomeError> {
         let _restart = self.restart.lock().await;
         let (client, failure_logged) = {
@@ -458,6 +470,10 @@ impl ServerEntry {
     /// Release the child if it is idle and nothing is in flight.
     ///
     /// Returns `true` when a live child was released.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "restart guard must serialize release against concurrent startup, so it is held across the state lock"
+    )]
     async fn release_if_idle(&self, idle: Duration, threshold: Duration) -> bool {
         // A just-restarted child cannot have been idle longer than it has
         // existed, even if no request has reset `last_used_at` yet.
@@ -1075,7 +1091,7 @@ impl McpConnectionManager {
                 tx_event: tx_event.clone(),
             };
             servers.insert(
-                server_name.clone(),
+                server_name,
                 ServerEntry::from_spec_unstarted(spec, cancel_token),
             );
         }
@@ -1092,7 +1108,7 @@ impl McpConnectionManager {
             started_at: Instant::now(),
             last_idle_sample: std::sync::Mutex::new(HashMap::new()),
             host_owned_codex_apps_enabled,
-            elicitation_requests: elicitation_requests.clone(),
+            elicitation_requests: elicitation_requests,
             startup_cancellation_token: cancel_token.clone(),
             thread_id,
         };
@@ -1114,6 +1130,10 @@ impl McpConnectionManager {
     /// child is forked twice; a repeated `Starting` and a second
     /// `McpStartupComplete` are harmless because the update consumer only maps
     /// status and nothing consumes the complete event yet.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "startup guard must serialize the whole startup sequence, so it is held across nested awaits"
+    )]
     async fn ensure_started(&self) {
         let Some(plan) = self.startup_plan.as_ref() else {
             return;
@@ -1126,6 +1146,10 @@ impl McpConnectionManager {
         *state = StartupState::Done;
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "per-entry restart guard must serialize startup, so it is held across the state lock"
+    )]
     async fn launch_all_servers(&self, plan: &McpStartupPlan) {
         let mut join_set = JoinSet::new();
         for (server_name, entry) in &self.servers {
@@ -1461,7 +1485,7 @@ impl McpConnectionManager {
                 continue;
             };
             let timeout = managed_client.tool_timeout;
-            let client = managed_client.client.clone();
+            let client = managed_client.client;
 
             join_set.spawn(async move {
                 let _guard = guard;

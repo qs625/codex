@@ -130,7 +130,7 @@ pub(crate) fn is_directory_layout_segment_path(path: &Path) -> bool {
     is_directory_segment_name
         && path
             .parent()
-            .is_some_and(|parent| looks_like_directory_container_path(parent))
+            .is_some_and(looks_like_directory_container_path)
 }
 
 fn looks_like_directory_container_path(path: &Path) -> bool {

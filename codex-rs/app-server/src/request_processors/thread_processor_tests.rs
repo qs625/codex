@@ -1443,7 +1443,7 @@ mod thread_processor_behavior_tests {
             ],
             rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
         });
-        let mut metadata = metadata_with_run_config(thread_id, stale_run_config.clone());
+        let mut metadata = metadata_with_run_config(thread_id, stale_run_config);
         metadata.model = Some("DeepSeek-V4.1-Flash".to_string());
         metadata.model_provider = "traex".to_string();
         metadata.reasoning_effort = Some(ReasoningEffort::Low);
@@ -1484,7 +1484,7 @@ mod thread_processor_behavior_tests {
             ],
             rollout_path: Some(test_path_buf("/tmp/rollout.jsonl")),
         });
-        let mut metadata = metadata_with_run_config(thread_id, run_config.clone());
+        let mut metadata = metadata_with_run_config(thread_id, run_config);
         metadata.model = Some("older-model".to_string());
         metadata.model_provider = "openai".to_string();
         metadata.reasoning_effort = Some(ReasoningEffort::High);
@@ -3945,8 +3945,7 @@ mod thread_processor_behavior_tests {
         assert_eq!(err.code, crate::error_code::INVALID_REQUEST_ERROR_CODE);
         assert!(
             err.message.contains("invalid persisted agent_path"),
-            "unexpected error: {:?}",
-            err
+            "unexpected error: {err:?}"
         );
 
         Ok(())

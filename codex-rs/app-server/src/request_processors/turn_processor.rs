@@ -924,6 +924,10 @@ impl TurnRequestProcessor {
         Ok(())
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the startup-resume guard is held across the turn-start sequence so a turn cannot start while the thread is still resuming; releasing it before the awaits would let a concurrent start observe a half-resumed thread"
+    )]
     async fn turn_start_inner(
         &self,
         request_id: ConnectionRequestId,

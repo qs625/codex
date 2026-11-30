@@ -325,7 +325,7 @@ impl ThreadHistoryBuilder {
                 if output
                     .as_ref()
                     .and_then(|output| output.get("unsubscribed"))
-                    .and_then(|value| value.as_bool())
+                    .and_then(serde_json::Value::as_bool)
                     == Some(true) =>
             {
                 let Some(item) = projected_thread_item(event) else {

@@ -1237,6 +1237,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "test reproduces the production response reader, which intentionally holds the stream guard across the in-flight response"
+    )]
     async fn phase_trace_records_pending_websocket_locks_and_dropped_waiters() {
         use std::io::Write;
         use tracing_subscriber::prelude::*;

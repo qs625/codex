@@ -198,9 +198,9 @@ fn reject_unsupported_external_root_thread_provider(
 
 #[allow(clippy::too_many_arguments)]
 fn validate_external_root_start_params(
-    approvals_reviewer: &Option<app_server_protocol::ApprovalsReviewer>,
+    approvals_reviewer: Option<app_server_protocol::ApprovalsReviewer>,
     dynamic_tools: &Option<Vec<ApiDynamicToolSpec>>,
-    session_start_source: &Option<app_server_protocol::ThreadStartSource>,
+    session_start_source: Option<app_server_protocol::ThreadStartSource>,
     environments: &Option<Vec<app_server_protocol::TurnEnvironmentParams>>,
     service_name: &Option<String>,
 ) -> Result<(), JSONRPCErrorError> {
@@ -482,7 +482,7 @@ mod root_thread_provider_route_tests {
 
     #[test]
     fn allows_external_root_start_common_unified_params() {
-        validate_external_root_start_params(&None, &None, &None, &None, &None)
+        validate_external_root_start_params(None, &None, None, &None, &None)
             .expect("external root should accept common unified thread/start params");
     }
 
@@ -557,9 +557,9 @@ mod root_thread_provider_route_tests {
         ) in cases
         {
             let error = validate_external_root_start_params(
-                &approvals_reviewer,
+                approvals_reviewer,
                 &dynamic_tools,
-                &session_start_source,
+                session_start_source,
                 &environments,
                 &service_name,
             )
@@ -655,9 +655,9 @@ impl ThreadRequestProcessor {
         }
         if is_external_root_start {
             validate_external_root_start_params(
-                &approvals_reviewer,
+                approvals_reviewer,
                 &dynamic_tools,
-                &session_start_source,
+                session_start_source,
                 &environments,
                 &service_name,
             )?;
@@ -2140,7 +2140,7 @@ impl ThreadRequestProcessor {
             &config_snapshot,
             session_configured.rollout_path,
         );
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), build_thread_started) {
+        if let (Some(timings), Some(started)) = (timings, build_thread_started) {
             timings.resume_full_build_thread = Some(started.elapsed());
         }
         loaded_thread.cache_usage = Some(cache_usage);
@@ -2168,6 +2168,10 @@ impl ThreadRequestProcessor {
         Ok(NativeResumeOutcome::Finished(Ok(run_config)))
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the startup-resume guard is held across the per-thread load so exactly one restore runs per thread and later callers observe the already-loaded thread"
+    )]
     pub(super) async fn restore_active_event_subscription_threads_on_startup_inner(&self) {
         let thread_ids = match self
             .thread_store
@@ -2480,7 +2484,7 @@ impl ThreadRequestProcessor {
                 let mut thread = build_thread_from_snapshot(
                     thread_id,
                     session_id.clone(),
-                    &config_snapshot,
+                    config_snapshot,
                     Some(rollout_path.into()),
                 );
                 thread.preview = preview_from_rollout_items(items);

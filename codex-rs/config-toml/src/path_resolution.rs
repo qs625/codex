@@ -91,7 +91,7 @@ mod tests {
             unknown_table = { nested = "value" }
         });
 
-        let resolved = resolve_relative_paths_in_config_toml(input.clone(), base_dir.as_path())?;
+        let resolved = resolve_relative_paths_in_config_toml(input, base_dir.as_path())?;
         let expected_model_instructions = base_dir
             .join("instructions.md")
             .to_string_lossy()

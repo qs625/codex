@@ -223,7 +223,7 @@ mod tests {
         let resource = json!({ "type": "resource", "resource": { "uri": "file:///x" } });
         let empty_image = json!({ "type": "image", "data": "", "mimeType": "image/png" });
         let mut thread = thread_with(vec![turn_with(vec![mcp_call(McpToolCallResult {
-            content: vec![audio.clone(), resource.clone(), empty_image.clone()],
+            content: vec![audio, resource, empty_image],
             structured_content: None,
             meta: None,
         })])]);

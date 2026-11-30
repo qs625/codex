@@ -644,7 +644,7 @@ fn is_file_operation_tool_name(normalized: &str) -> bool {
 fn normalize_identifier(value: &str) -> String {
     value
         .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .flat_map(char::to_lowercase)
         .collect()
 }

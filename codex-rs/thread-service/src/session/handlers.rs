@@ -85,6 +85,7 @@ pub async fn realtime_conversation_list_voices(sess: &Session, sub_id: String) {
     .await;
 }
 
+#[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes turn-context overrides against concurrent settings mutations")]
 pub async fn override_turn_context(
     sess: &Session,
     sub_id: String,
@@ -126,6 +127,7 @@ pub async fn user_input_or_turn(sess: &Arc<Session>, sub_id: String, op: Op) {
     .await;
 }
 
+#[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock is held so a user-input turn start cannot race a settings mutation between validation and commit")]
 pub(super) async fn user_input_or_turn_inner(
     sess: &Arc<Session>,
     sub_id: String,
@@ -592,7 +594,7 @@ async fn shutdown_session_runtime(
     let startup_prewarm = sess
         .take_session_startup_prewarm()
         .await
-        .map(|prewarm| prewarm.abort_for_shutdown());
+        .map(super::super::session_startup_prewarm::SessionStartupPrewarmHandle::abort_for_shutdown);
     phases.take_startup_prewarm = lap_started.map(|started| started.elapsed());
     let lap_started = trace_enabled.then(std::time::Instant::now);
     {

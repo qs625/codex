@@ -597,7 +597,7 @@ fn followup_message_content(
                 preview_parts.push(format!("[image:{attachment_id}]"));
                 resolved_content_parts.push(InterAgentContentPart::ImageRef {
                     attachment_id: attachment_id.to_string(),
-                    image_url: Some(image_url.clone()),
+                    image_url: Some(image_url),
                 });
             }
         }
@@ -762,7 +762,6 @@ async fn handle_spawn_agent_request(
             SpawnAgentOptions {
                 environments: Some(turn.spawn_agent_environment_selections(request.cwd.as_ref())),
                 agent_mode: Default::default(),
-                ..Default::default()
             },
         ))
         .await

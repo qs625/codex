@@ -202,7 +202,7 @@ pub(crate) fn load_cached_tools(
             PARSE_COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let tools = Arc::new(cache.tools);
             if memoizable {
-                memo_store(cache_path.clone(), len, modified, Arc::clone(&tools));
+                memo_store(cache_path, len, modified, Arc::clone(&tools));
             }
             tools
         }

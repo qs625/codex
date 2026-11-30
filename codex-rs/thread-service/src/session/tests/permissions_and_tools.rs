@@ -654,6 +654,7 @@ async fn native_submission_veto_survives_queue_and_dequeue_and_releases_on_drop(
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn native_submission_veto_releases_on_loop_shutdown_and_abort() {
     for abort in [false, true] {
         let (session, context, _events) = make_session_and_context_with_rx().await;

@@ -57,7 +57,7 @@ pub(crate) fn ensure_legacy_init_context_snapshot(
             "{} legacy context sections captured at initialization",
             sections.len()
         ),
-        sections: sections.clone(),
+        sections: sections,
     };
     snapshot.prepared_display_item = Some(context.clone());
     // Keep only the envelope identity: the prepared display item already owns

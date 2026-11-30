@@ -365,7 +365,7 @@ fn refreshes_provider_catalog(
     // reason a provider would ever hit `/models`.
     defaults.is_some()
         || info.has_command_auth()
-        || auth_manager.is_some_and(|auth_manager| auth_manager.current_auth_uses_codex_backend())
+        || auth_manager.is_some_and(model_service_api::ModelProviderAuthManager::current_auth_uses_codex_backend)
 }
 
 pub(crate) fn configured_fallback_models(
@@ -903,7 +903,7 @@ mod tests {
             setup
                 .auth
                 .as_ref()
-                .is_some_and(|auth| auth.uses_codex_backend()),
+                .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend),
             "the request setup should retain the independent ChatGPT snapshot"
         );
         let capabilities = provider.capabilities_for_request_setup(&setup);

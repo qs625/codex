@@ -530,6 +530,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     fn packed_resumed_prefix_uses_one_small_append_tail() {
         const COUNT: u32 = 19_996;
         let mut items = Vec::with_capacity(COUNT as usize);
@@ -669,7 +670,7 @@ mod tests {
         // The display store only reads identity fields, so the resumed clone
         // drops the section payload while rendering must stay identical.
         let (context, event) = projection_fixture().await;
-        let full = vec![context.clone(), event.clone()];
+        let full = vec![context, event.clone()];
 
         let slim = clone_resumed_display_items(&full);
         let RolloutItem::TurnContext(slim_context) = &slim[0] else { panic!("context") };
@@ -842,7 +843,7 @@ mod tests {
         let (context, event) = projection_fixture().await;
         let mut display = DisplayRolloutItems::from_resumed(vec![event]);
 
-        let mut appended = context.clone();
+        let mut appended = context;
         let RolloutItem::TurnContext(turn) = &mut appended else { panic!("context") };
         turn.turn_id = Some("runtime-turn".into());
         display.extend(vec![appended.clone()]);
@@ -907,7 +908,7 @@ mod tests {
         // same call. The durable-full index must still remember that this id
         // owns the payload, so the next ordinary turn persists identity only.
         let (context, event) = projection_fixture().await;
-        let mut display = DisplayRolloutItems::from_resumed(vec![event.clone()]);
+        let mut display = DisplayRolloutItems::from_resumed(vec![event]);
 
         // Append a full TurnContext under a fresh id onto the already-populated
         // store: its stored copy is slimmed, but the id must remain registered.
@@ -948,12 +949,12 @@ mod tests {
         // A resumed prefix built from an already-slimmed clone loses the payload
         // from the stored copy; the seed is what restores the fact.
         let slim = clone_resumed_display_items(std::slice::from_ref(&context));
-        let mut unseeded = DisplayRolloutItems::from_resumed(slim.clone());
+        let mut unseeded = DisplayRolloutItems::from_resumed(slim);
         assert!(
             !unseeded.has_durable_full_prepared("canonical"),
             "the slimmed clone alone cannot prove a durable full record"
         );
-        unseeded.seed_durable_full_prepared(durable_full_prepared_ids(&[context.clone()]));
+        unseeded.seed_durable_full_prepared(durable_full_prepared_ids(&[context]));
         assert!(
             unseeded.has_durable_full_prepared("canonical"),
             "seeding from the full history restores the durable fact"
@@ -1586,7 +1587,7 @@ mod tests {
         // turn-context or event records.
         let suffix = vec![rollback_item(1)];
         let mut items = checkpoint(Some(vec![response("post-one"), response("post-two")]));
-        items.extend(suffix.clone());
+        items.extend(suffix);
         let mut display = DisplayRolloutItems::default();
         display.append_checkpoint(&items);
         let Group::Checkpoint { compacted, suffix: stored } = &display.groups[0] else {
@@ -1695,6 +1696,7 @@ mod tests {
     ///     session_new_history_steps_cost --ignored --nocapture
     #[test]
     #[ignore = "requires RESTORE_REAL_ROLLOUT to point at a rollout head segment"]
+    #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
     fn session_new_history_steps_cost() {
         let Ok(path) = std::env::var("RESTORE_REAL_ROLLOUT") else {
             eprintln!("RESTORE_REAL_ROLLOUT not set; skipping");
@@ -2218,7 +2220,7 @@ impl DisplayRolloutItems {
     pub(crate) fn retained_items(&self) -> impl Iterator<Item = &RolloutItem> {
         self.groups.iter().flat_map(|group| {
             let (head, _, suffix) = group.parts();
-            head.iter().chain(suffix).map(|item| item.as_ref())
+            head.iter().chain(suffix).map(std::convert::AsRef::as_ref)
         })
     }
 

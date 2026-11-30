@@ -98,6 +98,10 @@ impl RestartHistoryCache {
     /// Returns `None` when `build` fails. Failures are never cached: a transient
     /// I/O error must stay retryable instead of being frozen into an empty
     /// history.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "per-thread cache guard must stay held across build().await so concurrent reads of the same thread serialize and only one builder runs (double-checked after acquiring)"
+    )]
     pub(crate) async fn get_or_compute<F, Fut>(
         &self,
         thread_id: ThreadId,

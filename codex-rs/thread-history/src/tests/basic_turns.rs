@@ -1164,7 +1164,7 @@ fn replays_client_recovery_from_limited_rollout() {
             turns[0]
                 .items
                 .iter()
-                .map(|item| item.id())
+                .map(app_server_protocol::ThreadItem::id)
                 .collect::<Vec<_>>(),
             vec![
                 "plan-attempt-first",

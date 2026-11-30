@@ -779,7 +779,7 @@ impl RolloutRecorder {
         let rollout_path_for_spawn = rollout_path.clone();
         let current_rollout_path = Arc::new(Mutex::new(rollout_path.clone()));
         let current_rollout_path_for_spawn = Arc::clone(&current_rollout_path);
-        let segment_chain = SegmentChain::new(rollout_path.clone(), thread_id);
+        let segment_chain = SegmentChain::new(rollout_path, thread_id);
         let handle = tokio::task::spawn(async move {
             let result = rollout_writer(
                 file,
@@ -1003,7 +1003,7 @@ impl RolloutRecorder {
             &["event_msg"],
             Some(&is_restart_history_event_type),
             is_restart_history_item,
-            |items, item| items.push(item),
+            std::vec::Vec::push,
         )
         .await
     }
@@ -2145,7 +2145,7 @@ pub(crate) fn set_byte_shrink_disabled(disabled: bool) {
 
 #[cfg(test)]
 fn byte_shrink_disabled() -> bool {
-    BYTE_SHRINK_DISABLED.with(|flag| flag.get())
+    BYTE_SHRINK_DISABLED.with(std::cell::Cell::get)
 }
 
 #[cfg(not(test))]

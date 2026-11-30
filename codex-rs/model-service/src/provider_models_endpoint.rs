@@ -967,7 +967,7 @@ mod tests {
     fn models_envelope_still_takes_priority() {
         let stub = crate::model_info::model_info_stub("preferred-model");
         let body = serde_json::to_vec(&ModelsResponse {
-            models: vec![stub.clone()],
+            models: vec![stub],
         })
         .expect("serialize models envelope");
 

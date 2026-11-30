@@ -39,6 +39,7 @@ impl Session {
         Ok(())
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the cache-usage write lock is held across the observation await so concurrent cache writes serialize")]
     pub(crate) async fn begin_cache_request(
         &self,
         turn_id: &str,
@@ -71,6 +72,7 @@ impl Session {
         Ok(CacheUsageGuard::new(Arc::clone(&self.cache_usage), scope, observation))
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the cache-usage write lock is held across the seal so a racing seal cannot append a duplicate settled checkpoint")]
     pub(crate) async fn seal_cache_turn(&self, turn_id: &str) {
         let _write = self.cache_usage_write.lock().await;
         // Sealing twice is harmless only if the second write is skipped: a
@@ -99,6 +101,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the cache-usage write lock is held across publishing so usage checkpoints are written in order")]
     pub(crate) async fn publish_cache_usage(&self, turn_id: &str) {
         let _write = self.cache_usage_write.lock().await;
         let checkpoint = self.cache_usage
@@ -161,6 +164,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn cancelled_admission_does_not_capture_or_replace_a_scope_behind_write_gate() {
         let (session, _context) = crate::session::tests::make_session_and_context().await;
         session.begin_cache_turn("previous").await;

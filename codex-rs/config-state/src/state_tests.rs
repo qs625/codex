@@ -16,7 +16,7 @@ fn role_derived_origin_is_internal_and_defaults_to_caller() {
         assert!(!layer.is_role_derived());
         let marked = layer.clone().with_role_derived_origin();
         assert!(marked.is_role_derived());
-        assert!(marked.clone().is_role_derived());
+        assert!(marked.is_role_derived());
         assert_ne!(*layer, marked, "internal provenance participates in equality");
         assert_eq!(layer.version, marked.version);
         assert_eq!(layer.metadata(), marked.metadata());

@@ -435,6 +435,10 @@ impl ThreadRequestProcessor {
         })
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the startup-resume guard is held across native-thread load so exactly one resume runs per thread and concurrent reads observe the loaded thread"
+    )]
     pub(super) async fn thread_read_response_inner(
         &self,
         params: ThreadReadParams,
@@ -1283,7 +1287,7 @@ impl ThreadRequestProcessor {
             timings.view_live_display_snapshot = Some(started.elapsed());
         }
         let shared_items: Vec<&RolloutItem> =
-            display_snapshot.items.iter().map(|item| item.as_ref()).collect();
+            display_snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
         // The compatibility upgrade mutates legacy TurnContext snapshots in
         // place. Recent rollouts never need it, so only materialize when the
         // read-only probe proves an upgrade is required.
@@ -1310,7 +1314,7 @@ impl ThreadRequestProcessor {
         let effective_init_context_started = timings.trace_enabled.then(std::time::Instant::now);
         let effective_init_context = {
             let shared_items: Vec<&RolloutItem> =
-                display_snapshot.items.iter().map(|item| item.as_ref()).collect();
+                display_snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
             effective_init_context_from_display_item_refs(&shared_items)
         };
         if let Some(started) = effective_init_context_started {
@@ -1852,7 +1856,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
     include_turns: bool,
     display_items_revision: Option<u64>,
-    mut timings: Option<&mut ThreadReadTimings>,
+    timings: Option<&mut ThreadReadTimings>,
 ) -> Thread {
     // Only the `thread/read` live path passes timings; the other callers pass
     // `None` and read no clock. Each lap below is `None` unless tracing is on,
@@ -1889,7 +1893,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     thread.skills = presentation.skills.into_iter().map(Into::into).collect();
     let presentation_elapsed = presentation_started.map(|started| started.elapsed());
     let stats_started = trace.then(std::time::Instant::now);
-    let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
+    let borrowed: Vec<&RolloutItem> = items.iter().map(std::convert::AsRef::as_ref).collect();
     apply_thread_stats_from_rollout_item_refs(&mut thread, &borrowed);
     let stats_elapsed = stats_started.map(|started| started.elapsed());
     let subscriptions_started = trace.then(std::time::Instant::now);
@@ -1906,7 +1910,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         .get(active_subscription_events_start..)
         .unwrap_or_default();
     let subscription_events: Vec<&RolloutItem> =
-        subscription_events.iter().map(|item| item.as_ref()).collect();
+        subscription_events.iter().map(std::convert::AsRef::as_ref).collect();
     let active_subscription_items =
         active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
     let subscriptions_elapsed = subscriptions_started.map(|started| started.elapsed());
@@ -1978,7 +1982,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         if !projected {
             let owned: Vec<RolloutItem> = items
                 .into_iter()
-                .map(|item| std::sync::Arc::unwrap_or_clone(item))
+                .map(std::sync::Arc::unwrap_or_clone)
                 .collect();
             populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
         }
@@ -2006,7 +2010,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         thread.turns.clear();
         turns_clear_elapsed = turns_tail_started.map(|started| started.elapsed());
     }
-    if let Some(timings) = timings.as_deref_mut() {
+    if let Some(timings) = timings {
         timings.view_proj_build_thread = build_thread_elapsed;
         timings.view_proj_presentation = presentation_elapsed;
         timings.view_proj_stats = stats_elapsed;
@@ -4431,6 +4435,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "manual 100-row latency benchmark"]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     async fn benchmark_100_row_bounded_collection() {
         const ROWS: usize = 100;
         const ROW_DELAY: std::time::Duration = std::time::Duration::from_millis(2);

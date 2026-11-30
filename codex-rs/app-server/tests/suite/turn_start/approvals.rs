@@ -225,7 +225,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+                serde_json::from_value(started_notif.params.expect("item/started params"))?;
             if let ThreadItem::CommandExecution { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -267,7 +267,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
             let completed: ItemCompletedNotification = serde_json::from_value(
                 completed_notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed params"),
             )?;
             if let ThreadItem::CommandExecution { .. } = completed.item {
@@ -437,7 +437,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
                 .await?;
             let params = item_started_notification
                 .params
-                .clone()
+                
                 .expect("item/started params");
             let item_started: ItemStartedNotification =
                 serde_json::from_value(params).expect("deserialize item/started notification");

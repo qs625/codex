@@ -215,14 +215,14 @@ pub(crate) fn build_display_turns_from_rollout_items_for_thread_timed(
     }
     let merge_started = trace.then(std::time::Instant::now);
     merge_associated_compaction_tools(&mut turns);
-    if let (Some(started), Some(t)) = (merge_started, timings.as_deref_mut()) {
+    if let (Some(started), Some(t)) = (merge_started, timings) {
         t.view_merge_tools = Some(started.elapsed());
     }
     turns
 }
 
 fn build_display_turns_from_projection_items(projection_items: &[RolloutItem]) -> Vec<Turn> {
-    let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    let mut turns = thread_history::build_turns_from_rollout_items(projection_items);
     merge_associated_compaction_tools(&mut turns);
     turns
 }
@@ -524,7 +524,7 @@ fn compaction_boundary_item_id(item: &RolloutItem) -> Option<String> {
                 })
             ) =>
         {
-            Some(event.item.id().to_string())
+            Some(event.item.id())
         }
         _ => None,
     }
@@ -1078,7 +1078,7 @@ fn collapse_updated_injected_context_facts<'a>(
             )
         {
             *occurrences_by_id
-                .entry(event.item.id().to_string())
+                .entry(event.item.id())
                 .or_insert(0) += 1;
         }
     }
@@ -1099,7 +1099,7 @@ fn collapse_updated_injected_context_facts<'a>(
                 )
             )
         {
-            let id = event.item.id().to_string();
+            let id = event.item.id();
             if occurrences_by_id.get(&id).copied().unwrap_or(0) > 1 {
                 latest_item_by_id
                     .entry(id)
@@ -1159,7 +1159,7 @@ fn collapse_updated_injected_context_facts_legacy<'a>(
                     )
                 ) =>
             {
-                Some((event.item.id().to_string(), event.item.clone()))
+                Some((event.item.id(), event.item.clone()))
             }
             _ => None,
         })
@@ -1644,7 +1644,7 @@ pub(super) fn active_subscription_items_from_rollout_items(
                     .output
                     .as_ref()
                     .and_then(|output| output.get("unsubscribed"))
-                    .and_then(|value| value.as_bool())
+                    .and_then(serde_json::Value::as_bool)
                     == Some(true) =>
             {
                 active.remove(subscription_id);
@@ -2812,18 +2812,19 @@ mod restore_persisted_injected_context_turns_tests {
         let mut turns = build_display_turns_from_rollout_items(&rollout_items);
         prune_turns_to_latest_compaction_boundary(&mut turns);
         place_compaction_initialization_after_summary(&mut turns);
-        let contexts = turns
-            .iter()
-            .flat_map(|turn| turn.items.iter())
-            .filter_map(|item| match item {
-                ThreadItem::InjectedContext {
-                    id, kind, sections, ..
-                } => Some((id, kind, sections)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-
-        assert!(contexts.is_empty());
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter_map(|item| match item {
+                    ThreadItem::InjectedContext {
+                        id, kind, sections, ..
+                    } => Some((id, kind, sections)),
+                    _ => None,
+                })
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
@@ -4543,7 +4544,7 @@ mod restore_persisted_injected_context_turns_tests {
             thread.turns[1]
                 .items
                 .iter()
-                .map(|item| item.id())
+                .map(app_server_protocol::ThreadItem::id)
                 .collect::<Vec<_>>(),
             vec!["exec-running:notification:exit", "msg-after"]
         );
@@ -5472,7 +5473,7 @@ mod restore_persisted_injected_context_turns_tests {
             let normalized_kind = injected_context_kind(&normalized);
 
             // Mut-ref shape (used by the slot rewrite path).
-            let mut rewritten = base.clone();
+            let mut rewritten = base;
             rewrite_injected_context_kind(&mut rewritten, expected.clone());
             let rewritten_kind = injected_context_kind(&rewritten);
 
@@ -6016,7 +6017,7 @@ mod turns_projection_cost_tests {
             }
             items.push(RolloutItem::EventMsg(EventMsg::TurnComplete(
                 TurnCompleteEvent {
-                    turn_id: turn_id.clone(),
+                    turn_id: turn_id,
                     last_agent_message: None,
                     completed_at: Some(1_700_000_001 + turn as i64),
                     duration_ms: None,
@@ -6037,6 +6038,7 @@ mod turns_projection_cost_tests {
     }
 
     #[test]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn turns_projection_cost_decomposition() {
         const ITERATIONS: u32 = 10;
 
@@ -6237,6 +6239,7 @@ mod turns_projection_cost_tests {
     /// borrowed local-clone projection.
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn shared_boundary_real_rollout_before_after() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -6273,7 +6276,7 @@ mod turns_projection_cost_tests {
                         items.push(RolloutItem::TurnContext(ctx));
                         continue;
                     };
-                    let Some(prepared) = snapshot.prepared_display_item.clone() else {
+                    let Some(prepared) = snapshot.prepared_display_item else {
                         items.push(RolloutItem::TurnContext(ctx));
                         continue;
                     };
@@ -6281,7 +6284,7 @@ mod turns_projection_cost_tests {
                     items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
                         ItemCompletedEvent {
                             thread_id,
-                            turn_id: ctx.turn_id.clone().unwrap_or_default(),
+                            turn_id: ctx.turn_id.unwrap_or_default(),
                             item: protocol::items::TurnItem::InjectedContext(
                                 protocol::items::InjectedContextItem {
                                     id: prepared.id.clone(),
@@ -6291,7 +6294,7 @@ mod turns_projection_cost_tests {
                                     injection_reason: Some("compaction".to_string()),
                                     title: prepared.title.clone(),
                                     preview: prepared.preview.clone(),
-                                    sections: prepared.sections.clone(),
+                                    sections: prepared.sections,
                                 },
                             ),
                             completed_at_ms: 1,
@@ -6349,6 +6352,7 @@ mod turns_projection_cost_tests {
 
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn turns_projection_real_rollout_cost() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -6526,6 +6530,7 @@ mod turns_projection_cost_tests {
     /// forced owned copy of the same data), not an absolute wall-clock bound, so
     /// it is stable across machines. Run with --nocapture to see the numbers.
     #[test]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn shared_boundary_id_projection_is_much_cheaper_than_owned_copy() {
         // Real shape (thread 01a1f87f): 20 turn_contexts, each ~2.1MB of
         // init-context sections, all sharing one prepared_display_item.id. Model

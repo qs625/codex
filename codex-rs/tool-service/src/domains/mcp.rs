@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(after_change.skipped, 0);
 
         // A fixed schema converts, and the stale rejection is dropped.
-        let mut fixed = broken.clone();
+        let mut fixed = broken;
         fixed.tool.input_schema = json!({"type": "object", "properties": {}});
         assert!(tool_info_to_spec(&fixed, false).is_some());
         let after_fix = crate::planning::take_schema_conversion_stats();

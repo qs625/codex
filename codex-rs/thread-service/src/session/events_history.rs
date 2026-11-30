@@ -422,6 +422,7 @@ mod init_context_tool_fact_tests {
 
     #[tokio::test]
     #[ignore = "bounded full-typed buffered retention measurement; synthetic input only"]
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     async fn prepared_recovery_buffered_measurement() {
         use std::io::Write;
         let reader = std::env::var("PREPARED_MEASURE_READER").unwrap();
@@ -701,6 +702,7 @@ mod init_context_tool_fact_tests {
 
     #[test]
     #[ignore = "isolated prepared-fact scan measurement; no user rollout input"]
+    #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
     fn measure_prepared_display_fact_scan() {
         let rounds = 100;
         let payload = "synthetic unrelated history ".repeat(1024);
@@ -855,6 +857,7 @@ mod init_context_tool_fact_tests {
 
     #[tokio::test]
     #[ignore = "isolated synthetic owning-payload capacity measurement"]
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     async fn display_checkpoint_ownership_measurement() {
         use protocol::models::FunctionCallOutputPayload;
         for rounds in [1, 2, 4] {
@@ -925,7 +928,7 @@ mod init_context_tool_fact_tests {
             let snapshot = session.live_display_snapshot().await;
             let elapsed = started.elapsed().as_micros();
             let shared_items: Vec<&RolloutItem> =
-                snapshot.items.iter().map(|item| item.as_ref()).collect();
+                snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
             let counts = measured_rollout_bytes(shared_items.iter().copied(), true);
             let materializations = session.display_rollout_items.lock().await.materializations();
             println!("ownership rounds={rounds} operation=full_snapshot selected_cloned_cap={} full_materializations={} local_materializations={}",
@@ -949,7 +952,7 @@ mod init_context_tool_fact_tests {
             println!("ownership rounds={rounds} owner=actual_identity_api selected_payload_cap={selected_payload_cap} elapsed_us={identity_elapsed}");
             // Construction-only upper bound; not an actual PendingResume request.
             let second = snapshot.items.clone();
-            let second_refs: Vec<&RolloutItem> = second.iter().map(|item| item.as_ref()).collect();
+            let second_refs: Vec<&RolloutItem> = second.iter().map(std::convert::AsRef::as_ref).collect();
             assert_eq!(measured_rollout_bytes(second_refs.iter().copied(), false), expanded_lengths);
             let second_caps = measured_rollout_bytes(second_refs.iter().copied(), true);
             println!("ownership rounds={rounds} owner=hypothetical_pending_clone payload_cap={}",
@@ -1017,7 +1020,7 @@ mod init_context_tool_fact_tests {
             placement: Some("compactionBoundary".to_string()),
             order: Some(0),
             label: "Tools".to_string(),
-            text: canonical_text.clone(),
+            text: canonical_text,
             structured: Some(InitContextStructured::Tools {
                 tools: tool_facts(&tools),
             }),
@@ -1051,7 +1054,7 @@ mod init_context_tool_fact_tests {
         let mut order_mismatch = canonical.clone();
         order_mismatch.order = Some(1);
         corruptions.push(order_mismatch);
-        let mut placement_mismatch = canonical.clone();
+        let mut placement_mismatch = canonical;
         placement_mismatch.placement = Some("initialContext".to_string());
         corruptions.push(placement_mismatch);
 
@@ -3431,6 +3434,7 @@ impl Session {
         .await
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the cache-write, settings-update, and state locks are held in fixed order so the compacted-history replacement is atomic against concurrent compaction")]
     pub(crate) async fn replace_compacted_history_with_context_fact(
         &self,
         items: Vec<ResponseItem>,
@@ -3876,10 +3880,6 @@ impl Session {
         self.send_event(turn_context, event).await;
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "MCP app context rendering reads through the session-owned manager guard"
-    )]
     #[cfg(test)]
     pub(crate) async fn build_initial_context(
         &self,
@@ -3890,6 +3890,7 @@ impl Session {
             .response_items
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the mcp connection-manager read guard is held while assembling the initial context so the tool catalog cannot change mid-assembly")]
     async fn build_initial_context_with_overrides(
         &self,
         turn_context: &TurnContext,
@@ -4636,6 +4637,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the state lock is held across the display update so the thread name refresh is atomic")]
     async fn refresh_chat_thread_name_from_store(
         &self,
         live_thread: &dyn thread_store_api::LiveThreadHandle,
@@ -4685,6 +4687,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
         let mut display_items = self.display_rollout_items.lock().await;
         for item in items {
@@ -4703,6 +4706,7 @@ impl Session {
         presentation.updated_at = Utc::now().timestamp();
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the checkpoint append so display state stays consistent")]
     async fn append_compact_checkpoint_display_items(&self, items: &[RolloutItem]) {
         let boundary_id = items.iter().rev().find_map(|item| match item {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => Some(event.item.id()),
@@ -4729,6 +4733,7 @@ impl Session {
 
     /// Atomically installs one canonical prepared-context fact in live display
     /// state, removing any same-ID variants left by an older runtime.
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across installing the prepared fact so display state stays consistent")]
     async fn install_canonical_prepared_display_fact(
         &self,
         expected_id: &str,
@@ -4775,6 +4780,7 @@ impl Session {
         first_index.is_some()
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
         let mut display_items = self.display_rollout_items.lock().await;
         for item in &items {
@@ -4793,6 +4799,7 @@ impl Session {
         display_items.extend(items);
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the state and display-items locks are held in fixed order so replacing display items is atomic")]
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
@@ -4810,6 +4817,7 @@ impl Session {
         state.set_thread_skills(presentation.skills.clone());
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held while building the snapshot so it reflects one consistent display state")]
     pub(crate) async fn live_display_snapshot(
         &self,
     ) -> thread_service_api::LiveThreadDisplaySnapshot {
@@ -5151,7 +5159,7 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), set_reference_started) {
             timings.initial_context_set_reference = Some(started.elapsed());
         }
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), total_started) {
+        if let (Some(timings), Some(started)) = (timings, total_started) {
             timings.initial_context = Some(started.elapsed());
         }
     }
@@ -6236,6 +6244,7 @@ mod retraction_tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn owned_display_append_matches_borrowed_retraction_and_presentation() {
         let (borrowed_session, _) = crate::session::tests::make_session_and_context().await;
         let (owned_session, _) = crate::session::tests::make_session_and_context().await;
@@ -6296,6 +6305,7 @@ mod retraction_tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn display_replacement_moves_items_and_rebuilds_live_fields() {
         let (session, _) = crate::session::tests::make_session_and_context().await;
         session

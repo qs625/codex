@@ -87,7 +87,7 @@ impl ThreadLifecycleLocks {
         thread_ids: impl IntoIterator<Item = ThreadId>,
     ) -> Vec<OwnedMutexGuard<()>> {
         let mut sorted: Vec<ThreadId> = thread_ids.into_iter().collect();
-        sorted.sort_unstable_by(|left, right| left.to_string().cmp(&right.to_string()));
+        sorted.sort_unstable_by_key(ToString::to_string);
         sorted.dedup();
         let mut guards = Vec::with_capacity(sorted.len());
         for thread_id in sorted {

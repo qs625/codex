@@ -312,7 +312,7 @@ fn filters_raw_command_execution_notification_envelope_without_displaying_json()
             memory_citation: None,
         }),
         EventMsg::UserMessage(UserMessageEvent {
-            message: message.clone(),
+            message: message,
             images: None,
             local_images: Vec::new(),
             skills: Vec::new(),
@@ -759,7 +759,7 @@ fn replay_suppresses_empty_legacy_agent_message_without_consuming_item_id() {
 fn typed_app_annotation_is_authoritative_over_lossy_legacy_user_alias() {
     let annotation = app_annotation();
     let completed = typed_user_completion("turn-1", &annotation);
-    let typed_id = completed.item.id().to_string();
+    let typed_id = completed.item.id();
     let mut builder = ThreadHistoryBuilder::new();
 
     builder.handle_item_completed(&completed);
@@ -853,7 +853,7 @@ fn legacy_first_user_alias_is_replaced_by_typed_completion() {
         .id
         .clone();
     let completed = typed_user_completion(&turn_id, &annotation);
-    let typed_id = completed.item.id().to_string();
+    let typed_id = completed.item.id();
 
     builder.handle_item_completed(&completed);
 

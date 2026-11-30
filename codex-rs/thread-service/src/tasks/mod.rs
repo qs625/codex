@@ -723,10 +723,6 @@ impl Session {
     ///
     /// The turn is created only when there are queued next-turn items or mailbox mail marked with
     /// `trigger_turn`, and only if the session is currently idle.
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "pending-work turn reservation must atomically drain mailbox input and set active-turn state"
-    )]
     pub(crate) async fn maybe_start_turn_for_pending_work_with_sub_id(
         self: &Arc<Self>,
         sub_id: String,
@@ -786,6 +782,7 @@ impl Session {
 
     /// Shutdown waits for real task exit, including any durable output commit.
     /// Handles remain session-owned if the caller's bounded wait is cancelled.
+    #[expect(clippy::await_holding_invalid_type, reason = "shutdown-task, scheduler, and active_turn locks are held in fixed order so code-mode tasks settle atomically during shutdown")]
     pub(crate) async fn settle_all_tasks_for_code_mode_shutdown(
         self: &Arc<Self>,
         reason: TurnAbortReason,
@@ -1374,7 +1371,8 @@ impl Session {
                         if let Some(reached) = hook.reached.lock().await.take() {
                             let _ = reached.send(());
                         }
-                        if let Some(resume) = hook.resume.lock().await.take() {
+                        let resume = { hook.resume.lock().await.take() };
+                        if let Some(resume) = resume {
                             let _ = resume.await;
                         }
                     }

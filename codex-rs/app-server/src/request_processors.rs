@@ -2239,6 +2239,7 @@ mod build_api_turns_from_rollout_items_tests {
     /// compaction marker/summary). This is the proof that avoiding the deep
     /// clones does not change any output byte.
     #[test]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn move_based_prune_is_byte_identical_to_legacy_clone_prune() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");

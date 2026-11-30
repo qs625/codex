@@ -40,6 +40,7 @@ impl BoundTurnCapabilities {
 /// Only wraps response-channel waits, before any external effect is issued.
 /// Cancelling one of these waits closes its receiver; pruning closed senders
 /// cannot withdraw another invocation's live callback.
+#[expect(clippy::await_holding_invalid_type, reason = "active_turn is held while pruning the bound tool's closed callbacks so the task cannot be torn down mid-callback")]
 pub(crate) async fn await_callback<T>(
     turn: &dyn ThreadTurnCapability,
     future: impl std::future::Future<Output = T>,

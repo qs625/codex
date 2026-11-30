@@ -336,7 +336,7 @@ async fn thread_resume_replays_pending_file_change_request_approval() -> Result<
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(notification.params.clone().expect("item/started params"))?;
+                serde_json::from_value(notification.params.expect("item/started params"))?;
             if let ThreadItem::FileChange { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -841,7 +841,7 @@ async fn thread_read_after_restart_keeps_unified_exec_command_execution_items() 
             let completed: ItemCompletedNotification = serde_json::from_value(
                 notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed should include params"),
             )?;
             if let ThreadItem::CommandExecution { id, .. } = completed.item

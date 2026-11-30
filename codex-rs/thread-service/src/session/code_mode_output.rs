@@ -17,6 +17,7 @@ struct CodeModeInitialOutput {
 }
 
 impl Session {
+    #[expect(clippy::await_holding_invalid_type, reason = "the code-mode commit lock serializes initial-output commits so a concurrent shutdown cannot interleave a partial commit")]
     pub(crate) async fn commit_code_mode_initial_output(
         &self,
         origin: Arc<TurnContext>,
@@ -50,6 +51,7 @@ impl Session {
         self.code_mode_output_commit.lock().await.notification.clone()
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the scheduler lock is held so requeued input is not raced by a concurrent turn start")]
     pub(crate) async fn requeue_code_mode_uninspected_input(&self, input: Vec<PendingInputItem>) {
         let _scheduler = self.scheduler.lock().await;
         // The failing consumer may be clearing its active TurnState. Keep
@@ -83,7 +85,7 @@ impl Session {
             let mut wake = self.code_mode_output_wake.lock().await;
             if !self.code_mode_output_wake_cancellation.is_cancelled()
                 && !self.code_mode_output_budget.is_closed()
-                && wake.as_ref().is_none_or(|task| task.is_finished())
+                && wake.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
                 && let Some(session) = self.self_weak.get().cloned()
             {
                 *wake = Some(tokio::spawn(async move {
@@ -103,6 +105,7 @@ impl Session {
 
     /// Serializes cell commits and preserves an ambiguous append/flush failure.
     /// A failed operation is never requeued or retried by this helper.
+    #[expect(clippy::await_holding_invalid_type, reason = "the code-mode commit lock is held across the commit so notifications and their error state update atomically")]
     pub(crate) async fn commit_code_mode_notification(
         &self,
         notification: Arc<CodeModePendingNotification>,
@@ -164,6 +167,7 @@ impl Session {
         result
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the error lock is held while recording the failure so the terminal error is set exactly once")]
     async fn commit_code_mode_notification_owned(
         &self,
         notification: Arc<CodeModePendingNotification>,
@@ -200,6 +204,7 @@ impl Session {
         result
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the commit lock is held across the join so the commit completes exactly once")]
     pub(crate) async fn join_code_mode_output_commit(&self) -> CodexResult<()> {
         let mut state = self.code_mode_output_commit.lock().await;
         self.settle_code_mode_commit_locked(&mut state).await?;
@@ -209,6 +214,7 @@ impl Session {
         Ok(())
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the wake lock is held across the join so the wake completes exactly once")]
     pub(crate) async fn join_code_mode_output_wake(&self) -> CodexResult<()> {
         // Cancellation only affects the wait for admission. A wake that has
         // acquired admission must finish reserve/start before this join returns.
@@ -230,6 +236,7 @@ impl Session {
 
     /// Called after producers and normal pending consumers have settled.
     /// Other pending input remains in its original queue.
+    #[expect(clippy::await_holding_invalid_type, reason = "commit/scheduler/active_turn/idle locks are held in fixed order during shutdown drain so notifications settle atomically")]
     pub(crate) async fn drain_code_mode_notifications_for_shutdown(&self) -> CodexResult<()> {
         self.join_code_mode_output_wake().await?;
         let mut state = self.code_mode_output_commit.lock().await;

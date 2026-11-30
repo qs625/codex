@@ -409,6 +409,12 @@ impl CodeModeRuntimeService for CodeModeService {
         Box::pin(async move { self.inner.background.lock().await.publish_ready_for_origin(turn_id, call_id) })
     }
 
+    // The registry lock must stay held across the origin join so a concurrent
+    // shutdown/reap cannot observe the cell mid-cancellation.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "cancelling an origin must hold the registry lock so shutdown cannot race the in-flight join"
+    )]
     fn cancel_origin<'a>(
         &'a self, turn_id: &'a str, call_id: &'a str,
     ) -> CodeModeBoxResultFuture<'a, ()> {
@@ -431,6 +437,15 @@ impl CodeModeRuntimeService for CodeModeService {
         Box::pin(async move { Ok(self.inner.background.lock().await.cancel(cell_id)) })
     }
 
+    // Shutdown must serialize legacy-task joins against the shared registry:
+    // the registry lock is held across `background.shutdown()`, and each legacy
+    // task slot is held across its join so a second shutdown cannot re-join the
+    // same handle. The join closures use `try_lock` on the registry to avoid
+    // deadlocking with this path.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "shutdown serializes registry and legacy-task joins; join closures use try_lock to avoid deadlock"
+    )]
     fn shutdown(&self) -> CodeModeBoxResultFuture<'_, ()> {
         Box::pin(async move {
             let tasks = {

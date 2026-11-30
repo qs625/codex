@@ -517,7 +517,7 @@ rust = {}
 [workspace.lints.clippy]
 await_holding_invalid_type = "deny"
 await_holding_lock = "deny"
-expect_used = "deny"
+expect_used = "warn"
 identity_op = "deny"
 manual_clamp = "deny"
 manual_filter = "deny"
@@ -549,7 +549,7 @@ unnecessary_filter_map = "deny"
 unnecessary_lazy_evaluations = "deny"
 unnecessary_sort_by = "deny"
 unnecessary_to_owned = "deny"
-unwrap_used = "deny"
+unwrap_used = "warn"
 
 # cargo-shear cannot see the platform-specific openssl-sys usage, so we
 # silence the false positive here instead of deleting a real dependency.

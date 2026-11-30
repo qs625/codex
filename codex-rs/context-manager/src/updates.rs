@@ -414,7 +414,7 @@ mod tests {
             let strings = |items: &[&str]| {
                 items
                     .iter()
-                    .map(|item| item.to_string())
+                    .map(std::string::ToString::to_string)
                     .collect::<Vec<_>>()
             };
             assert_eq!(

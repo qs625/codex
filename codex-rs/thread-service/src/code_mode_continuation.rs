@@ -105,6 +105,7 @@ impl Session {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::await_holding_invalid_type, reason = "the scheduler and continuation-queue locks serialize nested dispatch so a concurrent shutdown cannot interleave between queueing and running")]
     pub(crate) async fn dispatch_code_mode_nested(
         self: &Arc<Self>,
         authority: Arc<TurnContext>,
@@ -183,6 +184,7 @@ impl Session {
         result.unwrap_or_else(|_| Err(FunctionCallError::Fatal("exec nested operation failed before settling".to_string())))
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the continuation-queue lock is held while awaiting the wake future so a concurrent join cannot observe a half-woken continuation")]
     async fn wake_code_mode_continuation(self: &Arc<Self>) {
         let mut queue = self.code_mode_continuations.lock().await;
         if queue.closed || queue.pending.is_empty() { return; }
@@ -244,6 +246,7 @@ impl Session {
         queue.running.push(RunningExecution { cancel, handle: Arc::new(tokio::sync::Mutex::new(handle)) });
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the scheduler and continuation-queue locks are held across the spawn so admission starts the continuation exactly once")]
     pub(crate) fn maybe_start_code_mode_continuation(self: &Arc<Self>) -> BoxFuture<'static, bool> {
         let session = Arc::clone(self);
         Box::pin(async move {
@@ -282,6 +285,7 @@ impl Session {
     }
 
     /// Call before runtime cancellation. Timeout/failure must block restart.
+    #[expect(clippy::await_holding_invalid_type, reason = "the scheduler lock serializes closing continuations against concurrent admission so no new continuation starts during close")]
     pub(crate) async fn close_code_mode_continuations(&self) {
         let _scheduler = self.scheduler.lock().await;
         let mut queue = self.code_mode_continuations.lock().await;
@@ -294,6 +298,7 @@ impl Session {
         for execution in &queue.running { execution.cancel.cancel(); }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the joining guard plus the wake/handle locks are held across the joins so a continuation is joined exactly once")]
     pub(crate) async fn join_code_mode_continuations(&self) -> protocol::error::Result<()> {
         let joining = Arc::clone(&self.code_mode_continuations.lock().await.joining);
         let _joining = joining.lock().await;
@@ -334,6 +339,7 @@ struct ContinuationTask { operation: Mutex<Option<NestedOperation>> }
 impl SessionTask for ContinuationTask {
     fn kind(&self) -> crate::state::TaskKind { crate::state::TaskKind::Regular }
     fn span_name(&self) -> &'static str { "session_task.exec_continuation" }
+    #[expect(clippy::await_holding_invalid_type, reason = "the continuation-queue lock is held while driving the continuation so its state transitions are atomic")]
     async fn run(
         self: Arc<Self>, context: Arc<SessionTaskContext>, owner: Arc<TurnContext>,
         _input: Vec<protocol::user_input::UserInput>, cancellation: CancellationToken,

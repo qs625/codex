@@ -2718,7 +2718,7 @@ mod tests {
             );
             let error = AgentStatus::Errored("real failure".into());
             assert_eq!(
-                runtime_teardown_thread_lifecycle_status(Some(&error), restart.clone(), Some(runtime)),
+                runtime_teardown_thread_lifecycle_status(Some(&error), restart, Some(runtime)),
                 thread_lifecycle_status_from_agent_status(&error),
             );
             }

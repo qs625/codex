@@ -130,7 +130,7 @@ impl FileSubscriptionThreadHost for ThreadService {
         Box::pin(async move {
             self.read_thread_subscriptions(thread_id, /*include_archived*/ true)
                 .await
-                .map(|subscriptions| subscriptions.unwrap_or_default())
+                .map(std::option::Option::unwrap_or_default)
                 .map_err(|err| err.to_string())
         })
     }

@@ -261,7 +261,7 @@ pub(super) fn populate_thread_turns_for_persisted_read_timed(
     }
     let place_started = trace.then(std::time::Instant::now);
     place_compaction_initialization_after_summary(&mut thread.turns);
-    if let (Some(started), Some(t)) = (place_started, timings.as_deref_mut()) {
+    if let (Some(started), Some(t)) = (place_started, timings) {
         t.view_place_init = Some(started.elapsed());
     }
 }
