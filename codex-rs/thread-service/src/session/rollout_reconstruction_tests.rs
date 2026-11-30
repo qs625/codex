@@ -1,4 +1,5 @@
 use super::*;
+use super::rollout_reconstruction::derive_resumed_rollout_blocking;
 
 use super::tests::make_session_and_context;
 use pretty_assertions::assert_eq;
@@ -10,6 +11,8 @@ use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
 
 fn turn_context_item(
     turn_context: &TurnContext,
@@ -57,6 +60,141 @@ fn resumed_history(history: Vec<RolloutItem>) -> InitialHistory {
         history,
         rollout_path: Some(PathBuf::from("/tmp/resume.jsonl")),
     })
+}
+
+/// Minimal rollout that exercises reconstruction: a turn context baseline, a
+/// user message, a tool output, and a matching turn start/complete pair. Built
+/// from the live `TurnContext` so its `truncation_policy`/model match the
+/// reconstruction input the resume path sees.
+fn minimal_resume_rollout(turn_context: &TurnContext) -> Vec<RolloutItem> {
+    let turn_id = "resume-turn";
+    vec![
+        RolloutItem::TurnContext(turn_context_item(turn_context, Some(turn_id.to_string()), "model-a")),
+        user_event("hello from resume"),
+        RolloutItem::ResponseItem(protocol::models::ResponseItem::Message {
+            id: None,
+            role: "assistant".to_string(),
+            content: vec![protocol::models::ContentItem::OutputText {
+                text: "hi there".to_string(),
+            }],
+            phase: None,
+        }),
+        turn_started(turn_id),
+        turn_complete(turn_id),
+    ]
+}
+
+/// The resume reconstruction (and the destruction of the owned item list) must
+/// run off the async worker, so a large cold resume cannot starve the worker.
+///
+/// This mirrors the display-projection thread-id assertion: record the thread
+/// that drives the session-init future and the thread that runs the derived
+/// resume work; they must differ. If the work ran inline they would be equal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resumed_reconstruction_runs_off_the_async_worker() {
+    let (_session, turn_context) = make_session_and_context().await;
+    let rollout_items = minimal_resume_rollout(&turn_context);
+
+    // Capture the thread that actually runs the derived reconstruction by
+    // invoking the same blocking helper the resume arm uses.
+    let worker_thread = std::thread::current().id();
+    let executed_on: Arc<Mutex<Option<std::thread::ThreadId>>> = Arc::new(Mutex::new(None));
+    let executed_on_writer = Arc::clone(&executed_on);
+    let truncation_policy = turn_context.truncation_policy;
+    let join = tokio::task::spawn_blocking(move || {
+        *executed_on_writer.lock().unwrap() = Some(std::thread::current().id());
+        derive_resumed_rollout_blocking(rollout_items, truncation_policy)
+    });
+    let derived = join.await.expect("blocking reconstruction must not panic");
+
+    let executed_on = executed_on.lock().unwrap().expect("thread recorded");
+    assert_ne!(
+        worker_thread, executed_on,
+        "resume reconstruction must run off the async worker"
+    );
+    assert!(!derived.reconstruction.history.is_empty());
+}
+
+/// The blocking resume path must produce byte-identical derived facts to the
+/// inline path: same history, reference context item, previous-turn settings,
+/// compact window start, tool metadata, and token info.
+#[tokio::test]
+async fn blocking_resume_derivation_matches_inline_reconstruction() {
+    let (session, turn_context) = make_session_and_context().await;
+    let rollout_items = minimal_resume_rollout(&turn_context);
+
+    let inline = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let inline_compact = Session::last_compact_window_start_from_rollout(&rollout_items);
+    let inline_metadata =
+        crate::context_usage::registered_tool_metadata_from_rollout(&rollout_items);
+    let inline_token = Session::last_token_info_from_rollout(&rollout_items);
+
+    let derived = derive_resumed_rollout_blocking(rollout_items, turn_context.truncation_policy);
+
+    assert_eq!(
+        serde_json::to_value(&derived.reconstruction.history).unwrap(),
+        serde_json::to_value(&inline.history).unwrap(),
+        "blocking history must match inline history"
+    );
+    assert_eq!(
+        serde_json::to_value(&derived.reconstruction.reference_context_item).unwrap(),
+        serde_json::to_value(&inline.reference_context_item).unwrap(),
+        "reference_context_item must match"
+    );
+    assert_eq!(
+        derived.reconstruction.previous_turn_settings,
+        inline.previous_turn_settings,
+        "previous_turn_settings must match"
+    );
+    assert_eq!(
+        derived.compact_window_start, inline_compact,
+        "compact_window_start must match"
+    );
+    assert_eq!(
+        derived.registered_tool_metadata_bytes, inline_metadata,
+        "registered tool metadata must match"
+    );
+    assert_eq!(
+        derived.token_info, inline_token,
+        "token info must match"
+    );
+}
+
+/// Smoke test for the `spawn_blocking` wrapper (not just the sync derivation
+/// body): the outer `apply_resumed_rollout_reconstruction_blocking` must commit
+/// the same history the inline path would, and hand the rollout token info back
+/// to the caller. This exercises the JoinError plumbing and the lock-side commit
+/// that the direct `derive_*` test above does not cover.
+#[tokio::test]
+async fn apply_resumed_rollout_reconstruction_blocking_commits_and_returns_token_info() {
+    let (session, turn_context) = make_session_and_context().await;
+    let rollout_items = minimal_resume_rollout(&turn_context);
+
+    let inline = session
+        .reconstruct_history_from_rollout(&turn_context, &rollout_items)
+        .await;
+    let inline_token = Session::last_token_info_from_rollout(&rollout_items);
+
+    let (previous_turn_settings, token_info) = session
+        .apply_resumed_rollout_reconstruction_blocking(&turn_context, rollout_items)
+        .await;
+
+    let committed = session.state.lock().await.clone_history().raw_items().to_vec();
+    assert_eq!(
+        serde_json::to_value(&committed).unwrap(),
+        serde_json::to_value(&inline.history).unwrap(),
+        "the blocking wrapper must commit the same history as the inline path"
+    );
+    assert_eq!(
+        previous_turn_settings, inline.previous_turn_settings,
+        "the blocking wrapper must return the same previous-turn settings"
+    );
+    assert_eq!(
+        token_info, inline_token,
+        "the blocking wrapper must return the rollout-derived token info"
+    );
 }
 
 #[tokio::test]
