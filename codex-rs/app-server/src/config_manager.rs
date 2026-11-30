@@ -176,7 +176,7 @@ impl ConfigManager {
         overrides: ConfigOverrides,
     ) -> std::io::Result<Config> {
         let flags = live_layers.iter()
-            .map(|layer| layer.caller_capability_flags())
+            .map(config_service::ConfigLayerEntry::caller_capability_flags)
             .collect::<std::io::Result<Vec<_>>>()?
             .into_iter().flatten().collect::<Vec<_>>();
         if flags.is_empty() {

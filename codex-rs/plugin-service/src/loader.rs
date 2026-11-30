@@ -398,7 +398,7 @@ fn refresh_non_curated_plugin_cache_with_mode(
             materialize_marketplace_plugin_source(codex_home, &source).map_err(|err| {
                 format!("failed to materialize plugin source for {plugin_key}: {err}")
             })?;
-        let source_path = materialized.path.clone();
+        let source_path = materialized.path;
         let plugin_version = plugin_version_for_source(source_path.as_path())
             .map_err(|err| format!("failed to read plugin version for {plugin_key}: {err}"))?;
 
@@ -409,7 +409,7 @@ fn refresh_non_curated_plugin_cache_with_mode(
         }
 
         store
-            .install_with_version(source_path, plugin_id.clone(), plugin_version)
+            .install_with_version(source_path, plugin_id, plugin_version)
             .map_err(|err| format!("failed to refresh plugin cache for {plugin_key}: {err}"))?;
         cache_refreshed = true;
     }
@@ -738,7 +738,7 @@ async fn load_plugin(
         .map(str::trim)
         .filter(|display_name| !display_name.is_empty())
         .map(str::to_string)
-        .or_else(|| Some(manifest.name));
+        .or(Some(manifest.name));
     loaded_plugin.manifest_description = manifest.description;
     loaded_plugin.skill_roots = plugin_skill_roots(plugin_root, manifest_paths).await;
     let resolved_skills = load_plugin_skills(

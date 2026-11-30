@@ -797,14 +797,13 @@ default = "none"
             environment_provider_from_codex_home(codex_home.path()).expect("environment provider");
 
         let snapshot = provider.snapshot().await.expect("environments");
-        let environment_ids: Vec<_> = snapshot
+        let has_local = snapshot
             .environments
-            .into_iter()
-            .map(|(id, _environment)| id)
-            .collect();
+            .iter()
+            .any(|(id, _environment)| id.as_str() == LOCAL_ENVIRONMENT_ID);
 
         assert!(snapshot.include_local);
-        assert!(!environment_ids.contains(&LOCAL_ENVIRONMENT_ID.to_string()));
+        assert!(!has_local);
         assert_eq!(snapshot.default, EnvironmentDefault::Disabled);
     }
 
@@ -816,14 +815,13 @@ default = "none"
             environment_provider_from_codex_home(codex_home.path()).expect("environment provider");
 
         let snapshot = provider.snapshot().await.expect("environments");
-        let environment_ids: Vec<_> = snapshot
+        let has_local = snapshot
             .environments
-            .into_iter()
-            .map(|(id, _environment)| id)
-            .collect();
+            .iter()
+            .any(|(id, _environment)| id.as_str() == LOCAL_ENVIRONMENT_ID);
 
         assert!(snapshot.include_local);
-        assert!(!environment_ids.contains(&LOCAL_ENVIRONMENT_ID.to_string()));
+        assert!(!has_local);
         assert_eq!(
             snapshot.default,
             EnvironmentDefault::EnvironmentId(LOCAL_ENVIRONMENT_ID.to_string())

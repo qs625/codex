@@ -315,6 +315,10 @@ impl AgentRegistry {
             active_agents
                 .deleted_agent_ids
                 .extend(deleted_agent_ids.iter().copied());
+            #[expect(
+                clippy::needless_collect,
+                reason = "keys must be collected before mutating agent_tree so we do not remove while iterating"
+            )]
             let removed_keys = active_agents
                 .agent_tree
                 .iter()
@@ -553,7 +557,7 @@ impl AgentRegistry {
                 "counted agent registration requires a thread id".to_string(),
             ));
         };
-        let Some(agent_path) = agent_metadata.agent_path.clone() else {
+        let Some(agent_path) = agent_metadata.agent_path else {
             return Err(CodexErr::UnsupportedOperation(
                 "counted agent registration requires an agent path".to_string(),
             ));

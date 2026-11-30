@@ -149,8 +149,8 @@ impl ChatWidget {
             };
             if preset.id == "auto" {
                 items.push(SelectionItem {
-                    name: base_name.clone(),
-                    description: base_description.clone(),
+                    name: base_name,
+                    description: base_description,
                     is_current: current_review_policy == ApprovalsReviewer::User
                         && Self::preset_matches_current(
                             current_approval,
@@ -180,7 +180,7 @@ impl ChatWidget {
                             ),
                         actions: Self::approval_preset_actions(
                             preset_approval,
-                            preset.permission_profile.clone(),
+                            preset.permission_profile,
                             "Auto-review".to_string(),
                             ApprovalsReviewer::AutoReview,
                         ),

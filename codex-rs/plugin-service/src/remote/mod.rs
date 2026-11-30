@@ -820,7 +820,7 @@ pub async fn sync_plugins_from_remote(
         }
         if remote_installed_plugin_names.contains(&plugin_name) {
             if !is_installed {
-                installs.push((source_path, plugin_id.clone(), cache_plugin_version.clone()));
+                installs.push((source_path, plugin_id, cache_plugin_version.clone()));
                 result.installed_plugin_ids.push(plugin_key.clone());
             }
 

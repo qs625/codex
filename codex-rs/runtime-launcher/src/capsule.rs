@@ -2385,7 +2385,7 @@ mod tests {
                 &manifest.release_id,
                 &CapsuleTarget {
                     os: "other-os".to_string(),
-                    arch: target.arch.clone(),
+                    arch: target.arch,
                 },
                 "bin/runtime",
             )

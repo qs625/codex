@@ -925,7 +925,7 @@ mod init_context_tool_fact_tests {
             let snapshot = session.live_display_snapshot().await;
             let elapsed = started.elapsed().as_micros();
             let shared_items: Vec<&RolloutItem> =
-                snapshot.items.iter().map(|item| item.as_ref()).collect();
+                snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
             let counts = measured_rollout_bytes(shared_items.iter().copied(), true);
             let materializations = session.display_rollout_items.lock().await.materializations();
             println!("ownership rounds={rounds} operation=full_snapshot selected_cloned_cap={} full_materializations={} local_materializations={}",
@@ -949,7 +949,7 @@ mod init_context_tool_fact_tests {
             println!("ownership rounds={rounds} owner=actual_identity_api selected_payload_cap={selected_payload_cap} elapsed_us={identity_elapsed}");
             // Construction-only upper bound; not an actual PendingResume request.
             let second = snapshot.items.clone();
-            let second_refs: Vec<&RolloutItem> = second.iter().map(|item| item.as_ref()).collect();
+            let second_refs: Vec<&RolloutItem> = second.iter().map(std::convert::AsRef::as_ref).collect();
             assert_eq!(measured_rollout_bytes(second_refs.iter().copied(), false), expanded_lengths);
             let second_caps = measured_rollout_bytes(second_refs.iter().copied(), true);
             println!("ownership rounds={rounds} owner=hypothetical_pending_clone payload_cap={}",
@@ -1017,7 +1017,7 @@ mod init_context_tool_fact_tests {
             placement: Some("compactionBoundary".to_string()),
             order: Some(0),
             label: "Tools".to_string(),
-            text: canonical_text.clone(),
+            text: canonical_text,
             structured: Some(InitContextStructured::Tools {
                 tools: tool_facts(&tools),
             }),
@@ -1051,7 +1051,7 @@ mod init_context_tool_fact_tests {
         let mut order_mismatch = canonical.clone();
         order_mismatch.order = Some(1);
         corruptions.push(order_mismatch);
-        let mut placement_mismatch = canonical.clone();
+        let mut placement_mismatch = canonical;
         placement_mismatch.placement = Some("initialContext".to_string());
         corruptions.push(placement_mismatch);
 

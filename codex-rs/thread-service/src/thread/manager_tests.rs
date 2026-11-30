@@ -5057,7 +5057,7 @@ async fn external_live_display_snapshot_measurement() -> anyhow::Result<()> {
                 std::fs::read(&path)?
                     .split(|byte| *byte == b'\n')
                     .filter(|line| !line.is_empty())
-                    .map(|line| line.len())
+                    .map(<[u8]>::len)
                     .collect(),
                 path,
             ),
@@ -5111,7 +5111,7 @@ async fn external_live_display_snapshot_measurement() -> anyhow::Result<()> {
         assert_eq!(snapshot.items.len(), item_count);
         drop(snapshot);
     }
-    samples.sort_by(|a, b| a.total_cmp(b));
+    samples.sort_by(f64::total_cmp);
     println!(
         "external_display_snapshot items={item_count} payload_mib={:.1} rounds={rounds} sizes={sizes_source} p50_ms={:.3} min_ms={:.3} max_ms={:.3}",
         total_bytes as f64 / (1024.0 * 1024.0),

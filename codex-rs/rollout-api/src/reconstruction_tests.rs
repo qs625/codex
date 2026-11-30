@@ -320,7 +320,7 @@ fn compaction_checkpoint_ignores_legacy_replacement_history_and_seeds_replay_suf
     let rollout_items = vec![
         turn_started("turn-1"),
         user_event("turn 1 user"),
-        RolloutItem::TurnContext(first_context_item.clone()),
+        RolloutItem::TurnContext(first_context_item),
         RolloutItem::Compacted(CompactedItem {
             message: "summary".to_string(),
             replacement_history: Some(vec![legacy_replacement_user]),

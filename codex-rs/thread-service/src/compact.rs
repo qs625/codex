@@ -1020,7 +1020,7 @@ async fn run_isolated_compact_sampling_inner(
             inference_trace,
         })
         .await
-        .map_err(|err| err.into_codex_err())?;
+        .map_err(model_service_api::ModelRequestError::into_codex_err)?;
 
     let mut assistant_output = String::new();
     let mut summary_started = false;
@@ -1031,7 +1031,7 @@ async fn run_isolated_compact_sampling_inner(
     let mut reasoning_included = None;
     let mut summary_stream = CompactSummaryStreamGuard::default();
     while let Some(event) = stream.next().await {
-        let event = event.map_err(|err| err.into_codex_err()).map_err(|err| {
+        let event = event.map_err(model_service_api::ModelRequestError::into_codex_err).map_err(|err| {
             crate::session::turn::non_replayable_after_business_output(
                 err,
                 received_business_output,

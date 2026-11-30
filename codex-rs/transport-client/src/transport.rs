@@ -376,7 +376,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().expect("accept request");
             let mut request = [0_u8; 1024];
-            socket.read(&mut request).expect("read request");
+            let _ = socket.read(&mut request).expect("read request");
             socket
                 .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n")
                 .expect("write first chunk");

@@ -120,6 +120,14 @@ impl BackgroundCells {
     }
 }
 
+// Admission must be atomic with reaping and cell insertion: the registry lock
+// is held across `cells.reap()` and the admission checks so a concurrent
+// shutdown/reap cannot observe a half-registered cell. The spawned join closure
+// uses `try_lock` on the registry so it never blocks on this held lock.
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "exec admission holds the registry lock across reap + insert to stay atomic; join closures use try_lock"
+)]
 pub(crate) async fn execute(
     registry: &Arc<Mutex<BackgroundCells>>,
     values: &Arc<Mutex<HashMap<String, Value>>>,
@@ -478,6 +486,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "test asserts registry state under the same lock the production path holds across reap"
+    )]
     async fn oversized_nested_input_is_rejected_and_fast_cell_retains_handoff_until_ready() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
@@ -563,6 +575,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "test drives shutdown/reap while observing registry state, matching the production lock discipline"
+    )]
     async fn cancellation_before_durable_ready_retains_terminal_and_blocks_shutdown() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
@@ -665,6 +681,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "test polls reap() under the registry lock, matching the production admission/shutdown discipline"
+    )]
     async fn synchronous_initial_keeps_host_until_origin_ready_without_second_terminal() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
@@ -704,6 +724,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "test polls reap() under the registry lock to observe permit accounting, matching production"
+    )]
     async fn eight_synchronous_initial_results_hold_all_host_permits_until_durable_ready() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));

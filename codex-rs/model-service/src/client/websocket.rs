@@ -596,7 +596,7 @@ mod tests {
         let previous_input = vec![input_text("previous")];
         let suffix = input_text("suffix");
         let mut request = incremental_request();
-        request.input = vec![previous_input[0].clone(), suffix.clone()];
+        request.input = vec![previous_input[0].clone(), suffix];
         request.input_sources = vec![None, None];
 
         assert_eq!(

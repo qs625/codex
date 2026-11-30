@@ -4630,7 +4630,7 @@ impl plugin_service_api::PluginRuntime for CountingPluginRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cached.as_deref() != Some(key.as_str()) {
             self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            *cached = Some(key.clone());
+            *cached = Some(key);
         }
         if !plugin_hooks_enabled {
             return Box::pin(async { (Vec::new(), Vec::new()) });

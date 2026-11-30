@@ -312,7 +312,7 @@ fn config_write_target_allows_only_user_config_path() {
     let disallowed = tmp.path().join("other.toml");
     let result = ConfigWriteTarget::resolve(
         Some(disallowed.display().to_string()),
-        default_target.path.clone(),
+        default_target.path,
     );
     let Err(err) = result else {
         panic!("non-user config path should be rejected");

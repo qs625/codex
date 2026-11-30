@@ -592,7 +592,7 @@ async fn shutdown_session_runtime(
     let startup_prewarm = sess
         .take_session_startup_prewarm()
         .await
-        .map(|prewarm| prewarm.abort_for_shutdown());
+        .map(super::super::session_startup_prewarm::SessionStartupPrewarmHandle::abort_for_shutdown);
     phases.take_startup_prewarm = lap_started.map(|started| started.elapsed());
     let lap_started = trace_enabled.then(std::time::Instant::now);
     {

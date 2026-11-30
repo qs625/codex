@@ -1351,7 +1351,7 @@ foo = "xyzzy"
             model_instructions_file = "role.md"
         });
         let project_resolved =
-            resolve_relative_paths_in_config_toml(raw_project_config.clone(), &dot_morpheus)?;
+            resolve_relative_paths_in_config_toml(raw_project_config, &dot_morpheus)?;
 
         assert_eq!(
             project_resolved

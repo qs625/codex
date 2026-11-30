@@ -143,7 +143,7 @@ async fn turn_start_shell_zsh_fork_executes_command_v2() -> Result<()> {
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+                serde_json::from_value(started_notif.params.expect("item/started params"))?;
             if let ThreadItem::CommandExecution { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -278,7 +278,7 @@ async fn turn_start_shell_zsh_fork_exec_approval_decline_v2() -> Result<()> {
             let completed: ItemCompletedNotification = serde_json::from_value(
                 completed_notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed params"),
             )?;
             if let ThreadItem::CommandExecution { .. } = completed.item {
@@ -412,7 +412,7 @@ async fn turn_start_shell_zsh_fork_exec_approval_cancel_v2() -> Result<()> {
             let completed: ItemCompletedNotification = serde_json::from_value(
                 completed_notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed params"),
             )?;
             if let ThreadItem::CommandExecution { .. } = completed.item {
@@ -659,7 +659,7 @@ async fn turn_start_shell_zsh_fork_subcommand_decline_marks_parent_declined_v2()
             let completed: ItemCompletedNotification = serde_json::from_value(
                 completed_notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed params"),
             )?;
             if let ThreadItem::CommandExecution { id, .. } = &completed.item

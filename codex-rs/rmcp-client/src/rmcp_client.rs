@@ -699,7 +699,7 @@ impl RmcpClient {
     /// Local child pid for diagnostics, when this client owns a local stdio
     /// process. Remote executor transports return `None`.
     pub fn child_pid(&self) -> Option<u32> {
-        self.stdio_process.as_ref().and_then(|process| process.pid())
+        self.stdio_process.as_ref().and_then(super::stdio_server_launcher::StdioServerProcessHandle::pid)
     }
 
     /// This should be called after every tool call so that if a given tool call triggered

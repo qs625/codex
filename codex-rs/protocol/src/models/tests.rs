@@ -967,9 +967,9 @@ fn roundtrips_web_search_call_actions() -> Result<()> {
     for (json_literal, expected_id, expected_action, expected_status, expect_roundtrip) in cases {
         let parsed: ResponseItem = serde_json::from_str(json_literal)?;
         let expected = ResponseItem::WebSearchCall {
-            id: expected_id.clone(),
-            status: expected_status.clone(),
-            action: expected_action.clone(),
+            id: expected_id,
+            status: expected_status,
+            action: expected_action,
         };
         assert_eq!(parsed, expected);
 

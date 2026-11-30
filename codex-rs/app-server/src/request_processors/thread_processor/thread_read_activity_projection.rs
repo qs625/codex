@@ -524,7 +524,7 @@ fn compaction_boundary_item_id(item: &RolloutItem) -> Option<String> {
                 })
             ) =>
         {
-            Some(event.item.id().to_string())
+            Some(event.item.id())
         }
         _ => None,
     }
@@ -1078,7 +1078,7 @@ fn collapse_updated_injected_context_facts<'a>(
             )
         {
             *occurrences_by_id
-                .entry(event.item.id().to_string())
+                .entry(event.item.id())
                 .or_insert(0) += 1;
         }
     }
@@ -1099,7 +1099,7 @@ fn collapse_updated_injected_context_facts<'a>(
                 )
             )
         {
-            let id = event.item.id().to_string();
+            let id = event.item.id();
             if occurrences_by_id.get(&id).copied().unwrap_or(0) > 1 {
                 latest_item_by_id
                     .entry(id)
@@ -1159,7 +1159,7 @@ fn collapse_updated_injected_context_facts_legacy<'a>(
                     )
                 ) =>
             {
-                Some((event.item.id().to_string(), event.item.clone()))
+                Some((event.item.id(), event.item.clone()))
             }
             _ => None,
         })
@@ -1644,7 +1644,7 @@ pub(super) fn active_subscription_items_from_rollout_items(
                     .output
                     .as_ref()
                     .and_then(|output| output.get("unsubscribed"))
-                    .and_then(|value| value.as_bool())
+                    .and_then(serde_json::Value::as_bool)
                     == Some(true) =>
             {
                 active.remove(subscription_id);
@@ -4543,7 +4543,7 @@ mod restore_persisted_injected_context_turns_tests {
             thread.turns[1]
                 .items
                 .iter()
-                .map(|item| item.id())
+                .map(app_server_protocol::ThreadItem::id)
                 .collect::<Vec<_>>(),
             vec!["exec-running:notification:exit", "msg-after"]
         );
@@ -5472,7 +5472,7 @@ mod restore_persisted_injected_context_turns_tests {
             let normalized_kind = injected_context_kind(&normalized);
 
             // Mut-ref shape (used by the slot rewrite path).
-            let mut rewritten = base.clone();
+            let mut rewritten = base;
             rewrite_injected_context_kind(&mut rewritten, expected.clone());
             let rewritten_kind = injected_context_kind(&rewritten);
 
@@ -6016,7 +6016,7 @@ mod turns_projection_cost_tests {
             }
             items.push(RolloutItem::EventMsg(EventMsg::TurnComplete(
                 TurnCompleteEvent {
-                    turn_id: turn_id.clone(),
+                    turn_id: turn_id,
                     last_agent_message: None,
                     completed_at: Some(1_700_000_001 + turn as i64),
                     duration_ms: None,
@@ -6273,7 +6273,7 @@ mod turns_projection_cost_tests {
                         items.push(RolloutItem::TurnContext(ctx));
                         continue;
                     };
-                    let Some(prepared) = snapshot.prepared_display_item.clone() else {
+                    let Some(prepared) = snapshot.prepared_display_item else {
                         items.push(RolloutItem::TurnContext(ctx));
                         continue;
                     };
@@ -6281,7 +6281,7 @@ mod turns_projection_cost_tests {
                     items.push(RolloutItem::EventMsg(EventMsg::ItemCompleted(
                         ItemCompletedEvent {
                             thread_id,
-                            turn_id: ctx.turn_id.clone().unwrap_or_default(),
+                            turn_id: ctx.turn_id.unwrap_or_default(),
                             item: protocol::items::TurnItem::InjectedContext(
                                 protocol::items::InjectedContextItem {
                                     id: prepared.id.clone(),
@@ -6291,7 +6291,7 @@ mod turns_projection_cost_tests {
                                     injection_reason: Some("compaction".to_string()),
                                     title: prepared.title.clone(),
                                     preview: prepared.preview.clone(),
-                                    sections: prepared.sections.clone(),
+                                    sections: prepared.sections,
                                 },
                             ),
                             completed_at_ms: 1,

@@ -54,18 +54,22 @@ impl HttpTransport for RecordingTransport {
                 body: Some(r#"{"error":{"message":"fixture cache rejection"}}"#.to_string()),
             }),
         };
-        let mut events: Vec<Value> = items.into_iter().map(|item|
+        let item_events = items.into_iter().map(|item|
             json!({"type":"response.output_item.done","item":item})
-        ).collect();
-        if let Some(id) = completed {
-            events.push(json!({"type":"response.completed","response":{"id":id}}));
-        }
-        if let Some(error) = stream_error {
-            events.push(json!({"type":"error","error":error}));
-        }
-        let body = events.into_iter().map(|event|
-            format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())
-        ).collect::<String>();
+        );
+        let completed_event = completed
+            .into_iter()
+            .map(|id| json!({"type":"response.completed","response":{"id":id}}));
+        let error_event = stream_error
+            .into_iter()
+            .map(|error| json!({"type":"error","error":error}));
+        let body = item_events
+            .chain(completed_event)
+            .chain(error_event)
+            .map(|event|
+                format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap())
+            )
+            .collect::<String>();
         Ok(StreamResponse {
             status: http::StatusCode::OK,
             headers: ApiHeaderMap::new(),

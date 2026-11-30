@@ -662,8 +662,13 @@ impl ThreadWorkflowRuntimeBridge {
     }
 
     async fn take_cached_matching_agent_completion(&self, target: &str) -> Option<ThreadPollEvent> {
-        let mut pending_events = self.pending_events.lock().await;
-        let mut consumed_completion_keys = self.consumed_completion_keys.lock().await;
+        // Acquire both guards together so neither is held across the other's
+        // `.await`. No other path takes both locks, so concurrent acquisition
+        // cannot deadlock.
+        let (mut pending_events, mut consumed_completion_keys) = tokio::join!(
+            self.pending_events.lock(),
+            self.consumed_completion_keys.lock(),
+        );
         let mut index = 0;
         while index < pending_events.len() {
             let cached = pending_events.get(index)?;

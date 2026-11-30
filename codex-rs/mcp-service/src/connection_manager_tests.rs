@@ -764,8 +764,7 @@ fn codex_apps_tools_cache_memo_measurement() {
     let warm_p50 = warm_us[(warm_us.len() - 1) / 2];
     let warm_p95 = warm_us[(warm_us.len() - 1) * 95 / 100];
     println!(
-        "apps cache memo file_bytes={file_bytes} tools=214 cold_parse_us={cold_us} warm_p50_us={} warm_p95_us={}",
-        warm_p50, warm_p95
+        "apps cache memo file_bytes={file_bytes} tools=214 cold_parse_us={cold_us} warm_p50_us={warm_p50} warm_p95_us={warm_p95}"
     );
 }
 
@@ -2933,6 +2932,10 @@ async fn concurrent_first_use_launches_each_server_once() {
 /// first launch is a real case. If "already attempted" were treated as
 /// "finished", every later turn would see an empty catalog forever.
 #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "test parks a launch by holding the per-entry restart lock across an await, matching production serialization"
+    )]
 async fn cancelled_first_launch_is_retried_on_next_use() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());

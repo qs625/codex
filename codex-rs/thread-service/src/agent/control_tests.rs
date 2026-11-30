@@ -10224,7 +10224,7 @@ async fn followup_task_by_path_ignores_archived_old_generation() {
     let expected = (
         current_worker_id,
         Op::InterAgentCommunication {
-            communication: expected_communication.clone(),
+            communication: expected_communication,
         },
     );
     assert!(

@@ -1211,7 +1211,7 @@ mod tests {
 
             let input = catalog.clone();
             let start = Instant::now();
-            let copy = std::hint::black_box(input.clone());
+            let copy = std::hint::black_box(input);
             catalog_copy_ns.push(start.elapsed().as_nanos());
             assert_eq!(copy.len(), 214);
         }

@@ -95,12 +95,12 @@ impl ThreadHistoryBuilder {
         self.current_turn
             .as_ref()
             .filter(|turn| turn.id == turn_id)
-            .is_some_and(|turn| turn.items.iter().any(|item| matches_typed_completion(item)))
+            .is_some_and(|turn| turn.items.iter().any(matches_typed_completion))
             || self
                 .turns
                 .iter()
                 .filter(|turn| turn.id == turn_id)
-                .any(|turn| turn.items.iter().any(|item| matches_typed_completion(item)))
+                .any(|turn| turn.items.iter().any(matches_typed_completion))
     }
 
     pub(super) fn handle_user_message(&mut self, payload: &UserMessageEvent) {

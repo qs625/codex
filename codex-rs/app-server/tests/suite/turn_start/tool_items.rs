@@ -467,7 +467,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+                serde_json::from_value(started_notif.params.expect("item/started params"))?;
             if let ThreadItem::FileChange { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -822,7 +822,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         let delta: FileChangePatchUpdatedNotification = serde_json::from_value(
             delta_notif
                 .params
-                .clone()
+                
                 .expect("item/fileChange/patchUpdated params"),
         )?;
         assert_eq!(delta.thread_id, thread.id);
@@ -850,7 +850,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         )
         .await??;
         let started: ItemStartedNotification =
-            serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+            serde_json::from_value(started_notif.params.expect("item/started params"))?;
         if let ThreadItem::FileChange { id, .. } = started.item {
             break id;
         }
@@ -885,7 +885,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         let completed: ItemCompletedNotification = serde_json::from_value(
             completed_notif
                 .params
-                .clone()
+                
                 .expect("item/completed params"),
         )?;
         if let ThreadItem::FileChange { id, .. } = completed.item {
@@ -1566,7 +1566,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+                serde_json::from_value(started_notif.params.expect("item/started params"))?;
             if let ThreadItem::FileChange { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -1648,7 +1648,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+                serde_json::from_value(started_notif.params.expect("item/started params"))?;
             if let ThreadItem::FileChange { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -1759,7 +1759,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
                 .read_stream_until_notification_message("item/started")
                 .await?;
             let started: ItemStartedNotification =
-                serde_json::from_value(started_notif.params.clone().expect("item/started params"))?;
+                serde_json::from_value(started_notif.params.expect("item/started params"))?;
             if let ThreadItem::FileChange { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -1817,7 +1817,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
             let completed: ItemCompletedNotification = serde_json::from_value(
                 completed_notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed params"),
             )?;
             if let ThreadItem::FileChange { .. } = completed.item {
@@ -2079,7 +2079,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
             let started: ItemStartedNotification = serde_json::from_value(
                 notif
                     .params
-                    .clone()
+                    
                     .expect("item/started should include params"),
             )?;
             if let ThreadItem::CommandExecution { .. } = started.item {
@@ -2110,7 +2110,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
             let completed: ItemCompletedNotification = serde_json::from_value(
                 notif
                     .params
-                    .clone()
+                    
                     .expect("item/completed should include params"),
             )?;
             if let ThreadItem::CommandExecution { .. } = completed.item {

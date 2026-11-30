@@ -3020,7 +3020,7 @@ impl Session {
         let current_layer_config: ConfigToml = current_config
             .config_layer_stack
             .effective_config()
-            .clone()
+            
             .try_into()
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         let current_layer_instruction_files = current_layer_config

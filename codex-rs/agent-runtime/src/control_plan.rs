@@ -572,7 +572,7 @@ mod tests {
                 agent_role: Some("feature-owner".to_string()),
             })
         );
-        assert_eq!(metadata.agent_path, Some(agent_path.clone()));
+        assert_eq!(metadata.agent_path, Some(agent_path));
         assert_eq!(metadata.agent_nickname, Some("Owner".to_string()));
         assert_eq!(metadata.agent_role, Some("feature-owner".to_string()));
         assert_eq!(metadata.agent_mode, AgentMode::Management);

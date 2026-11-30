@@ -1478,7 +1478,7 @@ async fn rollout_fold_preserves_read_failure_atomicity_and_line_semantics() -> s
     for text in [format!(" \r\n{good}\r\n"), format!("{good}\r"), format!("{good}\n{{bad")] {
         fs::write(&path, &text)?;
         let old = RolloutRecorder::load_rollout_items(&path).await?.0;
-        let new = RolloutRecorder::fold_rollout_items(&path, Vec::new(), |items, item| items.push(item)).await?;
+        let new = RolloutRecorder::fold_rollout_items(&path, Vec::new(), std::vec::Vec::push).await?;
         assert_eq!(serde_json::to_value(old)?, serde_json::to_value(new)?);
     }
     let mut invalid_tail = good.as_bytes().to_vec();
@@ -1507,7 +1507,7 @@ async fn rollout_fold_preserves_read_failure_atomicity_and_line_semantics() -> s
                     "updated_at":"2026-11-18T00:00:00Z"}).to_string())?;
         }
         let old = RolloutRecorder::load_rollout_items(&container).await?.0;
-        let new = RolloutRecorder::fold_rollout_items(&container, Vec::new(), |items, item| items.push(item)).await?;
+        let new = RolloutRecorder::fold_rollout_items(&container, Vec::new(), std::vec::Vec::push).await?;
         assert_eq!(serde_json::to_value(old)?, serde_json::to_value(new)?);
     }
     Ok(())
@@ -1711,7 +1711,7 @@ async fn prepared_recovery_fold_matches_full_fold_selected_items() -> std::io::R
             }
         }).await?;
         let actual = RolloutRecorder::fold_prepared_recovery_items(
-            &path, Vec::new(), |items, item| items.push(item),
+            &path, Vec::new(), std::vec::Vec::push,
         ).await?;
         assert_eq!(serde_json::to_value(&actual)?, serde_json::to_value(&expected)?,
             "selected items in segment {index}");
@@ -1777,7 +1777,7 @@ async fn prepared_recovery_fold_preserves_file_errors_before_callbacks() -> std:
     fs::create_dir(&container)?;
     fs::write(layout::directory_base_segment_path(&container), good)?;
     let actual = RolloutRecorder::fold_prepared_recovery_items(
-        &container, Vec::new(), |items, item| items.push(item),
+        &container, Vec::new(), std::vec::Vec::push,
     ).await?;
     assert_eq!(actual.len(), 1, "directory resolution matches existing reader");
     Ok(())
@@ -6035,18 +6035,12 @@ async fn retired_conversation_artifact_line_loads_and_is_dropped() -> std::io::R
         Some(thread_id.to_string())
     );
     assert_eq!(items.len(), 2, "meta + the user item only");
-    let skipped: Vec<_> = items
-        .iter()
-        .filter(|item| {
-            matches!(
-                item,
-                RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
-                    if matches!(event.item, TurnItem::Skipped)
-            )
-        })
-        .collect();
     assert!(
-        skipped.is_empty(),
+        !items.iter().any(|item| matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+                if matches!(event.item, TurnItem::Skipped)
+        )),
         "the retired artifact must not surface as a Skipped item"
     );
     assert!(items.iter().any(|item| matches!(

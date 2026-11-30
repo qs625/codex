@@ -731,7 +731,7 @@ fn local_image_projection_is_repeated_at_the_later_selection_point() {
                 text: "mixed".to_string(),
                 text_elements: Vec::new(),
             },
-            local_image.clone(),
+            local_image,
         ],
     ] {
         assert!(
@@ -4744,7 +4744,7 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
             request_base_instructions
                 .lock()
                 .expect("request base instructions mutex poisoned")
-                .push(request.request.base_instructions.text.clone());
+                .push(request.request.base_instructions.text);
         }
         let response = self
             .responses
@@ -7744,7 +7744,7 @@ async fn post_compact_tools_preserve_boundary_identity_and_repair_live_variants(
             if context.kind == Some(protocol::items::InjectedContextKind::CompactionTools)
                 && context.sections.len() == 1
                 && context.sections[0].id.as_deref()
-                    == Some(format!("{}:0", tools_id).as_str())
+                    == Some(format!("{tools_id}:0").as_str())
                 && context.sections[0].kind == "tools"
     ));
     assert!(matches!(

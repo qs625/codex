@@ -80,7 +80,7 @@ impl ModelServiceApi for ModelService {
             // catalog-less providers, so an unknown limit stays unknown.
             let authoritative_max = model_override
                 .and_then(|model_override| model_override.max_context_window)
-                .or_else(|| {
+                .or({
                     if model_info.used_fallback_model_metadata {
                         None
                     } else {

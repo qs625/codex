@@ -3430,7 +3430,7 @@ pub(crate) async fn built_tools(
         let user_messages = collect_user_messages(input);
         let user_message_refs = user_messages
             .iter()
-            .map(|message| message.as_ref())
+            .map(std::convert::AsRef::as_ref)
             .collect::<Vec<_>>();
         filter_connectors_for_user_messages(
             connectors,
@@ -4398,7 +4398,7 @@ async fn try_run_sampling_request_observed(
     .or_cancel(&cancellation_token)
     .await
     .map_err(|_| CodexErr::TurnAborted)?
-    .map_err(|err| err.into_codex_err())?;
+    .map_err(model_service_api::ModelRequestError::into_codex_err)?;
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();

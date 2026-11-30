@@ -1480,7 +1480,7 @@ pub(crate) fn set_head_summary_skip_disabled(disabled: bool) {
 
 #[cfg(test)]
 fn head_summary_skip_disabled() -> bool {
-    HEAD_SUMMARY_SKIP_DISABLED.with(|flag| flag.get())
+    HEAD_SUMMARY_SKIP_DISABLED.with(std::cell::Cell::get)
 }
 
 #[cfg(not(test))]
@@ -1516,7 +1516,7 @@ pub(crate) fn set_head_summary_double_envelope_scan(enabled: bool) {
 
 #[cfg(test)]
 fn head_summary_double_envelope_scan() -> bool {
-    HEAD_SUMMARY_DOUBLE_ENVELOPE_SCAN.with(|flag| flag.get())
+    HEAD_SUMMARY_DOUBLE_ENVELOPE_SCAN.with(std::cell::Cell::get)
 }
 
 #[cfg(not(test))]

@@ -317,14 +317,16 @@ impl CommandOutputRuntime {
     }
 
     pub async fn push_chunk(&self, chunk: Vec<u8>) {
-        let mut guard = self.output_buffer.lock().await;
-        guard.push_chunk(chunk.clone());
-        drop(guard);
-        let mut replay = self.terminal_replay_buffer.lock().await;
-        replay.buffer.push_chunk(chunk.clone());
-        replay.through_sequence = replay.through_sequence.saturating_add(1);
-        let sequence = replay.through_sequence;
-        drop(replay);
+        {
+            let mut guard = self.output_buffer.lock().await;
+            guard.push_chunk(chunk.clone());
+        }
+        let sequence = {
+            let mut replay = self.terminal_replay_buffer.lock().await;
+            replay.buffer.push_chunk(chunk.clone());
+            replay.through_sequence = replay.through_sequence.saturating_add(1);
+            replay.through_sequence
+        };
         let _ = self
             .output_tx
             .send(SequencedCommandOutput {

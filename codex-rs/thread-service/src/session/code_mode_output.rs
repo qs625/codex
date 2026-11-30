@@ -83,7 +83,7 @@ impl Session {
             let mut wake = self.code_mode_output_wake.lock().await;
             if !self.code_mode_output_wake_cancellation.is_cancelled()
                 && !self.code_mode_output_budget.is_closed()
-                && wake.as_ref().is_none_or(|task| task.is_finished())
+                && wake.as_ref().is_none_or(tokio::task::JoinHandle::is_finished)
                 && let Some(session) = self.self_weak.get().cloned()
             {
                 *wake = Some(tokio::spawn(async move {

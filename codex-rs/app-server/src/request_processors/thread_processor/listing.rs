@@ -1283,7 +1283,7 @@ impl ThreadRequestProcessor {
             timings.view_live_display_snapshot = Some(started.elapsed());
         }
         let shared_items: Vec<&RolloutItem> =
-            display_snapshot.items.iter().map(|item| item.as_ref()).collect();
+            display_snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
         // The compatibility upgrade mutates legacy TurnContext snapshots in
         // place. Recent rollouts never need it, so only materialize when the
         // read-only probe proves an upgrade is required.
@@ -1310,7 +1310,7 @@ impl ThreadRequestProcessor {
         let effective_init_context_started = timings.trace_enabled.then(std::time::Instant::now);
         let effective_init_context = {
             let shared_items: Vec<&RolloutItem> =
-                display_snapshot.items.iter().map(|item| item.as_ref()).collect();
+                display_snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
             effective_init_context_from_display_item_refs(&shared_items)
         };
         if let Some(started) = effective_init_context_started {
@@ -1889,7 +1889,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     thread.skills = presentation.skills.into_iter().map(Into::into).collect();
     let presentation_elapsed = presentation_started.map(|started| started.elapsed());
     let stats_started = trace.then(std::time::Instant::now);
-    let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
+    let borrowed: Vec<&RolloutItem> = items.iter().map(std::convert::AsRef::as_ref).collect();
     apply_thread_stats_from_rollout_item_refs(&mut thread, &borrowed);
     let stats_elapsed = stats_started.map(|started| started.elapsed());
     let subscriptions_started = trace.then(std::time::Instant::now);
@@ -1906,7 +1906,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         .get(active_subscription_events_start..)
         .unwrap_or_default();
     let subscription_events: Vec<&RolloutItem> =
-        subscription_events.iter().map(|item| item.as_ref()).collect();
+        subscription_events.iter().map(std::convert::AsRef::as_ref).collect();
     let active_subscription_items =
         active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
     let subscriptions_elapsed = subscriptions_started.map(|started| started.elapsed());

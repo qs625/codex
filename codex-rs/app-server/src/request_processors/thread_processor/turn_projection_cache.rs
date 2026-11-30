@@ -234,7 +234,7 @@ pub(crate) fn populate_projected_display_turns_cached(
         // Without an id there is nothing to key on; fall back to a direct build.
         populate_projected_display_turns_from_shared_rollout_items(
             thread,
-            &items.iter().map(|item| item.as_ref()).collect::<Vec<_>>(),
+            &items.iter().map(std::convert::AsRef::as_ref).collect::<Vec<_>>(),
             requested_thread_id,
         );
         return false;
@@ -271,7 +271,7 @@ pub(crate) fn projected_display_turns_cached(
     let (turns, cache_hit) = shared().get_or_compute(thread_id, revision, || {
         let mut scratch = thread.clone();
         scratch.turns = Vec::new();
-        let borrowed: Vec<&RolloutItem> = items.iter().map(|item| item.as_ref()).collect();
+        let borrowed: Vec<&RolloutItem> = items.iter().map(std::convert::AsRef::as_ref).collect();
         let projected = populate_projected_display_turns_from_shared_rollout_items(
             &mut scratch,
             &borrowed,

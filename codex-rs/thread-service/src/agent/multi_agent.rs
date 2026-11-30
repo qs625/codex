@@ -597,7 +597,7 @@ fn followup_message_content(
                 preview_parts.push(format!("[image:{attachment_id}]"));
                 resolved_content_parts.push(InterAgentContentPart::ImageRef {
                     attachment_id: attachment_id.to_string(),
-                    image_url: Some(image_url.clone()),
+                    image_url: Some(image_url),
                 });
             }
         }

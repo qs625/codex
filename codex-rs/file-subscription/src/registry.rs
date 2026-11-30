@@ -1345,19 +1345,20 @@ mod tests {
             )
             .await;
 
-        let state = registry.state.lock().await;
-        let entry = state
-            .values()
-            .find(|entry| subscription_id(&entry.persisted) == subscription_id_value)
-            .expect("schedule subscription should be active");
-        let PersistedSubscription::Schedule { message, .. } = &entry.persisted else {
-            panic!("expected schedule subscription");
-        };
-        let message = message.as_deref().expect("message should be persisted");
-        assert!(message.ends_with("\n... truncated ..."));
-        assert!(message.contains('中'));
-        assert!(!message.starts_with(' '));
-        drop(state);
+        {
+            let state = registry.state.lock().await;
+            let entry = state
+                .values()
+                .find(|entry| subscription_id(&entry.persisted) == subscription_id_value)
+                .expect("schedule subscription should be active");
+            let PersistedSubscription::Schedule { message, .. } = &entry.persisted else {
+                panic!("expected schedule subscription");
+            };
+            let message = message.as_deref().expect("message should be persisted");
+            assert!(message.ends_with("\n... truncated ..."));
+            assert!(message.contains('中'));
+            assert!(!message.starts_with(' '));
+        }
         registry.cancel_all_for_thread(thread_id).await;
     }
 

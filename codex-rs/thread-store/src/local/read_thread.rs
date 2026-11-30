@@ -984,7 +984,7 @@ fn stored_thread_from_meta_line_with_skills(
         .unwrap_or(created_at);
     StoredThread {
         thread_id: meta_line.meta.id,
-        rollout_path: Some(path.clone()),
+        rollout_path: Some(path),
         forked_from_id: meta_line.meta.forked_from_id,
         preview: String::new(),
         name: None,

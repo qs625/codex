@@ -388,10 +388,10 @@ mod shared_client_tests {
     /// per-request `build_reqwest_client()` that defeated TCP/TLS reuse.
     #[test]
     fn factory_builds_one_client_and_runtimes_reuse_it() {
-        let before = CLIENT_BUILDS.with(|count| count.get());
+        let before = CLIENT_BUILDS.with(std::cell::Cell::get);
         let factory = DefaultApiRuntimeFactory::default();
         assert_eq!(
-            CLIENT_BUILDS.with(|count| count.get()) - before,
+            CLIENT_BUILDS.with(std::cell::Cell::get) - before,
             1,
             "default() must build the shared client exactly once"
         );
@@ -406,7 +406,7 @@ mod shared_client_tests {
             let _ = factory.arc_monitor_client();
         }
         assert_eq!(
-            CLIENT_BUILDS.with(|count| count.get()) - before,
+            CLIENT_BUILDS.with(std::cell::Cell::get) - before,
             1,
             "per-request runtimes must reuse the factory's client, not rebuild it"
         );

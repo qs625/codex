@@ -566,7 +566,7 @@ mod tests {
                 mime_error,
             ),
             (
-                vec![valid.clone(), malformed.clone(), mismatched.clone()],
+                vec![valid.clone(), malformed, mismatched.clone()],
                 prefix_error,
             ),
             (vec![mismatched, valid], mime_error),

@@ -355,7 +355,7 @@ impl ModelClientSession {
             ) {
                 self.initialize_request_transport(client_setup.clone());
             }
-            return Ok(client_setup.clone());
+            return Ok(client_setup);
         }
         let client_setup = self.client.current_client_setup().await?;
         self.turn_provider_capabilities =

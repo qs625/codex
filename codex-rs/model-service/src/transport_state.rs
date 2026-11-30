@@ -560,6 +560,10 @@ mod tests {
 
         let request_count = 10;
         let barrier = Arc::new(Barrier::new(request_count + 1));
+        #[expect(
+            clippy::needless_collect,
+            reason = "handles must be collected so all threads are spawned before the barrier releases"
+        )]
         let handles = (0..request_count)
             .map(|_| {
                 let state = Arc::clone(&state);
@@ -665,7 +669,7 @@ mod tests {
     fn rotating_token_and_agent_material_keep_the_same_account_state() {
         let registry = ModelTransportStateRegistry::default();
         let manager = Arc::new(TestAuthManager::default());
-        let shared: SharedModelProviderAuthManager = manager.clone();
+        let shared: SharedModelProviderAuthManager = manager;
         let provider = provider_with_auth("https://example.test/v1", shared);
 
         let first_auth = chatgpt_auth("account-a", "user-a", "token-a");
@@ -706,8 +710,8 @@ mod tests {
         let registry = ModelTransportStateRegistry::default();
         let manager_a = Arc::new(TestAuthManager::default());
         let manager_b = Arc::new(TestAuthManager::default());
-        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
-        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let shared_a: SharedModelProviderAuthManager = manager_a;
+        let shared_b: SharedModelProviderAuthManager = manager_b;
         let provider_a = provider_with_auth("https://example.test/v1", shared_a);
         let provider_b = provider_with_auth("https://example.test/v1", shared_b);
         let account_a = chatgpt_auth("account-a", "user-a", "token-a");
@@ -728,8 +732,8 @@ mod tests {
         let registry = ModelTransportStateRegistry::default();
         let manager_a = Arc::new(TestAuthManager::default());
         let manager_b = Arc::new(TestAuthManager::default());
-        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
-        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let shared_a: SharedModelProviderAuthManager = manager_a;
+        let shared_b: SharedModelProviderAuthManager = manager_b;
         let provider_a = provider_with_auth("https://example.test/v1", shared_a);
         let provider_b = provider_with_auth("https://example.test/v1", shared_b);
 
@@ -752,8 +756,8 @@ mod tests {
         let registry = ModelTransportStateRegistry::default();
         let manager_a = Arc::new(TestAuthManager::default());
         let manager_b = Arc::new(TestAuthManager::default());
-        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
-        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let shared_a: SharedModelProviderAuthManager = manager_a;
+        let shared_b: SharedModelProviderAuthManager = manager_b;
         let mut provider_a_info =
             ModelProviderInfo::create_openai_provider(Some("https://example.test/v1".to_string()));
         provider_a_info.supports_websockets = true;
@@ -781,8 +785,8 @@ mod tests {
         let registry = ModelTransportStateRegistry::default();
         let manager_a = Arc::new(TestAuthManager::default());
         let manager_b = Arc::new(TestAuthManager::default());
-        let shared_a: SharedModelProviderAuthManager = manager_a.clone();
-        let shared_b: SharedModelProviderAuthManager = manager_b.clone();
+        let shared_a: SharedModelProviderAuthManager = manager_a;
+        let shared_b: SharedModelProviderAuthManager = manager_b;
         let provider_a = provider_with_auth("https://example.test/v1", shared_a);
         let provider_b = provider_with_auth("https://example.test/v1", shared_b);
         let account = chatgpt_auth("account-a", "user-a", "token-a");
@@ -825,7 +829,7 @@ mod tests {
         );
 
         let replacement = Arc::new(TestAuthManager::default());
-        let replacement_shared: SharedModelProviderAuthManager = replacement.clone();
+        let replacement_shared: SharedModelProviderAuthManager = replacement;
         let replacement_provider =
             provider_with_auth("https://example.test/v1", replacement_shared);
         let replacement_binding =

@@ -923,8 +923,8 @@ mod tests {
         // Prefixes with real records must not take the empty shortcut.
         for items in [
             vec![meta.clone(), pending.clone()],
-            vec![meta.clone(), pending.clone(), closed.clone()],
-            vec![pending.clone()],
+            vec![meta, pending.clone(), closed],
+            vec![pending],
         ] {
             let owned = cache_usage_from_rollout("epoch", &items);
             let shared: Vec<Arc<RolloutItem>> = items.iter().cloned().map(Arc::new).collect();

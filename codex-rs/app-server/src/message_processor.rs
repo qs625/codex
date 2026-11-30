@@ -721,7 +721,7 @@ impl MessageProcessor {
         let feedback_processor = FeedbackRequestProcessor::new(
             auth_manager.clone(),
             Arc::clone(&thread_service),
-            session_source.clone(),
+            session_source,
             Arc::clone(&config),
             feedback,
             log_db,

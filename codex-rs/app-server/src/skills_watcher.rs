@@ -127,7 +127,7 @@ impl SkillsWatcher {
         // produce the same result, just at a higher cost. So a blanket clear
         // buys more rescans, not stronger correctness.
         let roots: Vec<PathBuf> = paths.iter().map(|path| path.path.clone()).collect();
-        let (generation, newly_covered) = self.claim_roots(thread_id, roots.clone());
+        let (generation, newly_covered) = self.claim_roots(thread_id, roots);
         if let Some(skill_service) = &self.skill_service
             && !newly_covered.is_empty()
         {
