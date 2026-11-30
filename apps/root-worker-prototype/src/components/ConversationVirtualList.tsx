@@ -284,6 +284,13 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 }: ConversationVirtualListProps) {
   const measuredHeightsRef = useRef<Map<string, number>>(new Map());
   const measuredCellIdsRef = useRef<Set<string>>(new Set());
+  // Cache of per-cell height estimates keyed by cell id + validated by cell
+  // reference. Lets scroll-time re-layouts (heightVersion bumps from measuring a
+  // scrolled-in row) reuse estimates for unchanged cells instead of re-walking
+  // every cell's content. Cleared on thread switch (see conversationKey effect).
+  const heightEstimateCacheRef = useRef<
+    Map<string, { cell: ConversationCell; height: number }>
+  >(new Map());
   const restoreScrollRef = useRef(restoreScroll);
   restoreScrollRef.current = restoreScroll;
   // Holds the thread's raw remembered position while the container is hidden.
@@ -427,6 +434,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   useEffect(() => {
     measuredHeightsRef.current.clear();
     measuredCellIdsRef.current.clear();
+    heightEstimateCacheRef.current.clear();
     layoutRef.current = null;
     pendingFocusRequestRef.current = null;
     lastHandledFocusRequestRef.current = null;
@@ -481,6 +489,11 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         removedMeasuredHeights = true;
       }
     }
+    for (const cellId of heightEstimateCacheRef.current.keys()) {
+      if (!indexedCellsById.has(cellId)) {
+        heightEstimateCacheRef.current.delete(cellId);
+      }
+    }
 
     if (removedMeasuredHeights) {
       setHeightVersion((version) => version + 1);
@@ -492,7 +505,12 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   }, [indexedCellsById]);
 
   const layout = useMemo(
-    () => buildConversationVirtualLayout(cells, measuredHeightsRef.current),
+    () =>
+      buildConversationVirtualLayout(
+        cells,
+        measuredHeightsRef.current,
+        heightEstimateCacheRef.current,
+      ),
     [cells, heightVersion],
   );
   layoutRef.current = layout;

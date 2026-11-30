@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -175,6 +176,7 @@ import {
   buildCurrentThreadTodoItems,
   buildProjectAgentSidebar,
   buildSidebarNavigationIndex,
+  buildSidebarStructureKey,
   findProjectByRootIdentity,
   getAgentRoleLabel,
   getThreadItemNotificationSyntheticTurnStatus,
@@ -1259,9 +1261,21 @@ function App() {
   });
 
   const sessionThreads = selectedTreeSession.threads;
+  // The sidebar tree only depends on per-thread structure (labels, ordering,
+  // status, parentage, grouping) — never on turn content. Key on exactly those
+  // fields so a snapshot that only updates conversation turns keeps the same
+  // key and the (expensive) sidebar tree is reused instead of re-rendered.
+  const sidebarStructureKey = useMemo(
+    () => threads.map(buildSidebarStructureKey).join("\u0001"),
+    [threads],
+  );
   const rawProjectSidebar = useMemo(
     () => buildProjectAgentSidebar(threads),
-    [threads, locale],
+    // `threads` is intentionally read through `sidebarStructureKey`: when only
+    // turn content changed, the key is unchanged and the previous sidebar is
+    // reused. `locale` re-runs the build so localized labels refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sidebarStructureKey, locale],
   );
   const projectSidebar = useMemo(() => {
     const orderedProjects = orderSidebarProjectsStable(
@@ -1288,7 +1302,12 @@ function App() {
   );
   const sidebarNavigationIndex = useMemo(
     () => buildSidebarNavigationIndex(projectSidebar, threads),
-    [projectSidebar, threads],
+    // Only thread structure (ids/parentage) feeds the navigation index; keying
+    // on `sidebarStructureKey` keeps it (and the collapse/selection sets it
+    // drives) stable across turn-content-only snapshots, so the memoized
+    // sidebar tree can skip re-rendering.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectSidebar, sidebarStructureKey],
   );
   const expandableThreadIds = sidebarNavigationIndex.expandableThreadIds;
   const selectedProjectId = selectedThreadId
@@ -4195,6 +4214,78 @@ function App() {
     selectedAnnotationInspectorEntry != null ||
     appAnnotation.overlayActive;
 
+  // Stable handler identities for the memoized sidebar tree. Each wrapper always
+  // invokes the latest closure (via ref) so behavior is identical to passing the
+  // inline handlers, but the reference never changes across renders. This lets
+  // `SidebarTreeContent` skip re-rendering when only conversation turn content
+  // changed.
+  const sidebarHandlersRef = useRef({
+    archiveChatThread,
+    archiveProjectThread,
+    createBlankChatThread,
+    openWorkspaceProject,
+    setTreeMenu,
+    selectProject,
+    selectThread,
+    setNewProjectName,
+    toggleProject,
+    toggleTreeNode,
+    openConfigWorkspace,
+  });
+  sidebarHandlersRef.current = {
+    archiveChatThread,
+    archiveProjectThread,
+    createBlankChatThread,
+    openWorkspaceProject,
+    setTreeMenu,
+    selectProject,
+    selectThread,
+    setNewProjectName,
+    toggleProject,
+    toggleTreeNode,
+    openConfigWorkspace,
+  };
+  const sidebarOnArchiveChatThread = useCallback((threadId: string) => {
+    void sidebarHandlersRef.current.archiveChatThread(threadId);
+  }, []);
+  const sidebarOnArchiveProjectThread = useCallback((threadId: string) => {
+    void sidebarHandlersRef.current.archiveProjectThread(threadId);
+  }, []);
+  const sidebarOnCreateChatThread = useCallback(() => {
+    void sidebarHandlersRef.current.createBlankChatThread();
+  }, []);
+  const sidebarOnCreateProjectThread = useCallback(() => {
+    void sidebarHandlersRef.current.openWorkspaceProject();
+  }, []);
+  const sidebarOnOpenMenu = useCallback(
+    (menu: TreeMenuState | null) => sidebarHandlersRef.current.setTreeMenu(menu),
+    [],
+  );
+  const sidebarOnSelectProject = useCallback(
+    (projectId: string, threadId: string) =>
+      sidebarHandlersRef.current.selectProject(projectId, threadId),
+    [],
+  );
+  const sidebarOnSelectThread = useCallback(
+    (threadId: string) => sidebarHandlersRef.current.selectThread(threadId),
+    [],
+  );
+  const sidebarOnSetNewProjectName = useCallback(
+    (value: string) => sidebarHandlersRef.current.setNewProjectName(value),
+    [],
+  );
+  const sidebarOnToggleProject = useCallback(
+    (projectId: string) => sidebarHandlersRef.current.toggleProject(projectId),
+    [],
+  );
+  const sidebarOnToggleTreeNode = useCallback(
+    (threadId: string) => sidebarHandlersRef.current.toggleTreeNode(threadId),
+    [],
+  );
+  const sidebarOnOpenSettings = useCallback(() => {
+    sidebarHandlersRef.current.openConfigWorkspace();
+  }, []);
+
   return (
     <div className="app-shell" onPointerDown={dismissTreeMenu}>
       {isAppServerRestarting ? (
@@ -4229,21 +4320,19 @@ function App() {
           deletingThreadIds={deletingThreadIds}
           isCreatingChatThread={isCreatingChatThread}
           newProjectName={newProjectName}
-          onArchiveChatThread={(threadId) => void archiveChatThread(threadId)}
-          onArchiveProjectThread={(threadId) =>
-            void archiveProjectThread(threadId)
-          }
-          onCreateChatThread={() => void createBlankChatThread()}
-          onCreateProjectThread={() => void openWorkspaceProject()}
-          onOpenMenu={setTreeMenu}
-          onSelectProject={selectProject}
-          onSelectThread={selectThread}
-          onSetNewProjectName={setNewProjectName}
-          onOpenSettings={openConfigWorkspace}
+          onArchiveChatThread={sidebarOnArchiveChatThread}
+          onArchiveProjectThread={sidebarOnArchiveProjectThread}
+          onCreateChatThread={sidebarOnCreateChatThread}
+          onCreateProjectThread={sidebarOnCreateProjectThread}
+          onOpenMenu={sidebarOnOpenMenu}
+          onSelectProject={sidebarOnSelectProject}
+          onSelectThread={sidebarOnSelectThread}
+          onSetNewProjectName={sidebarOnSetNewProjectName}
+          onOpenSettings={sidebarOnOpenSettings}
           settingsAction={<AppPreferences onOpenConfig={openApplicationSettings} />}
           onSubmitNewThreadDraft={(draft) => void submitNewThreadDraft(draft)}
-          onToggleProject={toggleProject}
-          onToggleTreeNode={toggleTreeNode}
+          onToggleProject={sidebarOnToggleProject}
+          onToggleTreeNode={sidebarOnToggleTreeNode}
           projectSidebar={projectSidebar}
           runModels={runModels}
           runModelsError={runModelsError}
