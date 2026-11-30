@@ -119,6 +119,14 @@ pub(super) struct ThreadListTimings {
     /// number of probes that were *not* cache hits, not a count of rows that
     /// necessarily read a rollout tail (a miss may still early-return or time
     /// out without reading one).
+    ///
+    /// This also counts probes *merged* by in-flight single-flight: when several
+    /// concurrent `thread/list` calls probe the same thread, one leader scans
+    /// and the followers reuse its verdict, reported here as a hit (they did
+    /// not read a rollout tail). So `cache_hits > 0` does not by itself mean
+    /// the disk was avoided by the *result* cache — it may be a single-flight
+    /// merge, including a merged negative (no path / manifest / session_meta
+    /// mismatch), which never touches the result cache at all.
     pub(super) restart_recovery_cache_hits: usize,
 }
 

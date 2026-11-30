@@ -103,12 +103,42 @@ pub struct LocalThreadStore {
     pub(crate) force_preview_probe_negative: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(test)]
     pub(crate) provider_facts_bytes_read: Arc<std::sync::atomic::AtomicUsize>,
+    /// Test-only count of durable restart-recovery tail scans actually executed
+    /// (i.e. cache misses that reached `scan_head_for_restart_interruption`).
+    /// Proves single-flight collapses concurrent same-key probes into one scan.
+    #[cfg(test)]
+    pub(crate) restart_recovery_scans: Arc<std::sync::atomic::AtomicUsize>,
     /// Process-local memo of restart-recovery verdicts, keyed by the rollout
     /// head's identity `(path, mtime, len)`. Bounded; see
     /// [`RESTART_RECOVERY_CACHE_CAPACITY`]. Serves the repeated `thread/list`
     /// calls in one process without re-reading rollout tails that have not
     /// changed since the last verdict.
     restart_recovery_cache: Arc<Mutex<RestartRecoveryCache>>,
+    /// In-flight single-flight map for [`read_thread::restart_recovery_probe`].
+    ///
+    /// Concurrent probes of the *same* thread (e.g. several `thread/list`
+    /// requests at startup) share one leader's result: the leader runs the
+    /// full path-lookup + manifest resolve + `session_meta` check + metadata
+    /// stat + tail scan once and publishes the verdict on a `watch` channel;
+    /// followers await that same verdict instead of repeating any of it, and
+    /// report `cache_hit = true` (they were served from the merged probe, not a
+    /// fresh scan). Distinct threads use distinct entries, so unrelated probes
+    /// still run in parallel. The leader removes its entry when it finishes
+    /// (including on cancellation via a drop guard), so this only ever holds
+    /// currently-running probes. A `std::sync::Mutex` is used because the
+    /// critical section is a pure map get/insert with no `.await`; the `watch`
+    /// channel carries the verdict so waiting followers never hold the map lock.
+    restart_recovery_inflight:
+        Arc<
+            std::sync::Mutex<
+                HashMap<
+                    ThreadId,
+                    tokio::sync::watch::Receiver<
+                        Option<thread_store_api::RestartRecoveryProbe>,
+                    >,
+                >,
+            >,
+        >,
     state_db: Option<StateDbHandle>,
 }
 
@@ -212,7 +242,10 @@ impl LocalThreadStore {
             force_preview_probe_negative: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(test)]
             provider_facts_bytes_read: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            #[cfg(test)]
+            restart_recovery_scans: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart_recovery_cache: Arc::new(Mutex::new(RestartRecoveryCache::default())),
+            restart_recovery_inflight: Arc::new(std::sync::Mutex::new(HashMap::new())),
             state_db,
         }
     }
