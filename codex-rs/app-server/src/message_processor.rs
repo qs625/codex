@@ -102,7 +102,6 @@ use thread_service::ThreadService;
 use thread_service::config::Config;
 use tokio::sync::Mutex;
 use tokio::sync::OnceCell;
-use tokio::sync::Semaphore;
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 use tokio::time::Duration;
@@ -679,7 +678,7 @@ impl MessageProcessor {
         let skills_watcher = SkillsWatcher::new(Arc::clone(&skill_service), outgoing.clone());
 
         let pending_thread_unloads = Arc::new(Mutex::new(HashSet::new()));
-        let thread_list_state_permit = Arc::new(Semaphore::new(/*permits*/ 1));
+        let thread_lifecycle_locks = crate::thread_lifecycle_locks::ThreadLifecycleLocks::new();
         let workspace_settings_cache =
             Arc::new(workspace_settings::WorkspaceSettingsCache::default());
         let account_processor = AccountRequestProcessor::new(
@@ -777,7 +776,7 @@ impl MessageProcessor {
             Arc::clone(&pending_thread_unloads),
             thread_state_manager.clone(),
             thread_watch_manager.clone(),
-            Arc::clone(&thread_list_state_permit),
+            thread_lifecycle_locks.clone(),
             thread_goal_processor.clone(),
             state_db.clone(),
             Arc::clone(&skills_watcher),
@@ -803,7 +802,7 @@ impl MessageProcessor {
             pending_thread_unloads,
             thread_state_manager.clone(),
             thread_watch_manager,
-            thread_list_state_permit,
+            thread_lifecycle_locks,
             state_db.clone(),
             Arc::clone(&skills_watcher),
         );

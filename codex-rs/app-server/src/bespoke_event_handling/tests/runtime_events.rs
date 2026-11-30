@@ -99,7 +99,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -209,7 +209,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager.clone(),
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -341,7 +341,7 @@ use super::*;
             outgoing.clone(),
             thread_state.clone(),
             thread_watch_manager.clone(),
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -386,7 +386,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
         assert!(rx.try_recv().is_err(), "duplicate begin should not emit");
@@ -445,7 +445,7 @@ use super::*;
             outgoing.clone(),
             thread_state.clone(),
             thread_watch_manager.clone(),
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -503,7 +503,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -582,7 +582,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -662,7 +662,7 @@ use super::*;
             outgoing.clone(),
             thread_state.clone(),
             thread_watch_manager.clone(),
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -716,7 +716,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -798,7 +798,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 
@@ -879,7 +879,7 @@ use super::*;
             outgoing,
             thread_state,
             thread_watch_manager,
-            Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+            crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         )
         .await;
 

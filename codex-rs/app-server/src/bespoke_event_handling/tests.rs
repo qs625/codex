@@ -260,7 +260,7 @@
                 self.outgoing.clone(),
                 self.thread_state.clone(),
                 self.thread_watch_manager.clone(),
-                Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+                crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
             )
             .await;
         }
@@ -357,7 +357,7 @@
                 outgoing.clone(),
                 thread_state.clone(),
                 thread_watch_manager.clone(),
-                Arc::new(tokio::sync::Semaphore::new(/*permits*/ 1)),
+                crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
             )
             .await;
 
