@@ -634,6 +634,9 @@ export function useAppAnnotationController({
     sessionIsVisible
       ? tComposer("stopAnnotatingApp")
       : tComposer("annotateApp");
+  // Precompute translated text so the memoized element below depends only on
+  // stable values, not on the per-render `tComposer` closure.
+  const switchHintLabel = tComposer("annotationFinishBeforeSwitch");
   // Stable click identity: dispatch to the latest open/close via refs so the
   // memoized action element survives streaming renders without a stale handler.
   const handleActionClick = useCallback(() => {
@@ -674,20 +677,20 @@ export function useAppAnnotationController({
             className="app-annotation-editor-status app-annotation-switch-status"
             role="status"
           >
-            {tComposer("annotationFinishBeforeSwitch")}
+            {switchHintLabel}
           </span>
         ) : null}
       </div>
     ),
     [
       actionLabel,
+      switchHintLabel,
       sessionIsVisible,
       threadId,
       submissionPending,
       active,
       switchHint,
       currentRecord,
-      tComposer,
       handleActionClick,
     ],
   );

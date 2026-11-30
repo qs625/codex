@@ -7,6 +7,7 @@ import {
   SidebarPanel,
   SidebarPanelImpl,
 } from "../components/Panels";
+import { useAppAnnotationController } from "../components/AppAnnotation";
 import { filterConversationCellsForDisplay } from "../lib/conversationPresentation";
 import {
   applyInitializedThreadUpdate,
@@ -224,6 +225,19 @@ function AppLike() {
   const selectedThreadId = SELECTED_ID;
   const selectedThreadHintRef = useRef<SelectedThreadHint>({ id: null, index: -1 });
 
+  // Real annotation controller: its `.action` is the actual `globalAction` the
+  // sidebar receives, so a non-stable action (e.g. depending on the per-render
+  // translator) would defeat the sidebar memo — exactly what this test guards.
+  const appAnnotation = useAppAnnotationController({
+    threadId: selectedThreadId,
+    threadPath: "/work/alpha",
+    onAddToPrompt: () => {},
+    onSendNow: async () => {},
+    draftAnnotations: [],
+    reopenRequest: null,
+    confirmedConsumption: null,
+  });
+
   // Memoized like App's sidebarSettingsAction so the sidebar's settingsAction
   // prop is referentially stable across streaming renders.
   const sidebarSettingsAction = useMemo(
@@ -337,7 +351,7 @@ function AppLike() {
         rename selected
       </button>
       <CountingSidebar
-        globalAction={null}
+        globalAction={appAnnotation.action}
         collapsedSet={emptyStringSet}
         collapsedProjectSet={emptyStringSet}
         deletingThreadIds={emptyStringSet}
