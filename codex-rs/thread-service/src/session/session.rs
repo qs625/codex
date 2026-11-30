@@ -144,6 +144,11 @@ pub struct Session {
     /// discarded (superseded) turn attempt does not mutate MCP state.
     #[cfg(test)]
     pub(crate) mcp_policy_sync_count: std::sync::atomic::AtomicUsize,
+    /// Test-only count of rollout materialize attempts, used to prove that the
+    /// read-only lifecycle/goal state query does not persist when the state-DB
+    /// thread row already exists.
+    #[cfg(test)]
+    pub(crate) rollout_materialize_count: std::sync::atomic::AtomicUsize,
     pub(crate) goal_runtime: GoalRuntimeState,
     pub(crate) guardian_review_session: approval_review_session_impl::GuardianReviewSessionManager,
     pub(crate) services: SessionServices,

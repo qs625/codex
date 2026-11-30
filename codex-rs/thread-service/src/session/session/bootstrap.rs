@@ -897,6 +897,8 @@ impl Session {
                 unlocked_turn_build_hook: Mutex::new(None),
                 #[cfg(test)]
                 mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
+                #[cfg(test)]
+                rollout_materialize_count: std::sync::atomic::AtomicUsize::new(0),
                 goal_runtime: GoalRuntimeState::new(),
                 guardian_review_session: GuardianReviewSessionManager::default(),
                 services,
