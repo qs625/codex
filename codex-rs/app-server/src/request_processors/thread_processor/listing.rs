@@ -1939,9 +1939,17 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
                 if include_turns {
                     pending_copy = Some(turns);
                 }
-                // `include_turns=false` leaves `thread.turns` as the empty vec
-                // `build_thread_from_live_snapshot` produced; the tail lap
-                // clears it (a no-op) exactly as before.
+                // `include_turns=false` does not put the projected turns into
+                // the response: `thread.turns` stays the empty vec
+                // `build_thread_from_live_snapshot` produced (the tail lap's
+                // clear is a no-op). The projection is NOT wasted, though — on
+                // a miss `projected_display_turns_cached` publishes the result
+                // into the revision-keyed cache, which is what lets the
+                // immediately-following `include_turns=true` read on the same
+                // thread+revision hit. Do not "optimize" this by skipping the
+                // build for `!include_turns`: that would turn those true-read
+                // hits into full rebuilds (the build cost just moves onto the
+                // true read; net ~0, but true-read latency regresses).
                 Some(cache_hit)
             }
             None => {
