@@ -592,11 +592,81 @@ fn api_error_from_response_error(error: Error) -> ApiError {
         })
     } else if is_server_overloaded_error(&error) {
         ApiError::ServerOverloaded
+    } else if let Some(message) = error.message.as_deref()
+        && is_deterministic_gateway_error(message)
+    {
+        // The traex proxy reports every upstream gateway failure as a generic
+        // `traex_error` whose only stable signal is the gateway code embedded
+        // in the message prefix (`trae gateway error (4001): ...`). Business
+        // rejections such as `ErrParamInvalid` fail identically on every
+        // replay, so they must terminate the turn instead of entering the
+        // transient retry loop.
+        ApiError::InvalidRequest {
+            message: message.to_string(),
+        }
     } else {
         let delay = try_parse_retry_after(&error);
         let message = error.message.unwrap_or_default();
         ApiError::Retryable { message, delay }
     }
+}
+
+/// Gateway codes that mean the request itself is permanently rejected.
+///
+/// Kept deliberately narrow: only codes observed to be deterministic business
+/// rejections are listed. Unknown codes keep the conservative retryable
+/// classification so a genuine transient gateway failure is never turned into
+/// a hard error.
+const DETERMINISTIC_GATEWAY_ERROR_CODES: &[&str] = &["4001"];
+
+/// Semantic rpc error codes that always fail the same request on replay.
+const DETERMINISTIC_GATEWAY_RPC_CODES: &[&str] = &["ErrParamInvalid"];
+
+/// Whether a gateway error message describes a deterministic, non-replayable
+/// failure.
+///
+/// Two narrow, structured signals are accepted: the numeric gateway code in the
+/// `trae gateway error (<code>)` prefix, or an explicit deterministic rpc code
+/// (`rpc error: code = <code>`). Message prose alone is never matched, and the
+/// transient `cannot reach trae gateway` network failure carries neither
+/// signal, so it stays retryable.
+fn is_deterministic_gateway_error(message: &str) -> bool {
+    if let Some(code) = trae_gateway_error_code(message)
+        && DETERMINISTIC_GATEWAY_ERROR_CODES.contains(&code)
+    {
+        return true;
+    }
+    DETERMINISTIC_GATEWAY_RPC_CODES
+        .iter()
+        .any(|code| contains_rpc_code(message, code))
+}
+
+/// Extract the numeric code from a `trae gateway error (<code>)` prefix.
+fn trae_gateway_error_code(message: &str) -> Option<&str> {
+    const PREFIX: &str = "trae gateway error (";
+    let start = message.find(PREFIX)? + PREFIX.len();
+    let rest = &message[start..];
+    let end = rest.find(')')?;
+    let code = &rest[..end];
+    (!code.is_empty() && code.bytes().all(|byte| byte.is_ascii_digit())).then_some(code)
+}
+
+/// Whether `message` contains an exact `rpc error: code = <code>` token.
+fn contains_rpc_code(message: &str, code: &str) -> bool {
+    let needle = format!("rpc error: code = {code}");
+    let mut from = 0;
+    while let Some(offset) = message[from..].find(&needle) {
+        let end = from + offset + needle.len();
+        let boundary = message[end..]
+            .chars()
+            .next()
+            .is_none_or(|next| !next.is_alphanumeric() && next != '_');
+        if boundary {
+            return true;
+        }
+        from = end;
+    }
+    false
 }
 
 async fn process_sse(
@@ -1111,5 +1181,78 @@ mod invalid_model_input_tests {
         };
 
         assert!(is_invalid_request_error(&error));
+    }
+}
+
+#[cfg(test)]
+mod deterministic_gateway_error_tests {
+    use super::*;
+
+    fn gateway_error(message: &str) -> ApiError {
+        api_error_from_response_error(Error {
+            r#type: None,
+            code: Some("traex_error".to_string()),
+            param: None,
+            message: Some(message.to_string()),
+            plan_type: None,
+            resets_at: None,
+        })
+    }
+
+    #[test]
+    fn param_invalid_gateway_error_is_not_retryable() {
+        let error = gateway_error(
+            "trae gateway error (4001): biz error: rpc error: code = ErrParamInvalid \
+             desc = We're sorry, the param is invalid. Please try with a valid param., \
+             origin err = app is not found",
+        );
+        let ApiError::InvalidRequest { message } = error else {
+            panic!("expected deterministic gateway error to become InvalidRequest");
+        };
+        assert!(message.contains("ErrParamInvalid"));
+    }
+
+    #[test]
+    fn deterministic_rpc_code_alone_is_not_retryable() {
+        let error = gateway_error(
+            "trae gateway error: biz error: rpc error: code = ErrParamInvalid desc = bad param",
+        );
+        assert!(matches!(error, ApiError::InvalidRequest { .. }));
+    }
+
+    #[test]
+    fn transient_gateway_errors_stay_retryable() {
+        for message in [
+            "cannot reach trae gateway: error sending request for url \
+             (https://copilot-cn.bytedance.net/api/ide/v2/llm_raw_chat)",
+            "trae gateway timed out: operation timed out",
+            "trae gateway error (5001): rpc error: code = ErrInternal desc = try again later",
+            "stream closed before response.completed",
+        ] {
+            assert!(
+                matches!(gateway_error(message), ApiError::Retryable { .. }),
+                "expected retryable classification for {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn rpc_code_must_match_a_whole_token() {
+        assert!(!is_deterministic_gateway_error(
+            "rpc error: code = ErrParamInvalidExtra desc = unrelated"
+        ));
+        assert!(is_deterministic_gateway_error(
+            "rpc error: code = ErrParamInvalid, desc = bad param"
+        ));
+    }
+
+    #[test]
+    fn numeric_gateway_code_must_be_the_documented_prefix() {
+        assert_eq!(trae_gateway_error_code("trae gateway error (4001): boom"), Some("4001"));
+        assert_eq!(trae_gateway_error_code("trae gateway error: boom"), None);
+        assert_eq!(trae_gateway_error_code("trae gateway error (abc): boom"), None);
+        assert!(!is_deterministic_gateway_error(
+            "trae gateway error (40010): rpc error: code = ErrOther"
+        ));
     }
 }
