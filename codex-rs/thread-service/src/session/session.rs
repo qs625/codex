@@ -6,7 +6,7 @@ pub(crate) mod approval_review_session_impl;
 #[path = "approval_support.rs"]
 pub(crate) mod approval_support_impl;
 #[path = "mcp_session.rs"]
-mod mcp_session_impl;
+pub(crate) mod mcp_session_impl;
 pub(crate) use super::thread_wait::ThreadWaitSource;
 use super::thread_wait::ThreadWaitState;
 use crate::SessionPermissionProfileUpdate;

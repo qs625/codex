@@ -298,10 +298,11 @@ pub(super) async fn start_session_mcp_runtime(
                 host_owned_codex_apps_enabled: startup_plan.host_owned_codex_apps_enabled,
                 client_elicitation_support: startup_plan.client_elicitation_support,
                 tool_plugin_provenance,
-                codex_apps_auth_provider: sess
-                    .services
-                    .mcp_service
-                    .codex_apps_auth_provider(auth_snapshot.as_ref()),
+                codex_apps_auth_provider: crate::session::session::mcp_session_impl::live_codex_apps_auth_provider(
+                    sess.services.mcp_service.as_ref(),
+                    Some(&sess.services.auth_runtime),
+                    auth_snapshot.as_ref(),
+                ),
                 elicitation_reviewer: Some(sess.mcp_elicitation_reviewer()),
             },
         )
