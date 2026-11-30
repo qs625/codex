@@ -431,8 +431,6 @@ use thread_store::ThreadSortKey as StoreThreadSortKey;
 use thread_store::ThreadStore;
 use thread_store::ThreadStoreError;
 use tokio::sync::Mutex;
-use tokio::sync::Semaphore;
-use tokio::sync::SemaphorePermit;
 use tokio::sync::broadcast;
 use tokio::sync::oneshot;
 use tokio::sync::watch;

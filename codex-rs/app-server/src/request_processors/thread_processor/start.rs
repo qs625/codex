@@ -53,6 +53,22 @@ fn derive_restart_history_for_read(include_turns: bool) -> bool {
     include_turns
 }
 
+/// Pick the thread id whose lifecycle lock a `thread/resume` must hold.
+///
+/// The lock key must be the thread the request actually establishes live state
+/// for. In path mode that is the *resolved stored thread id*, which can differ
+/// from the request id (path overrides the id); the caller passes it as
+/// `resolved_stored_id`. Everywhere else the request id is the real id. Using
+/// the request id in path mode would leave the real thread unprotected and
+/// shrink the former global permit's scope, so path mode must win here even when
+/// the request id parses to a valid but different thread.
+fn resolve_resume_lifecycle_thread_id(
+    resolved_stored_id: Option<protocol::ThreadId>,
+    request_thread_id: &str,
+) -> Option<protocol::ThreadId> {
+    resolved_stored_id.or_else(|| protocol::ThreadId::from_string(request_thread_id).ok())
+}
+
 #[cfg(test)]
 #[test]
 fn restart_history_is_derived_only_when_requested() {
@@ -90,6 +106,36 @@ fn restart_history_is_not_derived_for_a_metadata_only_read() {
     // here; pin that a metadata-only read derives nothing.
     assert!(!derive_restart_history_for_read(false));
     assert!(derive_restart_history_for_read(true));
+}
+
+#[cfg(test)]
+#[test]
+fn resume_lifecycle_lock_prefers_resolved_path_thread_over_request_id() {
+    let resolved = protocol::ThreadId::new();
+    let request = protocol::ThreadId::new();
+    assert_ne!(resolved, request);
+    let request_str = request.to_string();
+
+    // Path mode: the resolved stored thread id wins even though the request id
+    // is itself a valid, different id. This is the regression guard for the
+    // path-mode lock-key bug (locking the request id left the real thread
+    // unprotected).
+    assert_eq!(
+        resolve_resume_lifecycle_thread_id(Some(resolved), &request_str),
+        Some(resolved),
+    );
+
+    // Non-path resume: no resolved id, so the request id is the lock key.
+    assert_eq!(
+        resolve_resume_lifecycle_thread_id(None, &request_str),
+        Some(request),
+    );
+
+    // Unparseable request id with no resolved thread: nothing to lock by.
+    assert_eq!(
+        resolve_resume_lifecycle_thread_id(None, "not-a-valid-thread-id"),
+        None,
+    );
 }
 
 async fn consume_bounded_unordered<I, F, Fut, T, H>(
@@ -708,7 +754,7 @@ impl ThreadRequestProcessor {
             outgoing: Arc::clone(&self.outgoing),
             pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
             thread_watch_manager: self.thread_watch_manager.clone(),
-            thread_list_state_permit: self.thread_list_state_permit.clone(),
+            thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
             thread_idle_unload_delay: std::time::Duration::from_secs(
@@ -809,17 +855,50 @@ impl ThreadRequestProcessor {
         let redact_resume_payloads =
             should_redact_thread_resume_payloads(app_server_client_name.as_deref());
 
-        let _thread_list_state_permit = match self.acquire_thread_list_state_permit().await {
-            Ok(permit) => permit,
-            Err(error) => {
-                self.outgoing.send_error(request_id, error).await;
-                return Ok(());
+        // Resolve the *actual* thread id this request establishes live state for
+        // before locking. In path mode `params.path` overrides `params.thread_id`,
+        // so the live thread is the stored thread's id (`stored.thread_id`),
+        // which can differ from the request id; locking the request id would
+        // leave the real thread unprotected and shrink the former global
+        // permit's scope. Elsewhere the request id is the real id. This probe
+        // read only resolves the lock key; the authoritative read still happens
+        // under the lock below so the establish observes post-lock (e.g.
+        // archived) state.
+        let path_probe_source = if params.history.is_none() && params.path.is_some() {
+            match self
+                .read_stored_thread_for_resume(
+                    &params.thread_id,
+                    params.path.as_ref(),
+                    /*include_history*/ true,
+                )
+                .await
+            {
+                Ok(stored_thread) => Some(stored_thread),
+                Err(error) => {
+                    self.outgoing.send_error(request_id, error).await;
+                    return Ok(());
+                }
             }
+        } else {
+            None
+        };
+        let resolved_thread_id = resolve_resume_lifecycle_thread_id(
+            path_probe_source.as_ref().map(|stored| stored.thread_id),
+            &params.thread_id,
+        );
+
+        // Hold the per-thread lifecycle lock for this thread only (keyed on the
+        // resolved thread id), so resuming one thread no longer blocks
+        // resumes/reads of unrelated threads.
+        let _thread_lifecycle_guard = match resolved_thread_id {
+            Some(thread_id) => Some(self.thread_lifecycle_locks.acquire(thread_id).await),
+            None => None,
         };
         match self
             .resume_running_thread(
                 &request_id,
                 &params,
+                path_probe_source.as_ref(),
                 app_server_client_name.clone(),
                 app_server_client_version.clone(),
             )
@@ -1254,6 +1333,7 @@ impl ThreadRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         params: &ThreadResumeParams,
+        path_probe_source: Option<&StoredThread>,
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<bool, JSONRPCErrorError> {
@@ -1270,13 +1350,17 @@ impl ThreadRequestProcessor {
             }
             None
         } else if params.path.is_some() {
-            let source_thread = self
-                .read_stored_thread_for_resume(
-                    &params.thread_id,
-                    params.path.as_ref(),
-                    /*include_history*/ true,
-                )
-                .await?;
+            let source_thread = match path_probe_source {
+                Some(source_thread) => source_thread.clone(),
+                None => {
+                    self.read_stored_thread_for_resume(
+                        &params.thread_id,
+                        params.path.as_ref(),
+                        /*include_history*/ true,
+                    )
+                    .await?
+                }
+            };
             let existing_thread_id = source_thread.thread_id;
             if let Ok(live_info) = self
                 .live_thread_inspection

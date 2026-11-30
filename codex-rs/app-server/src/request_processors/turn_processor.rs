@@ -382,7 +382,7 @@ pub(crate) struct TurnRequestProcessor {
     pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
     thread_state_manager: ThreadStateManager,
     thread_watch_manager: ThreadWatchManager,
-    thread_list_state_permit: Arc<Semaphore>,
+    thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
     state_db: Option<StateDbHandle>,
     skills_watcher: Arc<SkillsWatcher>,
 }
@@ -416,7 +416,7 @@ impl TurnRequestProcessor {
         pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
         thread_state_manager: ThreadStateManager,
         thread_watch_manager: ThreadWatchManager,
-        thread_list_state_permit: Arc<Semaphore>,
+        thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
         state_db: Option<StateDbHandle>,
         skills_watcher: Arc<SkillsWatcher>,
     ) -> Self {
@@ -450,7 +450,7 @@ impl TurnRequestProcessor {
             pending_thread_unloads,
             thread_state_manager,
             thread_watch_manager,
-            thread_list_state_permit,
+            thread_lifecycle_locks,
             state_db,
             skills_watcher,
         }
@@ -2537,7 +2537,7 @@ impl TurnRequestProcessor {
             outgoing: Arc::clone(&self.outgoing),
             pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
             thread_watch_manager: self.thread_watch_manager.clone(),
-            thread_list_state_permit: self.thread_list_state_permit.clone(),
+            thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
             thread_idle_unload_delay: Duration::from_secs(self.config.thread_idle_unload_sec),

@@ -148,7 +148,7 @@ pub(crate) async fn apply_bespoke_event_handling(
     outgoing: ThreadScopedOutgoingMessageSender,
     thread_state: Arc<tokio::sync::Mutex<ThreadState>>,
     thread_watch_manager: ThreadWatchManager,
-    thread_list_state_permit: Arc<tokio::sync::Semaphore>,
+    thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
 ) {
     let Event {
         id: event_turn_id,
@@ -912,20 +912,8 @@ pub(crate) async fn apply_bespoke_event_handling(
                             /*wait_event_subscription*/ false,
                         )
                         .await;
-                    let _thread_list_state_permit = match thread_list_state_permit.acquire().await {
-                        Ok(permit) => permit,
-                        Err(err) => {
-                            outgoing
-                                .send_error(
-                                    request_id,
-                                    internal_error(format!(
-                                        "failed to acquire thread list state permit: {err}"
-                                    )),
-                                )
-                                .await;
-                            return;
-                        }
-                    };
+                    let _thread_lifecycle_guard =
+                        thread_lifecycle_locks.acquire(conversation_id).await;
                     let live_thread_snapshot = match live_thread_inspection
                         .live_thread_snapshot(conversation_id)
                         .await
