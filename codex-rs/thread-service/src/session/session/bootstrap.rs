@@ -1133,6 +1133,62 @@ mod resumed_display_projection_tests {
         }
     }
 
+    /// A `TurnContext` whose `init_context_snapshot` carries a non-empty
+    /// `prepared_display_item.sections` payload, so the display clone must take
+    /// the slim branch (drop the payload) rather than a verbatim `item.clone()`.
+    fn turn_context_with_payload() -> RolloutItem {
+        let section = protocol::items::InjectedContextSection {
+            id: Some("canonical:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "schema ".repeat(2048),
+            structured: None,
+        };
+        let prepared = protocol::items::InjectedContextItem {
+            id: "canonical".to_string(),
+            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".to_string()),
+            title: "Initialization".to_string(),
+            preview: "Tools".to_string(),
+            sections: vec![section],
+        };
+        RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some("turn-with-payload".to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::OnRequest,
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: crate::ReasoningSummaryConfig::default(),
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: vec!["developer payload".repeat(512)],
+                contextual_user_sections: vec!["contextual payload".repeat(512)],
+                prepared_display_item: Some(prepared.clone()),
+                assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                    id: prepared.id.clone(),
+                    injection_reason: prepared.injection_reason.clone(),
+                    sections: prepared.sections.clone(),
+                }),
+            }),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
     #[test]
     fn resumed_display_projection_matches_inline_reference() {
         let history = resumed_history(64);
@@ -1188,6 +1244,87 @@ mod resumed_display_projection_tests {
         assert_ne!(
             async_worker_thread, projection_thread,
             "the resumed display projection must run off the async worker"
+        );
+    }
+
+    /// The offloaded projection must take the `TurnContext` slim branch: the
+    /// display items drop the section payload, while the history handed back to
+    /// the resume path keeps the full payload untouched.
+    #[test]
+    fn resumed_display_projection_slims_turn_context_payload_but_keeps_history() {
+        let mut history = resumed_history(3);
+        history.history.push(turn_context_with_payload());
+        let durable_ids_before =
+            crate::session::display_history::durable_full_prepared_ids(&history.history);
+        assert!(
+            durable_ids_before.contains("canonical"),
+            "fixture must own a full prepared payload before projection"
+        );
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let projection = runtime.block_on(build_resumed_display_projection_blocking(history));
+
+        // The slim display copy drops the payload on the projected TurnContext.
+        let slim_context = projection
+            .display_rollout_items
+            .iter()
+            .find_map(|item| match item {
+                RolloutItem::TurnContext(context)
+                    if context.turn_id.as_deref() == Some("turn-with-payload") =>
+                {
+                    Some(context)
+                }
+                _ => None,
+            })
+            .expect("slim TurnContext must be projected");
+        let slim_snapshot = slim_context
+            .init_context_snapshot
+            .as_ref()
+            .expect("slim snapshot must remain");
+        assert!(
+            slim_snapshot.developer_sections.is_empty(),
+            "display copy must drop developer sections"
+        );
+        let slim_prepared = slim_snapshot
+            .prepared_display_item
+            .as_ref()
+            .expect("prepared identity must survive");
+        assert_eq!(slim_prepared.id, "canonical");
+        assert!(
+            slim_prepared.sections.is_empty(),
+            "display copy must drop the prepared section payload"
+        );
+
+        // The history handed back to the resume path keeps the full payload.
+        let kept_context = projection
+            .history
+            .history
+            .iter()
+            .find_map(|item| match item {
+                RolloutItem::TurnContext(context)
+                    if context.turn_id.as_deref() == Some("turn-with-payload") =>
+                {
+                    Some(context)
+                }
+                _ => None,
+            })
+            .expect("resumed history must keep its TurnContext");
+        let kept_prepared = kept_context
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .expect("resumed history must keep the prepared item");
+        assert_eq!(
+            kept_prepared.sections.len(),
+            1,
+            "resume path must still read the full durable payload (no second deep copy)"
+        );
+        assert_eq!(
+            projection.durable_full_prepared_ids, durable_ids_before,
+            "durable ids are captured before the clone drops the payload"
         );
     }
 }
