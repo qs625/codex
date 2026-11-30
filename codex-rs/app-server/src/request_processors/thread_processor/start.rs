@@ -2059,16 +2059,29 @@ impl ThreadRequestProcessor {
         if projected {
             return Ok(NativeResumeOutcome::Declined);
         }
-        let InitialHistory::Resumed(ref resumed) = thread_history else {
+        // Prepare the display projection (and the cache-usage / subscription
+        // scans over the same items) off the async worker. `thread_history` is
+        // moved into the blocking task and handed straight back, so the restore
+        // below still consumes the identical history with no clone.
+        let InitialHistory::Resumed(resumed) = thread_history else {
             unreachable!("native restore always uses resumed history")
         };
-        let display = super::thread_read_activity_projection::prepare_persisted_display_projection(
-            Some(thread_id),
-            &resumed.history,
-        );
-        let cache_usage =
-            thread_service::cache_usage_from_rollout(&thread_id.to_string(), &resumed.history);
-        let has_history_subscriptions = history_has_active_subscriptions(&resumed.history);
+        let prepared = super::thread_read_activity_projection::prepare_cold_display_blocking(
+            thread_id,
+            resumed.history,
+        )
+        .await;
+        let super::thread_read_activity_projection::PreparedColdDisplay {
+            history,
+            display,
+            cache_usage,
+            has_history_subscriptions,
+        } = prepared;
+        let thread_history = InitialHistory::Resumed(ResumedHistory {
+            conversation_id: resumed.conversation_id,
+            history,
+            rollout_path: resumed.rollout_path,
+        });
         // Cold-path buckets are laps of the restore, so they sum to it. The
         // clock is only read when the request-level gate was on.
         let restore_started = timings.as_ref().map(|_| std::time::Instant::now());
@@ -2144,7 +2157,15 @@ impl ThreadRequestProcessor {
             timings.resume_full_build_thread = Some(started.elapsed());
         }
         loaded_thread.cache_usage = Some(cache_usage);
-        display.apply(&mut loaded_thread);
+        // Apply the projection (move its turns into the loaded thread, then
+        // prune/reorder) off the async worker. The owned thread and display are
+        // moved in and the mutated thread is moved back out — no clone.
+        let mut loaded_thread =
+            super::thread_read_activity_projection::apply_cold_display_blocking(
+                loaded_thread,
+                display,
+            )
+            .await;
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,
@@ -2870,20 +2891,6 @@ fn apply_fork_config_metadata(
 ) {
     thread.thread_source = config_snapshot.thread_source.map(Into::into);
     overlay_live_root_agent_metadata(thread, config_snapshot);
-}
-
-fn history_has_active_subscriptions(items: &[RolloutItem]) -> bool {
-    items
-        .iter()
-        .rev()
-        .find_map(|item| match item {
-            RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.as_ref(),
-            RolloutItem::TurnContext(_)
-            | RolloutItem::ResponseItem(_)
-            | RolloutItem::Compacted(_)
-            | RolloutItem::EventMsg(_) => None,
-        })
-        .is_some_and(|subscriptions| !subscriptions.is_empty())
 }
 
 #[cfg(test)]
