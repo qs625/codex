@@ -663,4 +663,132 @@ mod tests {
             "403 must not be treated as an auth error, got {err:?}"
         );
     }
+
+    /// A provider that reads a shared, mutable token on every call — the same
+    /// shape as the live codex_apps provider (read the current credential per
+    /// request, never a build-time snapshot).
+    struct SwappableProvider {
+        token: Arc<Mutex<String>>,
+    }
+
+    impl mcp_service_api::McpAuthHeaderProvider for SwappableProvider {
+        fn to_auth_headers(&self) -> HeaderMap {
+            let mut headers = HeaderMap::new();
+            let value = format!("Bearer {}", self.token.lock().expect("token"));
+            headers.insert(AUTHORIZATION, value.parse().expect("header value"));
+            headers
+        }
+    }
+
+    /// Records the `Authorization` header of every POST and answers with a
+    /// scripted status sequence (401 first, then 202 Accepted).
+    struct RecordingAuthClient {
+        seen_auth: Mutex<Vec<String>>,
+        statuses: Mutex<Vec<u16>>,
+    }
+
+    impl RecordingAuthClient {
+        fn new(statuses: Vec<u16>) -> Arc<Self> {
+            Arc::new(Self {
+                seen_auth: Mutex::new(Vec::new()),
+                statuses: Mutex::new(statuses),
+            })
+        }
+
+        fn response(&self, params: &HttpRequestParams) -> HttpRequestResponse {
+            let auth = params
+                .headers
+                .iter()
+                .find(|header| header.name.eq_ignore_ascii_case("authorization"))
+                .map(|header| header.value.clone())
+                .unwrap_or_default();
+            self.seen_auth.lock().expect("auth log").push(auth);
+            let status = {
+                let mut statuses = self.statuses.lock().expect("statuses");
+                if statuses.len() > 1 {
+                    statuses.remove(0)
+                } else {
+                    statuses.first().copied().unwrap_or(202)
+                }
+            };
+            HttpRequestResponse {
+                status,
+                headers: Vec::new(),
+                body: ByteChunk::from(Vec::new()),
+            }
+        }
+    }
+
+    impl HttpClient for RecordingAuthClient {
+        fn http_request(
+            &self,
+            params: HttpRequestParams,
+        ) -> BoxFuture<'_, ExecRuntimeResult<HttpRequestResponse>> {
+            let response = self.response(&params);
+            Box::pin(async move { Ok(response) })
+        }
+
+        fn http_request_stream(
+            &self,
+            params: HttpRequestParams,
+        ) -> BoxFuture<'_, ExecRuntimeResult<(HttpRequestResponse, HttpResponseBodyStream)>> {
+            let response = self.response(&params);
+            Box::pin(async move {
+                let body: HttpResponseBodyStream = Box::new(EmptyBody);
+                Ok((response, body))
+            })
+        }
+    }
+
+    /// Key integration test for the live codex_apps provider: the SAME adapter
+    /// (same transport, same provider instance) must carry the new credential
+    /// on the next request after the token is swapped — without rebuilding the
+    /// child. A static build-time snapshot would keep sending the old token and
+    /// fail this test.
+    #[tokio::test]
+    async fn same_adapter_reads_swapped_token_on_next_request() {
+        let token = Arc::new(Mutex::new("token-A".to_string()));
+        let provider: SharedMcpAuthHeaderProvider = Arc::new(SwappableProvider {
+            token: Arc::clone(&token),
+        });
+        let client = RecordingAuthClient::new(vec![401, 202]);
+        let adapter =
+            StreamableHttpClientAdapter::new(client.clone(), HeaderMap::new(), Some(provider));
+
+        // First request: stale token -> 401 (auth required).
+        let first = adapter
+            .post_message(
+                Arc::from("https://example.test/mcp"),
+                initialized_notification(),
+                None,
+                None,
+            )
+            .await;
+        assert!(
+            matches!(first, Err(StreamableHttpError::AuthRequired(_))),
+            "first request with the stale token must be 401, got {first:?}"
+        );
+
+        // Credential refreshed out-of-band (login / implicit refresh).
+        *token.lock().expect("token") = "token-B".to_string();
+
+        // Second request on the SAME adapter: the live provider must send the
+        // new token and succeed. No rebuild, no new child.
+        adapter
+            .post_message(
+                Arc::from("https://example.test/mcp"),
+                initialized_notification(),
+                None,
+                None,
+            )
+            .await
+            .expect("second request with the refreshed token must succeed");
+
+        let seen = client.seen_auth.lock().expect("auth log").clone();
+        assert_eq!(
+            seen,
+            vec!["Bearer token-A".to_string(), "Bearer token-B".to_string()],
+            "the same transport must send the old token then the refreshed token"
+        );
+    }
 }

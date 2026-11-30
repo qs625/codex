@@ -22,6 +22,8 @@ mod elicitation;
 mod elicitation_review;
 #[cfg(test)]
 mod elicitation_review_tests;
+#[cfg(test)]
+mod live_auth_tests;
 mod mcp;
 mod openai_file;
 mod rmcp_client;
