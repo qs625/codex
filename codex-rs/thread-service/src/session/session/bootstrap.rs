@@ -924,7 +924,6 @@ impl Session {
                 let session_capability: Arc<dyn ApprovalSessionCapability> = sess.clone();
                 *guard = Some(Arc::downgrade(&session_capability));
             }
-            let initial_messages = initial_history.get_event_msgs();
             let events = std::iter::once(Event {
                 id: INITIAL_SUBMIT_ID.to_owned(),
                 msg: EventMsg::SessionConfigured(SessionConfiguredEvent {
@@ -942,7 +941,12 @@ impl Session {
                     active_permission_profile: session_configuration.active_permission_profile(),
                     cwd: session_configuration.cwd.clone(),
                     reasoning_effort: session_configuration.collaboration_mode.reasoning_effort(),
-                    initial_messages,
+                    // No production consumer reads this field: it is not in the
+                    // rollout persistence allowlist, and clients (TUI/frontend)
+                    // rebuild history from `thread/read` turns, not from here.
+                    // Filling it would be an O(N) clone of every `EventMsg` on
+                    // the resume critical path for nothing.
+                    initial_messages: None,
                     network_proxy: session_network_proxy.filter(|_| {
                         Self::managed_network_proxy_active_for_permission_profile(
                             session_configuration
