@@ -98,6 +98,7 @@ fn original_dom_snapshot(text: &str, path: &Path) -> RolloutSnapshot {
     RolloutSnapshot {
         items, thread_id, parse_errors, session_meta_line,
         thread_item: summary.into_thread_item(path.to_path_buf(), None),
+        parse_counters: RolloutParseCounters::default(),
     }
 }
 
@@ -807,9 +808,8 @@ async fn loaded_resume_inert_lines_are_skipped_without_changing_head_facts() -> 
     ];
     fs::write(&path, lines.join("\n"))?;
 
-    take_inert_head_skips();
     let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, false).await?;
-    let skips = take_inert_head_skips();
+    let skips = projected.parse_counters.inert_head_skips;
     let full = RolloutRecorder::load_rollout_snapshot(&path).await?;
 
     assert!(
@@ -4224,14 +4224,12 @@ async fn byte_shortcut_disabled_produces_identical_items() -> std::io::Result<()
     }
 
     set_byte_shrink_disabled(false);
-    take_byte_shrink_hits();
     let with_shortcut = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
-    let shortcut_hits = take_byte_shrink_hits();
+    let shortcut_hits = with_shortcut.parse_counters.byte_shrink_hits;
 
     set_byte_shrink_disabled(true);
-    take_byte_shrink_hits();
     let without_shortcut = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
-    let disabled_hits = take_byte_shrink_hits();
+    let disabled_hits = without_shortcut.parse_counters.byte_shrink_hits;
     set_byte_shrink_disabled(false);
 
     assert!(
@@ -4301,10 +4299,9 @@ async fn byte_shortcut_declines_equivalent_but_differently_encoded_content(
         writeln!(file, "{inside}")?;
     }
 
-    take_byte_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
     assert_eq!(
-        take_byte_shrink_hits(),
+        snapshot.parse_counters.byte_shrink_hits,
         0,
         "an escape inside the snapshot changes its bytes, so the shortcut must decline"
     );
@@ -4341,9 +4338,8 @@ async fn byte_shortcut_declines_equivalent_but_differently_encoded_content(
         )?;
         writeln!(file, "{outside}")?;
     }
-    take_byte_shrink_hits();
     let with_shortcut = RolloutRecorder::load_rollout_snapshot(path2.as_path()).await?;
-    let shortcut_hits = take_byte_shrink_hits();
+    let shortcut_hits = with_shortcut.parse_counters.byte_shrink_hits;
     set_byte_shrink_disabled(true);
     let typed_only = RolloutRecorder::load_rollout_snapshot(path2.as_path()).await?;
     set_byte_shrink_disabled(false);
@@ -4394,10 +4390,9 @@ async fn byte_shortcut_ignores_braces_and_marker_text_inside_strings(
         }
     }
 
-    take_byte_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
     assert!(
-        take_byte_shrink_hits() > 0,
+        snapshot.parse_counters.byte_shrink_hits > 0,
         "the identical second line must take the shortcut"
     );
     assert_dedup_equivalent(&snapshot, &[first, second]);
@@ -4442,10 +4437,9 @@ async fn byte_shortcut_never_turns_a_malformed_marker_into_a_shrink() -> std::io
         writeln!(file, "{broken_line}")?;
     }
 
-    take_byte_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
     assert_eq!(
-        take_byte_shrink_hits(),
+        snapshot.parse_counters.byte_shrink_hits,
         0,
         "a malformed marker must never be claimed by the shortcut"
     );
@@ -4492,10 +4486,9 @@ async fn byte_shortcut_declines_when_the_trailing_fields_change() -> std::io::Re
         }
     }
 
-    take_byte_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
     assert_eq!(
-        take_byte_shrink_hits(),
+        snapshot.parse_counters.byte_shrink_hits,
         0,
         "a differing tail must make the shortcut decline"
     );
@@ -4553,9 +4546,11 @@ async fn byte_shortcut_declines_degenerate_snapshots() -> std::io::Result<()> {
             writeln!(file, "{line}")?;
         }
     }
-    take_byte_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
-    assert_eq!(take_byte_shrink_hits(), 0, "degenerate input never takes the shortcut");
+    assert_eq!(
+        snapshot.parse_counters.byte_shrink_hits, 0,
+        "degenerate input never takes the shortcut"
+    );
     // The truncated line is the only parse error; the other three parse fine.
     assert_eq!(snapshot.parse_errors, 1);
     Ok(())
@@ -4611,10 +4606,9 @@ async fn byte_shortcut_keeps_the_full_baseline_past_an_empty_record(
         }
     }
 
-    take_byte_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
     assert!(
-        take_byte_shrink_hits() > 0,
+        snapshot.parse_counters.byte_shrink_hits > 0,
         "the later full record must still be claimed against the real baseline"
     );
     let contexts: Vec<&TurnContextItem> = snapshot
@@ -4964,9 +4958,8 @@ async fn resume_fast_path_actually_short_circuits_repeated_snapshots() -> std::i
     }
     drop(file);
 
-    take_fast_shrink_hits();
     let snapshot = RolloutRecorder::load_rollout_snapshot(path.as_path()).await?;
-    let hits = take_fast_shrink_hits();
+    let hits = snapshot.parse_counters.fast_shrink_hits;
 
     let contexts = snapshot
         .items
