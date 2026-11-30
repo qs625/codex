@@ -274,3 +274,42 @@ test("keeps distinct restart recovery request ids", () => {
     ["item-1", "item-2"],
   );
 });
+
+test("returns original cell references when nothing is filtered", () => {
+  const cells = [
+    {
+      id: "message",
+      kind: "message",
+      entries: [entry("m1"), entry("m2")],
+    },
+    {
+      id: "tool",
+      kind: "tool",
+      entries: [entry("t1", "command")],
+    },
+  ] satisfies ConversationCell[];
+
+  const filtered = filterConversationCellsForDisplay(cells);
+  assert.equal(filtered.length, 2);
+  assert.ok(Object.is(filtered[0], cells[0]));
+  assert.ok(Object.is(filtered[1], cells[1]));
+});
+
+test("allocates a new cell only when a commandNotification entry is dropped", () => {
+  const keep = {
+    id: "keep",
+    kind: "tool",
+    entries: [entry("t1", "command")],
+  } satisfies ConversationCell;
+  const mixed = {
+    id: "mixed",
+    kind: "tool",
+    entries: [entry("m1"), entry("n1", "commandNotification")],
+  } satisfies ConversationCell;
+
+  const filtered = filterConversationCellsForDisplay([keep, mixed]);
+  assert.equal(filtered.length, 2);
+  assert.ok(Object.is(filtered[0], keep), "untouched cell keeps identity");
+  assert.ok(!Object.is(filtered[1], mixed), "filtered cell is a new object");
+  assert.deepEqual(filtered[1].entries.map((e) => e.id), ["m1"]);
+});

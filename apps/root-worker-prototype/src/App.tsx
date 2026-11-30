@@ -354,6 +354,19 @@ function workspaceTabForThread(thread: Thread): WorkspaceObjectTab {
   };
 }
 
+// Metadata-only fingerprint of the conversation tab a thread would produce.
+// Streaming turn/token updates never change these fields, so the workspace-tab
+// sync effect can skip rebuilding its per-thread map on every token.
+function workspaceTabThreadKey(thread: Thread): string {
+  const tab = workspaceTabForThread(thread);
+  return JSON.stringify([
+    tab.id,
+    tab.title,
+    tab.subtitle ?? null,
+    tab.threadId ?? null,
+  ]);
+}
+
 function workspaceTabForFile(
   preview: FilePreview,
   rootId: string | null,
@@ -790,6 +803,14 @@ function App() {
     };
   }, [workspaceAddMenuOpen]);
 
+  // Conversation workspace tabs are derived from thread metadata only, never
+  // turn content. Key the sync effect on that metadata fingerprint so a
+  // streaming token (which only changes turn content) does not rebuild the
+  // 350+ entry map and re-run setWorkspaceTabs on every batch.
+  const workspaceTabThreadsKey = useMemo(
+    () => threads.map(workspaceTabThreadKey).join("\u0001"),
+    [threads],
+  );
   useEffect(() => {
     const tabsByThreadId = new Map(
       threads.map((thread) => [thread.id, workspaceTabForThread(thread)]),
@@ -801,7 +822,11 @@ function App() {
           tabsByThreadId,
         ) as WorkspaceObjectTab[],
     );
-  }, [threads, locale]);
+    // `threads` is intentionally read through `workspaceTabThreadsKey`; when
+    // only turn content changed the key is unchanged and this effect is
+    // skipped. `locale` re-runs it so localized labels refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceTabThreadsKey, locale]);
 
   useEffect(() => {
     setActiveWorkspaceTabId((current) => {
