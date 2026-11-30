@@ -9,6 +9,13 @@ import { createServer } from "vite";
 
 const appRoot = fileURLToPath(new URL("../..", import.meta.url));
 
+// This is a props-stability contract test for ConversationPanel: given a
+// streaming token on a NON-selected thread (all panel props stay referentially
+// stable, mirroring App), the memoized panel must not re-render; when the
+// SELECTED thread's content changes, it must re-render. It does not exercise
+// the real App update pipeline end-to-end; verifying that every prop is stable
+// on the live streaming path is covered by the stage-3 store split.
+
 function resolveBrowserExecutable(): string {
   const configured = process.env.CHROME_EXECUTABLE_PATH?.trim();
   if (configured) {
@@ -126,6 +133,26 @@ test(
         memoizedRenders,
         0,
         `memoized panel must not re-render on background token updates (got ${memoizedRenders})`,
+      );
+
+      // Guard against over-memoization: when the SELECTED thread's content
+      // changes (conversationCells becomes a new array), the memoized panel
+      // must still re-render.
+      const beforeSelected = await read();
+      const SELECTED_TOKENS = 3;
+      for (let i = 0; i < SELECTED_TOKENS; i += 1) {
+        await page.getByRole("button", { name: "stream selected token" }).click();
+      }
+      await page.waitForTimeout(50);
+      const afterSelected = await read();
+      const memoizedSelectedRenders =
+        afterSelected.memoized - beforeSelected.memoized;
+      console.log(
+        `[morpheus] conversation-panel-profiler selected-changes memoized=${memoizedSelectedRenders} tokens=${SELECTED_TOKENS}`,
+      );
+      assert.ok(
+        memoizedSelectedRenders >= SELECTED_TOKENS,
+        `memoized panel must re-render when the selected thread's content changes (got ${memoizedSelectedRenders})`,
       );
     } finally {
       await browser?.close();

@@ -92,6 +92,8 @@ function useStableHandlers() {
 function Harness() {
   // Two threads; thread "selected" is the selected one, "background" streams.
   const [backgroundToken, setBackgroundToken] = useState(0);
+  // Changing the selected thread's own content must still re-render the panel.
+  const [selectedToken, setSelectedToken] = useState(0);
   // The selected thread object is created once and preserved across background
   // updates, exactly like App's `current.map(...)` which returns the same object
   // for every thread that did not change.
@@ -134,8 +136,11 @@ function Harness() {
   // The selected thread has fixed content; its cells must stay referentially
   // stable across a background-thread token so memo can skip the panel.
   const conversationCells = useMemo(
-    () => filterConversationCellsForDisplay([messageCell("selected-cell", "hello")]),
-    [],
+    () =>
+      filterConversationCellsForDisplay([
+        messageCell("selected-cell", `hello ${selectedToken}`),
+      ]),
+    [selectedToken],
   );
 
   const handlers = useStableHandlers();
@@ -189,6 +194,12 @@ function Harness() {
         onClick={() => setBackgroundToken((value) => value + 1)}
       >
         stream background token
+      </button>
+      <button
+        id="stream-selected-token"
+        onClick={() => setSelectedToken((value) => value + 1)}
+      >
+        stream selected token
       </button>
       <section id="memoized-root">
         <MemoGate {...commonProps} />

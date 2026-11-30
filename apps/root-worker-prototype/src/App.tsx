@@ -2,6 +2,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type CSSProperties,
+  type ComponentProps,
   type DragEvent,
   type LazyExoticComponent,
   type PointerEvent,
@@ -4396,13 +4397,13 @@ function App() {
     [],
   );
   const onComposerPasteStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onHandleComposerPaste"]
+    ComponentProps<typeof ConversationPanel>["onHandleComposerPaste"]
   >(
     (event) => conversationHandlersRef.current.composerPaste(event),
     [],
   );
   const onImageSelectionStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onHandleImageSelection"]
+    ComponentProps<typeof ConversationPanel>["onHandleImageSelection"]
   >(
     (event) => conversationHandlersRef.current.imageSelection(event),
     [],
@@ -4433,14 +4434,14 @@ function App() {
     [],
   );
   const onRemoveDraftAnnotationStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onRemoveDraftAnnotation"]
+    ComponentProps<typeof ConversationPanel>["onRemoveDraftAnnotation"]
   >(
     (annotation) =>
       conversationHandlersRef.current.removeDraftAnnotation(annotation),
     [],
   );
   const onEditDraftAnnotationCommentStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onEditDraftAnnotationComment"]
+    ComponentProps<typeof ConversationPanel>["onEditDraftAnnotationComment"]
   >(
     (annotation, comment) =>
       conversationHandlersRef.current.editDraftAnnotationComment(
@@ -4459,14 +4460,14 @@ function App() {
     [],
   );
   const onReopenDraftAnnotationStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onReopenDraftAnnotation"]
+    ComponentProps<typeof ConversationPanel>["onReopenDraftAnnotation"]
   >(
     (annotation) =>
       conversationHandlersRef.current.reopenDraftAnnotation(annotation),
     [],
   );
   const onRespondApprovalStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onRespondApproval"]
+    ComponentProps<typeof ConversationPanel>["onRespondApproval"]
   >(
     (request, decision) =>
       void conversationHandlersRef.current.respondApproval(request, decision),
@@ -4477,13 +4478,13 @@ function App() {
     [],
   );
   const onRunSlashCommandStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onRunSlashCommand"]
+    ComponentProps<typeof ConversationPanel>["onRunSlashCommand"]
   >(
     (commandId) => conversationHandlersRef.current.runSlashCommand(commandId),
     [],
   );
   const onUpdateRunConfigStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onUpdateRunConfig"]
+    ComponentProps<typeof ConversationPanel>["onUpdateRunConfig"]
   >(
     (selection) =>
       void conversationHandlersRef.current.updateRunConfig(selection),
@@ -4494,14 +4495,14 @@ function App() {
     [],
   );
   const onSelectInjectedContextStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onSelectInjectedContext"]
+    ComponentProps<typeof ConversationPanel>["onSelectInjectedContext"]
   >(
     (itemId, sectionIndex) =>
       conversationHandlersRef.current.selectInjectedContext(itemId, sectionIndex),
     [],
   );
   const onSelectToolTransactionStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onSelectToolTransaction"]
+    ComponentProps<typeof ConversationPanel>["onSelectToolTransaction"]
   >(
     (itemId, trigger) =>
       conversationHandlersRef.current.selectToolTransaction(itemId, trigger),
@@ -4509,7 +4510,7 @@ function App() {
   );
   const onInspectAnnotationStable = useCallback<
     NonNullable<
-      React.ComponentProps<typeof ConversationPanel>["onInspectAnnotation"]
+      ComponentProps<typeof ConversationPanel>["onInspectAnnotation"]
     >
   >(
     (entryId, trigger) =>
@@ -4525,7 +4526,7 @@ function App() {
     [],
   );
   const onAddDraftSkillStable = useCallback<
-    React.ComponentProps<typeof ConversationPanel>["onAddDraftSkill"]
+    ComponentProps<typeof ConversationPanel>["onAddDraftSkill"]
   >(
     (skill) => conversationHandlersRef.current.addDraftSkill(skill),
     [],
