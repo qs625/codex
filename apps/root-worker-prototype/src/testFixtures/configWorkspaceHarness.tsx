@@ -88,8 +88,10 @@ function response(request: ConfigWorkspaceReadParams): ConfigWorkspaceReadRespon
       { id: "openai", name: "OpenAI", baseUrl: null, wireApi: null, envKey: null, origin: null, readonlyReason: "Built-in" },
       { id: "custom", name: "Custom Provider", baseUrl: "https://example.test/v1", wireApi: "responses",
         envKey: directKeyFixture ? legacyKeySource ? "FIXTURE_LEGACY_KEY_SOURCE" : null : "API_KEY", origin,
+        requestMaxRetries: 5, requestRetryBaseDelayMs: 200, requestRetryMaxDelayMs: 60000, streamMaxRetries: 5, streamIdleTimeoutMs: 300000,
         readonlyReason: directKeyFixture && fixtureKey ? "Advanced or sensitive fields; edit the source file." : null,
-        editableFields: directKeyFixture && fixtureKey ? ["name", "baseUrl", "apiKey"] : ["id", "name", "baseUrl", "wireApi", "envKey", "apiKey"] },
+        editableFields: directKeyFixture && fixtureKey ? ["name", "baseUrl", "apiKey"] : ["id", "name", "baseUrl", "wireApi", "envKey", "apiKey",
+          "requestMaxRetries", "requestRetryBaseDelayMs", "requestRetryMaxDelayMs", "streamMaxRetries", "streamIdleTimeoutMs"] },
       { id: "second", name: "Second Provider", baseUrl: "https://other.test/v1", wireApi: "responses", envKey: null, origin, readonlyReason: null, editableFields: ["id", "name", "baseUrl", "wireApi", "envKey"] },
       { id: "advanced", name: "Advanced", baseUrl: "https://advanced.test/v1", wireApi: null, envKey: null, origin, readonlyReason: "Advanced or sensitive fields; edit the source file.", editableFields: ["name", "baseUrl"] },
     ],
@@ -179,7 +181,7 @@ window.codexDesktop = {
       if (provider.patch && Object.hasOwn(provider.patch, "apiKey")) {
         const key = provider.patch.apiKey;
         if (key === null) { fixtureKey = null; keyClears++; }
-        else if (key) { fixtureKey = key; legacyKeySource = false; keySets++; }
+        else if (typeof key === "string" && key) { fixtureKey = key; legacyKeySource = false; keySets++; }
       }
     }
     if (catalogRefresh) for (const entry of params.models) {

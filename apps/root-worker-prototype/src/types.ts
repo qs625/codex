@@ -1332,22 +1332,42 @@ export type ConfigWorkspaceTarget = {
   identity: string | null;
   readonlyReason: string | null;
 };
-export type ConfigWorkspaceProviderPatchField = "id" | "name" | "baseUrl" | "wireApi" | "envKey" | "apiKey";
+export type ConfigWorkspaceProviderPatchField =
+  | "id" | "name" | "baseUrl" | "wireApi" | "envKey"
+  | "requestMaxRetries" | "requestRetryBaseDelayMs" | "requestRetryMaxDelayMs"
+  | "streamMaxRetries" | "streamIdleTimeoutMs" | "apiKey";
 export type ConfigWorkspaceProvider = {
   id: string;
   name: string | null;
   baseUrl: string | null;
   wireApi: string | null;
   envKey: string | null;
+  requestMaxRetries?: number | null;
+  requestRetryBaseDelayMs?: number | null;
+  requestRetryMaxDelayMs?: number | null;
+  streamMaxRetries?: number | null;
+  streamIdleTimeoutMs?: number | null;
   origin: ConfigLayerMetadata | null;
   readonlyReason: string | null;
   editableFields?: ConfigWorkspaceProviderPatchField[];
 };
+export type ConfigWorkspaceModelSource = "configured" | "catalog" | "override";
 export type ConfigWorkspaceModelOption = {
-  index: number;
+  index: number | null;
   model: string;
   provider: string;
+  source?: ConfigWorkspaceModelSource | null;
+  catalogContextWindow?: number | null;
+  catalogMaxContextWindow?: number | null;
+  effectiveMaxContextWindow?: number | null;
+  contextWindow?: number | null;
   readonlyReason: string | null;
+};
+export type ConfigWorkspaceCatalogModelEdit = {
+  provider: string;
+  model: string;
+  contextWindow?: number | null;
+  maxContextWindow?: number | null;
 };
 export type ConfigWorkspaceReadParams = {
   threadId: string | null;
@@ -1383,6 +1403,11 @@ export type ConfigWorkspaceProviderFields = {
   baseUrl: string;
   wireApi: string;
   envKey: string | null;
+  requestMaxRetries?: number | null;
+  requestRetryBaseDelayMs?: number | null;
+  requestRetryMaxDelayMs?: number | null;
+  streamMaxRetries?: number | null;
+  streamIdleTimeoutMs?: number | null;
 };
 export type ConfigWorkspaceWriteParams = {
   scope: ConfigWorkspaceScope;
@@ -1392,7 +1417,7 @@ export type ConfigWorkspaceWriteParams = {
   providers: Array<{
     originalId: string | null;
     value: ConfigWorkspaceProviderFields | null;
-    patch?: Partial<Record<ConfigWorkspaceProviderPatchField, string | null>>;
+    patch?: Partial<Record<ConfigWorkspaceProviderPatchField, JsonConfigValue>>;
   }>;
   models: Array<{
     index: number | null;
@@ -1400,6 +1425,7 @@ export type ConfigWorkspaceWriteParams = {
     provider: string;
     remove: boolean;
   }>;
+  catalogModels: ConfigWorkspaceCatalogModelEdit[];
 };
 export type ConfigWorkspaceWriteResult =
   | { ok: true; response: ConfigWriteResponse }
