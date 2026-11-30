@@ -4641,6 +4641,107 @@ mod restore_persisted_injected_context_turns_tests {
         items
     }
 
+    /// Gate for the B follow-up: prove that projecting the *raw* resumed history
+    /// via the borrowed path produces the same `PersistedDisplayProjection`
+    /// (turns + compaction count) as the current A input
+    /// (`compact_native_turn_resume_display_input` + owned prepare). If this
+    /// diverges, dropping `compact_native` is unsafe.
+    fn assert_owned_prepare_matches_compact_native_input(
+        items: &[RolloutItem],
+        thread_id: ThreadId,
+    ) {
+        // A path: compact_native (raw history) -> owned prepare.
+        let compacted = compact_native_turn_resume_display_input(items);
+        let owned =
+            prepare_persisted_display_projection_owned(Some(thread_id), compacted);
+
+        // B path: owned prepare on the raw history directly (the shape B would
+        // feed after deleting compact_native; still owned so it exercises the
+        // exact same prepare pipeline on the same item contents).
+        let raw_owned = prepare_persisted_display_projection_owned(Some(thread_id), items.to_vec());
+
+        assert_eq!(
+            serde_json::to_value(&owned.persisted_turns).unwrap(),
+            serde_json::to_value(&raw_owned.persisted_turns).unwrap(),
+            "compact_native input must project to identical turns as raw history"
+        );
+        assert_eq!(
+            owned.history_compaction_count, raw_owned.history_compaction_count,
+            "compact_native input must yield the same compaction count"
+        );
+    }
+
+    #[test]
+    fn compact_native_input_matches_raw_history_projection() {
+        let thread_id = ThreadId::new();
+
+        // Plain history with a compaction boundary.
+        let plain = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "summary".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            completed_user_for_thread(thread_id, "user-1", "hello"),
+            completed_agent_for_thread(thread_id, "agent-1", "hi"),
+            completed_context_for_thread(
+                thread_id,
+                "boundary-1",
+                protocol::items::InjectedContextKind::CompactionBoundary,
+                Vec::new(),
+            ),
+        ];
+        assert_owned_prepare_matches_compact_native_input(&plain, thread_id);
+
+        // Initialization rewrite + many distinct turns.
+        let large = large_rewrite_history(thread_id, 12);
+        assert_owned_prepare_matches_compact_native_input(&large, thread_id);
+    }
+
+    /// Documents why the B follow-up cannot simply borrow the raw slice: the
+    /// owned `prepare` computes boundary facts on the *rewritten* projection
+    /// items (an `Initialization`+`compaction` context becomes
+    /// `CompactionBoundary`). A borrowed prepare that scanned the *raw* slice
+    /// would miss that rewritten boundary and diverge. This test pins the gap so
+    /// any future borrowed prepare must carry the rewrite result, not rescan raw.
+    #[test]
+    fn boundary_facts_on_raw_slice_miss_rewritten_boundary() {
+        let thread_id = ThreadId::new();
+        let mut rewrite = completed_context_for_thread(
+            thread_id,
+            "init-rewrite",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        );
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut rewrite
+            && let protocol::items::TurnItem::InjectedContext(context) = &mut event.item
+        {
+            context.injection_reason = Some("compaction".to_string());
+        }
+        let items = vec![
+            rewrite,
+            completed_user_for_thread(thread_id, "user-1", "hello"),
+            completed_agent_for_thread(thread_id, "agent-1", "hi"),
+        ];
+
+        let rewritten_items = compact_display_projection_rollout_items(&items, Some(thread_id));
+        let raw_boundary = boundary_facts_from_rollout_items(&items);
+        let rewritten_boundary = boundary_facts_from_rollout_items(&rewritten_items);
+        // The owned path (rewritten items) sees the boundary; a naive raw scan
+        // does not. This is exactly why deleting `compact_native` + borrowing the
+        // raw slice is not byte-equivalent for histories with compaction-reason
+        // initialization contexts.
+        assert!(
+            raw_boundary.is_empty(),
+            "raw slice must not see the rewritten boundary (this is the B risk)"
+        );
+        assert_eq!(
+            rewritten_boundary.len(),
+            1,
+            "the rewritten projection must surface the boundary the owned path relies on"
+        );
+    }
+
     #[test]
     fn shared_projection_fast_path_matches_owned_for_plain_history() {
         let thread_id = ThreadId::new();
