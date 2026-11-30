@@ -911,3 +911,51 @@ fn duplicate_call_id_spans_all_occurrences_regardless_of_order() {
         "duplicate call_id must span min..=max over all occurrences"
     );
 }
+
+#[test]
+fn retry_after_delay_is_not_clamped_to_local_cap() {
+    // Server Retry-After must win over the 10min cap.
+    let err = CodexErr::Stream(
+        "rate limited".to_string(),
+        Some(std::time::Duration::from_secs(3600)),
+    );
+    assert_eq!(retry_delay(&err, 1), std::time::Duration::from_secs(3600));
+    let (source, retry_after) = retry_source(&err);
+    assert_eq!(source, RetryAttemptSource::RetryAfter);
+    assert_eq!(retry_after, Some(std::time::Duration::from_secs(3600)));
+}
+
+#[test]
+fn backoff_delay_is_capped_and_jittered() {
+    let err = CodexErr::Fatal("boom".to_string());
+    let (source, retry_after) = retry_source(&err);
+    assert_eq!(source, RetryAttemptSource::Backoff);
+    assert_eq!(retry_after, None);
+
+    let max = codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY;
+    let base = codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY;
+    // Every attempt stays within its jitter window and never exceeds the cap.
+    for attempt in 1..=12u64 {
+        let delay = retry_delay(&err, attempt);
+        assert!(delay <= max, "attempt {attempt}: {delay:?} exceeds cap");
+        let expected =
+            (base.as_millis() as f64) * 2f64.powi(attempt.min(8) as i32 - 1);
+        assert!(
+            (delay.as_millis() as f64) <= expected * 1.1 + 1.0,
+            "attempt {attempt}: {delay:?} above jitter upper bound for {expected}"
+        );
+    }
+}
+
+#[test]
+fn retry_limit_three_state_semantics() {
+    // None or explicit 0 = no retry limit; positive N = cap N (<=100).
+    let provider = |configured: Option<u64>| model_service_api::ModelProviderInfo {
+        stream_max_retries: configured,
+        ..Default::default()
+    };
+    assert_eq!(provider(None).stream_max_retries(), None);
+    assert_eq!(provider(Some(0)).stream_max_retries(), None);
+    assert_eq!(provider(Some(5)).stream_max_retries(), Some(5));
+    assert_eq!(provider(Some(1000)).stream_max_retries(), Some(100));
+}

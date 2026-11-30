@@ -614,6 +614,34 @@ pub(crate) async fn apply_bespoke_event_handling(
                     }))
                     .await;
             }
+            EventMsg::RetryAttempt(ev) => {
+                // Forward the typed retry projection verbatim. This is an
+                // ephemeral status fact: it is not persisted to the rollout and
+                // does not touch the global error banner.
+                outgoing
+                    .send_server_notification(ServerNotification::RetryAttempt(
+                        app_server_protocol::RetryAttemptNotification {
+                            thread_id: conversation_id.to_string(),
+                            turn_id: ev.turn_id.clone(),
+                            attempt: ev.attempt,
+                            delay_ms: ev.delay_ms,
+                            next_attempt_at_ms: ev.next_attempt_at_ms,
+                            source: match ev.source {
+                                protocol::protocol::RetryAttemptSource::Backoff => {
+                                    "backoff".to_string()
+                                }
+                                protocol::protocol::RetryAttemptSource::RetryAfter => {
+                                    "retryAfter".to_string()
+                                }
+                            },
+                            base_delay_ms: ev.base_delay_ms,
+                            max_delay_ms: ev.max_delay_ms,
+                            retry_after_ms: ev.retry_after_ms,
+                            limit: ev.limit,
+                        },
+                    ))
+                    .await;
+            }
             EventMsg::ViewImageToolCall(_) => {}
             EventMsg::EnteredReviewMode(review_request) => {
                 let review = review_request

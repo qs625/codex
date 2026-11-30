@@ -26,6 +26,7 @@ import { ConversationVirtualList } from "./ConversationVirtualList";
 import type { OpenRecordedPatch } from "./FileChangeRow";
 import { RunConfigPicker } from "./RunConfigPicker";
 import { ComposerUsageFooter } from "./ComposerUsageFooter";
+import { RetryStatusCard, type RetryCardState } from "./RetryStatusCard";
 import {
   getRunModelLabel,
   resolveReasoningEffortForModel,
@@ -1363,6 +1364,7 @@ export function ConversationPanel({
   isApplyingRunConfig,
   isSending,
   isStoppingTurn,
+  retryCardState,
   runModels,
   runModelsError,
   runModelsLoading,
@@ -1421,6 +1423,7 @@ export function ConversationPanel({
   isApplyingRunConfig: boolean;
   isSending: boolean;
   isStoppingTurn: boolean;
+  retryCardState?: RetryCardState | null;
   runModels: RunModel[];
   runModelsError: string | null;
   runModelsLoading: boolean;
@@ -1944,6 +1947,8 @@ export function ConversationPanel({
         )}
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
+
+      {retryCardState ? <RetryStatusCard state={retryCardState} /> : null}
 
       <footer className="composer-shell" ref={composerRef} style={{
         "--composer-max-height": `${Math.min(440, paneHeight * 0.45)}px`,

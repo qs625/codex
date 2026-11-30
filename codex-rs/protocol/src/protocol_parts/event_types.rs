@@ -151,6 +151,12 @@ pub enum EventMsg {
     /// and the system is handling it (e.g., retrying with backoff).
     StreamError(StreamErrorEvent),
 
+    /// Typed projection of an upcoming automatic retry (attempt, planned wait,
+    /// next-attempt time, source, and configured limit). Emitted right before
+    /// the retry wait begins so the client can show a retry status card driven
+    /// entirely by backend facts.
+    RetryAttempt(RetryAttemptEvent),
+
     /// Notification that the agent is about to apply a code patch. Mirrors
     /// `ExecCommandBegin` so front‑ends can show progress indicators.
     PatchApplyBegin(PatchApplyBeginEvent),

@@ -1003,6 +1003,46 @@ pub struct StreamInfoEvent {
     pub message: String,
 }
 
+/// Source of the upcoming retry wait.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, TS, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RetryAttemptSource {
+    /// Local exponential backoff (base doubling with jitter).
+    Backoff,
+    /// A server-provided `Retry-After`, which takes priority over the local cap.
+    RetryAfter,
+}
+
+/// Typed projection of an upcoming automatic retry, emitted before the wait.
+///
+/// This is the authoritative source for the client retry card: attempt/limit,
+/// the planned delay and when the next attempt fires, and whether the wait came
+/// from local backoff or a server `Retry-After`. Clients must not infer any of
+/// these fields themselves.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
+pub struct RetryAttemptEvent {
+    /// The turn this retry belongs to.
+    pub turn_id: String,
+    /// 1-based ordinal of the upcoming retry (the first retry is 1).
+    pub attempt: u64,
+    /// Planned wait before the next attempt, in milliseconds.
+    pub delay_ms: u64,
+    /// Unix timestamp (milliseconds) at which the next attempt will fire.
+    pub next_attempt_at_ms: i64,
+    /// Where the wait came from.
+    pub source: RetryAttemptSource,
+    /// Base backoff delay in milliseconds (`DEFAULT_RETRY_BASE_DELAY`).
+    pub base_delay_ms: u64,
+    /// Backoff cap in milliseconds (`DEFAULT_RETRY_MAX_DELAY`).
+    pub max_delay_ms: u64,
+    /// Server `Retry-After` in milliseconds, when `source` is `RetryAfter`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
+    /// Configured retry limit. `None` means no retry limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct PatchApplyBeginEvent {
     /// Identifier so this can be paired with the PatchApplyEnd event.

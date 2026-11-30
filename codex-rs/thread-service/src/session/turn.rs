@@ -116,6 +116,8 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ModelStreamRecoveryEvent;
 use protocol::protocol::ModelStreamRecoveryReason;
 use protocol::protocol::PlanDeltaEvent;
+use protocol::protocol::RetryAttemptEvent;
+use protocol::protocol::RetryAttemptSource;
 use protocol::protocol::ReasoningContentDeltaEvent;
 use protocol::protocol::ReasoningRawContentDeltaEvent;
 use protocol::protocol::TurnDiffEvent;
@@ -3002,10 +3004,17 @@ async fn run_sampling_request_inner(
     };
     client_session.begin_request_transport();
     let mut retries = 0u64;
+    // Monotonic 1-based ordinal of the upcoming retry for the client card. Unlike
+    // `retries` (reset on a successful transport switch for backoff scheduling),
+    // this never resets, so the card's "retry n of N" never jumps backwards.
+    let mut attempt_ordinal = 0u64;
     // `retries` is reset whenever a transport switch succeeds, so it cannot
     // bound the loop on its own. The budget never resets and caps every retry
     // path, including durable-checkpoint recovery.
     let mut retry_budget = RetryBudget::new(turn_context.provider.info().stream_max_retries());
+    // The configured cap surfaced to the client retry card. `None` = no limit;
+    // the budget still terminates via `try_consume`.
+    let retry_limit = turn_context.provider.info().stream_max_retries();
     let mut last_retry_status: Option<http::StatusCode> = None;
     let mut checkpoint_canonical_assistant_message = None;
     let mut checkpoint_recovery_context = Vec::new();
@@ -3105,6 +3114,11 @@ async fn run_sampling_request_inner(
                 if !retry_budget.try_consume() {
                     return Err(retry_budget_exceeded(last_retry_status));
                 }
+                // Consume the card ordinal together with the budget so `retry n
+                // of N` shares one source (a transport switch still advances the
+                // budget, so `n` can always reach `N` and `· last attempt`
+                // remains reachable).
+                attempt_ordinal = attempt_ordinal.saturating_add(1);
                 retries = retries.saturating_add(1);
                 if canonical_assistant_message.is_some() {
                     checkpoint_canonical_assistant_message = canonical_assistant_message;
@@ -3133,6 +3147,17 @@ async fn run_sampling_request_inner(
                     client_session.begin_request_transport();
                 }
                 let delay = retry_delay(&source, retries);
+                let (retry_source, retry_after) = retry_source(&source);
+                emit_retry_attempt(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    attempt_ordinal,
+                    delay,
+                    retry_source,
+                    retry_after,
+                    retry_limit,
+                )
+                .await;
                 client_session.approved_note_retry_backoff(retries, delay);
                 wait_for_retry(&cancellation_token, delay).await?;
                 continue;
@@ -3149,6 +3174,7 @@ async fn run_sampling_request_inner(
         if !retry_budget.try_consume() {
             return Err(retry_budget_exceeded(last_retry_status));
         }
+        attempt_ordinal = attempt_ordinal.saturating_add(1);
         retries = retries.saturating_add(1);
         if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
             retries = 0;
@@ -3165,6 +3191,17 @@ async fn run_sampling_request_inner(
             error = %err,
             "retryable stream failure; rebuilding the request from durable history"
         );
+        let (retry_source, retry_after) = retry_source(&err);
+        emit_retry_attempt(
+            sess.as_ref(),
+            turn_context.as_ref(),
+            attempt_ordinal,
+            delay,
+            retry_source,
+            retry_after,
+            retry_limit,
+        )
+        .await;
         client_session.approved_note_retry_backoff(retries, delay);
         wait_for_retry(&cancellation_token, delay).await?;
     }
@@ -3184,14 +3221,64 @@ fn switch_retry_transport_if_ready(
 
 fn retry_delay(error: &CodexErr, retries: u64) -> std::time::Duration {
     match error {
-        CodexErr::Stream(_, Some(requested_delay)) => {
-            (*requested_delay).min(codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY)
-        }
+        // A server-requested `Retry-After` is authoritative and is not clamped
+        // to the local backoff cap; honoring it avoids retrying a rate-limited
+        // provider earlier than it asked.
+        CodexErr::Stream(_, Some(requested_delay)) => *requested_delay,
         _ => crate::util::capped_backoff(
             codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY,
             retries.min(8),
             codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY,
         ),
+    }
+}
+
+/// Build and emit the typed retry projection right before the wait begins.
+///
+/// `attempt` is the 1-based ordinal of the upcoming retry. `limit` is the
+/// configured retry cap (`None` = no retry limit). The client renders its retry
+/// card purely from this fact and never infers attempt/limit itself.
+async fn emit_retry_attempt(
+    sess: &Session,
+    turn_context: &TurnContext,
+    attempt: u64,
+    delay: std::time::Duration,
+    source: RetryAttemptSource,
+    retry_after: Option<std::time::Duration>,
+    limit: Option<u64>,
+) {
+    let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
+    let now_ms = crate::turn_timing::now_unix_timestamp_ms();
+    let next_attempt_at_ms = now_ms.saturating_add(i64::try_from(delay_ms).unwrap_or(i64::MAX));
+    let event = RetryAttemptEvent {
+        turn_id: turn_context.sub_id.clone(),
+        attempt,
+        delay_ms,
+        next_attempt_at_ms,
+        source,
+        base_delay_ms: u64::try_from(
+            codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY.as_millis(),
+        )
+        .unwrap_or(u64::MAX),
+        max_delay_ms: u64::try_from(
+            codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY.as_millis(),
+        )
+        .unwrap_or(u64::MAX),
+        retry_after_ms: retry_after
+            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+        limit,
+    };
+    sess.send_event(turn_context, EventMsg::RetryAttempt(event))
+        .await;
+}
+
+/// Classify the retry wait for `error`: a server `Retry-After` vs local backoff.
+fn retry_source(error: &CodexErr) -> (RetryAttemptSource, Option<std::time::Duration>) {
+    match error {
+        CodexErr::Stream(_, Some(requested_delay)) => {
+            (RetryAttemptSource::RetryAfter, Some(*requested_delay))
+        }
+        _ => (RetryAttemptSource::Backoff, None),
     }
 }
 
