@@ -2,16 +2,77 @@ use super::*;
 use rollout_api::RolloutReconstruction;
 use rollout_api::RolloutReconstructionOptions;
 
+/// Everything the resume path derives from a rollout that is pure CPU over the
+/// item list, computed in one pass group so it can run on the blocking pool.
+pub(super) struct ResumedRolloutDerived {
+    pub(super) reconstruction: RolloutReconstruction,
+    pub(super) compact_window_start: Option<usize>,
+    pub(super) registered_tool_metadata_bytes: Option<i64>,
+    pub(super) token_info: Option<TokenUsageInfo>,
+}
+
+/// Rebuild history and the other resume metadata from an owned rollout item
+/// list, then drop the items on the same thread.
+///
+/// This is the synchronous body moved onto the blocking pool by
+/// [`Session::apply_resumed_rollout_reconstruction_blocking`]. It is exactly the
+/// work the inline path did — `reconstruct_history_from_rollout`, then
+/// `last_compact_window_start_from_rollout`,
+/// `registered_tool_metadata_from_rollout` and `last_token_info_from_rollout`,
+/// each over the same `items` — but it also owns `items`, so their (expensive)
+/// destruction happens here instead of on the async worker.
+///
+/// Ordering matches the inline path: reconstruction runs first, and every
+/// scanner below reads the untouched items afterwards. Each scanner is a pure
+/// read-only function of `items`, so computing them here (outside the state
+/// lock, before `items` are dropped) yields the same values the inline path
+/// computed under the lock.
+pub(super) fn derive_resumed_rollout_blocking(
+    items: Vec<RolloutItem>,
+    truncation_policy: TruncationPolicy,
+) -> ResumedRolloutDerived {
+    let reconstruction = Session::reconstruct_history_from_rollout_items(
+        &items,
+        truncation_policy,
+    );
+    let compact_window_start = Session::last_compact_window_start_from_rollout(&items);
+    let registered_tool_metadata_bytes =
+        crate::context_usage::registered_tool_metadata_from_rollout(&items);
+    let token_info = Session::last_token_info_from_rollout(&items);
+    ResumedRolloutDerived {
+        reconstruction,
+        compact_window_start,
+        registered_tool_metadata_bytes,
+        token_info,
+    }
+}
+
 impl Session {
     pub(super) async fn reconstruct_history_from_rollout(
         &self,
         turn_context: &TurnContext,
         rollout_items: &[RolloutItem],
     ) -> RolloutReconstruction {
+        Self::reconstruct_history_from_rollout_items(
+            rollout_items,
+            turn_context.truncation_policy,
+        )
+    }
+
+    /// Policy-explicit reconstruction over a borrowed item slice.
+    ///
+    /// Split out so the blocking resume path can rebuild history from an owned
+    /// item list with the same policy the inline path read from the live
+    /// `TurnContext`, without needing the `TurnContext` itself on the blocking
+    /// thread.
+    pub(super) fn reconstruct_history_from_rollout_items(
+        rollout_items: &[RolloutItem],
+        truncation_policy: TruncationPolicy,
+    ) -> RolloutReconstruction {
         let mut reconstruction = rollout_api::reconstruct_history_from_rollout(
             rollout_items,
             RolloutReconstructionOptions {
-                truncation_policy: turn_context.truncation_policy,
+                truncation_policy,
                 summary_prefix: Some(compact::SUMMARY_PREFIX),
             },
         );

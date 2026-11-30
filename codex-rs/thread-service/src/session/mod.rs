@@ -1928,8 +1928,13 @@ impl Session {
             }
             InitialHistory::Resumed(resumed_history) => {
                 let rollout_items = resumed_history.history;
-                let previous_turn_settings = self
-                    .apply_rollout_reconstruction(&turn_context, &rollout_items)
+                // Reconstruct and derive every rollout fact on the blocking pool
+                // from the owned item list, so the replay CPU and the (also
+                // expensive) destruction of that list stay off the async worker.
+                // The items are moved, never cloned: this arm owns them and the
+                // reconstruction is the last consumer.
+                let (previous_turn_settings, token_info) = self
+                    .apply_resumed_rollout_reconstruction_blocking(&turn_context, rollout_items)
                     .await;
 
                 // If resuming, warn when the last recorded model differs from the current one.
@@ -1954,7 +1959,7 @@ impl Session {
 
                 // Seed usage info from the recorded rollout so UIs can show token counts
                 // immediately on resume/fork.
-                if let Some(info) = Self::last_token_info_from_rollout(&rollout_items) {
+                if let Some(info) = token_info {
                     let mut state = self.state.lock().await;
                     state.set_token_info(Some(info));
                 }
@@ -1972,6 +1977,14 @@ impl Session {
                 }
             }
             InitialHistory::Forked(rollout_items) => {
+                // Forked keeps the inline reconstruction on purpose. Unlike
+                // resume, this arm still needs the items after reconstruction:
+                // `persist_rollout_items_without_display(&rollout_items)` below
+                // copies them into the new thread's rollout. Moving them into a
+                // blocking task would either drop them too early or force a
+                // clone back, so the offload that pays off for resume is not a
+                // win here. If this arm is ever optimized, fold the persist step
+                // into the same blocking task so the items are moved once.
                 self.apply_rollout_reconstruction(&turn_context, &rollout_items)
                     .await;
 
@@ -2014,7 +2027,6 @@ impl Session {
         }
     }
 
-    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes the reconstruction against concurrent settings mutations")]
     async fn apply_rollout_reconstruction(
         &self,
         turn_context: &TurnContext,
@@ -2023,6 +2035,70 @@ impl Session {
         let reconstructed_rollout = self
             .reconstruct_history_from_rollout(turn_context, rollout_items)
             .await;
+        self.commit_rollout_reconstruction(
+            reconstructed_rollout,
+            Self::last_compact_window_start_from_rollout(rollout_items),
+            crate::context_usage::registered_tool_metadata_from_rollout(rollout_items),
+        )
+        .await
+    }
+
+    /// Resume-path reconstruction that runs the CPU work off the async worker.
+    ///
+    /// The reconstruction and the three read-only scans are pure CPU over the
+    /// whole item list, and dropping that list is also expensive; all of it
+    /// moves to the blocking pool with the owned items, so the async worker is
+    /// free while a large cold resume replays. The items are moved, not cloned:
+    /// the resume arm owns them and needs nothing from them afterwards.
+    ///
+    /// The scanners are pure read-only functions of `items`, so computing them
+    /// on the blocking thread (outside the state lock) yields exactly the values
+    /// the inline path computed while holding the lock — there is no concurrent
+    /// semantic difference, only the thread that runs the loop.
+    async fn apply_resumed_rollout_reconstruction_blocking(
+        &self,
+        turn_context: &TurnContext,
+        rollout_items: Vec<RolloutItem>,
+    ) -> (Option<PreviousTurnSettings>, Option<TokenUsageInfo>) {
+        let truncation_policy = turn_context.truncation_policy;
+        let join = tokio::task::spawn_blocking(move || {
+            crate::session::rollout_reconstruction::derive_resumed_rollout_blocking(
+                rollout_items,
+                truncation_policy,
+            )
+        });
+        let derived = match join.await {
+            Ok(derived) => derived,
+            Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+            Err(err) => {
+                // `spawn_blocking` only fails by panic or cancellation; a
+                // cancelled reconstruction cannot be reconstructed, so surface
+                // it as a panic-like abort instead of dropping the history.
+                panic!("resumed rollout reconstruction task was cancelled: {err}");
+            }
+        };
+        let previous_turn_settings = self
+            .commit_rollout_reconstruction(
+                derived.reconstruction,
+                derived.compact_window_start,
+                derived.registered_tool_metadata_bytes,
+            )
+            .await;
+        // The caller seeds token usage without the settings lock, so hand the
+        // rollout-derived token info back rather than applying it here.
+        (previous_turn_settings, derived.token_info)
+    }
+
+    /// Commit a reconstructed history plus the read-only rollout facts under the
+    /// settings and state locks. Shared by the inline and blocking resume paths
+    /// so their observable effects are identical.
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes the reconstruction against concurrent settings mutations")]
+    async fn commit_rollout_reconstruction(
+        &self,
+        reconstructed_rollout: rollout_api::RolloutReconstruction,
+        compact_window_start: Option<usize>,
+        registered_tool_metadata_bytes: Option<i64>,
+    ) -> Option<PreviousTurnSettings> {
         let previous_turn_settings = reconstructed_rollout.previous_turn_settings.clone();
         // Reconstruction rewrites instructions outside turn start, so it joins
         // the settings commit protocol to avoid publishing a commit revision on
@@ -2033,10 +2109,10 @@ impl Session {
             state.replace_history_with_compact_window_start(
                 reconstructed_rollout.history,
                 reconstructed_rollout.reference_context_item.clone(),
-                Self::last_compact_window_start_from_rollout(rollout_items),
+                compact_window_start,
             );
             state.history.set_registered_tool_metadata_bytes(
-                crate::context_usage::registered_tool_metadata_from_rollout(rollout_items),
+                registered_tool_metadata_bytes,
             );
             if let Some(reference_context_item) = reconstructed_rollout.reference_context_item {
                 if reference_context_item.user_instructions.is_some() {
