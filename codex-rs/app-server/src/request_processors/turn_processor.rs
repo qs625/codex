@@ -128,6 +128,60 @@ fn mark(lap: &mut Option<std::time::Instant>, slot: &mut Option<std::time::Durat
     *slot = take_lap(lap);
 }
 
+/// Output of the offloaded cold display projection.
+struct OffloadedDisplayProjection {
+    thread: Thread,
+    cache_usage: Option<std::time::Duration>,
+    prepare_display: Option<std::time::Duration>,
+    apply_display: Option<std::time::Duration>,
+}
+
+/// Run the cold resume display projection on the blocking pool.
+///
+/// The cache-usage replay, the owned display projection, and its apply are all
+/// synchronous CPU over the whole history. The owned `thread` and
+/// `display_input` are moved into the blocking task (no clone) and the mutated
+/// thread is moved back out. The three sub-laps are measured inside the task
+/// only when `measure` is set, so a normal install reads no clock.
+///
+/// A projection panic is re-raised via `resume_unwind` so it stays as
+/// observable as the previous inline run; a cancelled task aborts loudly rather
+/// than silently dropping the thread.
+async fn apply_owned_display_projection_blocking(
+    mut thread: Thread,
+    display_input: Vec<protocol::protocol::RolloutItem>,
+    measure: bool,
+) -> OffloadedDisplayProjection {
+    let join = tokio::task::spawn_blocking(move || {
+        let cache_usage_started = measure.then(std::time::Instant::now);
+        crate::request_processors::apply_thread_cache_usage_from_rollout_items(
+            &mut thread,
+            &display_input,
+        );
+        let cache_usage = cache_usage_started.map(|started| started.elapsed());
+        let prepare_started = measure.then(std::time::Instant::now);
+        let display_projection = prepare_persisted_display_projection_owned(
+            thread_id_for_display_projection(&thread),
+            display_input,
+        );
+        let prepare_display = prepare_started.map(|started| started.elapsed());
+        let apply_started = measure.then(std::time::Instant::now);
+        display_projection.apply(&mut thread);
+        let apply_display = apply_started.map(|started| started.elapsed());
+        OffloadedDisplayProjection {
+            thread,
+            cache_usage,
+            prepare_display,
+            apply_display,
+        }
+    });
+    match join.await {
+        Ok(projection) => projection,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(err) => panic!("cold display projection task was cancelled: {err}"),
+    }
+}
+
 impl ResumePhases {
     /// The `cold_restore_spawn_thread_*` laps tile `cold_restore_spawn_thread`:
     /// they are the wrapper work around `Codex::spawn` (whose inner cost is the
@@ -1706,24 +1760,33 @@ impl TurnRequestProcessor {
                 internal_error(format!("failed to read live thread config snapshot: {err}"))
             })?;
         mark(&mut cold_lap, &mut phases.resume.cold_config_snapshot);
-        let mut loaded_thread = build_thread_from_snapshot(
+        let loaded_thread = build_thread_from_snapshot(
             thread_id,
             session_configured.session_id.to_string(),
             &config_snapshot,
             session_configured.rollout_path,
         );
         mark(&mut cold_lap, &mut phases.resume.cold_build_thread);
-        apply_thread_cache_usage_from_rollout_items(&mut loaded_thread, &display_input);
-        mark(&mut cold_lap, &mut phases.resume.cold_cache_usage);
-        // `display_input` is not used after this point, so move it into the
-        // owned projection to skip cloning every kept item.
-        let display_projection = prepare_persisted_display_projection_owned(
-            thread_id_for_display_projection(&loaded_thread),
+        // The cache-usage replay, the owned display projection, and its apply
+        // are all synchronous CPU over the whole history. Running them inline
+        // on the async worker starves every concurrently spawned task, so move
+        // the owned `loaded_thread` and `display_input` into the blocking pool
+        // and get the mutated thread back. Nothing is cloned: both values are
+        // moved in and the thread is moved back out.
+        let projection = apply_owned_display_projection_blocking(
+            loaded_thread,
             display_input,
-        );
-        mark(&mut cold_lap, &mut phases.resume.cold_prepare_display);
-        display_projection.apply(&mut loaded_thread);
-        mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
+            phases.enabled,
+        )
+        .await;
+        let mut loaded_thread = projection.thread;
+        // The three sub-laps were measured inside the blocking task, covering
+        // their real work. Reset the lap so the following marks (stored agent
+        // metadata / upsert) still measure only their own step.
+        phases.resume.cold_cache_usage = projection.cache_usage;
+        phases.resume.cold_prepare_display = projection.prepare_display;
+        phases.resume.cold_apply_display = projection.apply_display;
+        cold_lap = phases.enabled.then(std::time::Instant::now);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
             stored_agent_path,
