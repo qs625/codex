@@ -561,11 +561,11 @@ impl ThreadState {
     }
 }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the thread-state lock is held across read_name().await and notify().await so name reconciliation and its notification are atomic per thread"
-    )]
-    pub(crate) async fn reconcile_thread_name_projection_serialized<
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the thread-state lock is held across read_name().await and notify().await so name reconciliation and its notification are atomic per thread"
+)]
+pub(crate) async fn reconcile_thread_name_projection_serialized<
     E,
     ReadName,
     ReadNameFuture,
