@@ -1876,11 +1876,17 @@ async fn catalog_does_not_rearm_child_after_non_auth_failure() {
     );
 }
 
-/// The recovery retry is bounded: each turn re-arms at most once, so repeated
-/// turns against a still-failing auth child launch exactly once per turn, never
-/// an unbounded loop within a single turn.
+/// Regression guard for the installed restart storm: an auth-failing child
+/// must NOT relaunch on every `catalog()` call. `catalog()` runs on every turn
+/// and tool refresh, so a per-call rearm relaunches every few seconds forever
+/// (the storm). The budget is one-shot per manager instance: ten consecutive
+/// auth-failing `list_all_tools` calls (each invoking `catalog()`) must produce
+/// exactly ONE relaunch beyond the initial launch — never one per call.
+///
+/// This test is designed to go red on the stormy behavior: with a per-call
+/// rearm, the start count would be 11 (1 initial + 10 rearms), not 2.
 #[tokio::test]
-async fn catalog_auth_recovery_is_bounded_per_turn() {
+async fn catalog_auth_failure_does_not_restorm_on_repeated_calls() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
@@ -1890,25 +1896,17 @@ async fn catalog_auth_recovery_is_bounded_per_turn() {
     manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
     manager.install_startup_plan(tx_event);
 
-    // Each `list_all_tools` is one turn's tool assembly. The first turn launches
-    // the child (fails) then `catalog()` re-arms it once (fails again) — two
-    // launches total, and never more within that single call. Each subsequent
-    // turn re-arms exactly once. The point: launches grow linearly with turns,
-    // never in a hot loop inside one turn.
-    let _ = manager.list_all_tools().await;
+    // Ten turns / tool refreshes, each invoking `catalog()` against a child that
+    // keeps failing with Auth required.
+    for _ in 0..10 {
+        let _ = manager.list_all_tools().await;
+    }
     assert_eq!(
         starter.start_count(),
         2,
-        "first turn: initial launch + one re-arm, no hot loop"
+        "auth failure must relaunch at most once per manager, not once per \
+         catalog() call (storm = 11 launches here)"
     );
-    for expected in [3, 4] {
-        let _ = manager.list_all_tools().await;
-        assert_eq!(
-            starter.start_count(),
-            expected,
-            "exactly one re-arm per turn, no hot loop"
-        );
-    }
 }
 
 /// A cancelled launch is teardown, not a failure: it must not produce an

@@ -30,6 +30,14 @@ use crate::tools::filter_tools;
 use crate::tools::normalize_tools_for_model;
 use anyhow::Context;
 use anyhow::Result;
+
+/// How many in-place relaunches an entry may spend on auth-required startup
+/// failures within one recovery episode. Kept at one: an in-place relaunch
+/// cannot fix a stale static credential (that needs a manager rebuild after
+/// re-login), so more than one only multiplies the failure without helping.
+/// The budget is refilled only by an explicit re-auth signal, never by
+/// `catalog()` cadence.
+const AUTH_RECOVERY_RELAUNCH_BUDGET: u32 = 1;
 use anyhow::anyhow;
 use async_channel::Sender;
 use codex_config_types::Constrained;
@@ -247,6 +255,18 @@ struct ServerState {
     /// replaced with a fresh flag on each new start so a retry that fails again
     /// is still reported.
     failure_logged: Arc<std::sync::atomic::AtomicBool>,
+    /// Remaining in-place auth-recovery relaunches for this *recovery episode*.
+    ///
+    /// An auth-required startup failure is recoverable, but the codex_apps
+    /// credential is a static snapshot taken when the connection manager was
+    /// built, so an in-place relaunch keeps failing until a real re-login
+    /// rebuilds the manager with fresh auth. Allowing a relaunch on every
+    /// `catalog()` call (which runs on every turn and tool refresh) turns that
+    /// into a restart storm. This budget is consumed at most once per manager
+    /// instance: after the single relaunch the failed child is left cached
+    /// (visible, not retried). It is refilled only when a re-login rebuilds the
+    /// manager (which constructs fresh entries), never by `catalog()` cadence.
+    auth_recovery_remaining: u32,
 }
 
 impl ServerState {
@@ -289,6 +309,7 @@ impl ServerEntry {
                 catalog: None,
                 spawned_at: Instant::now(),
                 failure_logged: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                auth_recovery_remaining: AUTH_RECOVERY_RELAUNCH_BUDGET,
             }),
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart: Arc::new(tokio::sync::Mutex::new(())),
@@ -328,6 +349,7 @@ impl ServerEntry {
                 catalog: None,
                 spawned_at: Instant::now(),
                 failure_logged: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                auth_recovery_remaining: AUTH_RECOVERY_RELAUNCH_BUDGET,
             }),
             in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             restart: Arc::new(tokio::sync::Mutex::new(())),
@@ -397,14 +419,16 @@ impl ServerEntry {
         reason = "the restart guard must serialize the auth-recovery relaunch, so it is held across the state lock"
     )]
     async fn catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
-        // A child that failed at startup with `Auth required` is not
-        // permanently dead: the credential can be fixed (sign in again) and the
-        // next turn's tool assembly should re-attempt instead of replaying the
-        // cached error forever. Turn assembly calls `catalog()` every turn, so
-        // re-arm the entry here: drop the failed child and start a fresh one
-        // through the same path as the first launch. This is bounded — one
-        // relaunch per `catalog()` call (i.e. per turn) — and never loops.
-        // Non-auth failures keep the existing cached behavior unchanged.
+        // A child that failed at startup with `Auth required` is recoverable,
+        // but only by a real re-login that rebuilds the connection manager with
+        // fresh credentials — an in-place relaunch reuses the same static auth
+        // snapshot and keeps failing. `catalog()` runs on every turn and tool
+        // refresh, so relaunching on every call is a restart storm. Instead,
+        // spend a one-shot per-manager budget: the first call after an auth
+        // failure relaunches once; after that the failed child stays cached
+        // (visible, not retried) until a re-login rebuilds the manager. This is
+        // bounded by construction, not by how often `catalog()` is called.
+        // Non-auth failures are untouched.
         {
             let _restart = self.restart.lock().await;
             let mut state = self.state.lock().await;
@@ -414,7 +438,8 @@ impl ServerEntry {
                         .startup_error()
                         .is_some_and(|error| is_mcp_client_auth_required_error(&error))
             });
-            if auth_failed {
+            if auth_failed && state.auth_recovery_remaining > 0 {
+                state.auth_recovery_remaining -= 1;
                 emit_mcp_child_lifecycle(
                     McpChildLifecycleAction::Start,
                     &self.server_name,
@@ -466,15 +491,14 @@ impl ServerEntry {
         match client.client().await {
             Ok(managed_client) => Ok(managed_client),
             Err(error) => {
-                // An auth-required failure is transient in a way other launch
-                // failures are not: the credential can be fixed (sign in again)
-                // and a later start can then succeed. Leaving the failed child
-                // cached makes it permanent for the thread, because every later
-                // caller re-awaits the same `Shared` error. Drop it here so the
-                // next start re-attempts instead. The retry stays bounded
-                // because it is only ever driven by explicit start callers
-                // (turn tool assembly / refresh), never by a background loop,
-                // and each attempt spawns at most one child.
+                // An auth-required failure is recoverable only by a re-login
+                // that rebuilds the manager with fresh credentials; an in-place
+                // relaunch reuses the same static auth snapshot. Drop the
+                // failed child so a relaunch can happen, but only within the
+                // one-shot per-manager budget — otherwise every `ensure_client`
+                // caller would relaunch forever. Once the budget is spent the
+                // failed child stays cached (visible, not retried) until a
+                // re-login rebuilds the manager with fresh entries.
                 if is_mcp_client_auth_required_error(&error) {
                     let mut state = self.state.lock().await;
                     // Only clear the child this call observed: a concurrent
@@ -483,7 +507,9 @@ impl ServerEntry {
                         .client
                         .as_ref()
                         .is_some_and(|current| current.startup_failed.load(std::sync::atomic::Ordering::Acquire))
+                        && state.auth_recovery_remaining > 0
                     {
+                        state.auth_recovery_remaining -= 1;
                         state.client = None;
                     }
                 }
