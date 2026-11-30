@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::fs::File;
+use std::io::BufRead;
 use std::io::Error as IoError;
 use std::path::Path;
 use std::path::PathBuf;
@@ -96,6 +97,26 @@ pub struct RolloutSnapshot {
     pub parse_errors: usize,
     pub thread_item: Option<ThreadItem>,
     pub session_meta_line: Option<SessionMetaLine>,
+    /// Fast-path hit counts observed by the parse that produced this snapshot.
+    ///
+    /// Carried on the snapshot rather than in a thread-local: the full parse
+    /// now runs on the blocking pool, so a thread-local would be bumped on the
+    /// pool thread while the test asserts on its own thread. Test-only, so the
+    /// field and its increments vanish from release builds.
+    #[cfg(test)]
+    pub(crate) parse_counters: RolloutParseCounters,
+}
+
+/// Test-only fast-path hit counts for one rollout parse.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct RolloutParseCounters {
+    /// `turn_context` lines shrunk before the full parse.
+    pub(crate) fast_shrink_hits: usize,
+    /// Shrinks proven by the byte-identical-remainder shortcut.
+    pub(crate) byte_shrink_hits: usize,
+    /// Loaded-resume head lines skipped without decoding.
+    pub(crate) inert_head_skips: usize,
 }
 
 #[derive(Clone)]
@@ -1163,6 +1184,8 @@ impl RolloutRecorder {
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
         let mut last_run_config: Option<RolloutItem> = None;
+        #[cfg(test)]
+        let mut counters = RolloutParseCounters::default();
 
         // Head: consume lines until the summary has everything it needs. This
         // also yields the first session meta and thread id.
@@ -1193,7 +1216,9 @@ impl RolloutRecorder {
             if resume_head_line_is_inert(trimmed) {
                 summary.observe_opaque_line();
                 #[cfg(test)]
-                record_inert_head_skip();
+                {
+                    counters.inert_head_skips += 1;
+                }
                 // Mirror the post-parse break exactly: the typed path would
                 // reach the same check after an inert line, so stopping here
                 // keeps `head_end` (and therefore the tail scan start and
@@ -1295,6 +1320,8 @@ impl RolloutRecorder {
             parse_errors,
             thread_item,
             session_meta_line,
+            #[cfg(test)]
+            parse_counters: counters,
         })
     }
 
@@ -1486,13 +1513,79 @@ impl RolloutRecorder {
         Ok(())
     }
 
+    /// Blocking twin of [`Self::for_each_rollout_line`].
+    ///
+    /// Used by the full snapshot parse, which runs on the blocking pool: a
+    /// blocking thread cannot `.await`, so the file is read with the sync
+    /// `BufReader`. Line splitting, blank-line skipping, the `"empty session
+    /// file"` error and the invalid-UTF-8 `InvalidData` failure are identical to
+    /// the async version, so the parsed result is byte-for-byte the same.
+    fn for_each_rollout_line_blocking(
+        path: &Path,
+        mut visit: impl FnMut(&str),
+    ) -> std::io::Result<()> {
+        let file = File::open(path)?;
+        let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
+        let mut line = String::new();
+        let mut saw_nonempty = false;
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            saw_nonempty = true;
+            visit(trimmed);
+        }
+        if !saw_nonempty {
+            return Err(IoError::other("empty session file"));
+        }
+        Ok(())
+    }
+
     async fn load_rollout_snapshot_inner(path: &Path) -> std::io::Result<RolloutSnapshot> {
         let path = if path.is_dir() {
             resolve_current_segment_path(path).await?
         } else {
             path.to_path_buf()
         };
-        let path = path.as_path();
+        // The parse below is pure synchronous CPU over the whole segment — for a
+        // large rollout hundreds of milliseconds of JSON decoding. Run it on the
+        // blocking pool so it cannot occupy a tokio worker that concurrently
+        // serves other connections' read snapshots. The segment path is resolved
+        // above, before the offload, so this keeps the async directory handling.
+        // The byte-shortcut kill switch is a thread-local read by the parse, so
+        // read it here on the caller's thread and hand the value to the offload.
+        let byte_shrink_disabled = byte_shrink_disabled();
+        // The parse logs `Resuming rollout from …`, which callers key on to
+        // count rollout reads per RPC trace. A blocking-pool thread starts with
+        // no span context, so carry the caller's span across the offload or
+        // those events would detach from the request that caused them.
+        let span = tracing::Span::current();
+        let join = tokio::task::spawn_blocking(move || {
+            span.in_scope(|| Self::load_rollout_snapshot_blocking(&path, byte_shrink_disabled))
+        });
+        match join.await {
+            Ok(result) => result,
+            Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+            Err(err) => {
+                // `spawn_blocking` only fails by panic or cancellation; a
+                // cancelled parse cannot be reconstructed, so surface it as a
+                // panic-like abort instead of inventing an empty snapshot.
+                panic!("rollout snapshot parse task was cancelled: {err}");
+            }
+        }
+    }
+
+    /// Synchronous full-segment parse. Runs on the blocking pool; see
+    /// [`Self::load_rollout_snapshot_inner`].
+    fn load_rollout_snapshot_blocking(
+        path: &Path,
+        byte_shrink_disabled: bool,
+    ) -> std::io::Result<RolloutSnapshot> {
         trace!("Resuming rollout from {path:?} (full snapshot)");
 
         let mut items: Vec<RolloutItem> = Vec::new();
@@ -1501,12 +1594,14 @@ impl RolloutRecorder {
         let mut summary = HeadSummaryAccumulator::default();
         let mut leading_significant_seen = false;
         let mut session_meta_line = None;
+        #[cfg(test)]
+        let mut counters = RolloutParseCounters::default();
         // Shrink repeated `init_context_snapshot` payloads as we parse, so the
         // peak allocation is one full snapshot per distinct content run instead
         // of one per turn. See `TurnContextDedupState` for the equivalence
         // argument.
         let mut turn_context_dedup = TurnContextDedupState::default();
-        Self::for_each_rollout_line(path, |trimmed| {
+        Self::for_each_rollout_line_blocking(path, |trimmed| {
             // Fast path: a `turn_context` line whose identity fields and both
             // raw `sections` payloads match the current baseline is shrunk
             // straight from borrowed JSON, so the ~1MB payload is never
@@ -1519,10 +1614,18 @@ impl RolloutRecorder {
             // Cheap byte pre-filter: without it every `event_msg` and
             // `response_item` line would pay a failing shadow deserialize.
             if trimmed.contains(TURN_CONTEXT_LINE_MARKER)
-                && let Some(shrunk) = turn_context_dedup.try_shrink_from_raw(trimmed)
+                && let Some((shrunk, via_byte_shortcut)) =
+                    turn_context_dedup.try_shrink_from_raw(trimmed, byte_shrink_disabled)
             {
                 #[cfg(test)]
-                FAST_SHRINK_HITS.with(|hits| hits.set(hits.get() + 1));
+                {
+                    counters.fast_shrink_hits += 1;
+                    if via_byte_shortcut {
+                        counters.byte_shrink_hits += 1;
+                    }
+                }
+                #[cfg(not(test))]
+                let _ = via_byte_shortcut;
                 summary.observe_nonempty_line(None);
                 items.push(RolloutItem::TurnContext(shrunk));
                 return;
@@ -1595,8 +1698,7 @@ impl RolloutRecorder {
                     parse_errors = parse_errors.saturating_add(1);
                 }
             }
-        })
-        .await?;
+        })?;
 
         tracing::debug!(
             "Resumed rollout with {} items, thread ID: {:?}, parse errors: {}",
@@ -1611,6 +1713,8 @@ impl RolloutRecorder {
             parse_errors,
             thread_item,
             session_meta_line,
+            #[cfg(test)]
+            parse_counters: counters,
         })
     }
 
@@ -2096,43 +2200,12 @@ struct TurnContextDedupState {
     last_by_id: std::collections::HashMap<String, DedupBaseline>,
 }
 
-// Counts resume fast-path hits so tests can prove the shortcut is actually
-// taken. Without this, a regression that moved the fast path after the full
-// parse (or made it always return `None`) would still produce correct items and
-// leave every other test green while silently losing the whole speedup.
-//
-// Thread-local so parallel tests cannot take each other's counts: the loader
-// runs on the test's own runtime thread, and a process-wide counter would let
-// one test's `take` steal another's hits.
-#[cfg(test)]
-thread_local! {
-    static FAST_SHRINK_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(crate) fn take_fast_shrink_hits() -> usize {
-    FAST_SHRINK_HITS.with(|hits| hits.replace(0))
-}
-
-// Counts shrinks confirmed by the byte-identical-remainder shortcut instead of
-// the typed shadow comparison.
-//
-// The shortcut only ever *adds* a reason to shrink; everything it declines
-// still reaches the shadow, which stays authoritative. Items alone cannot show
-// the difference (both paths produce the same item), so this counter proves the
-// shortcut is actually being taken.
-#[cfg(test)]
-thread_local! {
-    static BYTE_SHRINK_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(crate) fn take_byte_shrink_hits() -> usize {
-    BYTE_SHRINK_HITS.with(|hits| hits.replace(0))
-}
-
 // Test-only kill switch for the byte shortcut, so a test can prove that
 // forcing every line through the typed shadow yields identical items.
+//
+// Thread-local so parallel tests cannot flip each other's switch. The full
+// parse runs on the blocking pool, so the value is read on the caller's thread
+// before the offload and handed to the parse explicitly.
 #[cfg(test)]
 thread_local! {
     static BYTE_SHRINK_DISABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -2151,27 +2224,6 @@ fn byte_shrink_disabled() -> bool {
 #[cfg(not(test))]
 fn byte_shrink_disabled() -> bool {
     false
-}
-
-// Counts loaded-resume head lines skipped without decoding. A projection-level
-// test needs this: if the shortcut is disabled the projection still returns
-// correct facts, so only the skip count proves the fast path ran at all.
-//
-// Thread-local for the same reason as `FAST_SHRINK_HITS`: parallel tests must
-// not steal each other's counts.
-#[cfg(test)]
-thread_local! {
-    static INERT_HEAD_SKIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn record_inert_head_skip() {
-    INERT_HEAD_SKIPS.with(|skips| skips.set(skips.get() + 1));
-}
-
-#[cfg(test)]
-pub(crate) fn take_inert_head_skips() -> usize {
-    INERT_HEAD_SKIPS.with(|skips| skips.replace(0))
 }
 
 type SnapshotPair = (
@@ -2459,18 +2511,23 @@ impl TurnContextDedupState {
     /// JSON and only builds a typed item when the line is provably identical to
     /// the recorded baseline.
     ///
-    /// Returns `Some(item)` with both `sections` cleared, matching exactly what
-    /// [`Self::shrink_if_repeated`] would produce for the same input. Returns
-    /// `None` for every other line; the caller must then run the full parse and
-    /// call [`Self::shrink_if_repeated`], keeping dedup decisions identical to
-    /// the baseline.
-    fn try_shrink_from_raw(&self, trimmed: &str) -> Option<protocol::protocol::TurnContextItem> {
-        if !byte_shrink_disabled()
+    /// Returns `Some((item, via_byte_shortcut))` with both `sections` cleared,
+    /// matching exactly what [`Self::shrink_if_repeated`] would produce for the
+    /// same input. `via_byte_shortcut` reports whether the byte-identical
+    /// shortcut proved it (as opposed to the typed shadow comparison); the
+    /// caller aggregates that count for tests, and release builds ignore it.
+    /// Returns `None` for every other line; the caller must then run the full
+    /// parse and call [`Self::shrink_if_repeated`], keeping dedup decisions
+    /// identical to the baseline.
+    fn try_shrink_from_raw(
+        &self,
+        trimmed: &str,
+        byte_shrink_disabled: bool,
+    ) -> Option<(protocol::protocol::TurnContextItem, bool)> {
+        if !byte_shrink_disabled
             && let Some(item) = self.try_shrink_from_identical_bytes(trimmed)
         {
-            #[cfg(test)]
-            BYTE_SHRINK_HITS.with(|hits| hits.set(hits.get() + 1));
-            return Some(item);
+            return Some((item, true));
         }
         let shadow: TurnContextLineShadow = serde_json::from_str(trimmed).ok()?;
         if shadow.kind != "turn_context" {
@@ -2518,7 +2575,7 @@ impl TurnContextDedupState {
         {
             return None;
         }
-        Some(shadow.payload.into_shrunk())
+        Some((shadow.payload.into_shrunk(), false))
     }
 
     /// Shrinks a line whose snapshot is byte-identical to a kept baseline.
