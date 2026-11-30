@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { AppServerRetryAttemptNotification } from "../types";
 
@@ -74,31 +74,20 @@ function formatRetryAfterAsk(retryAfterMs: number): string {
 }
 
 /// Derive the remaining wait from the backend `nextAttemptAtMs` against the
-/// local clock, so it stays accurate across re-renders and tab switches.
-///
-/// `delayMs` provides a clock-skew-tolerant floor: if the client clock is ahead
-/// of the backend clock, `nextAttemptAtMs - now` could be <= 0 the instant the
-/// card mounts (hiding it immediately). Anchoring to `delayMs - elapsed` since
-/// mount keeps the card visible for the real planned wait in that case.
-function useRemainingMs(
-  nextAttemptAtMs: number,
-  delayMs: number,
-  active: boolean,
-): number {
+/// local clock, so it stays accurate across re-renders and tab switches
+/// (including remounts — the absolute `nextAttemptAtMs` is authoritative, so we
+/// never re-anchor to the full delay on remount).
+function useRemainingMs(nextAttemptAtMs: number, active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
-  const mountedAtRef = useRef(Date.now());
   useEffect(() => {
     if (!active) {
       return;
     }
-    mountedAtRef.current = Date.now();
     setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [active, nextAttemptAtMs]);
-  const wallClock = nextAttemptAtMs - now;
-  const sinceMount = delayMs - (now - mountedAtRef.current);
-  return Math.max(0, Math.max(wallClock, sinceMount));
+  return Math.max(0, nextAttemptAtMs - now);
 }
 
 /// Retry status card. Purely a status projection: it never owns a stop control
@@ -111,11 +100,7 @@ export function RetryStatusCard({ state }: { state: RetryCardState }) {
   // after a failed Stop (the retry continues). It stops once we are Stopping or
   // have reached the Interrupted terminal state.
   const countdownActive = phase === "waiting" || phase === "cancelFailed";
-  const remainingMs = useRemainingMs(
-    attempt.nextAttemptAtMs,
-    attempt.delayMs,
-    countdownActive,
-  );
+  const remainingMs = useRemainingMs(attempt.nextAttemptAtMs, countdownActive);
   const waitOver = remainingMs <= 0;
 
   // While waiting, once the planned wait elapses the next attempt is in flight

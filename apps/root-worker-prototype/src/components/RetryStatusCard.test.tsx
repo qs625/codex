@@ -20,7 +20,7 @@ function makeAttempt(
     threadId: "thread-1",
     turnId: "turn-1",
     attempt: 3,
-    delayMs: 108_000,
+    delayMs: 8_000,
     nextAttemptAtMs: Date.now() + 8_000,
     source: "backoff",
     baseDelayMs: 30_000,
@@ -143,7 +143,8 @@ test("cancel-failed card is red, keeps the wait dot, and keeps counting", () => 
   assert.match(html, /retry-status-card is-cancel-failed/);
   // The retry is still running, so the dot stays the wait-source color.
   assert.match(html, /retry-status-card__dot is-backoff/);
-  assert.match(html, /Couldn't stop the turn/);
+  // Static markup escapes the apostrophe (`Couldn&#x27;t`).
+  assert.match(html, /Couldn(?:&#x27;|')t stop the turn/);
   assert.match(html, /Retry attempt 3 continues\. Stop is available again\./);
   assert.match(html, /Next attempt in/);
   // Still no in-card stop button; the composer Stop remains the only entry.
@@ -152,7 +153,7 @@ test("cancel-failed card is red, keeps the wait dot, and keeps counting", () => 
 
 test("waiting card disappears once the planned wait elapses", () => {
   const html = render(
-    makeAttempt({ nextAttemptAtMs: Date.now() - 1_000, delayMs: 0 }),
+    makeAttempt({ nextAttemptAtMs: Date.now() - 1_000 }),
     "waiting",
   );
   assert.equal(html, "");

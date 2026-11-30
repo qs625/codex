@@ -3114,6 +3114,11 @@ async fn run_sampling_request_inner(
                 if !retry_budget.try_consume() {
                     return Err(retry_budget_exceeded(last_retry_status));
                 }
+                // Consume the card ordinal together with the budget so `retry n
+                // of N` shares one source (a transport switch still advances the
+                // budget, so `n` can always reach `N` and `· last attempt`
+                // remains reachable).
+                attempt_ordinal = attempt_ordinal.saturating_add(1);
                 retries = retries.saturating_add(1);
                 if canonical_assistant_message.is_some() {
                     checkpoint_canonical_assistant_message = canonical_assistant_message;
@@ -3143,7 +3148,6 @@ async fn run_sampling_request_inner(
                 }
                 let delay = retry_delay(&source, retries);
                 let (retry_source, retry_after) = retry_source(&source);
-                attempt_ordinal = attempt_ordinal.saturating_add(1);
                 emit_retry_attempt(
                     sess.as_ref(),
                     turn_context.as_ref(),
@@ -3170,6 +3174,7 @@ async fn run_sampling_request_inner(
         if !retry_budget.try_consume() {
             return Err(retry_budget_exceeded(last_retry_status));
         }
+        attempt_ordinal = attempt_ordinal.saturating_add(1);
         retries = retries.saturating_add(1);
         if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
             retries = 0;
@@ -3187,7 +3192,6 @@ async fn run_sampling_request_inner(
             "retryable stream failure; rebuilding the request from durable history"
         );
         let (retry_source, retry_after) = retry_source(&err);
-        attempt_ordinal = attempt_ordinal.saturating_add(1);
         emit_retry_attempt(
             sess.as_ref(),
             turn_context.as_ref(),
