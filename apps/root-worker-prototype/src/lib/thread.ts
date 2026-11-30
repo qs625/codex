@@ -110,6 +110,47 @@ export function buildProjectAgentSidebar(
   };
 }
 
+/// A stable key over exactly the thread fields that affect the rendered sidebar
+/// tree (labels, ordering, status, parentage, grouping). Turn content — `turns`
+/// and the items/message text they carry — is intentionally excluded, so a
+/// snapshot that only streams turn content keeps the key identical and lets the
+/// sidebar skip re-rendering. Any field the sidebar reads must be added here.
+/// (`preview` is kept for defensiveness: it is a backend-provided chat summary
+/// and is currently not rendered as a chat-row subtitle, but including it is
+/// harmless and guards future display changes.)
+export function buildSidebarStructureKey(thread: Thread): string {
+  const spawn = getThreadSpawnSource(thread);
+  return JSON.stringify([
+    thread.id,
+    getParentThreadId(thread),
+    thread.createdAt,
+    thread.updatedAt,
+    normalizeProjectCwd(thread.cwd),
+    projectPathIdentityForThread(thread),
+    thread.agentPath ?? null,
+    // `thread.path` participates in project-path identity (`/self` grouping),
+    // so it must invalidate the sidebar when it changes.
+    thread.path ?? null,
+    thread.name ?? null,
+    // Backend-provided chat summary; not currently rendered but kept so a future
+    // chat-row subtitle cannot go stale.
+    thread.preview,
+    thread.agentNickname ?? null,
+    thread.agentRole ?? null,
+    thread.threadSource ?? null,
+    thread.source ?? null,
+    thread.lifecycleStatus,
+    spawn
+      ? [
+          spawn.parentThreadId ?? spawn.parent_thread_id ?? null,
+          spawn.agentPath ?? spawn.agent_path ?? null,
+          spawn.agentNickname ?? spawn.agent_nickname ?? null,
+          spawn.agentRole ?? spawn.agent_role ?? null,
+        ]
+      : null,
+  ]);
+}
+
 type SidebarTreeIndex = {
   threadById: Map<string, Thread>;
   childIdsByParent: Map<string, string[]>;

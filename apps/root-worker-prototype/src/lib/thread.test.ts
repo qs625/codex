@@ -21,6 +21,7 @@ import {
   buildAgentTree,
   buildProjectAgentSidebar,
   buildSidebarNavigationIndex,
+  buildSidebarStructureKey,
   buildCurrentThreadTodoItems,
   formatUpdatedLabel,
   findProjectByRootIdentity,
@@ -880,6 +881,66 @@ function makeTreeNode(
     children,
   };
 }
+
+test("buildSidebarStructureKey ignores turn content but tracks structure", () => {
+  const base = makeSidebarThread({ id: "a", cwd: "/work/alpha", name: "Alpha" });
+  const key = buildSidebarStructureKey(base);
+
+  // Turn-content-only change keeps the key stable so the sidebar can reuse it.
+  const contentOnly: Thread = {
+    ...base,
+    turns: [
+      {
+        id: "turn-1",
+        items: [
+          {
+            type: "agentMessage",
+            id: "msg-1",
+            text: "streamed content that grows",
+            phase: null,
+            memoryCitation: null,
+          },
+        ],
+        itemsView: "full",
+        status: "running",
+        error: null,
+        startedAt: 1,
+        completedAt: null,
+        durationMs: 0,
+      },
+    ],
+  };
+  assert.equal(buildSidebarStructureKey(contentOnly), key);
+
+  // Every structural field the sidebar reads must invalidate the key.
+  assert.notEqual(buildSidebarStructureKey({ ...base, name: "Renamed" }), key);
+  assert.notEqual(buildSidebarStructureKey({ ...base, updatedAt: 99 }), key);
+  assert.notEqual(buildSidebarStructureKey({ ...base, preview: "new preview" }), key);
+  assert.notEqual(
+    buildSidebarStructureKey({
+      ...base,
+      lifecycleStatus: { type: "systemError", message: "boom" },
+    }),
+    key,
+  );
+  assert.notEqual(buildSidebarStructureKey({ ...base, cwd: "/work/beta" }), key);
+  assert.notEqual(
+    buildSidebarStructureKey({ ...base, agentPath: "/root/agent" }),
+    key,
+  );
+  assert.notEqual(buildSidebarStructureKey({ ...base, path: "/self" }), key);
+  assert.notEqual(
+    buildSidebarStructureKey(makeSubagentThread("child", "a", "/root/child")),
+    key,
+  );
+  // Spawn parent change must invalidate (parentage drives tree grouping).
+  assert.notEqual(
+    buildSidebarStructureKey(
+      makeSubagentThread("child", "other-parent", "/root/child"),
+    ),
+    buildSidebarStructureKey(makeSubagentThread("child", "a", "/root/child")),
+  );
+});
 
 test("buildProjectAgentSidebar groups parentless project chat roots by cwd", () => {
   const projectA = makeSidebarThread({

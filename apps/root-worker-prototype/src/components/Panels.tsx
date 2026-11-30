@@ -267,46 +267,24 @@ export function SidebarPanel({
       </div>
 
       <div className="tree-scroll" ref={treeScrollRef}>
-        {projectSidebar.projects.length > 0 ? (
-          projectSidebar.projects.map((project) => (
-            <ProjectSection
-              key={project.id}
-              collapsedProjectSet={collapsedProjectSet}
-              collapsedSet={collapsedSet}
-              deletingThreadIds={deletingThreadIds}
-              onArchiveProjectThread={onArchiveProjectThread}
-              onOpenMenu={onOpenMenu}
-              onSelectProject={onSelectProject}
-              onSelectThread={onSelectThread}
-              onToggleProject={onToggleProject}
-              onToggleTreeNode={onToggleTreeNode}
-              project={project}
-              selectedProjectId={selectedProjectId}
-              selectedThreadId={selectedThreadId}
-            />
-          ))
-        ) : (
-          <div className="empty-card">
-            <p>{tComposer("noProjects")}</p>
-            <div className="empty-card-actions">
-              <input
-                value={newProjectName}
-                onChange={(event) => onSetNewProjectName(event.target.value)}
-                placeholder={tComposer("projectChat")}
-              />
-              <button type="button" onClick={onCreateProjectThread}>
-                {tComposer("open")}
-              </button>
-            </div>
-          </div>
-        )}
-        <ChatSection
-          chatNodes={projectSidebar.chat.conversations}
-          isCreatingChatThread={isCreatingChatThread}
+        <SidebarTreeContent
+          projectSidebar={projectSidebar}
+          collapsedProjectSet={collapsedProjectSet}
+          collapsedSet={collapsedSet}
+          deletingThreadIds={deletingThreadIds}
+          isCreatingChatThread={isCreatingChatThread ?? false}
+          newProjectName={newProjectName}
           onArchiveChatThread={onArchiveChatThread}
+          onArchiveProjectThread={onArchiveProjectThread}
           onCreateChatThread={onCreateChatThread}
+          onCreateProjectThread={onCreateProjectThread}
           onOpenMenu={onOpenMenu}
+          onSelectProject={onSelectProject}
           onSelectThread={onSelectThread}
+          onSetNewProjectName={onSetNewProjectName}
+          onToggleProject={onToggleProject}
+          onToggleTreeNode={onToggleTreeNode}
+          selectedProjectId={selectedProjectId}
           selectedThreadId={selectedThreadId}
         />
       </div>
@@ -326,6 +304,99 @@ export function SidebarPanel({
     </aside>
   );
 }
+
+/// The project/chat tree rendered inside the sidebar scroll area. Split out and
+/// memoized so a snapshot that only updates conversation turn content (which
+/// leaves every prop here referentially equal) does not re-render the full
+/// agent tree. `projectSidebar`, the collapse/selection sets and the handler
+/// callbacks are all stabilized by the parent for this to take effect.
+const SidebarTreeContent = memo(function SidebarTreeContent({
+  projectSidebar,
+  collapsedProjectSet,
+  collapsedSet,
+  deletingThreadIds,
+  isCreatingChatThread,
+  newProjectName,
+  onArchiveChatThread,
+  onArchiveProjectThread,
+  onCreateChatThread,
+  onCreateProjectThread,
+  onOpenMenu,
+  onSelectProject,
+  onSelectThread,
+  onSetNewProjectName,
+  onToggleProject,
+  onToggleTreeNode,
+  selectedProjectId,
+  selectedThreadId,
+}: {
+  projectSidebar: ProjectAgentSidebar;
+  collapsedProjectSet: Set<string>;
+  collapsedSet: Set<string>;
+  deletingThreadIds: Set<string>;
+  isCreatingChatThread: boolean;
+  newProjectName: string;
+  onArchiveChatThread: (threadId: string) => void;
+  onArchiveProjectThread: (threadId: string) => void;
+  onCreateChatThread: () => void;
+  onCreateProjectThread: () => void;
+  onOpenMenu: (menu: TreeMenuState | null) => void;
+  onSelectProject: (projectId: string, threadId: string) => void;
+  onSelectThread: (threadId: string) => void;
+  onSetNewProjectName: (value: string) => void;
+  onToggleProject: (projectId: string) => void;
+  onToggleTreeNode: (threadId: string) => void;
+  selectedProjectId: string | null;
+  selectedThreadId: string | null;
+}) {
+  const { t: tComposer } = useI18n("composer");
+  return (
+    <>
+      {projectSidebar.projects.length > 0 ? (
+        projectSidebar.projects.map((project) => (
+          <ProjectSection
+            key={project.id}
+            collapsedProjectSet={collapsedProjectSet}
+            collapsedSet={collapsedSet}
+            deletingThreadIds={deletingThreadIds}
+            onArchiveProjectThread={onArchiveProjectThread}
+            onOpenMenu={onOpenMenu}
+            onSelectProject={onSelectProject}
+            onSelectThread={onSelectThread}
+            onToggleProject={onToggleProject}
+            onToggleTreeNode={onToggleTreeNode}
+            project={project}
+            selectedProjectId={selectedProjectId}
+            selectedThreadId={selectedThreadId}
+          />
+        ))
+      ) : (
+        <div className="empty-card">
+          <p>{tComposer("noProjects")}</p>
+          <div className="empty-card-actions">
+            <input
+              value={newProjectName}
+              onChange={(event) => onSetNewProjectName(event.target.value)}
+              placeholder={tComposer("projectChat")}
+            />
+            <button type="button" onClick={onCreateProjectThread}>
+              {tComposer("open")}
+            </button>
+          </div>
+        </div>
+      )}
+      <ChatSection
+        chatNodes={projectSidebar.chat.conversations}
+        isCreatingChatThread={isCreatingChatThread}
+        onArchiveChatThread={onArchiveChatThread}
+        onCreateChatThread={onCreateChatThread}
+        onOpenMenu={onOpenMenu}
+        onSelectThread={onSelectThread}
+        selectedThreadId={selectedThreadId}
+      />
+    </>
+  );
+});
 
 export function NewThreadDialog({
   existingProjectPaths,
