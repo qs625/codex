@@ -302,6 +302,7 @@ use self::session::AppServerClientMetadata;
 use self::session::Session;
 use self::session::SessionConfiguration;
 use self::turn_context::TurnContext;
+use self::turn_context::TurnContextPurpose;
 use self::turn_context::TurnSkillsContext;
 #[cfg(test)]
 mod rollout_reconstruction_tests;
@@ -1838,17 +1839,24 @@ impl Session {
             .await;
     }
 
-    /// Whether the default turn context built by `record_initial_history` needs
-    /// a skill scan.
+    /// Purpose of the default turn context built by `record_initial_history`.
     ///
     /// `New`/`Cleared` feed that context to `build_initial_context`, which
-    /// renders the available-skills section, so the scan is required. `Resumed`
-    /// and `Forked` only feed it to `apply_rollout_reconstruction`, which reads
-    /// `truncation_policy` and (for a warning) the model slug; the skill outcome
-    /// is discarded, so the scan is skipped to keep it off the resume critical
-    /// path. The startup prewarm still warms the same cache for the real turn.
-    fn initial_history_loads_reconstruction_skills(history: &InitialHistory) -> bool {
-        matches!(history, InitialHistory::New | InitialHistory::Cleared)
+    /// renders the available-skills, agent-role and spawn-tool sections, so the
+    /// full `Interactive` build (skill scan + `load_agent_roles` + `list_models`
+    /// + plugin agent-role merge) is required. `Resumed` and `Forked` only feed
+    /// it to `apply_rollout_reconstruction`, which reads `truncation_policy` and
+    /// (for a warning) the model slug; the skill outcome, agent roles and spawn
+    /// tool spec are discarded, so the `Reconstruction` build skips those cold
+    /// scans to keep them off the resume critical path. The startup prewarm still
+    /// warms the same config-keyed caches for the real turn.
+    fn initial_history_turn_context_purpose(history: &InitialHistory) -> TurnContextPurpose {
+        match history {
+            InitialHistory::New | InitialHistory::Cleared => TurnContextPurpose::Interactive,
+            InitialHistory::Resumed(_) | InitialHistory::Forked(_) => {
+                TurnContextPurpose::Reconstruction
+            }
+        }
     }
 
     /// Same as `record_initial_history`, with optional sub-lap timing for the
@@ -1863,20 +1871,21 @@ impl Session {
         let turn_started = timings.as_ref().map(|_| std::time::Instant::now());
         // The default turn context built here is consumed differently by arm:
         // - New/Cleared feed it to `record_initial_context_and_set_reference_...`,
-        //   which renders the available-skills section, so skills are needed.
+        //   which renders the available-skills, agent-role and spawn-tool
+        //   sections, so the full Interactive build is required.
         // - Resumed/Forked only feed it to `apply_rollout_reconstruction`, which
         //   reads `truncation_policy`, plus a model-slug warning. The skill
-        //   outcome is never read, so the cold scan there is pure waste on the
-        //   resume critical path. The startup prewarm (scheduled right before
-        //   this call for the turn path) warms the same config-keyed cache off
-        //   the critical path, so skipping it here does not move work onto the
-        //   first real turn.
-        let load_skills = Self::initial_history_loads_reconstruction_skills(&conversation_history);
+        //   outcome, agent roles and spawn tool spec are never read, so those
+        //   cold scans are pure waste on the resume critical path. The startup
+        //   prewarm (scheduled right before this call for the turn path) warms
+        //   the same config-keyed caches off the critical path, so skipping them
+        //   here does not move work onto the first real turn.
+        let purpose = Self::initial_history_turn_context_purpose(&conversation_history);
         let turn_context = Box::pin(
             self.new_default_turn_with_sub_id_timed(
                 self.next_internal_sub_id(),
                 timings.as_deref_mut(),
-                load_skills,
+                purpose,
             ),
         )
         .await;
