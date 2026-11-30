@@ -203,6 +203,8 @@ import {
   queuePendingThreadUpdate,
   retractThreadItems,
   rootAgentPathFromTaskName,
+  resolveSelectedThread,
+  type SelectedThreadHint,
   selectThreadTreeSession,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
@@ -687,13 +689,24 @@ function App() {
       ),
     [composerDraftsByThreadId],
   );
-  const selectedThread = useMemo(
-    () =>
-      selectedThreadId
-        ? (threads.find((thread) => thread.id === selectedThreadId) ?? null)
-        : null,
-    [selectedThreadId, threads],
-  );
+  // Cached index hint so resolving the selected thread is O(1) on the common
+  // path (a streaming token on another thread yields a new array but keeps this
+  // thread's identity and position). The hint is validated against the actual
+  // array each call, so reorders/inserts/removes fall back to a full scan and
+  // never return stale data.
+  const selectedThreadHintRef = useRef<SelectedThreadHint>({
+    id: null,
+    index: -1,
+  });
+  const selectedThread = useMemo(() => {
+    const resolved = resolveSelectedThread(
+      threads,
+      selectedThreadId,
+      selectedThreadHintRef.current,
+    );
+    selectedThreadHintRef.current = resolved.hint;
+    return resolved.thread;
+  }, [selectedThreadId, threads]);
   const {
     availableSkills,
     availableWorkflows,
