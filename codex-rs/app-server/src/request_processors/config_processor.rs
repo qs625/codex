@@ -1058,7 +1058,7 @@ provider = "openai"
     }
 
     #[tokio::test]
-    async fn workspace_model_options_omit_catalog_rows_for_inactive_provider() -> anyhow::Result<()> {
+    async fn workspace_model_options_project_catalog_rows_for_non_openai_active_provider() -> anyhow::Result<()> {
         use app_server_protocol::{ConfigWorkspaceModelSource, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
         let temp = tempfile::tempdir()?;
         std::fs::write(config_path(&temp), r#"
@@ -1075,15 +1075,27 @@ provider = "custom"
         let response = processor.workspace_read(ConfigWorkspaceReadParams {
             thread_id: None, scope: ConfigWorkspaceScope::User,
         }).await.map_err(|error| anyhow::anyhow!(error.message))?;
-        // Only the configured row exists; no catalog rows are injected for a
-        // non-active provider, and it has no catalog numbers.
-        assert_eq!(response.model_options.len(), 1);
-        let row = &response.model_options[0];
-        assert_eq!(row.model, "gpt-5.4");
+        // A non-OpenAI active provider still sees the bundled catalog rows,
+        // attributed to it. The configured `gpt-5.4` entry (same slug) is folded
+        // into that catalog row as an Override rather than listed twice.
+        assert!(
+            response.model_options.iter().any(|row| {
+                row.source == Some(ConfigWorkspaceModelSource::Catalog)
+                    && row.provider == "custom"
+            }),
+            "catalog rows must be projected for the non-openai active provider"
+        );
+        let matching: Vec<_> = response
+            .model_options
+            .iter()
+            .filter(|row| row.model == "gpt-5.4")
+            .collect();
+        assert_eq!(matching.len(), 1, "configured + catalog must not duplicate");
+        let row = matching[0];
         assert_eq!(row.provider, "custom");
-        assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Configured));
-        assert_eq!(row.catalog_context_window, None);
-        assert_eq!(row.effective_max_context_window, None);
+        assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Override));
+        assert!(row.catalog_context_window.is_some());
+        assert!(row.effective_max_context_window.is_some());
         Ok(())
     }
 
