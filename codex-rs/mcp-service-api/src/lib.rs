@@ -787,6 +787,18 @@ pub trait McpServiceApi: Send + Sync + 'static {
         auth: Option<&codex_auth_types::RequestAuthSnapshot>,
     ) -> Option<SharedMcpAuthHeaderProvider>;
 
+    /// Header provider for the host-owned codex_apps MCP child that reads the
+    /// current credential from `auth_runtime` on every request, so any token
+    /// refresh (explicit or implicit) takes effect on the next request without
+    /// rebuilding the connection manager or restarting the child.
+    ///
+    /// Returns `None` when the runtime has no codex-backend auth, matching the
+    /// snapshot-based [`Self::codex_apps_auth_provider`] gating.
+    fn live_codex_apps_auth_provider(
+        &self,
+        auth_runtime: codex_auth_types::SharedAuthRuntime,
+    ) -> Option<SharedMcpAuthHeaderProvider>;
+
     fn build_runtime_environment(
         &self,
         environment: Arc<dyn ExecEnvironment>,

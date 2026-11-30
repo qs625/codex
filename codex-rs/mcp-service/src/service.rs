@@ -434,6 +434,19 @@ impl McpServiceApi for McpService {
         crate::codex_apps_auth_provider(auth)
     }
 
+    fn live_codex_apps_auth_provider(
+        &self,
+        auth_runtime: codex_auth_types::SharedAuthRuntime,
+    ) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
+        // Gate on the current snapshot exactly like the static variant so a
+        // non-codex-backend (e.g. API-key) session never attaches a provider.
+        auth_runtime
+            .auth_cached()
+            .as_ref()
+            .filter(|auth| auth.uses_codex_backend())
+            .map(|_| crate::LiveMcpAuthHeaderProvider::shared(auth_runtime))
+    }
+
     fn build_runtime_environment(
         &self,
         environment: Arc<dyn exec_server_api::ExecEnvironment>,
