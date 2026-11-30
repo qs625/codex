@@ -152,7 +152,7 @@ test("cancel-failed card is red, keeps the wait dot, and keeps counting", () => 
 
 test("waiting card disappears once the planned wait elapses", () => {
   const html = render(
-    makeAttempt({ nextAttemptAtMs: Date.now() - 1_000 }),
+    makeAttempt({ nextAttemptAtMs: Date.now() - 1_000, delayMs: 0 }),
     "waiting",
   );
   assert.equal(html, "");

@@ -2928,6 +2928,17 @@ function App() {
         }
         case "retry/attempt": {
           const notification = params as AppServerRetryAttemptNotification;
+          // Ignore a late retry fact for a turn that is no longer the thread's
+          // active turn (e.g. it arrived just after a new turn started), so a
+          // stale card cannot attach to the current turn.
+          const thread =
+            threadsRef.current.find(
+              (candidate) => candidate.id === notification.threadId,
+            ) ?? null;
+          const activeTurn = getInterruptibleTurn(thread);
+          if (activeTurn && activeTurn.id !== notification.turnId) {
+            break;
+          }
           setRetryByThread((current) => ({
             ...current,
             [notification.threadId]: {

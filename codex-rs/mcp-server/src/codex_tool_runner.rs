@@ -358,6 +358,7 @@ async fn run_codex_tool_session_inner(
                     | EventMsg::ExecCommandOutputDelta(_)
                     | EventMsg::ExecCommandEnd(_)
                     | EventMsg::StreamError(_)
+                    | EventMsg::RetryAttempt(_)
                     | EventMsg::PatchApplyBegin(_)
                     | EventMsg::PatchApplyUpdated(_)
                     | EventMsg::PatchApplyEnd(_)

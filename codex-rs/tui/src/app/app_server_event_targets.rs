@@ -168,6 +168,7 @@ pub(super) fn server_notification_thread_target(
         | ServerNotification::WindowsWorldWritableWarning(_)
         | ServerNotification::WindowsSandboxSetupCompleted(_)
         | ServerNotification::AccountLoginCompleted(_) => None,
+        ServerNotification::RetryAttempt(notification) => Some(notification.thread_id.as_str()),
     };
 
     match thread_id {

@@ -237,6 +237,8 @@ impl ChatWidget {
             | ServerNotification::WindowsWorldWritableWarning(_)
             | ServerNotification::WindowsSandboxSetupCompleted(_)
             | ServerNotification::AccountLoginCompleted(_) => {}
+            // Ephemeral retry status; the TUI does not render a retry card.
+            ServerNotification::RetryAttempt(_) => {}
             ServerNotification::ContextCompacted(_) => {}
         }
     }

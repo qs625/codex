@@ -3004,6 +3004,10 @@ async fn run_sampling_request_inner(
     };
     client_session.begin_request_transport();
     let mut retries = 0u64;
+    // Monotonic 1-based ordinal of the upcoming retry for the client card. Unlike
+    // `retries` (reset on a successful transport switch for backoff scheduling),
+    // this never resets, so the card's "retry n of N" never jumps backwards.
+    let mut attempt_ordinal = 0u64;
     // `retries` is reset whenever a transport switch succeeds, so it cannot
     // bound the loop on its own. The budget never resets and caps every retry
     // path, including durable-checkpoint recovery.
@@ -3139,10 +3143,11 @@ async fn run_sampling_request_inner(
                 }
                 let delay = retry_delay(&source, retries);
                 let (retry_source, retry_after) = retry_source(&source);
+                attempt_ordinal = attempt_ordinal.saturating_add(1);
                 emit_retry_attempt(
                     sess.as_ref(),
                     turn_context.as_ref(),
-                    retries,
+                    attempt_ordinal,
                     delay,
                     retry_source,
                     retry_after,
@@ -3182,10 +3187,11 @@ async fn run_sampling_request_inner(
             "retryable stream failure; rebuilding the request from durable history"
         );
         let (retry_source, retry_after) = retry_source(&err);
+        attempt_ordinal = attempt_ordinal.saturating_add(1);
         emit_retry_attempt(
             sess.as_ref(),
             turn_context.as_ref(),
-            retries,
+            attempt_ordinal,
             delay,
             retry_source,
             retry_after,
