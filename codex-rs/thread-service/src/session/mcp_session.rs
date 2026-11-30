@@ -20,6 +20,26 @@ use protocol::protocol::McpServerRefreshConfig;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
+/// Pick the codex_apps auth header provider for a live MCP child.
+///
+/// Prefer the live provider (reads the current credential on every request) so
+/// any token refresh — explicit or the implicit `AuthRuntime::auth()` refresh —
+/// takes effect without rebuilding the manager. Fall back to the static
+/// snapshot only when no auth runtime is available (e.g. tests), preserving the
+/// previous behavior in that case.
+pub(crate) fn live_codex_apps_auth_provider(
+    mcp_service: &dyn mcp_service_api::McpServiceApi,
+    auth_runtime: Option<&codex_auth_types::SharedAuthRuntime>,
+    auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
+) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
+    match auth_runtime {
+        Some(auth_runtime) => {
+            mcp_service.live_codex_apps_auth_provider(auth_runtime.clone())
+        }
+        None => mcp_service.codex_apps_auth_provider(auth_snapshot),
+    }
+}
+
 struct GuardianMcpElicitationReviewer {
     session: std::sync::Weak<Session>,
 }
@@ -265,10 +285,11 @@ impl Session {
                     host_owned_codex_apps_enabled,
                     client_elicitation_support: mcp_config.client_elicitation_support,
                     tool_plugin_provenance,
-                    codex_apps_auth_provider: self
-                        .services
-                        .mcp_service
-                        .codex_apps_auth_provider(auth_snapshot.as_ref()),
+                    codex_apps_auth_provider: live_codex_apps_auth_provider(
+                        self.services.mcp_service.as_ref(),
+                        turn_context.auth_runtime.as_ref(),
+                        auth_snapshot.as_ref(),
+                    ),
                     elicitation_reviewer,
                 },
             )

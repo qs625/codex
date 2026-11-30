@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use codex_auth_types::RequestAuthSnapshot;
+use codex_auth_types::SharedAuthRuntime;
 use exec_server_api::ExecEnvironment;
 use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeEnvironmentParams;
@@ -21,6 +22,8 @@ mod elicitation;
 mod elicitation_review;
 #[cfg(test)]
 mod elicitation_review_tests;
+#[cfg(test)]
+mod live_auth_tests;
 mod mcp;
 mod openai_file;
 mod rmcp_client;
@@ -142,6 +145,41 @@ pub fn codex_apps_auth_provider(
     auth.filter(|auth| auth.uses_codex_backend())
         .map(auth_provider_from_auth_snapshot)
         .map(|auth_provider| StaticMcpAuthHeaderProvider::shared(auth_provider.to_auth_headers()))
+}
+
+/// Live header provider for the host-owned codex_apps MCP child.
+///
+/// Unlike [`codex_apps_auth_provider`], which copies the token into a
+/// `StaticMcpAuthHeaderProvider` at manager-build time, this reads the current
+/// credential from the [`AuthRuntime`] on every request. The rmcp HTTP adapter
+/// calls `to_auth_headers()` once per request, so a token refreshed by any path
+/// (explicit login, explicit refresh, or the implicit `AuthRuntime::auth()`
+/// refresh during turn assembly) is picked up on the very next request without
+/// rebuilding the connection manager or restarting the child.
+///
+/// `to_auth_headers()` stays synchronous, lock-cheap, and network-free: it only
+/// reads the runtime's already-cached snapshot (`auth_cached`), never triggering
+/// a refresh. Refresh itself remains the responsibility of `auth()` callers.
+#[derive(Debug)]
+pub struct LiveMcpAuthHeaderProvider {
+    auth_runtime: SharedAuthRuntime,
+}
+
+impl LiveMcpAuthHeaderProvider {
+    pub fn shared(auth_runtime: SharedAuthRuntime) -> SharedMcpAuthHeaderProvider {
+        Arc::new(Self { auth_runtime })
+    }
+}
+
+impl mcp_service_api::McpAuthHeaderProvider for LiveMcpAuthHeaderProvider {
+    fn to_auth_headers(&self) -> http::HeaderMap {
+        match self.auth_runtime.auth_cached() {
+            Some(snapshot) if snapshot.uses_codex_backend() => {
+                auth_provider_from_auth_snapshot(&snapshot).to_auth_headers()
+            }
+            _ => http::HeaderMap::new(),
+        }
+    }
 }
 
 pub fn codex_apps_auth_context(auth: Option<&RequestAuthSnapshot>) -> Option<CodexAppsAuthContext> {
