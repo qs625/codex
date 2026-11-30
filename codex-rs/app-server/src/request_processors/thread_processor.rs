@@ -1864,7 +1864,7 @@ pub(crate) struct ThreadRequestProcessor {
     pub(super) pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
     pub(super) thread_state_manager: ThreadStateManager,
     pub(super) thread_watch_manager: ThreadWatchManager,
-    pub(super) thread_list_state_permit: Arc<Semaphore>,
+    pub(super) thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
     pub(super) thread_goal_processor: ThreadGoalRequestProcessor,
     pub(super) state_db: Option<StateDbHandle>,
     pub(super) skills_watcher: Arc<SkillsWatcher>,
@@ -1888,7 +1888,7 @@ impl ThreadRequestProcessor {
         pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
         thread_state_manager: ThreadStateManager,
         thread_watch_manager: ThreadWatchManager,
-        thread_list_state_permit: Arc<Semaphore>,
+        thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
         thread_goal_processor: ThreadGoalRequestProcessor,
         state_db: Option<StateDbHandle>,
         skills_watcher: Arc<SkillsWatcher>,
@@ -1921,7 +1921,7 @@ impl ThreadRequestProcessor {
             pending_thread_unloads,
             thread_state_manager,
             thread_watch_manager,
-            thread_list_state_permit,
+            thread_lifecycle_locks,
             thread_goal_processor,
             state_db,
             skills_watcher,
@@ -2075,7 +2075,7 @@ impl ThreadRequestProcessor {
         let Some(name) = thread_service::util::normalize_thread_name(&name) else {
             return Err(invalid_request("thread name must not be empty"));
         };
-        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+        let _thread_lifecycle_guard = self.thread_lifecycle_locks.acquire(thread_id).await;
         let thread_state = self.thread_state_manager.thread_state(thread_id).await;
         let mut thread_state = thread_state.lock().await;
         match self

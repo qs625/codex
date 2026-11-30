@@ -2959,6 +2959,40 @@ export function applyInitializedThreadUpdate(
   return foundThread ? next : threads;
 }
 
+// Resolves the selected thread from the (immutable) thread list using a cached
+// index hint. A streaming token on a non-selected thread produces a new array
+// but preserves object identity for untouched threads, so probing the hinted
+// index and checking `arr[hint].id` is O(1). Any structural change (reorder,
+// insert, remove) or a hint miss falls back to a full scan that refreshes the
+// hint, keeping the result identical to `threads.find(t => t.id === id)`.
+//
+// Invariant: thread ids are unique within `threads` (every write path goes
+// through upsertThread / upsertThreadMetadataPreservingTurns, which key by id).
+// This is what makes validating by `arr[hint].id` equivalent to matching the
+// exact object that `find` would return.
+export type SelectedThreadHint = { id: string | null; index: number };
+
+export function resolveSelectedThread(
+  threads: Thread[],
+  selectedThreadId: string | null,
+  hint: SelectedThreadHint,
+): { thread: Thread | null; hint: SelectedThreadHint } {
+  if (!selectedThreadId) {
+    return { thread: null, hint: { id: selectedThreadId, index: -1 } };
+  }
+  if (hint.id === selectedThreadId && hint.index >= 0 && hint.index < threads.length) {
+    const candidate = threads[hint.index];
+    if (candidate && candidate.id === selectedThreadId) {
+      return { thread: candidate, hint };
+    }
+  }
+  const index = threads.findIndex((thread) => thread.id === selectedThreadId);
+  return {
+    thread: index >= 0 ? threads[index] : null,
+    hint: { id: selectedThreadId, index },
+  };
+}
+
 export function applyOrQueueInitializedThreadUpdate(
   threads: Thread[],
   initializedThreadIds: ReadonlySet<string>,

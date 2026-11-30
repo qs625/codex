@@ -2,6 +2,7 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type CSSProperties,
+  type ComponentProps,
   type DragEvent,
   type LazyExoticComponent,
   type PointerEvent,
@@ -202,6 +203,8 @@ import {
   queuePendingThreadUpdate,
   retractThreadItems,
   rootAgentPathFromTaskName,
+  resolveSelectedThread,
+  type SelectedThreadHint,
   selectThreadTreeSession,
   threadSidebarSelectionReveal,
   threadDisplayStatusClass,
@@ -352,6 +355,19 @@ function workspaceTabForThread(thread: Thread): WorkspaceObjectTab {
       : getThreadPresenceLabel(thread),
     threadId: thread.id,
   };
+}
+
+// Metadata-only fingerprint of the conversation tab a thread would produce.
+// Streaming turn/token updates never change these fields, so the workspace-tab
+// sync effect can skip rebuilding its per-thread map on every token.
+function workspaceTabThreadKey(thread: Thread): string {
+  const tab = workspaceTabForThread(thread);
+  return JSON.stringify([
+    tab.id,
+    tab.title,
+    tab.subtitle ?? null,
+    tab.threadId ?? null,
+  ]);
 }
 
 function workspaceTabForFile(
@@ -673,13 +689,24 @@ function App() {
       ),
     [composerDraftsByThreadId],
   );
-  const selectedThread = useMemo(
-    () =>
-      selectedThreadId
-        ? (threads.find((thread) => thread.id === selectedThreadId) ?? null)
-        : null,
-    [selectedThreadId, threads],
-  );
+  // Cached index hint so resolving the selected thread is O(1) on the common
+  // path (a streaming token on another thread yields a new array but keeps this
+  // thread's identity and position). The hint is validated against the actual
+  // array each call, so reorders/inserts/removes fall back to a full scan and
+  // never return stale data.
+  const selectedThreadHintRef = useRef<SelectedThreadHint>({
+    id: null,
+    index: -1,
+  });
+  const selectedThread = useMemo(() => {
+    const resolved = resolveSelectedThread(
+      threads,
+      selectedThreadId,
+      selectedThreadHintRef.current,
+    );
+    selectedThreadHintRef.current = resolved.hint;
+    return resolved.thread;
+  }, [selectedThreadId, threads]);
   const {
     availableSkills,
     availableWorkflows,
@@ -790,6 +817,14 @@ function App() {
     };
   }, [workspaceAddMenuOpen]);
 
+  // Conversation workspace tabs are derived from thread metadata only, never
+  // turn content. Key the sync effect on that metadata fingerprint so a
+  // streaming token (which only changes turn content) does not rebuild the
+  // 350+ entry map and re-run setWorkspaceTabs on every batch.
+  const workspaceTabThreadsKey = useMemo(
+    () => threads.map(workspaceTabThreadKey).join("\u0001"),
+    [threads],
+  );
   useEffect(() => {
     const tabsByThreadId = new Map(
       threads.map((thread) => [thread.id, workspaceTabForThread(thread)]),
@@ -801,7 +836,11 @@ function App() {
           tabsByThreadId,
         ) as WorkspaceObjectTab[],
     );
-  }, [threads, locale]);
+    // `threads` is intentionally read through `workspaceTabThreadsKey`; when
+    // only turn content changed the key is unchanged and this effect is
+    // skipped. `locale` re-runs it so localized labels refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceTabThreadsKey, locale]);
 
   useEffect(() => {
     setActiveWorkspaceTabId((current) => {
@@ -4286,6 +4325,226 @@ function App() {
     sidebarHandlersRef.current.openConfigWorkspace();
   }, []);
 
+  // Stable handler identities for the memoized ConversationPanel. Same pattern
+  // as the sidebar handlers above: the ref always holds the latest closures so
+  // behavior is identical to passing the inline/plain handlers directly, while
+  // the wrapper references never change. This lets ConversationPanel skip
+  // re-rendering when a non-selected thread streams (its handler props stay
+  // referentially stable; only conversation content for the selected thread
+  // changes the props that matter).
+  const conversationHandlersRef = useRef({
+    openRecordedPatch: handleOpenRecordedPatch,
+    cancelGoal: () => void clearCurrentThreadGoal(),
+    conversationScroll: handleConversationScroll,
+    draftChange: handleDraftChange,
+    composerPaste: handleComposerPaste,
+    imageSelection: handleFileSelection,
+    openFilePicker,
+    removeDraftFile,
+    openLocalFile: handleOpenLocalFile,
+    openArtifactUrl: handleOpenArtifactUrl,
+    navigateToAgent: selectThread,
+    pauseGoal: pauseCurrentThreadGoal,
+    removeDraftAnnotation,
+    editDraftAnnotationComment,
+    removeDraftImage,
+    removeDraftSkill,
+    reopenDraftAnnotation,
+    respondApproval: respondToApprovalRequest,
+    resumeGoal: resumeCurrentThreadGoal,
+    runSlashCommand: runComposerSlashCommand,
+    updateRunConfig: updateSelectedThreadRunConfig,
+    sendMessage,
+    selectInjectedContext,
+    selectToolTransaction,
+    inspectAnnotation: inspectAnnotationInput,
+    stopTurn: interruptCurrentTurn,
+    toggleVoiceCapture,
+    addDraftSkill,
+  });
+  conversationHandlersRef.current = {
+    openRecordedPatch: handleOpenRecordedPatch,
+    cancelGoal: () => void clearCurrentThreadGoal(),
+    conversationScroll: handleConversationScroll,
+    draftChange: handleDraftChange,
+    composerPaste: handleComposerPaste,
+    imageSelection: handleFileSelection,
+    openFilePicker,
+    removeDraftFile,
+    openLocalFile: handleOpenLocalFile,
+    openArtifactUrl: handleOpenArtifactUrl,
+    navigateToAgent: selectThread,
+    pauseGoal: pauseCurrentThreadGoal,
+    removeDraftAnnotation,
+    editDraftAnnotationComment,
+    removeDraftImage,
+    removeDraftSkill,
+    reopenDraftAnnotation,
+    respondApproval: respondToApprovalRequest,
+    resumeGoal: resumeCurrentThreadGoal,
+    runSlashCommand: runComposerSlashCommand,
+    updateRunConfig: updateSelectedThreadRunConfig,
+    sendMessage,
+    selectInjectedContext,
+    selectToolTransaction,
+    inspectAnnotation: inspectAnnotationInput,
+    stopTurn: interruptCurrentTurn,
+    toggleVoiceCapture,
+    addDraftSkill,
+  };
+  const onOpenRecordedPatchStable = useCallback<OpenRecordedPatch>(
+    (item, index, trigger) =>
+      conversationHandlersRef.current.openRecordedPatch(item, index, trigger),
+    [],
+  );
+  const onCancelGoalStable = useCallback(
+    () => conversationHandlersRef.current.cancelGoal(),
+    [],
+  );
+  const onConversationScrollStable = useCallback(
+    () => conversationHandlersRef.current.conversationScroll(),
+    [],
+  );
+  const onDraftChangeStable = useCallback(
+    (value: string) => conversationHandlersRef.current.draftChange(value),
+    [],
+  );
+  const onComposerPasteStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onHandleComposerPaste"]
+  >(
+    (event) => conversationHandlersRef.current.composerPaste(event),
+    [],
+  );
+  const onImageSelectionStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onHandleImageSelection"]
+  >(
+    (event) => conversationHandlersRef.current.imageSelection(event),
+    [],
+  );
+  const onOpenFilePickerStable = useCallback(
+    () => conversationHandlersRef.current.openFilePicker(),
+    [],
+  );
+  const onRemoveDraftFileStable = useCallback(
+    (fileId: string) => conversationHandlersRef.current.removeDraftFile(fileId),
+    [],
+  );
+  const onOpenLocalFileStable = useCallback(
+    (target: string) => void conversationHandlersRef.current.openLocalFile(target),
+    [],
+  );
+  const onOpenArtifactUrlStable = useCallback(
+    (url: string) => conversationHandlersRef.current.openArtifactUrl(url),
+    [],
+  );
+  const onNavigateToAgentStable = useCallback(
+    (threadId: string, _agentPath: string) =>
+      conversationHandlersRef.current.navigateToAgent(threadId),
+    [],
+  );
+  const onPauseGoalStable = useCallback(
+    () => conversationHandlersRef.current.pauseGoal(),
+    [],
+  );
+  const onRemoveDraftAnnotationStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onRemoveDraftAnnotation"]
+  >(
+    (annotation) =>
+      conversationHandlersRef.current.removeDraftAnnotation(annotation),
+    [],
+  );
+  const onEditDraftAnnotationCommentStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onEditDraftAnnotationComment"]
+  >(
+    (annotation, comment) =>
+      conversationHandlersRef.current.editDraftAnnotationComment(
+        annotation,
+        comment,
+      ),
+    [],
+  );
+  const onRemoveDraftImageStable = useCallback(
+    (imageId: string) =>
+      conversationHandlersRef.current.removeDraftImage(imageId),
+    [],
+  );
+  const onRemoveDraftSkillStable = useCallback(
+    (path: string) => conversationHandlersRef.current.removeDraftSkill(path),
+    [],
+  );
+  const onReopenDraftAnnotationStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onReopenDraftAnnotation"]
+  >(
+    (annotation) =>
+      conversationHandlersRef.current.reopenDraftAnnotation(annotation),
+    [],
+  );
+  const onRespondApprovalStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onRespondApproval"]
+  >(
+    (request, decision) =>
+      void conversationHandlersRef.current.respondApproval(request, decision),
+    [],
+  );
+  const onResumeGoalStable = useCallback(
+    () => conversationHandlersRef.current.resumeGoal(),
+    [],
+  );
+  const onRunSlashCommandStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onRunSlashCommand"]
+  >(
+    (commandId) => conversationHandlersRef.current.runSlashCommand(commandId),
+    [],
+  );
+  const onUpdateRunConfigStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onUpdateRunConfig"]
+  >(
+    (selection) =>
+      void conversationHandlersRef.current.updateRunConfig(selection),
+    [],
+  );
+  const onSendMessageStable = useCallback(
+    () => void conversationHandlersRef.current.sendMessage(),
+    [],
+  );
+  const onSelectInjectedContextStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onSelectInjectedContext"]
+  >(
+    (itemId, sectionIndex) =>
+      conversationHandlersRef.current.selectInjectedContext(itemId, sectionIndex),
+    [],
+  );
+  const onSelectToolTransactionStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onSelectToolTransaction"]
+  >(
+    (itemId, trigger) =>
+      conversationHandlersRef.current.selectToolTransaction(itemId, trigger),
+    [],
+  );
+  const onInspectAnnotationStable = useCallback<
+    NonNullable<
+      ComponentProps<typeof ConversationPanel>["onInspectAnnotation"]
+    >
+  >(
+    (entryId, trigger) =>
+      conversationHandlersRef.current.inspectAnnotation(entryId, trigger),
+    [],
+  );
+  const onStopTurnStable = useCallback(
+    () => void conversationHandlersRef.current.stopTurn(),
+    [],
+  );
+  const onToggleVoiceCaptureStable = useCallback(
+    () => conversationHandlersRef.current.toggleVoiceCapture(),
+    [],
+  );
+  const onAddDraftSkillStable = useCallback<
+    ComponentProps<typeof ConversationPanel>["onAddDraftSkill"]
+  >(
+    (skill) => conversationHandlersRef.current.addDraftSkill(skill),
+    [],
+  );
+
   return (
     <div className="app-shell" onPointerDown={dismissTreeMenu}>
       {isAppServerRestarting ? (
@@ -4549,7 +4808,7 @@ function App() {
               hidden={activeWorkspaceTab?.kind !== "conversation"}
             >
               <ConversationPanel
-                onOpenRecordedPatch={handleOpenRecordedPatch}
+                onOpenRecordedPatch={onOpenRecordedPatchStable}
                 modelContextWindowOverride={selectedModelContextWindow}
                 availableSkills={availableSkills}
                 availableWorkflows={availableWorkflows}
@@ -4585,49 +4844,39 @@ function App() {
                 goal={selectedThreadGoal}
                 goalAction={selectedThreadGoalAction}
                 goalActionError={selectedThreadGoalError}
-                onAddDraftSkill={addDraftSkill}
-                onCancelGoal={() => void clearCurrentThreadGoal()}
-                onConversationScroll={handleConversationScroll}
-                onDraftChange={handleDraftChange}
-                onHandleComposerPaste={(event) =>
-                  void handleComposerPaste(event)
-                }
-                onHandleImageSelection={handleFileSelection}
-                onOpenFilePicker={openFilePicker}
-                onRemoveDraftFile={removeDraftFile}
-                onOpenLocalFile={(target) => void handleOpenLocalFile(target)}
-                onOpenArtifactUrl={handleOpenArtifactUrl}
-                onNavigateToAgent={selectThread}
-                onPauseGoal={pauseCurrentThreadGoal}
-                onRemoveDraftAnnotation={
-                  removeDraftAnnotation
-                }
+                onAddDraftSkill={onAddDraftSkillStable}
+                onCancelGoal={onCancelGoalStable}
+                onConversationScroll={onConversationScrollStable}
+                onDraftChange={onDraftChangeStable}
+                onHandleComposerPaste={onComposerPasteStable}
+                onHandleImageSelection={onImageSelectionStable}
+                onOpenFilePicker={onOpenFilePickerStable}
+                onRemoveDraftFile={onRemoveDraftFileStable}
+                onOpenLocalFile={onOpenLocalFileStable}
+                onOpenArtifactUrl={onOpenArtifactUrlStable}
+                onNavigateToAgent={onNavigateToAgentStable}
+                onPauseGoal={onPauseGoalStable}
+                onRemoveDraftAnnotation={onRemoveDraftAnnotationStable}
                 onEditDraftAnnotationComment={
-                  editDraftAnnotationComment
+                  onEditDraftAnnotationCommentStable
                 }
-                onRemoveDraftImage={removeDraftImage}
-                onRemoveDraftSkill={removeDraftSkill}
-                onReopenDraftAnnotation={
-                  reopenDraftAnnotation
-                }
-                onRespondApproval={(request, decision) =>
-                  void respondToApprovalRequest(request, decision)
-                }
-                onResumeGoal={resumeCurrentThreadGoal}
-                onRunSlashCommand={runComposerSlashCommand}
-                onUpdateRunConfig={(selection) =>
-                  void updateSelectedThreadRunConfig(selection)
-                }
-                onSendMessage={() => void sendMessage()}
-                onSelectInjectedContext={selectInjectedContext}
-                onSelectToolTransaction={selectToolTransaction}
-                onInspectAnnotation={inspectAnnotationInput}
+                onRemoveDraftImage={onRemoveDraftImageStable}
+                onRemoveDraftSkill={onRemoveDraftSkillStable}
+                onReopenDraftAnnotation={onReopenDraftAnnotationStable}
+                onRespondApproval={onRespondApprovalStable}
+                onResumeGoal={onResumeGoalStable}
+                onRunSlashCommand={onRunSlashCommandStable}
+                onUpdateRunConfig={onUpdateRunConfigStable}
+                onSendMessage={onSendMessageStable}
+                onSelectInjectedContext={onSelectInjectedContextStable}
+                onSelectToolTransaction={onSelectToolTransactionStable}
+                onInspectAnnotation={onInspectAnnotationStable}
                 inspectableToolTransactionIds={
                   inspectableToolTransactionIds
                 }
                 isToolInspectorOpen={isToolInspectorOpen}
-                onStopTurn={() => void interruptCurrentTurn()}
-                onToggleVoiceCapture={toggleVoiceCapture}
+                onStopTurn={onStopTurnStable}
+                onToggleVoiceCapture={onToggleVoiceCaptureStable}
                 selectedThread={selectedThread}
                 selectedThreadId={selectedThreadId}
                 selectedInjectedContextItemId={

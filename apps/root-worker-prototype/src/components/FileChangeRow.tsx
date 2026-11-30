@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n/react";
 import "../i18n/catalogs/conversation";
 import { patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
@@ -12,12 +12,14 @@ function Counts({ value }: { value: PatchCounts | null }) {
   </> : "—"}</span>;
 }
 
-export function FileChangeRow({ item, isOpen = false, onToggleOpen, onOpenRecordedPatch }: {
+type FileChangeRowProps = {
   item: RecordedFileChange;
   isOpen?: boolean;
   onToggleOpen?: (open: boolean) => void;
   onOpenRecordedPatch?: OpenRecordedPatch;
-}) {
+};
+
+export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false, onToggleOpen, onOpenRecordedPatch }: FileChangeRowProps) {
   const { t } = useI18n("conversation");
   const id = useId();
   const headerRef = useRef<HTMLButtonElement>(null);
@@ -68,4 +70,16 @@ export function FileChangeRow({ item, isOpen = false, onToggleOpen, onOpenRecord
     </div>
     <span className="sr-only" role="status" aria-live="polite">{announcement}</span>
   </article>;
+}, areFileChangeRowPropsEqual);
+
+function areFileChangeRowPropsEqual(
+  previous: Readonly<FileChangeRowProps>,
+  next: Readonly<FileChangeRowProps>,
+) {
+  return (
+    previous.item === next.item &&
+    previous.isOpen === next.isOpen &&
+    previous.onToggleOpen === next.onToggleOpen &&
+    previous.onOpenRecordedPatch === next.onOpenRecordedPatch
+  );
 }

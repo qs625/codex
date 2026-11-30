@@ -415,15 +415,15 @@ impl ThreadRequestProcessor {
         Self::instruction_sources_from_config(&config).await
     }
 
-    pub(super) async fn acquire_thread_list_state_permit(
+    /// Hold the per-thread lifecycle lock while establishing or mutating a
+    /// thread's live state (replaces the former global permit for the
+    /// single-thread sites). Returns an owned guard; dropping it releases the
+    /// lock, including on early return or panic.
+    pub(super) async fn acquire_thread_lifecycle_lock(
         &self,
-    ) -> Result<SemaphorePermit<'_>, JSONRPCErrorError> {
-        self.thread_list_state_permit
-            .acquire()
-            .await
-            .map_err(|err| {
-                internal_error(format!("failed to acquire thread list state permit: {err}"))
-            })
+        thread_id: ThreadId,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        self.thread_lifecycle_locks.acquire(thread_id).await
     }
 
     pub(super) async fn set_app_server_client_info(
@@ -586,7 +586,7 @@ impl ThreadRequestProcessor {
             outgoing: Arc::clone(&self.outgoing),
             pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
             thread_watch_manager: self.thread_watch_manager.clone(),
-            thread_list_state_permit: self.thread_list_state_permit.clone(),
+            thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
             thread_idle_unload_delay: std::time::Duration::from_secs(
@@ -1678,43 +1678,35 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadArchiveParams,
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
-        // The permit is a process-wide semaphore shared with thread/list and
-        // thread/read state reads. A real archive spent 5.4s inside the handler
-        // with no thread logs, so the wait for this permit is measured apart
-        // from the work that follows it.
-        let trace_enabled = model_service::ProviderPhase::enabled();
-        let total_started = trace_enabled.then(std::time::Instant::now);
-        let permit_started = trace_enabled.then(std::time::Instant::now);
-        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
-        let permit_wait = permit_started.map(|started| started.elapsed());
-        let response_started = trace_enabled.then(std::time::Instant::now);
-        let result = self.thread_archive_response(params).await;
-        let response = response_started.map(|started| started.elapsed());
-        if let Some(total) = total_started.map(|started| started.elapsed())
-            && total >= Duration::from_millis(200)
-        {
-            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
-            tracing::warn!(
-                target: "app_server.performance",
-                event = "thread_archive_inner_phases",
-                rpc_method = "thread/archive",
-                total_ms = ms(Some(total)),
-                thread_list_state_permit_wait_ms = ms(permit_wait),
-                archive_response_ms = ms(response),
-                failed = result.is_err(),
-                "thread archive handler phase timing"
-            );
-        }
-        result
+        // The per-thread lifecycle locks are acquired inside
+        // `thread_archive_response`, after it resolves the full agent subtree,
+        // so every child is locked (in ascending id order) before teardown.
+        self.thread_archive_response(params).await
     }
 
     pub(super) async fn agent_delete_inner(
         &self,
         params: AgentDeleteParams,
     ) -> Result<AgentDeleteResponse, JSONRPCErrorError> {
-        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
         let thread_id = ThreadId::from_string(&params.thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        // Resolve the subtree first so every child can be locked (ascending id
+        // order) before deletion, serializing against concurrent child establish.
+        let subtree_thread_ids = self
+            .thread_agent_directory_runtime
+            .list_agent_subtree_thread_ids(thread_id)
+            .await
+            .map_err(|err| {
+                internal_error(format!(
+                    "failed to list agent subtree for thread id {thread_id}: {err}"
+                ))
+            })?;
+        let mut lifecycle_thread_ids = vec![thread_id];
+        lifecycle_thread_ids.extend(subtree_thread_ids);
+        let _thread_lifecycle_guards = self
+            .thread_lifecycle_locks
+            .acquire_all(lifecycle_thread_ids)
+            .await;
         let result = self
             .thread_agent_deletion_runtime
             .delete_agent_subtree(thread_id)
@@ -1775,6 +1767,13 @@ impl ThreadRequestProcessor {
                 thread_ids.push(subtree_thread_id);
             }
         }
+        // Serialize the whole-subtree teardown against any concurrent establish
+        // of a child thread. Locks are acquired in ascending thread-id order so
+        // overlapping subtrees cannot deadlock.
+        let _thread_lifecycle_guards = self
+            .thread_lifecycle_locks
+            .acquire_all(thread_ids.iter().copied())
+            .await;
 
         let mut archive_thread_ids = Vec::new();
         let parent_read_started = trace_enabled.then(std::time::Instant::now);
@@ -2076,7 +2075,7 @@ impl ThreadRequestProcessor {
         };
 
         let updated_thread = {
-            let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+            let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_uuid).await;
             self.persisted_thread_metadata_runtime
                 .update_persisted_thread_metadata(
                     thread_uuid,
@@ -2133,7 +2132,9 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, ThreadUnarchivedNotification), JSONRPCErrorError> {
-        let _thread_list_state_permit = self.acquire_thread_list_state_permit().await?;
+        let thread_id = ThreadId::from_string(&params.thread_id)
+            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_id).await;
         let (response, thread_id) = self.thread_unarchive_response(params).await?;
         Ok((response, ThreadUnarchivedNotification { thread_id }))
     }

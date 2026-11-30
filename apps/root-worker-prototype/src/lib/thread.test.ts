@@ -51,6 +51,7 @@ import {
   preserveTerminalLifecycleStatus,
   pruneThreadToLatestCommittedCompaction,
   queuePendingThreadUpdate,
+  resolveSelectedThread,
   retractThreadItems,
   selectThreadTreeSession,
   threadSidebarSelectionReveal,
@@ -14199,4 +14200,70 @@ test("isThreadThinking follows backend running active flag", () => {
     }),
     true,
   );
+});
+
+test("resolveSelectedThread returns the same object as a plain find and reuses the hint on stable arrays", () => {
+  const threads = [
+    { id: "a" } as unknown as Thread,
+    { id: "b" } as unknown as Thread,
+    { id: "c" } as unknown as Thread,
+  ];
+  const first = resolveSelectedThread(threads, "b", { id: null, index: -1 });
+  assert.equal(first.thread, threads[1]);
+  assert.deepEqual(first.hint, { id: "b", index: 1 });
+
+  // A new array with the same order (streaming token elsewhere) reuses the hint.
+  const next = threads.map((thread) => thread);
+  const second = resolveSelectedThread(next, "b", first.hint);
+  assert.equal(second.thread, next[1]);
+  assert.deepEqual(second.hint, { id: "b", index: 1 });
+});
+
+test("resolveSelectedThread re-resolves after reorder, insert and remove", () => {
+  const a = { id: "a" } as unknown as Thread;
+  const b = { id: "b" } as unknown as Thread;
+  const c = { id: "c" } as unknown as Thread;
+  let hint = resolveSelectedThread([a, b, c], "c", { id: null, index: -1 }).hint;
+  assert.deepEqual(hint, { id: "c", index: 2 });
+
+  // Reorder: c moves to front. Hint index 2 no longer points at c -> rescan.
+  const reordered = [c, a, b];
+  const reorderedResult = resolveSelectedThread(reordered, "c", hint);
+  assert.equal(reorderedResult.thread, c);
+  assert.deepEqual(reorderedResult.hint, { id: "c", index: 0 });
+  hint = reorderedResult.hint;
+
+  // Insert before: c shifts to index 1 -> hinted slot now holds another id -> rescan.
+  const inserted = [{ id: "x" } as unknown as Thread, c, a, b];
+  const insertedResult = resolveSelectedThread(inserted, "c", hint);
+  assert.equal(insertedResult.thread, c);
+  assert.deepEqual(insertedResult.hint, { id: "c", index: 1 });
+  hint = insertedResult.hint;
+
+  // Remove selected: must return null and record a miss, not a stale object.
+  const removed = [inserted[0], a, b];
+  const removedResult = resolveSelectedThread(removed, "c", hint);
+  assert.equal(removedResult.thread, null);
+  assert.deepEqual(removedResult.hint, { id: "c", index: -1 });
+});
+
+test("resolveSelectedThread handles empty selection and empty lists", () => {
+  assert.deepEqual(resolveSelectedThread([], null, { id: null, index: -1 }), {
+    thread: null,
+    hint: { id: null, index: -1 },
+  });
+  const empty = resolveSelectedThread([], "a", { id: "a", index: 0 });
+  assert.equal(empty.thread, null);
+  assert.deepEqual(empty.hint, { id: "a", index: -1 });
+});
+
+test("resolveSelectedThread reflects an updated selected thread object (self update)", () => {
+  const before = { id: "a", name: "v1" } as unknown as Thread;
+  const other = { id: "b" } as unknown as Thread;
+  const hint = resolveSelectedThread([before, other], "a", { id: null, index: -1 }).hint;
+  // Selected thread itself is replaced by the update (new object, same slot).
+  const after = { id: "a", name: "v2" } as unknown as Thread;
+  const result = resolveSelectedThread([after, other], "a", hint);
+  assert.equal(result.thread, after);
+  assert.deepEqual(result.hint, { id: "a", index: 0 });
 });
