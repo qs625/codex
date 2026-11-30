@@ -1431,6 +1431,66 @@ async fn direct_agent_children_are_active_matches_serial_when_the_kth_child_is_a
     );
 }
 
+// The active-child probe must only consult live facts. A finished (cold) child
+// whose rollout is unreadable must still be treated as inactive, while a
+// live-running child must keep the parent waiting — proving the probe does not
+// depend on reading a child's rollout.
+#[tokio::test]
+async fn direct_agent_children_are_active_ignores_cold_child_rollouts() {
+    let mut harness = AgentControlHarness::new().await;
+    harness.config.agent_max_threads = Some(8);
+    let (root_thread_id, _root_thread) = harness.start_thread().await;
+    let child_ids = spawn_native_children(&harness, root_thread_id, &["a", "b", "c"]).await;
+
+    // Finish the first two children and delete their rollouts, so any attempt to
+    // resolve their persisted status would fail. The third child keeps running.
+    for child_id in child_ids.iter().take(2) {
+        let child = harness
+            .manager
+            .get_thread(*child_id)
+            .await
+            .expect("child thread");
+        persist_thread_for_tree_resume(&child, "child persisted").await;
+        emit_turn_complete(&child, "child done").await;
+        child
+            .codex
+            .session
+            .flush_rollout()
+            .await
+            .expect("child rollout should flush");
+        if let Some(rollout_path) = child.rollout_path() {
+            let _ = std::fs::remove_file(rollout_path);
+        }
+    }
+    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &child_ids).await;
+
+    assert_eq!(
+        harness
+            .control
+            .direct_agent_children_are_active(root_thread_id)
+            .await,
+        true,
+        "a live-running child must keep the parent waiting regardless of cold siblings' rollouts"
+    );
+
+    // Finish the last child too; now nothing is live-active, and the unreadable
+    // cold rollouts must not flip the answer.
+    let last_child = harness
+        .manager
+        .get_thread(child_ids[2])
+        .await
+        .expect("child thread");
+    emit_turn_complete(&last_child, "child done").await;
+    assert_eq!(
+        harness
+            .control
+            .direct_agent_children_are_active(root_thread_id)
+            .await,
+        false,
+        "finished children with unreadable rollouts must not be reported active"
+    );
+}
+
 #[tokio::test]
 async fn direct_agent_children_are_active_matches_serial_when_a_child_read_fails() {
     let harness = AgentControlHarness::new().await;

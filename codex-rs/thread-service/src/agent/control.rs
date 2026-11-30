@@ -68,7 +68,8 @@ use codex_agent_runtime::root_last_task_message;
 use codex_agent_runtime::root_listed_agent;
 use codex_agent_runtime::should_ignore_descendant_shutdown_error;
 use codex_agent_runtime::should_release_agent_after_thread_request_error;
-use codex_agent_runtime::thread_lifecycle_is_active;
+use codex_agent_runtime::AgentThreadActivityInputs;
+use codex_agent_runtime::agent_thread_is_active_from_inputs;
 #[cfg(test)]
 use codex_agent_runtime::thread_spawn_depth;
 use codex_agent_runtime::thread_spawn_descendants;
@@ -4021,8 +4022,35 @@ impl AgentControl {
     /// used by thread status: current turn, active event subscriptions, or
     /// non-final lifecycle status.
     pub(crate) async fn agent_thread_is_active(&self, agent_id: ThreadId) -> bool {
-        let lifecycle = Box::pin(self.normalized_thread_lifecycle(agent_id)).await;
-        thread_lifecycle_is_active(&lifecycle)
+        // "Is this child active?" only depends on live facts: a running/pending
+        // live agent status, an active turn, or an active event subscription.
+        // The persisted final status cannot make a child active (it is always a
+        // final/interrupted/None value), so resolving it here — which reads the
+        // child's rollout tail — is pure waste. A spawn tree with dozens of
+        // cold children paid that rollout scan for every child on each probe.
+        // Use the live snapshot only, exactly like `agent_thread_is_active_from_
+        // inputs` (which intentionally passes `persisted_final_agent_status:
+        // None`). The result is identical for the active question.
+        if let Some(run) = self.external_agents.get(agent_id) {
+            return agent_thread_is_active_from_inputs(AgentThreadActivityInputs {
+                manager_available: true,
+                active_event_subscription_count: 0,
+                thread_found: true,
+                has_active_turn: false,
+                status: Some(run.status),
+            });
+        }
+        let Ok(state) = self.upgrade() else {
+            return agent_thread_is_active_from_inputs(AgentThreadActivityInputs::default());
+        };
+        let snapshot = state.live_thread_activity_snapshot(agent_id).await;
+        agent_thread_is_active_from_inputs(AgentThreadActivityInputs {
+            manager_available: true,
+            active_event_subscription_count: snapshot.active_event_subscription_count,
+            thread_found: snapshot.status.is_some(),
+            has_active_turn: snapshot.has_active_turn,
+            status: snapshot.status,
+        })
     }
 
     pub(crate) async fn direct_agent_children_are_active(&self, agent_id: ThreadId) -> bool {
