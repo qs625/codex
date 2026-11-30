@@ -893,6 +893,21 @@ export type AppServerErrorNotification = {
   } | null;
 };
 
+/// Typed projection of an upcoming automatic retry, forwarded from
+/// `retry/attempt`. Drives the retry status card; never inferred client-side.
+export type AppServerRetryAttemptNotification = {
+  threadId: string;
+  turnId: string;
+  attempt: number;
+  delayMs: number;
+  nextAttemptAtMs: number;
+  source: "backoff" | "retryAfter";
+  baseDelayMs: number;
+  maxDelayMs: number;
+  retryAfterMs?: number | null;
+  limit?: number | null;
+};
+
 export type VoiceCaptureStatus =
   | "idle"
   | "requesting"

@@ -11150,3 +11150,115 @@ button.input-fact-content {
   display: flex;
   justify-content: flex-end;
 }
+
+/* Retry status card: sits between the transcript and the composer, keyed to the
+   active turn. Purely a status projection — no stop control here. */
+.retry-status-card {
+  flex: 0 0 auto;
+  margin: 0 14px 2px;
+  padding: 10px 14px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-left-width: 3px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.retry-status-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.retry-status-card__lead {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.retry-status-card__dot {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #a8a29e;
+}
+
+.retry-status-card__title {
+  min-width: 0;
+  color: #292524;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.retry-status-card__countdown {
+  flex: 0 0 auto;
+  color: #57534e;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.retry-status-card__subtitle {
+  margin-top: 3px;
+  color: #78716c;
+  font-size: 12.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Tones: card border/background/accent per phase. The dot color is set
+   independently below so a continuing retry keeps its wait-source color even on
+   a red (cancel-failed) card. */
+.retry-status-card.is-backoff {
+  border-color: rgba(217, 119, 6, 0.32);
+  border-left-color: #d97706;
+  background: rgba(255, 247, 237, 0.72);
+}
+
+.retry-status-card.is-retry-after {
+  border-color: rgba(15, 118, 110, 0.3);
+  border-left-color: #0f766e;
+  background: rgba(240, 253, 250, 0.72);
+}
+
+.retry-status-card.is-stopped {
+  border-color: rgba(16, 24, 40, 0.1);
+  border-left-color: #a8a29e;
+  background: rgba(245, 245, 244, 0.8);
+}
+
+.retry-status-card.is-stopped .retry-status-card__title {
+  color: #57534e;
+}
+
+.retry-status-card.is-cancel-failed {
+  border-color: rgba(180, 35, 24, 0.32);
+  border-left-color: #b42318;
+  background: rgba(254, 242, 242, 0.72);
+}
+
+.retry-status-card__dot.is-backoff {
+  background: #d97706;
+}
+
+.retry-status-card__dot.is-retry-after {
+  background: #0f766e;
+}
+
+.retry-status-card__dot.is-muted {
+  background: #a8a29e;
+}
+
+@media (max-width: 480px) {
+  .retry-status-card {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+}

@@ -30,6 +30,7 @@ import {
   TreeContextMenu,
 } from "./components/Panels";
 import { type GitDiffPreviewState } from "./components/RightPanel";
+import type { RetryCardState } from "./components/RetryStatusCard";
 import { recordedFileChangePreview } from "./components/useGitDiffPreviewController";
 import type { OpenRecordedPatch } from "./components/FileChangeRow";
 import { canRetainRecordedPatchOrigin, restoreRecordedPatchOrigin } from "./lib/recordedPatchReturn";
@@ -241,6 +242,7 @@ import {
 import type {
   BootstrapResponse,
   AppServerErrorNotification,
+  AppServerRetryAttemptNotification,
   ComposerImage,
   ComposerFile,
   DraftSkill,
@@ -478,6 +480,9 @@ function App() {
     draft: ComposerDraft;
   } | null>(null);
   const [isStoppingTurn, setIsStoppingTurn] = useState(false);
+  const [retryByThread, setRetryByThread] = useState<
+    Record<string, RetryCardState>
+  >({});
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSelectedThreadHydrationStale, setIsSelectedThreadHydrationStale] =
     useState(false);
@@ -2418,6 +2423,15 @@ function App() {
       return;
     }
 
+    const stoppingThreadId = selectedThreadId;
+    setRetryByThread((current) => {
+      const card = current[stoppingThreadId];
+      if (!card) return current;
+      return {
+        ...current,
+        [stoppingThreadId]: { ...card, phase: "stopping" },
+      };
+    });
     setIsStoppingTurn(true);
     setError(null);
     try {
@@ -2433,6 +2447,16 @@ function App() {
       } else {
         setError(message);
       }
+      // The Stop request failed; the retry is still in flight, so restore the
+      // card to a stoppable waiting state (story 8) rather than Interrupted.
+      setRetryByThread((current) => {
+        const card = current[stoppingThreadId];
+        if (!card || card.phase !== "stopping") return current;
+        return {
+          ...current,
+          [stoppingThreadId]: { ...card, phase: "cancelFailed" },
+        };
+      });
       setIsStoppingTurn(false);
     }
   }
@@ -2902,6 +2926,17 @@ function App() {
           setError(details ? `${message} ${details}` : message);
           break;
         }
+        case "retry/attempt": {
+          const notification = params as AppServerRetryAttemptNotification;
+          setRetryByThread((current) => ({
+            ...current,
+            [notification.threadId]: {
+              attempt: notification,
+              phase: "waiting",
+            },
+          }));
+          break;
+        }
         case "turn/started":
         case "turn/completed": {
           const notification = params as { threadId: string; turn: Turn };
@@ -2910,6 +2945,36 @@ function App() {
           }
           markThreadLive(notification.threadId);
           clearThreadApprovalRequests(notification.threadId);
+          const threadId = notification.threadId;
+          if (method === "turn/started") {
+            // A new turn is the user's next action; clear any prior card
+            // (including a persisted Interrupted one).
+            setRetryByThread((current) => {
+              if (!(threadId in current)) return current;
+              const next = { ...current };
+              delete next[threadId];
+              return next;
+            });
+          } else if (notification.turn.status === "interrupted") {
+            // Cancellation completed: persist an Interrupted card (story 7)
+            // instead of showing a stale waiting/stopping state.
+            setRetryByThread((current) => {
+              const card = current[threadId];
+              if (!card) return current;
+              return {
+                ...current,
+                [threadId]: { ...card, phase: "interrupted" },
+              };
+            });
+          } else {
+            // Any other terminal status (completed/failed): the wait is over.
+            setRetryByThread((current) => {
+              if (!(threadId in current)) return current;
+              const next = { ...current };
+              delete next[threadId];
+              return next;
+            });
+          }
           if (
             method === "turn/started" &&
             notification.threadId === selectedThreadId
@@ -4411,6 +4476,9 @@ function App() {
                 isApplyingRunConfig={isApplyingSelectedRunConfig}
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}
+                retryCardState={
+                  selectedThreadId ? (retryByThread[selectedThreadId] ?? null) : null
+                }
                 runModels={runModels}
                 runModelsError={runModelsError}
                 runModelsLoading={runModelsLoading}

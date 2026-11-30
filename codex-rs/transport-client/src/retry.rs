@@ -49,11 +49,7 @@ fn permanent_quota_error(err: &TransportError) -> bool {
     })
 }
 
-fn rate_limit_delay(
-    err: &TransportError,
-    now: SystemTime,
-    max_delay: Duration,
-) -> Option<Duration> {
+fn rate_limit_delay(err: &TransportError, now: SystemTime) -> Option<Duration> {
     let TransportError::Http {
         status,
         headers: Some(headers),
@@ -70,16 +66,20 @@ fn rate_limit_delay(
         .to_str()
         .ok()?
         .trim();
-    let delay = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
-        // Saturate oversized legal delta-seconds before applying the wait cap.
-        Duration::from_secs(value.parse::<u64>().unwrap_or(u64::MAX))
+    // A server-requested `Retry-After` is authoritative and is intentionally not
+    // clamped to the local backoff cap: honoring the provider's wait avoids
+    // hammering a rate-limited endpoint with requests it explicitly asked us to
+    // delay. Oversized legal delta-seconds still saturate rather than panic.
+    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        Some(Duration::from_secs(value.parse::<u64>().unwrap_or(u64::MAX)))
     } else {
-        httpdate::parse_http_date(value)
-            .ok()?
-            .duration_since(now)
-            .unwrap_or_default()
-    };
-    Some(delay.min(max_delay))
+        Some(
+            httpdate::parse_http_date(value)
+                .ok()?
+                .duration_since(now)
+                .unwrap_or_default(),
+        )
+    }
 }
 
 /// Exponential backoff with +/-10% jitter, capped at `max_delay`.
@@ -125,8 +125,7 @@ where
                 let delay = if policy.retry_on.retry_429
                     && matches!(&err, TransportError::Http { status, .. } if *status == http::StatusCode::TOO_MANY_REQUESTS)
                 {
-                    let server_delay =
-                        rate_limit_delay(&err, SystemTime::now(), rate_limit_max_delay);
+                    let server_delay = rate_limit_delay(&err, SystemTime::now());
                     if let Some(base) = policy.rate_limit_backoff_floor {
                         let scheduled = rate_limit_backoff(attempt + 1, base, rate_limit_max_delay);
                         scheduled.max(server_delay.unwrap_or_default())
@@ -196,22 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn retry_after_seconds_dates_invalid_past_and_wait_cap() {
+    fn retry_after_seconds_dates_invalid_and_past() {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         for (header, expected) in [
             ("3".to_string(), Some(Duration::from_secs(3))),
             ("0".to_string(), Some(Duration::ZERO)),
             (
-                "999999999999999999999999".to_string(),
-                Some(MAX_RATE_LIMIT_DELAY),
-            ),
-            (
                 httpdate::fmt_http_date(now + Duration::from_secs(12)),
                 Some(Duration::from_secs(12)),
-            ),
-            (
-                httpdate::fmt_http_date(now + Duration::from_secs(600)),
-                Some(MAX_RATE_LIMIT_DELAY),
             ),
             (
                 httpdate::fmt_http_date(now - Duration::from_secs(12)),
@@ -225,27 +216,51 @@ mod tests {
                 rate_limit_delay(
                     &error(StatusCode::TOO_MANY_REQUESTS, Some(&header), ""),
                     now,
-                    MAX_RATE_LIMIT_DELAY
                 ),
                 expected,
                 "{header}"
             );
         }
         assert_eq!(
-            rate_limit_delay(
-                &error(StatusCode::TOO_MANY_REQUESTS, None, ""),
-                now,
-                MAX_RATE_LIMIT_DELAY
-            ),
+            rate_limit_delay(&error(StatusCode::TOO_MANY_REQUESTS, None, ""), now),
             None
         );
         assert_eq!(
-            rate_limit_delay(
-                &error(StatusCode::BAD_GATEWAY, Some("10"), ""),
-                now,
-                MAX_RATE_LIMIT_DELAY
-            ),
+            rate_limit_delay(&error(StatusCode::BAD_GATEWAY, Some("10"), ""), now),
             None
+        );
+    }
+
+    #[test]
+    fn retry_after_is_not_clamped_to_local_cap() {
+        // A server-requested Retry-After is authoritative and must exceed the
+        // local 10min backoff cap; otherwise a provider asking for an hour is
+        // retried far too early.
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        assert_eq!(
+            rate_limit_delay(
+                &error(StatusCode::TOO_MANY_REQUESTS, Some("3600"), ""),
+                now,
+            ),
+            Some(Duration::from_secs(3600)),
+        );
+        assert_eq!(
+            rate_limit_delay(
+                &error(StatusCode::TOO_MANY_REQUESTS, Some("7200"), ""),
+                now,
+            ),
+            Some(Duration::from_secs(7200)),
+        );
+        assert_eq!(
+            rate_limit_delay(
+                &error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    Some(&httpdate::fmt_http_date(now + Duration::from_secs(5400))),
+                    "",
+                ),
+                now,
+            ),
+            Some(Duration::from_secs(5400)),
         );
     }
 
@@ -384,25 +399,14 @@ mod tests {
     }
 
     #[test]
-    fn provider_cap_applies_to_seconds_dates_and_fallback() {
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    fn provider_cap_applies_to_fallback_backoff_only() {
+        // The local cap still bounds the *fallback* schedule, but a
+        // server-requested Retry-After is never clamped to it (see
+        // `retry_after_is_not_clamped_to_local_cap`).
         for (base, cap) in [
             (RATE_LIMIT_BASE_DELAY, MAX_RATE_LIMIT_DELAY),
             (Duration::from_secs(60), Duration::from_secs(480)),
         ] {
-            for header in [
-                "999999999999999999999999".to_string(),
-                httpdate::fmt_http_date(now + Duration::from_secs(600)),
-            ] {
-                assert_eq!(
-                    rate_limit_delay(
-                        &error(StatusCode::TOO_MANY_REQUESTS, Some(&header), ""),
-                        now,
-                        cap
-                    ),
-                    Some(cap)
-                );
-            }
             for attempt in [8, 100, u64::MAX] {
                 assert_eq!(rate_limit_backoff(attempt, base, cap), cap);
             }
@@ -435,14 +439,22 @@ mod tests {
                 let sends = sends.into_inner();
                 assert_eq!(sends.len() as u64, retries + 1);
                 for (index, pair) in sends.windows(2).enumerate() {
-                    assert!(pair[1] - pair[0] <= Duration::from_secs(480));
                     let delay = pair[1] - pair[0];
                     match header {
-                        Some("999") => assert_eq!(delay, Duration::from_secs(480)),
+                        // A server Retry-After is honored in full, even beyond
+                        // the local 480s cap.
+                        Some("999") => assert_eq!(delay, Duration::from_secs(999)),
                         Some("Fri, 01 Jan 2100 00:00:00 GMT") => {
-                            assert_eq!(delay, Duration::from_secs(480))
+                            // Far-future date: honored, well beyond the cap.
+                            assert!(delay > Duration::from_secs(480));
                         }
+                        // Server Retry-After wins over the local cap, but the
+                        // configured backoff *floor* still applies
+                        // (`scheduled.max(server_delay)`), so once the floor
+                        // exceeds 300s the gap is the floor.
                         Some("300") if index < 3 => assert_eq!(delay, Duration::from_secs(300)),
+                        // Fallback (no/!invalid/past Retry-After): jittered
+                        // exponential backoff from the 60s floor, capped at 480s.
                         _ if index < 4 => {
                             let nominal_ms = 60_000 * (1 << index);
                             assert!(
@@ -457,7 +469,17 @@ mod tests {
                     }
                 }
                 if retries == 5 {
-                    assert_eq!(sends[5] - sends[4], Duration::from_secs(480));
+                    // The last gap reflects the floor (480s) which dominates a
+                    // 300s server ask, and is honored in full for larger asks.
+                    match header {
+                        Some("999") => {
+                            assert_eq!(sends[5] - sends[4], Duration::from_secs(999))
+                        }
+                        Some("Fri, 01 Jan 2100 00:00:00 GMT") => {
+                            assert!(sends[5] - sends[4] > Duration::from_secs(480))
+                        }
+                        _ => assert_eq!(sends[5] - sends[4], Duration::from_secs(480)),
+                    }
                 }
             }
         }
@@ -649,7 +671,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn retry_after_beyond_cap_is_clamped_to_max_delay() {
+    async fn retry_after_beyond_cap_is_honored_in_full() {
         let mut retry_policy = policy(true, Some(1));
         retry_policy.rate_limit_max_delay = Some(Duration::from_secs(600));
         let started = tokio::time::Instant::now();
@@ -662,7 +684,7 @@ mod tests {
         })
         .await;
         assert!(result.is_ok());
-        // Server asked for 3600s but the wait is clamped to the 600s ceiling.
-        assert_eq!(started.elapsed(), Duration::from_secs(600));
+        // The server asked for 3600s and that is honored, not clamped to 600s.
+        assert_eq!(started.elapsed(), Duration::from_secs(3600));
     }
 }

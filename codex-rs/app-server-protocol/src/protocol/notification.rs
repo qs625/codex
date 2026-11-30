@@ -146,6 +146,33 @@ pub struct ErrorNotification {
     pub turn_id: String,
 }
 
+/// Typed projection of an upcoming automatic retry, forwarded verbatim from the
+/// thread-service `RetryAttempt` event. The client retry card is driven solely
+/// by these fields.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct RetryAttemptNotification {
+    pub thread_id: String,
+    pub turn_id: String,
+    /// 1-based ordinal of the upcoming retry.
+    pub attempt: u64,
+    /// Planned wait before the next attempt, in milliseconds.
+    pub delay_ms: u64,
+    /// Unix timestamp (milliseconds) at which the next attempt will fire.
+    pub next_attempt_at_ms: i64,
+    /// `backoff` or `retryAfter`.
+    pub source: String,
+    pub base_delay_ms: u64,
+    pub max_delay_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
+    /// Configured retry limit; absent means no retry limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+}
+
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
