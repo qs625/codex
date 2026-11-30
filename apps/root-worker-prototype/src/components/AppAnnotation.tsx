@@ -1,8 +1,10 @@
 import "../i18n/catalogs/composer";
 import { useI18n } from "../i18n/react";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -99,6 +101,11 @@ export function useAppAnnotationController({
   const retainedElementsRef = useRef(new Map<string, { element: HTMLElement; descriptor: string; threadId: string }>());
   const retainedBindingVersionRef = useRef(0);
   const retainedRecordsRef = useRef<Array<AppAnnotationRecord & { draft: AppDomAnnotationDraft }>>([]);
+  // Stable open/close wrappers so the memoized `action` element keeps a fixed
+  // onClick identity across streaming renders of the surrounding app. The ref
+  // always holds the latest closure, so behavior is identical.
+  const openRef = useRef<() => void>(() => {});
+  const closeRef = useRef<(force?: boolean) => void>(() => {});
 
   const sortedRecords = [...records].sort(
     (left, right) => left.selection.ordinal - right.selection.ordinal,
@@ -621,35 +628,68 @@ export function useAppAnnotationController({
     }
   }
 
+  openRef.current = open;
+  closeRef.current = close;
   const actionLabel =
     sessionIsVisible
       ? tComposer("stopAnnotatingApp")
       : tComposer("annotateApp");
-  const action = (
-    <div
-      className="app-annotation-action"
-      {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "action" }}
-    >
-      <button
-        ref={triggerRef}
-        type="button"
-        className={`sidebar-action-button app-annotation-trigger ${
-          sessionIsVisible ? "active" : ""
-        }`}
-        aria-label={actionLabel}
-        aria-pressed={sessionIsVisible}
-        title={actionLabel}
-        disabled={!threadId || submissionPending || (active && !sessionIsVisible)}
-        onClick={sessionIsVisible ? () => close() : open}
+  // Stable click identity: dispatch to the latest open/close via refs so the
+  // memoized action element survives streaming renders without a stale handler.
+  const handleActionClick = useCallback(() => {
+    if (sessionIsVisible) {
+      closeRef.current();
+    } else {
+      openRef.current();
+    }
+  }, [sessionIsVisible]);
+  // Memoized so the sidebar's globalAction prop stays referentially stable
+  // across streaming renders (its props depend only on annotation session
+  // state + locale, none of which change on a token). Dependencies are the
+  // real inputs to the rendered output below.
+  const action = useMemo(
+    () => (
+      <div
+        className="app-annotation-action"
+        {...{ [APP_ANNOTATION_OWNER_ATTRIBUTE]: "action" }}
       >
-        <PencilIcon />
-      </button>
-      {switchHint && sessionIsVisible && !currentRecord?.element?.isConnected ? (
-        <span className="app-annotation-editor-status app-annotation-switch-status" role="status">
-          {tComposer("annotationFinishBeforeSwitch")}
-        </span>
-      ) : null}
-    </div>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={`sidebar-action-button app-annotation-trigger ${
+            sessionIsVisible ? "active" : ""
+          }`}
+          aria-label={actionLabel}
+          aria-pressed={sessionIsVisible}
+          title={actionLabel}
+          disabled={
+            !threadId || submissionPending || (active && !sessionIsVisible)
+          }
+          onClick={handleActionClick}
+        >
+          <PencilIcon />
+        </button>
+        {switchHint && sessionIsVisible && !currentRecord?.element?.isConnected ? (
+          <span
+            className="app-annotation-editor-status app-annotation-switch-status"
+            role="status"
+          >
+            {tComposer("annotationFinishBeforeSwitch")}
+          </span>
+        ) : null}
+      </div>
+    ),
+    [
+      actionLabel,
+      sessionIsVisible,
+      threadId,
+      submissionPending,
+      active,
+      switchHint,
+      currentRecord,
+      tComposer,
+      handleActionClick,
+    ],
   );
 
   const overlays = sessionIsVisible ? (

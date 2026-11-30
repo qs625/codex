@@ -4270,6 +4270,8 @@ function App() {
     toggleProject,
     toggleTreeNode,
     openConfigWorkspace,
+    submitNewThreadDraft,
+    openApplicationSettings,
   });
   sidebarHandlersRef.current = {
     archiveChatThread,
@@ -4283,6 +4285,8 @@ function App() {
     toggleProject,
     toggleTreeNode,
     openConfigWorkspace,
+    submitNewThreadDraft,
+    openApplicationSettings,
   };
   const sidebarOnArchiveChatThread = useCallback((threadId: string) => {
     void sidebarHandlersRef.current.archiveChatThread(threadId);
@@ -4324,6 +4328,20 @@ function App() {
   const sidebarOnOpenSettings = useCallback(() => {
     sidebarHandlersRef.current.openConfigWorkspace();
   }, []);
+  const sidebarOnSubmitNewThreadDraft = useCallback((draft: NewThreadDraft) => {
+    void sidebarHandlersRef.current.submitNewThreadDraft(draft);
+  }, []);
+  // AppPreferences subscribes to locale itself, so this element only depends on
+  // the stable openApplicationSettings wrapper; memoizing it keeps the
+  // sidebar's settingsAction prop referentially stable across streaming renders.
+  const sidebarSettingsAction = useMemo(
+    () => (
+      <AppPreferences
+        onOpenConfig={() => sidebarHandlersRef.current.openApplicationSettings()}
+      />
+    ),
+    [],
+  );
 
   // Stable handler identities for the memoized ConversationPanel. Same pattern
   // as the sidebar handlers above: the ref always holds the latest closures so
@@ -4588,8 +4606,8 @@ function App() {
           onSelectThread={sidebarOnSelectThread}
           onSetNewProjectName={sidebarOnSetNewProjectName}
           onOpenSettings={sidebarOnOpenSettings}
-          settingsAction={<AppPreferences onOpenConfig={openApplicationSettings} />}
-          onSubmitNewThreadDraft={(draft) => void submitNewThreadDraft(draft)}
+          settingsAction={sidebarSettingsAction}
+          onSubmitNewThreadDraft={sidebarOnSubmitNewThreadDraft}
           onToggleProject={sidebarOnToggleProject}
           onToggleTreeNode={sidebarOnToggleTreeNode}
           projectSidebar={projectSidebar}

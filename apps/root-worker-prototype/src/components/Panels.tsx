@@ -134,7 +134,7 @@ function isAppDomAnnotationDraft(
   return annotation.source.type === "app_dom";
 }
 
-export function SidebarPanel({
+function SidebarPanelImpl({
   globalAction,
   collapsedSet,
   collapsedProjectSet,
@@ -304,6 +304,18 @@ export function SidebarPanel({
     </aside>
   );
 }
+
+// Memoized so a streaming token on the selected thread — which only changes
+// conversation content, not any sidebar prop — does not re-render the sidebar
+// and its whole agent tree. All props (the metadata-gated projectSidebar, the
+// collapse/selection sets, the handler callbacks, and the memoized
+// globalAction/settingsAction JSX) are stabilized by App for this to take
+// effect. Metadata changes (new/removed/renamed/status/agent-tree) change
+// projectSidebar/selectedThreadId, so the sidebar still re-renders.
+export const SidebarPanel = memo(SidebarPanelImpl);
+// Exported for the render-profiler harness that counts sidebar render-body
+// executions. Not used by the app shell.
+export { SidebarPanelImpl };
 
 /// The project/chat tree rendered inside the sidebar scroll area. Split out and
 /// memoized so a snapshot that only updates conversation turn content (which
