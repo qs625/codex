@@ -828,6 +828,7 @@ impl ThreadRequestProcessor {
                 directory_preview,
                 live_git_info,
             );
+            thread.lifecycle_status = settle_list_lifecycle_status(thread.lifecycle_status);
             projected_threads.push(thread);
         }
         projected_threads
@@ -2404,6 +2405,26 @@ fn settled_loaded_lifecycle_status(
 fn live_overlay_updated_at(stored_updated_at: i64) -> i64 {
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     now.max(stored_updated_at.saturating_add(1))
+}
+
+/// Final product-surface fold for a `thread/list` row.
+///
+/// `thread/list` must never expose backend-only load states:
+/// - `NotLoaded` reaching here means a cold row with no live work, so it settles
+///   as a completed thread.
+/// - `Initializing` reaching here survived the cold projection, so it reflects a
+///   live runtime that is still starting up; it is shown as Active/Running (the
+///   same state the UI renders for "initializing").
+///
+/// Every durable `Active`/`Waiting`/`Final`/`SystemError` fact is preserved.
+fn settle_list_lifecycle_status(status: ThreadLifecycleStatus) -> ThreadLifecycleStatus {
+    match status {
+        ThreadLifecycleStatus::NotLoaded => ThreadLifecycleStatus::completed(None),
+        ThreadLifecycleStatus::Initializing => ThreadLifecycleStatus::Active {
+            active_flags: vec![ThreadLifecycleActiveFlag::Running],
+        },
+        status => status,
+    }
 }
 
 async fn live_thread_git_info(cwd: &AbsolutePathBuf) -> Option<ApiGitInfo> {
@@ -4533,6 +4554,51 @@ mod tests {
             assert!(
                 !matches!(projected, ThreadLifecycleStatus::NotLoaded),
                 "thread/list must not expose backend loaded state"
+            );
+        }
+    }
+
+    #[test]
+    fn list_output_never_exposes_backend_only_lifecycle() {
+        // The final fold must map every backend-only state to a user-facing one
+        // while leaving all durable semantic states untouched.
+        assert_eq!(
+            settle_list_lifecycle_status(ThreadLifecycleStatus::NotLoaded),
+            ThreadLifecycleStatus::completed(None),
+        );
+        assert_eq!(
+            settle_list_lifecycle_status(ThreadLifecycleStatus::Initializing),
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::Running],
+            },
+        );
+
+        let preserved = [
+            ThreadLifecycleStatus::Active {
+                active_flags: vec![ThreadLifecycleActiveFlag::WaitingOnApproval],
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Child,
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::Command,
+            },
+            ThreadLifecycleStatus::Waiting {
+                reason: ThreadLifecycleWaitReason::EventSubscription,
+            },
+            ThreadLifecycleStatus::completed(Some("done".to_string())),
+            ThreadLifecycleStatus::errored(Some("failed".to_string())),
+            ThreadLifecycleStatus::system_error(Some("runtime failed".to_string())),
+        ];
+        for status in preserved {
+            let settled = settle_list_lifecycle_status(status.clone());
+            assert_eq!(settled, status, "durable lifecycle must pass through unchanged");
+            assert!(
+                !matches!(
+                    settled,
+                    ThreadLifecycleStatus::NotLoaded | ThreadLifecycleStatus::Initializing
+                ),
+                "thread/list output must never be a backend-only lifecycle"
             );
         }
     }

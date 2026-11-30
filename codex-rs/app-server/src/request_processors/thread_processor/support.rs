@@ -304,7 +304,19 @@ pub(super) fn normalize_thread_turns_status(
 pub(in crate::request_processors) fn cold_thread_lifecycle_status(
     persisted_status: &ThreadLifecycleStatus,
 ) -> ThreadLifecycleStatus {
-    persisted_status.clone()
+    match persisted_status {
+        // Loaded/unloaded and initializing are backend implementation details,
+        // not user-facing lifecycle. A cold thread with no durable activity and
+        // no failure fact has no current work, so it projects as a settled
+        // completed thread rather than exposing backend load state.
+        ThreadLifecycleStatus::NotLoaded | ThreadLifecycleStatus::Initializing => {
+            ThreadLifecycleStatus::completed(None)
+        }
+        status @ (ThreadLifecycleStatus::Active { .. }
+        | ThreadLifecycleStatus::Waiting { .. }
+        | ThreadLifecycleStatus::Final { .. }
+        | ThreadLifecycleStatus::SystemError { .. }) => status.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -351,7 +363,7 @@ mod persisted_lifecycle_status_tests {
     }
 
     #[test]
-    fn cold_projection_preserves_backend_statuses() {
+    fn cold_projection_semanticizes_backend_only_statuses() {
         let backend_statuses = [
             ThreadLifecycleStatus::NotLoaded,
             ThreadLifecycleStatus::Initializing,
@@ -360,8 +372,8 @@ mod persisted_lifecycle_status_tests {
         for status in backend_statuses {
             assert_eq!(
                 cold_thread_lifecycle_status(&status),
-                status,
-                "cold projection must return the State DB lifecycle unchanged"
+                ThreadLifecycleStatus::completed(None),
+                "backend-only lifecycle must not escape through the product projection"
             );
         }
     }
