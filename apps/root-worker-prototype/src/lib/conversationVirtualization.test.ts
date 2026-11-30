@@ -333,3 +333,55 @@ test("virtual layout preserves the backend-projected compact sequence", () => {
   assert.equal(layout.offsets[0], 0);
   assert.equal(layout.offsets.length, 3);
 });
+
+test("height estimate cache produces identical layout and reuses unchanged cells", () => {
+  const cells = [
+    makeMessageCell("first", "short"),
+    makeMessageCell("second", "a longer message body"),
+    makeMessageCell("third", "third body"),
+  ];
+  const uncached = buildConversationVirtualLayout(cells, new Map());
+  const cache = new Map<string, { cell: (typeof cells)[number]; height: number }>();
+  const first = buildConversationVirtualLayout(cells, new Map(), cache);
+  assert.deepEqual(first.heights, uncached.heights);
+  assert.deepEqual(first.offsets, uncached.offsets);
+  assert.equal(first.totalHeight, uncached.totalHeight);
+
+  // Replace one cell with a new reference of different content; only that cell's
+  // estimate must change, others reuse cached values.
+  const changed = [
+    cells[0]!,
+    makeMessageCell(
+      "second",
+      "now a much longer body that definitely wraps across many lines ".repeat(6),
+    ),
+    cells[2]!,
+  ];
+  const second = buildConversationVirtualLayout(changed, new Map(), cache);
+  assert.equal(second.heights[0], first.heights[0]);
+  assert.notEqual(second.heights[1], first.heights[1]);
+  assert.equal(second.heights[2], first.heights[2]);
+
+  // Same id but a new reference with identical content must not reuse the stale
+  // cached entry by id alone: a fresh cell reference is re-estimated (value is
+  // equal here, but the cache is keyed on reference, not id).
+  const sameContentNewRef = [
+    cells[0]!,
+    makeMessageCell("second", "a longer message body"),
+    cells[2]!,
+  ];
+  const third = buildConversationVirtualLayout(
+    sameContentNewRef,
+    new Map(),
+    cache,
+  );
+  assert.equal(third.heights[1], uncached.heights[1]);
+
+  // Measured heights still win over the cached estimate.
+  const measured = buildConversationVirtualLayout(
+    changed,
+    new Map([["third", 999]]),
+    cache,
+  );
+  assert.equal(measured.heights[2], 999);
+});

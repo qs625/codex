@@ -45,14 +45,42 @@ export function estimateConversationCellHeight(cell: ConversationCell): number {
   return estimateMessageCellHeight(cell.entries);
 }
 
+/// Per-cell height-estimate cache keyed by cell id, validated by reference.
+/// A layout is rebuilt whenever `heightVersion` bumps (e.g. a scrolled-in row is
+/// measured) even though the cell objects are unchanged. Reusing the cached
+/// estimate for ref-identical cells turns that rebuild from an O(N) re-estimate
+/// into a cheap scan, which is the dominant cost on the scroll path.
+export type ConversationHeightEstimateCache = Map<
+  string,
+  { cell: ConversationCell; height: number }
+>;
+
 export function buildConversationVirtualLayout(
   cells: ConversationCell[],
   measuredHeights: ReadonlyMap<string, number>,
+  estimateCache?: ConversationHeightEstimateCache,
 ): ConversationVirtualLayout {
-  const heights = cells.map(
-    (cell) =>
-      measuredHeights.get(cell.id) ?? estimateConversationCellHeight(cell),
-  );
+  const heights = new Array<number>(cells.length);
+  for (let index = 0; index < cells.length; index += 1) {
+    const cell = cells[index]!;
+    const measured = measuredHeights.get(cell.id);
+    if (measured !== undefined) {
+      heights[index] = measured;
+      continue;
+    }
+    if (estimateCache) {
+      const cached = estimateCache.get(cell.id);
+      if (cached && cached.cell === cell) {
+        heights[index] = cached.height;
+        continue;
+      }
+      const height = estimateConversationCellHeight(cell);
+      estimateCache.set(cell.id, { cell, height });
+      heights[index] = height;
+      continue;
+    }
+    heights[index] = estimateConversationCellHeight(cell);
+  }
   const offsets = new Array<number>(cells.length);
   let cursor = 0;
 
