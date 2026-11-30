@@ -4699,9 +4699,11 @@ mod restore_persisted_injected_context_turns_tests {
 
         // TurnContext is the axis `compact_native` rewrites (it zeroes every
         // field except `turn_id`). Put one *inside* a turn it binds (turn_id ==
-        // "turn-0") and give it an init_context_snapshot so the display slim
-        // branch runs. This makes the parity a real falsifier: if compact_native
-        // altered the projected turn_id, the two paths would diverge here.
+        // "turn-0") so its turn_id actually participates in turn binding. The
+        // display projection reads only `turn_id` from a TurnContext (every
+        // other field is irrelevant to it), so this makes the parity a real
+        // falsifier: if compact_native altered the projected turn_id, the two
+        // paths would diverge here.
         let mut with_turn_context = Vec::new();
         with_turn_context.push(completed_context_for_thread(
             thread_id,
