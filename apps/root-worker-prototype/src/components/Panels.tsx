@@ -1417,7 +1417,7 @@ function ChatSection({
   );
 }
 
-export function ConversationPanel({
+function ConversationPanelImpl({
   onOpenRecordedPatch,
   modelContextWindowOverride,
   availableSkills,
@@ -2508,6 +2508,16 @@ export function ConversationPanel({
     </section>
   );
 }
+
+// Memoized so a streaming update to a non-selected thread (which keeps every
+// handler prop referentially stable and only changes the selected thread's
+// conversation content) does not re-render the conversation panel. Props that
+// do change — conversationCells, composerDraft, selectedThread, etc. — still
+// trigger a normal re-render via the default shallow comparison.
+export const ConversationPanel = memo(ConversationPanelImpl);
+// Exported for the render-profiler harness that compares memoized vs unmemoized
+// commits. Not used by the app shell.
+export { ConversationPanelImpl };
 
 function GoalStrip({
   action,
