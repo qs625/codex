@@ -386,7 +386,7 @@ Reload developer instructions v2.
             None,
             turn_environments,
             /*timings*/ None,
-            /*load_skills*/ true,
+            TurnContextPurpose::Interactive,
         )
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;
@@ -417,12 +417,13 @@ Reload developer instructions v2.
     );
 }
 
-/// The resume/fork reconstruction turn passes `load_skills=false` because its
-/// `TurnContext` is consumed only for `truncation_policy` and the recorded model
-/// slug; `build_initial_context` (which reads skills) runs only on the
-/// New/Cleared arm. Guard both halves of that contract: with a real on-disk
-/// skill, `load_skills=true` loads it while `load_skills=false` returns an empty
-/// outcome, yet the fields reconstruction actually reads stay identical.
+/// The resume/fork reconstruction turn passes `TurnContextPurpose::Reconstruction`
+/// because its `TurnContext` is consumed only for `truncation_policy` and the
+/// recorded model slug; `build_initial_context` (which reads skills and agent
+/// roles) runs only on the New/Cleared arm. Guard both halves of that contract:
+/// with a real on-disk skill, `Interactive` loads it while `Reconstruction`
+/// returns an empty outcome, yet the fields reconstruction actually reads stay
+/// identical.
 #[tokio::test]
 async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_fields() {
     let codex_home = tempfile::tempdir().expect("create temp dir");
@@ -430,7 +431,7 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
     std::fs::create_dir_all(&skill_dir).expect("create skill dir");
     std::fs::write(
         skill_dir.join("SKILL.md"),
-        "---\nname: demo\ndescription: Demo skill for the load_skills gate test\n---\n\n# Demo\n",
+        "---\nname: demo\ndescription: Demo skill for the reconstruction purpose gate test\n---\n\n# Demo\n",
     )
     .expect("write skill file");
 
@@ -450,24 +451,26 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
         .resolve_turn_environments(&session_configuration.environments)
         .expect("resolve turn environments");
 
+    let mut interactive_timings = crate::session::codex_runtime::SessionInitTimings::default();
     let with_skills = session
         .new_turn_from_configuration(
             "with-skills".to_string(),
             session_configuration.clone(),
             None,
             turn_environments.clone(),
-            /*timings*/ None,
-            /*load_skills*/ true,
+            Some(&mut interactive_timings),
+            TurnContextPurpose::Interactive,
         )
         .await;
+    let mut reconstruction_timings = crate::session::codex_runtime::SessionInitTimings::default();
     let without_skills = session
         .new_turn_from_configuration(
             "without-skills".to_string(),
             session_configuration.clone(),
             None,
             turn_environments,
-            /*timings*/ None,
-            /*load_skills*/ false,
+            Some(&mut reconstruction_timings),
+            TurnContextPurpose::Reconstruction,
         )
         .await;
 
@@ -478,11 +481,38 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
             .skills
             .iter()
             .any(|skill| skill.name == "demo"),
-        "load_skills=true must load the on-disk skill"
+        "Interactive must load the on-disk skill"
     );
     assert!(
         without_skills.turn_skills.outcome.skills.is_empty(),
-        "load_skills=false must skip the scan and carry an empty outcome"
+        "Reconstruction must skip the scan and carry an empty outcome"
+    );
+    // The agent-role refresh, `list_models` catalog and plugin agent-role merge
+    // are all skipped for Reconstruction: their timing laps must be recorded for
+    // Interactive but stay `None` for Reconstruction.
+    assert!(
+        interactive_timings.turn_refresh_agent_roles.is_some(),
+        "Interactive must run the agent-role refresh"
+    );
+    assert!(
+        interactive_timings.turn_list_models.is_some(),
+        "Interactive must load the model catalog"
+    );
+    assert!(
+        interactive_timings.turn_merge_agent_roles.is_some(),
+        "Interactive must merge plugin agent roles"
+    );
+    assert!(
+        reconstruction_timings.turn_refresh_agent_roles.is_none(),
+        "Reconstruction must skip the agent-role refresh"
+    );
+    assert!(
+        reconstruction_timings.turn_list_models.is_none(),
+        "Reconstruction must skip the model catalog load"
+    );
+    assert!(
+        reconstruction_timings.turn_merge_agent_roles.is_none(),
+        "Reconstruction must skip the plugin agent-role merge"
     );
     // The two fields the resume reconstruction actually consumes must be
     // identical regardless of whether the skill scan ran.
@@ -496,19 +526,22 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
     );
 }
 
-/// Reverse validation for the resume skill-scan skip: if the arm split regressed
-/// to loading skills on resume (the pre-optimization behavior), this goes red.
-/// The reconstruction context for `Resumed`/`Forked` must skip the scan; only
-/// `New`/`Cleared` (which feed `build_initial_context`) may load skills.
+/// Reverse validation for the resume reconstruction skip: if the arm split
+/// regressed to building the full interactive context on resume (the
+/// pre-optimization behavior), this goes red. The reconstruction context for
+/// `Resumed`/`Forked` must be `Reconstruction`; only `New`/`Cleared` (which feed
+/// `build_initial_context`) may be `Interactive`.
 #[test]
-fn reconstruction_skill_scan_is_skipped_only_for_restored_history() {
+fn reconstruction_turn_context_purpose_is_set_only_for_restored_history() {
     assert!(
-        Session::initial_history_loads_reconstruction_skills(&InitialHistory::New),
-        "a new thread's init context renders skills, so it must load them"
+        Session::initial_history_turn_context_purpose(&InitialHistory::New)
+            == TurnContextPurpose::Interactive,
+        "a new thread's init context renders skills and agent roles, so it must be Interactive"
     );
     assert!(
-        Session::initial_history_loads_reconstruction_skills(&InitialHistory::Cleared),
-        "a cleared thread's init context renders skills, so it must load them"
+        Session::initial_history_turn_context_purpose(&InitialHistory::Cleared)
+            == TurnContextPurpose::Interactive,
+        "a cleared thread's init context renders skills and agent roles, so it must be Interactive"
     );
     let resumed = InitialHistory::Resumed(ResumedHistory {
         conversation_id: ThreadId::new(),
@@ -516,13 +549,15 @@ fn reconstruction_skill_scan_is_skipped_only_for_restored_history() {
         rollout_path: None,
     });
     assert!(
-        !Session::initial_history_loads_reconstruction_skills(&resumed),
-        "a resumed thread's reconstruction turn discards skills; it must skip the scan"
+        Session::initial_history_turn_context_purpose(&resumed)
+            == TurnContextPurpose::Reconstruction,
+        "a resumed thread's reconstruction turn discards skills and agent roles; it must be Reconstruction"
     );
     let forked = InitialHistory::Forked(Vec::new());
     assert!(
-        !Session::initial_history_loads_reconstruction_skills(&forked),
-        "a forked thread's reconstruction turn discards skills; it must skip the scan"
+        Session::initial_history_turn_context_purpose(&forked)
+            == TurnContextPurpose::Reconstruction,
+        "a forked thread's reconstruction turn discards skills and agent roles; it must be Reconstruction"
     );
 }
 
@@ -595,7 +630,7 @@ Reload developer instructions v1.
             None,
             turn_environments,
             /*timings*/ None,
-            /*load_skills*/ true,
+            TurnContextPurpose::Interactive,
         )
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;

@@ -124,6 +124,23 @@ pub(crate) fn skill_cache_needs_per_turn_clear(
         .is_some_and(|turn_environment| turn_environment.environment.is_remote())
 }
 
+/// Why a turn context is being built. This gates the expensive per-turn work
+/// that a throwaway context does not need.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnContextPurpose {
+    /// A real turn (turn/start, compact, goal continuation, startup prewarm,
+    /// tasks). It is fed to `build_initial_context`, executed, or persisted, so
+    /// it needs the full skill scan, agent-role refresh, `list_models`, plugin
+    /// agent-role merge and derived developer instructions.
+    Interactive,
+    /// A throwaway context built only to reconstruct a resumed/forked thread's
+    /// rollout history. It is consumed solely for `truncation_policy` and the
+    /// recorded model slug (plus `sub_id` for events); the skill outcome, agent
+    /// roles, spawn tool spec and developer instructions are never read, so the
+    /// cold scans that produce them are skipped.
+    Reconstruction,
+}
+
 /// The context needed for a single turn of the thread.
 #[derive(Debug)]
 pub struct TurnContext {
@@ -1335,7 +1352,7 @@ impl Session {
                 final_output_json_schema.clone(),
                 snapshot.turn_environments.clone(),
                 /*timings*/ None,
-                /*load_skills*/ true,
+                TurnContextPurpose::Interactive,
             ))
             .await;
             if self.settings_snapshot_is_current(&snapshot).await {
@@ -1377,7 +1394,7 @@ impl Session {
                 final_output_json_schema,
                 snapshot.turn_environments.clone(),
                 /*timings*/ None,
-                /*load_skills*/ true,
+                TurnContextPurpose::Interactive,
             )
             .await;
         self.sync_mcp_policy_to(&snapshot.session_configuration).await;
@@ -1505,25 +1522,33 @@ impl Session {
         final_output_json_schema: Option<Option<Value>>,
         turn_environments: ResolvedTurnEnvironments,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
-        // `false` builds the turn context without running the cold skill scan.
-        // Only the throwaway reconstruction context built while restoring a
-        // resumed/forked thread passes `false`: that context is consumed solely
-        // for `truncation_policy` and the recorded model slug, so a skill
-        // outcome computed here would be dropped. Real turns and the startup
-        // prewarm always pass `true`.
-        load_skills: bool,
+        // The throwaway reconstruction context built while restoring a
+        // resumed/forked thread passes `Reconstruction`: it is consumed solely
+        // for `truncation_policy` and the recorded model slug (plus `sub_id` for
+        // events), so the cold skill scan, the `load_agent_roles` refresh, the
+        // `list_models` catalog and the plugin agent-role merge — all of which
+        // only feed values this context never reads — are skipped. Real turns
+        // and the startup prewarm always pass `Interactive`.
+        purpose: TurnContextPurpose,
     ) -> Arc<TurnContext> {
+        let interactive = purpose == TurnContextPurpose::Interactive;
         let primary_turn_environment = turn_environments.primary();
         let cwd = primary_turn_environment
             .map(|turn_environment| turn_environment.cwd.clone())
             .unwrap_or_else(|| session_configuration.cwd.clone());
         let config_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let mut per_turn_config = Box::pin(Self::build_fresh_per_turn_config(
-            &session_configuration,
-            cwd.clone(),
-            timings.as_deref_mut(),
-        ))
-        .await;
+        let mut per_turn_config = if interactive {
+            Box::pin(Self::build_fresh_per_turn_config(
+                &session_configuration,
+                cwd.clone(),
+                timings.as_deref_mut(),
+            ))
+            .await
+        } else {
+            // Reconstruction skips the `load_agent_roles` scan; the base
+            // config's agent roles are left in place and never read.
+            Self::build_per_turn_config(&session_configuration, cwd.clone())
+        };
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), config_started) {
             timings.turn_build_config = Some(started.elapsed());
         }
@@ -1547,42 +1572,50 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), model_info_started) {
             timings.turn_model_info = Some(started.elapsed());
         }
-        let list_models_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let available_models = self
-            .services
-            .model_service
-            .list_models(ListModelsRequest {
-                include_hidden: true,
-                refresh: ModelCatalogRefresh::Offline,
-            })
-            .await
-            .unwrap_or_default();
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), list_models_started) {
-            timings.turn_list_models = Some(started.elapsed());
-        }
-        let merge_started = timings.as_ref().map(|_| std::time::Instant::now());
-        crate::session::merge_plugin_agent_roles_for_config(
-            self.services.plugins_manager.as_ref(),
-            &per_turn_config.plugins_config_input(),
-            &mut per_turn_config.agent_roles,
-            &mut per_turn_config.startup_warnings,
-        )
-        .await;
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), merge_started) {
-            timings.turn_merge_agent_roles = Some(started.elapsed());
-        }
-        if let Some(current_agent_role) = current_agent_role.as_deref() {
-            let role_started = timings.as_ref().map(|_| std::time::Instant::now());
-            session_configuration.developer_instructions =
-                Self::agent_role_developer_instructions_from_config(
-                    &per_turn_config,
-                    current_agent_role,
-                )
-                .await;
-            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_started) {
-                timings.turn_role_instructions = Some(started.elapsed());
+        // Reconstruction discards `available_models` (only read by `ToolsConfig`),
+        // the merged agent roles and the derived developer instructions, so skip
+        // all three. Real turns keep the full path unchanged.
+        let available_models = if interactive {
+            let list_models_started = timings.as_ref().map(|_| std::time::Instant::now());
+            let available_models = self
+                .services
+                .model_service
+                .list_models(ListModelsRequest {
+                    include_hidden: true,
+                    refresh: ModelCatalogRefresh::Offline,
+                })
+                .await
+                .unwrap_or_default();
+            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), list_models_started) {
+                timings.turn_list_models = Some(started.elapsed());
             }
-        }
+            let merge_started = timings.as_ref().map(|_| std::time::Instant::now());
+            crate::session::merge_plugin_agent_roles_for_config(
+                self.services.plugins_manager.as_ref(),
+                &per_turn_config.plugins_config_input(),
+                &mut per_turn_config.agent_roles,
+                &mut per_turn_config.startup_warnings,
+            )
+            .await;
+            if let (Some(timings), Some(started)) = (timings.as_deref_mut(), merge_started) {
+                timings.turn_merge_agent_roles = Some(started.elapsed());
+            }
+            if let Some(current_agent_role) = current_agent_role.as_deref() {
+                let role_started = timings.as_ref().map(|_| std::time::Instant::now());
+                session_configuration.developer_instructions =
+                    Self::agent_role_developer_instructions_from_config(
+                        &per_turn_config,
+                        current_agent_role,
+                    )
+                    .await;
+                if let (Some(timings), Some(started)) = (timings.as_deref_mut(), role_started) {
+                    timings.turn_role_instructions = Some(started.elapsed());
+                }
+            }
+            available_models
+        } else {
+            Vec::new()
+        };
         let skills_started = timings.as_ref().map(|_| std::time::Instant::now());
         let effective_skill_roots = self
             .services
@@ -1602,7 +1635,7 @@ impl Session {
         if skill_cache_needs_per_turn_clear(primary_turn_environment) {
             self.services.skill_service.clear_cache();
         }
-        let skills_outcome = if load_skills {
+        let skills_outcome = if interactive {
             Arc::new(
                 self.services
                     .skill_service
@@ -1685,21 +1718,22 @@ impl Session {
     }
 
     pub(crate) async fn new_default_turn_with_sub_id(&self, sub_id: String) -> Arc<TurnContext> {
-        self.new_default_turn_with_sub_id_timed(sub_id, None, /*load_skills*/ true)
+        self.new_default_turn_with_sub_id_timed(sub_id, None, TurnContextPurpose::Interactive)
             .await
     }
 
     /// Split out so the spawn path can pass timings without changing the
     /// signature every other caller uses.
     ///
-    /// `load_skills` is forwarded to [`Self::new_turn_from_configuration`]; the
-    /// resume/fork reconstruction turn passes `false` because its skill outcome
-    /// is never read.
+    /// `purpose` is forwarded to [`Self::new_turn_from_configuration`]; the
+    /// resume/fork reconstruction turn passes [`TurnContextPurpose::Reconstruction`]
+    /// because its skill outcome, agent roles and derived tool spec are never
+    /// read.
     pub(crate) async fn new_default_turn_with_sub_id_timed(
         &self,
         sub_id: String,
         mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
-        load_skills: bool,
+        purpose: TurnContextPurpose,
     ) -> Arc<TurnContext> {
         let session_configuration = {
             let state = self.state.lock().await;
@@ -1735,7 +1769,7 @@ impl Session {
             /*final_output_json_schema*/ None,
             turn_environments,
             timings,
-            load_skills,
+            purpose,
         ))
         .await
     }
