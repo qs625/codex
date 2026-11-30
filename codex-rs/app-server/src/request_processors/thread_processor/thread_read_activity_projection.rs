@@ -139,6 +139,98 @@ impl PersistedDisplayProjection {
     }
 }
 
+/// Everything the cold `thread/read` resume derives from the rollout before it
+/// builds the loaded thread: the display projection plus the two cheap scans
+/// that read the same items.
+pub(crate) struct PreparedColdDisplay {
+    /// The rollout items, handed back so the caller's restore still consumes the
+    /// identical history (no clone).
+    pub(crate) history: Vec<RolloutItem>,
+    pub(crate) display: PersistedDisplayProjection,
+    pub(crate) cache_usage: protocol::protocol::CacheUsageSnapshot,
+    pub(crate) has_history_subscriptions: bool,
+}
+
+/// Prepare the cold-resume display projection on the blocking pool.
+///
+/// The projection is synchronous CPU over the whole rollout (measured ~54ms on
+/// a 37.9MB head segment), and the cache-usage replay and subscription scan are
+/// two more passes over the same items. Running them on the async worker starves
+/// concurrent reads/listeners, so the owned `history` is moved into a blocking
+/// task, the derived values are computed there, and the `history` is moved
+/// straight back out (handed out and returned without a clone) so the caller's
+/// restore still consumes the identical items.
+///
+/// A projection panic is re-raised via `resume_unwind` so it stays as observable
+/// as the inline run; a cancelled task aborts loudly rather than silently
+/// dropping the display.
+pub(crate) async fn prepare_cold_display_blocking(
+    thread_id: ThreadId,
+    history: Vec<RolloutItem>,
+) -> PreparedColdDisplay {
+    let join = tokio::task::spawn_blocking(move || {
+        // Use the borrowed projection on the owned items (exactly what the
+        // inline path did), so the history can be handed back for the restore.
+        // This adds no clone beyond what the inline borrowed projection already
+        // did; the owned variant cannot be used here because the caller still
+        // needs the items.
+        let cache_usage =
+            thread_service::cache_usage_from_rollout(&thread_id.to_string(), &history);
+        let has_history_subscriptions = history_has_active_subscriptions(&history);
+        let display = prepare_persisted_display_projection(Some(thread_id), &history);
+        PreparedColdDisplay {
+            history,
+            display,
+            cache_usage,
+            has_history_subscriptions,
+        }
+    });
+    match join.await {
+        Ok(prepared) => prepared,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(err) => panic!("cold display projection task was cancelled: {err}"),
+    }
+}
+
+/// Apply a prepared cold display projection to the loaded thread on the blocking
+/// pool.
+///
+/// `apply` moves the freshly-built turns into `thread.turns` (a deep copy) and
+/// then prunes/reorders them — measured ~43ms on the same segment. The owned
+/// `thread` and `display` are moved in and the mutated thread is moved back out,
+/// so nothing is cloned. Same panic/cancel contract as the prepare helper.
+pub(crate) async fn apply_cold_display_blocking(
+    mut thread: Thread,
+    display: PersistedDisplayProjection,
+) -> Thread {
+    let join = tokio::task::spawn_blocking(move || {
+        display.apply(&mut thread);
+        thread
+    });
+    match join.await {
+        Ok(thread) => thread,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(err) => panic!("cold display apply task was cancelled: {err}"),
+    }
+}
+
+/// Whether the persisted history's latest `session_meta` carries non-empty
+/// active subscriptions. Shared by the cold-resume display offload and the
+/// `thread/read` restore path; it only reads `SessionMeta` lines.
+pub(crate) fn history_has_active_subscriptions(items: &[RolloutItem]) -> bool {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.as_ref(),
+            RolloutItem::TurnContext(_)
+            | RolloutItem::ResponseItem(_)
+            | RolloutItem::Compacted(_)
+            | RolloutItem::EventMsg(_) => None,
+        })
+        .is_some_and(|subscriptions| !subscriptions.is_empty())
+}
+
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
     let mut compaction_boundary = None;
     let mut legacy_compaction_tools = None;
@@ -6795,6 +6887,349 @@ mod turns_projection_cost_tests {
             borrowed_ms * 3.0 < owned_ms,
             "borrowed projection ({borrowed_ms:.3} ms) must be far cheaper than the owned deep \
              copy ({owned_ms:.3} ms)"
+        );
+    }
+}
+
+/// Regression tests for moving the cold `thread/read` display projection and
+/// apply onto the blocking pool: parity, blocking-thread identity, and the
+/// worker-availability (ticker) property.
+#[cfg(test)]
+mod cold_display_offload_tests {
+    use super::*;
+    use codex_utils_absolute_path::test_support::PathBufExt;
+    use protocol::ThreadId;
+    use protocol::protocol::CompactedItem;
+    use protocol::protocol::ContextCompactedEvent;
+    use protocol::protocol::EventMsg;
+    use protocol::protocol::ItemCompletedEvent;
+    use protocol::protocol::RolloutItem;
+    use protocol::protocol::SessionMeta;
+    use protocol::protocol::SessionMetaLine;
+    use protocol::protocol::TurnCompleteEvent;
+    use protocol::protocol::TurnStartedEvent;
+    use protocol::subscriptions::PersistedSubscription;
+    use protocol::subscriptions::ScheduleSpec;
+
+    fn thread_id() -> ThreadId {
+        ThreadId::from_string("01a1f87f-8fd4-7f33-a593-c3ab66dc2581").expect("thread id")
+    }
+
+    fn agent_message(id: &str, turn_id: &str, text: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+            thread_id: thread_id(),
+            turn_id: turn_id.to_string(),
+            item: protocol::items::TurnItem::AgentMessage(protocol::items::AgentMessageItem {
+                id: id.to_string(),
+                content: vec![protocol::items::AgentMessageContent::Text {
+                    text: text.to_string(),
+                }],
+                phase: None,
+                memory_citation: None,
+            }),
+            completed_at_ms: 3_002,
+        }))
+    }
+
+    fn turn_started(turn_id: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: turn_id.to_string(),
+            started_at: None,
+            model_context_window: Some(128_000),
+            collaboration_mode_kind: Default::default(),
+        }))
+    }
+
+    fn turn_complete(turn_id: &str) -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: turn_id.to_string(),
+            last_agent_message: None,
+            completed_at: None,
+            duration_ms: None,
+            time_to_first_token_ms: None,
+        }))
+    }
+
+    fn compaction_boundary() -> RolloutItem {
+        RolloutItem::EventMsg(EventMsg::ContextCompacted(ContextCompactedEvent {}))
+    }
+
+    /// TurnContext carrying an init-context snapshot (exercises the projection's
+    /// TurnContext slim/keep path).
+    fn turn_context(turn_id: &str) -> RolloutItem {
+        RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some(turn_id.to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/tmp"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::Never,
+            sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "mock-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: Some("user instructions".to_string()),
+            developer_instructions: Some("developer instructions".to_string()),
+            init_context_snapshot: None,
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
+    /// Fixture mixing TurnContext rows, a legacy compaction summary prefix (a
+    /// `Compacted` row), a compaction-boundary event, and ordinary turns — the
+    /// shapes the projection's filter/collapse/legacy-summary stages branch on.
+    fn fixture() -> Vec<RolloutItem> {
+        let mut items = vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "legacy summary text".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            turn_context("turn-0"),
+        ];
+        for t in 0..3 {
+            let turn_id = format!("turn-{t}");
+            items.push(turn_started(&turn_id));
+            items.push(turn_context(&turn_id));
+            items.push(agent_message(&format!("msg-{t}"), &turn_id, "hello"));
+            if t == 1 {
+                items.push(compaction_boundary());
+            }
+            items.push(turn_complete(&turn_id));
+        }
+        items
+    }
+
+    fn empty_thread() -> Thread {
+        Thread {
+            id: thread_id().to_string(),
+            session_id: "session-1".to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: "mock_provider".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 1,
+            updated_at: 1,
+            lifecycle_status: ThreadLifecycleStatus::completed(None),
+            path: None,
+            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "0.0.0".to_string(),
+            source: app_server_protocol::SessionSource::Cli,
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+        }
+    }
+
+    /// Recursively sort object keys so HashMap-backed fields (`agents_states`)
+    /// compare by value, not by randomized iteration order.
+    fn canonical(value: &serde_json::Value) -> serde_json::Value {
+        match value {
+            serde_json::Value::Object(map) => {
+                let mut keys: Vec<_> = map.keys().cloned().collect();
+                keys.sort();
+                let mut out = serde_json::Map::new();
+                for k in keys {
+                    out.insert(k.clone(), canonical(&map[&k]));
+                }
+                serde_json::Value::Object(out)
+            }
+            serde_json::Value::Array(items) => {
+                serde_json::Value::Array(items.iter().map(canonical).collect())
+            }
+            other => other.clone(),
+        }
+    }
+
+    fn canonical_bytes(thread: &Thread) -> Vec<u8> {
+        let value = serde_json::to_value(thread).expect("serialize thread");
+        serde_json::to_vec(&canonical(&value)).expect("canonical bytes")
+    }
+
+    /// Inline reference: what the cold path did before the offload — prepare the
+    /// borrowed projection, then apply it to a fresh loaded thread.
+    fn inline_loaded_thread(items: &[RolloutItem]) -> Thread {
+        let display = prepare_persisted_display_projection(Some(thread_id()), items);
+        let mut thread = empty_thread();
+        display.apply(&mut thread);
+        thread
+    }
+
+    /// The offloaded prepare + apply must produce a loaded thread byte-identical
+    /// (canonicalized) to the inline path.
+    #[tokio::test]
+    async fn offloaded_display_matches_inline_canonical_bytes() {
+        let items = fixture();
+        let inline = inline_loaded_thread(&items);
+
+        let prepared = prepare_cold_display_blocking(thread_id(), items).await;
+        assert_eq!(
+            prepared.has_history_subscriptions,
+            history_has_active_subscriptions(&[]),
+            "no subscriptions in fixture"
+        );
+        let offloaded = apply_cold_display_blocking(empty_thread(), prepared.display).await;
+
+        assert_eq!(
+            canonical_bytes(&inline),
+            canonical_bytes(&offloaded),
+            "offloaded prepare+apply must match the inline path byte-for-byte after canonicalization"
+        );
+    }
+
+    /// `cache_usage` must be produced identically on the blocking task.
+    #[tokio::test]
+    async fn offloaded_cache_usage_matches_inline() {
+        let items = fixture();
+        let inline = thread_service::cache_usage_from_rollout(&thread_id().to_string(), &items);
+        let prepared = prepare_cold_display_blocking(thread_id(), items).await;
+        assert_eq!(
+            serde_json::to_value(&prepared.cache_usage).unwrap(),
+            serde_json::to_value(&inline).unwrap(),
+        );
+    }
+
+    /// `has_history_subscriptions` must reflect the latest `session_meta`'s
+    /// non-empty subscriptions, not just the (trivially false) empty case.
+    #[tokio::test]
+    async fn offloaded_reports_active_subscriptions() {
+        let mut items = fixture();
+        items.insert(
+            0,
+            RolloutItem::SessionMeta(SessionMetaLine {
+                meta: SessionMeta {
+                    subscriptions: Some(vec![PersistedSubscription::Schedule {
+                        subscription_id: "sub-schedule".to_string(),
+                        schedule: ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+                        label: Some("standup".to_string()),
+                        message: None,
+                    }]),
+                    ..SessionMeta::default()
+                },
+                git: None,
+            }),
+        );
+        assert!(history_has_active_subscriptions(&items));
+        let prepared = prepare_cold_display_blocking(thread_id(), items).await;
+        assert!(
+            prepared.has_history_subscriptions,
+            "prepared flag must surface active subscriptions from the rollout"
+        );
+    }
+
+    /// A larger fixture so a single-threaded runtime's worker is busy long
+    /// enough that an inline (synchronous) projection starves a co-scheduled
+    /// task, while an offloaded one leaves the worker free to run it.
+    fn large_fixture() -> Vec<RolloutItem> {
+        let filler = "x".repeat(64 * 1024);
+        let mut items = Vec::new();
+        for t in 0..200 {
+            let turn_id = format!("turn-{t}");
+            items.push(turn_started(&turn_id));
+            items.push(RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+                turn_id: Some(turn_id.clone()),
+                trace_id: None,
+                cwd: std::path::PathBuf::from("/tmp"),
+                current_date: None,
+                timezone: None,
+                approval_policy: protocol::protocol::AskForApproval::Never,
+                sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+                permission_profile: None,
+                network: None,
+                file_system_sandbox_policy: None,
+                model: "mock-model".to_string(),
+                personality: None,
+                collaboration_mode: None,
+                realtime_active: None,
+                effort: None,
+                summary: protocol::config_types::ReasoningSummary::Auto,
+                user_instructions: Some(filler.clone()),
+                developer_instructions: Some(filler.clone()),
+                init_context_snapshot: None,
+                final_output_json_schema: None,
+                truncation_policy: None,
+            }));
+            items.push(agent_message(&format!("msg-{t}"), &turn_id, "hello"));
+            items.push(turn_complete(&turn_id));
+        }
+        items
+    }
+
+    /// Count how many times a 1ms-sleeping ticker task gets to run on the async
+    /// worker while `work` executes. On a single-threaded runtime an inline
+    /// synchronous `work` blocks the worker (counter stays 0), whereas a
+    /// `spawn_blocking`-backed `work` frees it (counter advances).
+    async fn ticks_during<F, Fut>(work: F) -> u64
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        let ticks = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let writer = std::sync::Arc::clone(&ticks);
+        let ticker = tokio::spawn(async move {
+            loop {
+                writer.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::task::yield_now().await;
+            }
+        });
+        // Let the ticker start and observe it is runnable.
+        tokio::task::yield_now().await;
+        ticks.store(0, std::sync::atomic::Ordering::SeqCst);
+        work().await;
+        let observed = ticks.load(std::sync::atomic::Ordering::SeqCst);
+        ticker.abort();
+        observed
+    }
+
+    /// The offload must free the async worker during prepare and apply, while
+    /// the pre-offload inline path starved it. This is the property the change
+    /// exists for: concurrent reads/listeners keep progressing on a cold resume.
+    #[tokio::test(flavor = "current_thread")]
+    async fn offload_frees_worker_that_inline_blocks() {
+        let items = large_fixture();
+
+        // Inline: run the projection synchronously on the worker.
+        let inline_items = items.clone();
+        let inline_ticks = ticks_during(|| async {
+            let display = prepare_persisted_display_projection(Some(thread_id()), &inline_items);
+            let mut thread = empty_thread();
+            display.apply(&mut thread);
+        })
+        .await;
+        assert_eq!(
+            inline_ticks, 0,
+            "an inline projection must block the single async worker (ticker cannot run)"
+        );
+
+        // Offloaded: the same work on the blocking pool.
+        let offload_ticks = ticks_during(|| async {
+            let prepared = prepare_cold_display_blocking(thread_id(), items).await;
+            let _ = apply_cold_display_blocking(empty_thread(), prepared.display).await;
+        })
+        .await;
+        assert!(
+            offload_ticks > 0,
+            "an offloaded projection must leave the async worker free to run the ticker"
         );
     }
 }
