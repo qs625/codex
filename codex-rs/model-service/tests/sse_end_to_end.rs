@@ -217,6 +217,93 @@ async fn top_level_sse_error_preserves_context_window_classification() -> Result
 }
 
 #[tokio::test]
+async fn deterministic_traex_gateway_error_is_not_retryable() -> Result<()> {
+    // Mirrors the traex proxy shape: a generic `traex_error` code whose only
+    // stable signal is the gateway code embedded in the message prefix.
+    let message = "trae gateway error (4001): biz error: rpc error: code = \
+                   ErrParamInvalid desc = We're sorry, the param is invalid. Please try \
+                   with a valid param., origin err = app is not found";
+    let body = build_responses_body(vec![serde_json::json!({
+        "type": "error",
+        "code": "traex_error",
+        "message": message,
+        "param": Value::Null,
+    })]);
+    let client = ResponsesClient::new(
+        FixtureSseTransport::new(body),
+        provider("traex"),
+        Arc::new(NoAuth),
+    );
+    let mut stream = client
+        .stream(
+            serde_json::json!({"echo": true}),
+            HeaderMap::new(),
+            Compression::None,
+            /*turn_state*/ None,
+            Vec::new(),
+        )
+        .await?;
+
+    let error = next_non_rate_limit_event(&mut stream)
+        .await
+        .expect("stream should emit an error")
+        .expect_err("deterministic gateway error should remain typed");
+    let model_service_api::ApiError::InvalidRequest { message: seen } = &error else {
+        panic!("expected InvalidRequest, got a retryable classification");
+    };
+    assert!(seen.contains("ErrParamInvalid"));
+    let codex_error = model_service_api::map_api_error(error);
+    assert!(
+        !codex_error.is_retryable(),
+        "deterministic gateway error must terminate the turn, not retry: {codex_error}"
+    );
+    assert!(stream.next().await.is_none());
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn transient_traex_gateway_network_error_stays_retryable() -> Result<()> {
+    let body = build_responses_body(vec![serde_json::json!({
+        "type": "error",
+        "code": "traex_error",
+        "message": "cannot reach trae gateway: error sending request for url \
+                    (https://copilot-cn.bytedance.net/api/ide/v2/llm_raw_chat)",
+        "param": Value::Null,
+    })]);
+    let client = ResponsesClient::new(
+        FixtureSseTransport::new(body),
+        provider("traex"),
+        Arc::new(NoAuth),
+    );
+    let mut stream = client
+        .stream(
+            serde_json::json!({"echo": true}),
+            HeaderMap::new(),
+            Compression::None,
+            /*turn_state*/ None,
+            Vec::new(),
+        )
+        .await?;
+
+    let error = next_non_rate_limit_event(&mut stream)
+        .await
+        .expect("stream should emit an error")
+        .expect_err("network failure should remain an error");
+    assert!(matches!(
+        error,
+        model_service_api::ApiError::Retryable { .. }
+    ));
+    let codex_error = model_service_api::map_api_error(error);
+    assert!(
+        codex_error.is_retryable(),
+        "transient gateway failure must stay retryable: {codex_error}"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn property_name_error_uses_actual_sse_input_source_after_compatibility_filtering()
 -> Result<()> {
     let body = build_responses_body(vec![serde_json::json!({
