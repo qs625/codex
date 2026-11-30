@@ -1107,10 +1107,6 @@ impl Session {
             return Ok(None);
         }
 
-        self.try_ensure_rollout_materialized()
-            .await
-            .context("failed to materialize rollout before opening state db for thread goals")?;
-
         let state_db: SharedStateDbRuntime = if let Some(state_db) = self.state_db() {
             state_db
         } else if let Some(state_db) = self.goal_runtime.state_db.lock().await.clone() {
@@ -1125,6 +1121,15 @@ impl Session {
             .context("failed to read thread metadata before reconciling thread goals")?
             .is_some();
         if !thread_metadata_present {
+            // The goal state machine only reads the state-DB thread row and goal
+            // row. When that row already exists (the common case for a loaded
+            // thread), opening the state DB needs no rollout write, so the
+            // read-only lifecycle query must not pay a rollout persist + file
+            // flush here. Only materialize the rollout when the metadata row is
+            // actually missing and must be bootstrapped from the rollout path.
+            self.try_ensure_rollout_materialized()
+                .await
+                .context("failed to materialize rollout before opening state db for thread goals")?;
             let rollout_path = self
                 .current_rollout_path()
                 .await
@@ -1310,5 +1315,111 @@ mod tests {
         let text = message_text(item);
 
         assert!(text.contains("Continue working toward the active thread goal"));
+    }
+
+    /// The read-only lifecycle/goal state query (`thread_post_turn_state`) must
+    /// not materialize the rollout (persist + file flush) when the state-DB
+    /// thread row already exists. This is the path `thread/read` uses to fill
+    /// the lifecycle overlay; persisting there was pure overhead (p90 ~311ms on
+    /// a large thread).
+    #[tokio::test]
+    async fn read_status_query_does_not_materialize_when_metadata_present() -> anyhow::Result<()> {
+        let (sess, _tc, _service) = crate::test_support::make_session_and_context_with_native_runtime(
+            None,
+            |config| {
+                config
+                    .features
+                    .enable(Feature::Goals)
+                    .expect("enable goals");
+            },
+        )
+        .await;
+        assert!(sess.live_thread().is_some(), "fixture must have a live thread");
+        let state_db = sess.state_db().expect("fixture must have a state db");
+        assert!(
+            state_db
+                .get_thread(sess.conversation_id)
+                .await?
+                .is_some(),
+            "fixture thread must already have a state-DB metadata row"
+        );
+        state_db
+            .insert_thread_goal(
+                sess.conversation_id,
+                "completed goal",
+                state_api::ThreadGoalStatus::Complete,
+                Some(1000),
+            )
+            .await?;
+
+        sess.rollout_materialize_count
+            .store(0, std::sync::atomic::Ordering::SeqCst);
+        let state = sess.thread_post_turn_state().await;
+        assert_eq!(state, ThreadPostTurnState::ThreadCompletion);
+        assert_eq!(
+            sess.rollout_materialize_count
+                .load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "read-only lifecycle query must not persist when the metadata row exists"
+        );
+        Ok(())
+    }
+
+    /// The lifecycle conclusion for an idle thread must be unchanged by the
+    /// no-persist read path: an Active goal still yields a continuation state,
+    /// while Complete/Paused/BudgetLimited yield completion — all without a
+    /// rollout persist when the metadata row is present.
+    #[tokio::test]
+    async fn read_status_conclusions_match_goal_status_without_persisting() -> anyhow::Result<()> {
+        let (sess, _tc, _service) = crate::test_support::make_session_and_context_with_native_runtime(
+            None,
+            |config| {
+                config
+                    .features
+                    .enable(Feature::Goals)
+                    .expect("enable goals");
+            },
+        )
+        .await;
+        let state_db = sess.state_db().expect("state db");
+        let cases = [
+            (state_api::ThreadGoalStatus::Active, true),
+            (state_api::ThreadGoalStatus::Complete, false),
+            (state_api::ThreadGoalStatus::Paused, false),
+            (state_api::ThreadGoalStatus::BudgetLimited, false),
+        ];
+        for (status, is_continuation) in cases {
+            let _ = state_db.delete_thread_goal(sess.conversation_id).await;
+            state_db
+                .insert_thread_goal(
+                    sess.conversation_id,
+                    "matrix goal",
+                    status,
+                    Some(1000),
+                )
+                .await?;
+            sess.rollout_materialize_count
+                .store(0, std::sync::atomic::Ordering::SeqCst);
+            let state = sess.thread_post_turn_state().await;
+            if is_continuation {
+                assert!(
+                    matches!(state, ThreadPostTurnState::GoContextContinuation { .. }),
+                    "Active goal must yield continuation, got {state:?}"
+                );
+            } else {
+                assert_eq!(
+                    state,
+                    ThreadPostTurnState::ThreadCompletion,
+                    "non-active goal must yield completion"
+                );
+            }
+            assert_eq!(
+                sess.rollout_materialize_count
+                    .load(std::sync::atomic::Ordering::SeqCst),
+                0,
+                "read path must not persist for status {status:?}"
+            );
+        }
+        Ok(())
     }
 }

@@ -1649,6 +1649,9 @@ impl Session {
     }
 
     pub(crate) async fn try_ensure_rollout_materialized(&self) -> std::io::Result<()> {
+        #[cfg(test)]
+        self.rollout_materialize_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Some(live_thread) = self.live_thread() {
             live_thread.persist().await.map_err(std::io::Error::other)?;
         }
