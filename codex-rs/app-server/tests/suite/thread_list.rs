@@ -1235,8 +1235,9 @@ sqlite = true
     assert_eq!(missing_status_response.data.len(), 1);
     assert_eq!(
         missing_status_response.data[0].lifecycle_status,
-        ThreadLifecycleStatus::NotLoaded,
-        "thread/list must not infer lifecycle from rollout history when State DB status is absent"
+        ThreadLifecycleStatus::completed(None),
+        "thread/list must not expose backend NotLoaded state when State DB status is absent; \
+         a cold row with no durable activity settles as completed"
     );
 
     std::fs::remove_file(&rollout_path)?;
