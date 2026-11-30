@@ -1760,7 +1760,7 @@ impl TurnRequestProcessor {
                 internal_error(format!("failed to read live thread config snapshot: {err}"))
             })?;
         mark(&mut cold_lap, &mut phases.resume.cold_config_snapshot);
-        let mut loaded_thread = build_thread_from_snapshot(
+        let loaded_thread = build_thread_from_snapshot(
             thread_id,
             session_configured.session_id.to_string(),
             &config_snapshot,
