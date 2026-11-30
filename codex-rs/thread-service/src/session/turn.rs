@@ -273,6 +273,7 @@ pub(crate) async fn run_turn(
     .await
 }
 
+#[expect(clippy::await_holding_invalid_type, reason = "the mcp connection-manager read guard is held while resolving turn tools so the catalog cannot change mid-resolution")]
 pub(crate) async fn run_turn_with_model_context_quarantine_state(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,

@@ -762,7 +762,6 @@ async fn handle_spawn_agent_request(
             SpawnAgentOptions {
                 environments: Some(turn.spawn_agent_environment_selections(request.cwd.as_ref())),
                 agent_mode: Default::default(),
-                ..Default::default()
             },
         ))
         .await

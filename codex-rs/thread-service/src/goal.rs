@@ -811,6 +811,7 @@ impl Session {
     }
 
     /// The caller owns the restart permit while reserving and launching work.
+    #[expect(clippy::await_holding_invalid_type, reason = "the scheduler and active_turn locks are held atomically so a goal continuation cannot race another turn start")]
     async fn start_goal_continuation_turn(self: &Arc<Self>) -> anyhow::Result<bool> {
         let _continuation_guard = self.goal_runtime.continuation_lock.acquire().await?;
         let Some(candidate) = self.goal_continuation_candidate_if_active().await? else {
@@ -1012,7 +1013,7 @@ impl Session {
             hook.goal_read_count
                 .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
-        Ok(state_db.get_thread_goal(self.conversation_id).await?)
+        state_db.get_thread_goal(self.conversation_id).await
     }
 
     pub(crate) async fn thread_post_turn_state(&self) -> ThreadPostTurnState {

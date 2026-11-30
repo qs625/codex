@@ -1562,6 +1562,7 @@ impl ApprovalSessionCapability for Session {
         })
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "active_turn is held while reading turn_state so the turn cannot be torn down between the task lookup and the read")]
     fn strict_auto_review_enabled_for_turn<'a>(&'a self, turn: &'a dyn ThreadTurnCapability) -> SessionCapabilityFuture<'a, bool> {
         Box::pin(async move {
             let Some(owner) = execution_turn_context(turn) else { return false };
@@ -2078,6 +2079,7 @@ impl ApprovalSessionCapability for Session {
         })
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "active_turn is held while reading turn_state so the turn cannot be torn down between the task lookup and the grant read")]
     fn tool_permission_grants<'a>(&'a self, turn: &'a dyn ThreadTurnCapability) -> SessionCapabilityFuture<'a, ToolPermissionGrants> {
         Box::pin(async move {
             let turn_grants = if let Some(owner) = execution_turn_context(turn) {

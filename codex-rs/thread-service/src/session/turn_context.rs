@@ -939,7 +939,7 @@ impl Session {
     pub(crate) async fn build_fresh_per_turn_config(
         session_configuration: &SessionConfiguration,
         cwd: AbsolutePathBuf,
-        mut timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
+        timings: Option<&mut crate::session::codex_runtime::SessionInitTimings>,
     ) -> Config {
         let mut per_turn_config = Self::build_per_turn_config(session_configuration, cwd);
         let refresh_started = timings.as_ref().map(|_| std::time::Instant::now());
@@ -950,7 +950,7 @@ impl Session {
         {
             warn!("failed to refresh agent role files for turn context: {err}");
         }
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), refresh_started) {
+        if let (Some(timings), Some(started)) = (timings, refresh_started) {
             timings.turn_refresh_agent_roles = Some(started.elapsed());
         }
         per_turn_config
@@ -1101,7 +1101,7 @@ impl Session {
             &per_turn_config.agent_roles,
         ))
         .with_agent_tool_patterns(per_turn_config.agent_tool_patterns.clone());
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), tools_started) {
+        if let (Some(timings), Some(started)) = (timings, tools_started) {
             timings.turn_tools_config = Some(started.elapsed());
         }
 
@@ -1318,6 +1318,7 @@ impl Session {
     /// rebuilt from the authoritative configuration. A bounded number of
     /// unlocked attempts is followed by a locked fallback, so the returned turn
     /// never publishes a superseded snapshot.
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock is held across the snapshot build so the turn context is built from one consistent config")]
     pub(crate) async fn build_turn_from_snapshot(
         &self,
         snapshot: TurnStartSnapshot,
@@ -1647,7 +1648,7 @@ impl Session {
             timings.as_deref_mut(),
         )
         .await;
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), make_context_started) {
+        if let (Some(timings), Some(started)) = (timings, make_context_started) {
             timings.turn_make_context = Some(started.elapsed());
         }
         turn_context.session = self.self_weak.get().cloned().unwrap_or_default();

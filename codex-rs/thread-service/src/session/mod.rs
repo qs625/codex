@@ -2000,11 +2000,12 @@ impl Session {
                 }
             }
         }
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), total_started) {
+        if let (Some(timings), Some(started)) = (timings, total_started) {
             timings.record_initial_history = Some(started.elapsed());
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes the reconstruction against concurrent settings mutations")]
     async fn apply_rollout_reconstruction(
         &self,
         turn_context: &TurnContext,
@@ -2144,6 +2145,7 @@ impl Session {
         );
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock is held across the locked update so settings mutations serialize")]
     pub(crate) async fn update_settings(
         &self,
         updates: SessionSettingsUpdate,
@@ -2267,6 +2269,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so resume metadata is applied atomically")]
     pub(crate) async fn apply_persisted_resume_metadata(
         &self,
         resume_config: Config,
@@ -2619,6 +2622,7 @@ impl Session {
         state.session_configuration.provider.clone()
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock is held across the state refresh so config refreshes serialize")]
     pub(crate) async fn refresh_runtime_config(&self, next_config: Config) {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         // Refresh only the user layer from the incoming snapshot. Preserve thread-local
@@ -2734,6 +2738,7 @@ impl Session {
     /// Validation happens before persistence. The settings mutation lock keeps
     /// turn-start and other settings updates from racing between validation and
     /// commit, while the narrower state lock is never held across rollout I/O.
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes run-config updates against concurrent settings mutations and the rollout append")]
     pub(crate) async fn update_run_config(&self, run_config: ThreadRunConfig) -> CodexResult<()> {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let next_configuration = {
@@ -2800,6 +2805,7 @@ impl Session {
         Ok(())
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the settings-update and state locks are held in fixed order so the agent-role snapshot is consistent for the next turn")]
     pub(crate) async fn load_agent_role_for_next_turn(
         &self,
         turn: &TurnContext,

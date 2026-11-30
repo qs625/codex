@@ -3431,6 +3431,7 @@ impl Session {
         .await
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the cache-write, settings-update, and state locks are held in fixed order so the compacted-history replacement is atomic against concurrent compaction")]
     pub(crate) async fn replace_compacted_history_with_context_fact(
         &self,
         items: Vec<ResponseItem>,
@@ -3890,6 +3891,7 @@ impl Session {
             .response_items
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the mcp connection-manager read guard is held while assembling the initial context so the tool catalog cannot change mid-assembly")]
     async fn build_initial_context_with_overrides(
         &self,
         turn_context: &TurnContext,
@@ -4636,6 +4638,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the state lock is held across the display update so the thread name refresh is atomic")]
     async fn refresh_chat_thread_name_from_store(
         &self,
         live_thread: &dyn thread_store_api::LiveThreadHandle,
@@ -4685,6 +4688,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
         let mut display_items = self.display_rollout_items.lock().await;
         for item in items {
@@ -4703,6 +4707,7 @@ impl Session {
         presentation.updated_at = Utc::now().timestamp();
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the checkpoint append so display state stays consistent")]
     async fn append_compact_checkpoint_display_items(&self, items: &[RolloutItem]) {
         let boundary_id = items.iter().rev().find_map(|item| match item {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => Some(event.item.id()),
@@ -4729,6 +4734,7 @@ impl Session {
 
     /// Atomically installs one canonical prepared-context fact in live display
     /// state, removing any same-ID variants left by an older runtime.
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across installing the prepared fact so display state stays consistent")]
     async fn install_canonical_prepared_display_fact(
         &self,
         expected_id: &str,
@@ -4775,6 +4781,7 @@ impl Session {
         first_index.is_some()
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
         let mut display_items = self.display_rollout_items.lock().await;
         for item in &items {
@@ -4793,6 +4800,7 @@ impl Session {
         display_items.extend(items);
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the state and display-items locks are held in fixed order so replacing display items is atomic")]
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
@@ -4810,6 +4818,7 @@ impl Session {
         state.set_thread_skills(presentation.skills.clone());
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held while building the snapshot so it reflects one consistent display state")]
     pub(crate) async fn live_display_snapshot(
         &self,
     ) -> thread_service_api::LiveThreadDisplaySnapshot {
@@ -5151,7 +5160,7 @@ impl Session {
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), set_reference_started) {
             timings.initial_context_set_reference = Some(started.elapsed());
         }
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), total_started) {
+        if let (Some(timings), Some(started)) = (timings, total_started) {
             timings.initial_context = Some(started.elapsed());
         }
     }

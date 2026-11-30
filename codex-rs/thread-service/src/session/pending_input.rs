@@ -458,6 +458,7 @@ impl Session {
         }
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "scheduler and active_turn locks are held in fixed order so pending-input counts are read atomically")]
     pub(crate) async fn pending_poll_event_counts(
         &self,
     ) -> std::collections::BTreeMap<String, usize> {
@@ -492,6 +493,7 @@ impl Session {
         counts
     }
 
+    #[expect(clippy::await_holding_invalid_type, reason = "scheduler and active_turn locks are held in fixed order so pending poll events are read atomically")]
     async fn pending_thread_poll_events(
         &self,
         wake_source: Option<ThreadWaitSource>,
