@@ -215,17 +215,38 @@ impl ThreadHistoryBuilder {
         if self.current_turn.as_ref().is_some_and(|turn| {
             turn.opened_explicitly && matches!(turn.status, TurnStatus::InProgress)
         }) {
-            warn!(
-                item_id = item.id(),
-                "dropping turn-scoped item for unknown turn id `{turn_id}` while another turn is active"
-            );
-            return false;
+            // The item belongs to a different turn than the active one. In the
+            // live builder a finished turn can be forgotten (a rejoin/terminal
+            // reset drops it) while a late exec/attempt result for it still
+            // arrives after a new turn started. Attach it to that turn's own
+            // finished entry instead of folding it into the active turn or
+            // silently dropping it.
+            return self.attach_late_item_to_finished_turn(turn_id, item);
         }
 
         self.finish_current_turn();
         let mut turn = self.new_turn(Some(turn_id.to_string()));
         upsert_turn_item(&mut turn.items, item);
         self.current_turn = Some(turn);
+        true
+    }
+
+    /// Attach a turn-scoped item to a finished turn that the builder no longer
+    /// tracks in `current_turn`/`turns` (e.g. after a terminal reset forgot it).
+    /// A rolled-back turn must never be resurrected by a late item.
+    fn attach_late_item_to_finished_turn(&mut self, turn_id: &str, item: ThreadItem) -> bool {
+        if self.rolled_back_turn_ids.contains(turn_id) {
+            // Rollback is authoritative: the turn never happened, so its late
+            // item stays out of history rather than reviving the turn.
+            tracing::debug!(
+                item_id = item.id(),
+                "dropping turn-scoped item for rolled-back turn id `{turn_id}`"
+            );
+            return false;
+        }
+        let mut turn = self.new_turn(Some(turn_id.to_string()));
+        upsert_turn_item(&mut turn.items, item);
+        self.turns.push(Turn::from(turn));
         true
     }
 

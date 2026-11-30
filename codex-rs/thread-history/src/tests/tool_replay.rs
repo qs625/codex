@@ -262,17 +262,32 @@ use super::*;
 
         let turns = build_turns_from_rollout_items(&items);
 
-        assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].id, "turn-active");
+        // The late item for a different turn must never be folded into the
+        // active turn, but it is a real result and is kept on its own turn
+        // entry rather than dropped.
+        let active = turns
+            .iter()
+            .find(|turn| turn.id == "turn-active")
+            .expect("active turn");
         assert_eq!(
-            turns[0].items,
+            active.items,
             vec![ThreadItem::AgentMessage {
                 id: "item-1".into(),
                 text: "active turn output".into(),
                 phase: None,
                 memory_citation: None,
-            }]
+            }],
+            "the active turn must not absorb another turn's item"
         );
+        let missing = turns
+            .iter()
+            .find(|turn| turn.id == "turn-missing")
+            .expect("late item is kept on its own turn");
+        assert_eq!(missing.items.len(), 1);
+        assert!(matches!(
+            &missing.items[0],
+            ThreadItem::CommandExecution { id, .. } if id == "exec-missing"
+        ));
     }
 
     #[test]
