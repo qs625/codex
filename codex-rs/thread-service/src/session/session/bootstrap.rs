@@ -1177,12 +1177,12 @@ mod resumed_display_projection_tests {
             init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
                 developer_sections: vec!["developer payload".repeat(512)],
                 contextual_user_sections: vec!["contextual payload".repeat(512)],
-                prepared_display_item: Some(prepared.clone()),
                 assembly: Some(protocol::protocol::InjectedContextEnvelope {
                     id: prepared.id.clone(),
                     injection_reason: prepared.injection_reason.clone(),
                     sections: prepared.sections.clone(),
                 }),
+                prepared_display_item: Some(prepared),
             }),
             final_output_json_schema: None,
             truncation_policy: None,
