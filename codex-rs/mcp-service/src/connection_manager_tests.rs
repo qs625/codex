@@ -943,6 +943,7 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
             client: pending_client,
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -976,6 +977,7 @@ async fn list_all_tools_blocks_while_client_is_pending_without_startup_snapshot(
             client: pending_client,
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1002,6 +1004,7 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
             client: pending_client,
             startup_snapshot: Some(std::sync::Arc::new(Vec::new())),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1038,6 +1041,7 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
             client: failed_client,
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete,
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1083,6 +1087,7 @@ async fn list_all_tools_adds_server_metadata_to_cached_tools() {
             client: pending_client,
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1129,6 +1134,7 @@ async fn list_tools_for_server_matches_list_all_tools_filtered_to_that_server() 
                 client: pending_client(),
                 startup_snapshot: Some(std::sync::Arc::new(tools)),
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1192,6 +1198,7 @@ async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_col
                 client: pending_client(),
                 startup_snapshot: Some(std::sync::Arc::new(tools)),
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1617,9 +1624,11 @@ async fn failed_launch_logs_one_failed_lifecycle_event_with_server_and_error() {
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     manager.thread_id = Some("thread-fail".to_string());
-    let starter = FailingStarter::new(
-        "handshaking with MCP server failed: Auth required, when send initialize request",
-    );
+    // A non-auth failure stays cached (auth failures now re-arm; that is covered
+    // by the `catalog_*auth*` tests). This keeps the test about lifecycle
+    // logging: exactly one failed event for one failed launch.
+    let starter =
+        FailingStarter::new("handshaking with MCP server failed: connection refused");
     manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
     let (tx_event, _rx_event) = async_channel::unbounded();
     manager.install_startup_plan(tx_event);
@@ -1668,7 +1677,7 @@ async fn failed_launch_logs_one_failed_lifecycle_event_with_server_and_error() {
         "failed line must carry its reason: {failed_line}"
     );
     assert!(
-        failed_line.contains("Auth required"),
+        failed_line.contains("connection refused"),
         "failed line must carry the cause: {failed_line}"
     );
     // A real launch failure carries an error and must stay WARN, unlike the
@@ -1690,7 +1699,10 @@ async fn repeated_observe_of_same_failed_child_does_not_relog() {
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
-    let starter = FailingStarter::new("MCP startup failed: Auth required");
+    // Non-auth failure: it stays cached, so repeated observation must not
+    // restart it or re-log. (Auth failures re-arm by design; that path is
+    // covered by the `catalog_*auth*` tests.)
+    let starter = FailingStarter::new("MCP startup failed: connection refused");
     manager.insert_unstarted("codex_apps", starter.clone());
     let (tx_event, _rx_event) = async_channel::unbounded();
     manager.install_startup_plan(tx_event);
@@ -1769,6 +1781,134 @@ async fn ensure_client_failure_logs_one_failed_event() {
             .any(|line| line.contains("action=\"failed\"") && line.contains("codex_apps")),
         "the failed event must name the server: {logs}"
     );
+}
+
+/// A starter whose first launch fails with `Auth required` and whose later
+/// launches succeed. Used to prove an auth failure is recoverable (not cached
+/// forever) while recording how many launches actually happened.
+struct AuthThenOkStarter {
+    error: String,
+    tools: Vec<ToolInfo>,
+    started: std::sync::atomic::AtomicUsize,
+}
+
+impl AuthThenOkStarter {
+    fn new(error: impl Into<String>, tools: Vec<ToolInfo>) -> Arc<Self> {
+        Arc::new(Self {
+            error: error.into(),
+            tools,
+            started: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn start_count(&self) -> usize {
+        self.started.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl ServerStarter for AuthThenOkStarter {
+    fn start(&self, _cancel_token: CancellationToken) -> AsyncManagedClient {
+        let attempt = self
+            .started
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if attempt == 0 {
+            failing_client(format!("handshaking with MCP server failed: {}", self.error))
+        } else {
+            scripted_client(self.tools.clone())
+        }
+    }
+}
+
+/// `catalog()` (the per-turn tool path) must re-arm a child that failed with
+/// `Auth required`: the first turn observes the failure, and the next turn
+/// re-launches instead of replaying the cached error. This is the recovery
+/// contract — without it the thread's codex_apps stays permanently unavailable.
+#[tokio::test]
+async fn catalog_rearms_child_after_auth_required_failure() {
+    let tools = vec![create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "calendar_create_event")];
+    let starter = AuthThenOkStarter::new("Auth required, when send initialize request", tools);
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.install_startup_plan(tx_event);
+
+    // The first turn's launch fails with Auth required. `catalog()` (invoked by
+    // the same `list_all_tools`) sees the cached auth failure and re-arms the
+    // entry immediately, so the child recovers within this turn rather than
+    // staying permanently dead.
+    let first = manager.list_all_tools().await;
+    assert_eq!(
+        starter.start_count(),
+        2,
+        "an auth failure must be re-attempted, not cached forever"
+    );
+    assert!(
+        first
+            .iter()
+            .any(|tool| tool.callable_name == "calendar_create_event"),
+        "the recovered child's tools must be visible: {first:?}"
+    );
+}
+
+/// Non-auth launch failures keep the existing behavior: they are NOT re-armed,
+/// so the child is launched once and the cached error is replayed. This guards
+/// against the auth-recovery change accidentally making every failure retry.
+#[tokio::test]
+async fn catalog_does_not_rearm_child_after_non_auth_failure() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = FailingStarter::new("MCP startup failed: boom");
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.install_startup_plan(tx_event);
+
+    let _ = manager.list_all_tools().await;
+    let _ = manager.list_all_tools().await;
+    assert_eq!(
+        starter.start_count(),
+        1,
+        "a non-auth failure must stay cached, not be retried every turn"
+    );
+}
+
+/// The recovery retry is bounded: each turn re-arms at most once, so repeated
+/// turns against a still-failing auth child launch exactly once per turn, never
+/// an unbounded loop within a single turn.
+#[tokio::test]
+async fn catalog_auth_recovery_is_bounded_per_turn() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = FailingStarter::new("Auth required, when send initialize request");
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.install_startup_plan(tx_event);
+
+    // Each `list_all_tools` is one turn's tool assembly. The first turn launches
+    // the child (fails) then `catalog()` re-arms it once (fails again) — two
+    // launches total, and never more within that single call. Each subsequent
+    // turn re-arms exactly once. The point: launches grow linearly with turns,
+    // never in a hot loop inside one turn.
+    let _ = manager.list_all_tools().await;
+    assert_eq!(
+        starter.start_count(),
+        2,
+        "first turn: initial launch + one re-arm, no hot loop"
+    );
+    for expected in [3, 4] {
+        let _ = manager.list_all_tools().await;
+        assert_eq!(
+            starter.start_count(),
+            expected,
+            "exactly one re-arm per turn, no hot loop"
+        );
+    }
 }
 
 /// A cancelled launch is teardown, not a failure: it must not produce an
@@ -1861,6 +2001,7 @@ async fn begin_shutdown_emits_one_event_per_server_and_is_idempotent() {
                 .shared(),
                 startup_snapshot: None,
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1910,6 +2051,7 @@ fn idle_fixture_manager() -> McpConnectionManager {
                     .shared(),
                 startup_snapshot: None,
                 startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -2408,6 +2550,7 @@ fn failing_client(error: String) -> AsyncManagedClient {
         client: future,
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -2435,6 +2578,7 @@ impl ServerStarter for CancellingStarter {
             client: future,
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token: CancellationToken::new(),
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -2466,6 +2610,7 @@ fn scripted_client(tools: Vec<ToolInfo>) -> AsyncManagedClient {
         client: future.boxed().shared(),
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -2532,6 +2677,7 @@ impl ServerStarter for TokenAwareStarter {
             client,
             startup_snapshot: None,
             startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
             cancel_token,
             child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -3094,6 +3240,7 @@ async fn failed_release_does_not_block_next_request_or_leak_in_flight() {
         .shared(),
         startup_snapshot: None,
         startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
         cancel_token: CancellationToken::new(),
         child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),

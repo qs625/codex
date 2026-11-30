@@ -663,6 +663,16 @@ impl AccountRequestProcessor {
             Arc::clone(&self.skill_service),
         )
         .await;
+        // The account credentials just changed. Re-arm MCP servers for live
+        // threads so any child that failed earlier with `Auth required` (e.g.
+        // codex_apps) is rebuilt with the fresh auth instead of staying cached
+        // and permanently unavailable. This reuses the single owner of MCP
+        // child lifecycle (the live session) and only queues a refresh.
+        crate::mcp_refresh::queue_auth_recovery_refresh(
+            self.thread_service.as_ref(),
+            &self.config_manager,
+        )
+        .await;
 
         let payload_login_completed = AccountLoginCompletedNotification {
             login_id: login_id.map(|id| id.to_string()),
@@ -712,6 +722,16 @@ impl AccountRequestProcessor {
             config_manager
                 .sync_default_client_residency_requirement()
                 .await;
+
+            // Credentials changed: re-arm MCP servers for live threads so a
+            // codex_apps child that failed with `Auth required` is rebuilt with
+            // the fresh auth instead of staying cached and unavailable. Call
+            // before `thread_service` is moved into the plugins refresh below.
+            crate::mcp_refresh::queue_auth_recovery_refresh(
+                thread_service.as_ref(),
+                &config_manager,
+            )
+            .await;
 
             let auth = auth_manager.auth_cached();
             maybe_refresh_remote_installed_plugins_cache_for_current_config(

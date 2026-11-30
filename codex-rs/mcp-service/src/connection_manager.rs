@@ -392,7 +392,39 @@ impl ServerEntry {
 
     /// Current tool catalog, from the live client if it has started, else the
     /// catalog captured at the last release.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the restart guard must serialize the auth-recovery relaunch, so it is held across the state lock"
+    )]
     async fn catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
+        // A child that failed at startup with `Auth required` is not
+        // permanently dead: the credential can be fixed (sign in again) and the
+        // next turn's tool assembly should re-attempt instead of replaying the
+        // cached error forever. Turn assembly calls `catalog()` every turn, so
+        // re-arm the entry here: drop the failed child and start a fresh one
+        // through the same path as the first launch. This is bounded — one
+        // relaunch per `catalog()` call (i.e. per turn) — and never loops.
+        // Non-auth failures keep the existing cached behavior unchanged.
+        {
+            let _restart = self.restart.lock().await;
+            let mut state = self.state.lock().await;
+            let auth_failed = state.client.as_ref().is_some_and(|client| {
+                client.startup_failed.load(std::sync::atomic::Ordering::Acquire)
+                    && client
+                        .startup_error()
+                        .is_some_and(|error| is_mcp_client_auth_required_error(&error))
+            });
+            if auth_failed {
+                emit_mcp_child_lifecycle(
+                    McpChildLifecycleAction::Start,
+                    &self.server_name,
+                    self.thread_id.as_deref(),
+                    McpChildLifecycleReason::Start(McpChildStartReason::Restart),
+                );
+                let client = self.starter.start(self.fresh_launch_token());
+                state.record_launch(client);
+            }
+        }
         // Read the handle under the lock, but never await startup while
         // holding it: turn assembly calls this on every turn, and a child that
         // is still initializing can take seconds. Holding the lock here would
@@ -434,6 +466,27 @@ impl ServerEntry {
         match client.client().await {
             Ok(managed_client) => Ok(managed_client),
             Err(error) => {
+                // An auth-required failure is transient in a way other launch
+                // failures are not: the credential can be fixed (sign in again)
+                // and a later start can then succeed. Leaving the failed child
+                // cached makes it permanent for the thread, because every later
+                // caller re-awaits the same `Shared` error. Drop it here so the
+                // next start re-attempts instead. The retry stays bounded
+                // because it is only ever driven by explicit start callers
+                // (turn tool assembly / refresh), never by a background loop,
+                // and each attempt spawns at most one child.
+                if is_mcp_client_auth_required_error(&error) {
+                    let mut state = self.state.lock().await;
+                    // Only clear the child this call observed: a concurrent
+                    // restart may already have installed a fresh one.
+                    if state
+                        .client
+                        .as_ref()
+                        .is_some_and(|current| current.startup_failed.load(std::sync::atomic::Ordering::Acquire))
+                    {
+                        state.client = None;
+                    }
+                }
                 // A launch that never became ready is otherwise invisible: the
                 // caller only sees an error it may swallow. Log it once with
                 // the server name and cause. The shared flag dedupes against the
