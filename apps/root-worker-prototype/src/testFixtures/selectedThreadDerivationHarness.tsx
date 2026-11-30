@@ -5,6 +5,7 @@ import { ConversationPanel, ConversationPanelImpl } from "../components/Panels";
 import { filterConversationCellsForDisplay } from "../lib/conversationPresentation";
 import {
   applyInitializedThreadUpdate,
+  resolveSelectedThread,
   type SelectedThreadHint,
 } from "../lib/thread";
 import type { ComposerDraft } from "../lib/composerDraft";
@@ -207,26 +208,24 @@ function Harness() {
       }
       return null;
     }
-    // Fixed code: validated index hint. Count real element reads to expose the
-    // O(1) fast path vs the legacy O(N) scan.
-    const hint = selectedThreadHintRef.current;
-    if (hint.id === selectedThreadId && hint.index >= 0 && hint.index < threads.length) {
-      counters.selectedThreadInspections += 1; // probe hinted slot
-      const candidate = threads[hint.index];
-      if (candidate && candidate.id === selectedThreadId) {
-        return candidate;
-      }
-    }
-    let foundIndex = -1;
-    for (let i = 0; i < threads.length; i += 1) {
-      counters.selectedThreadInspections += 1;
-      if (threads[i].id === selectedThreadId) {
-        foundIndex = i;
-        break;
-      }
-    }
-    selectedThreadHintRef.current = { id: selectedThreadId, index: foundIndex };
-    return foundIndex >= 0 ? threads[foundIndex] : null;
+    // Fixed code: call the REAL helper (no copied logic that could drift).
+    // Wrap the array in a Proxy that counts element reads so the O(1) fast
+    // path vs the legacy O(N) scan stays observable.
+    const countingThreads = new Proxy(threads, {
+      get(target, prop, receiver) {
+        if (typeof prop === "string" && /^\d+$/.test(prop)) {
+          counters.selectedThreadInspections += 1;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const resolved = resolveSelectedThread(
+      countingThreads,
+      selectedThreadId,
+      selectedThreadHintRef.current,
+    );
+    selectedThreadHintRef.current = resolved.hint;
+    return resolved.thread;
   }, [selectedThreadId, threads]);
 
   const conversationCells = useMemo(() => {
