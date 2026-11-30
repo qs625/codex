@@ -545,110 +545,6 @@ pub(super) async fn restart_recovery_probe(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
 ) -> thread_store_api::RestartRecoveryProbe {
-    // Single-flight: concurrent probes of the same thread share one leader's
-    // full result (path lookup + manifest resolve + session_meta check +
-    // metadata stat + tail scan) instead of each repeating that I/O. This
-    // collapses startup's several concurrent `thread/list` requests from N
-    // redundant scans of a thread down to one. Distinct threads use distinct
-    // in-flight entries, so unrelated probes still run in parallel.
-    //
-    // The leader publishes its full `RestartRecoveryProbe` on a `watch` channel
-    // and removes the entry via a drop guard (cancellation-safe). A follower
-    // that wakes to a closed channel with no value (leader cancelled before
-    // publishing) re-runs the probe itself, so no waiter is ever stranded and
-    // no stale verdict is returned.
-    // Decide role while holding the map lock, then drop it before any await so
-    // the future stays `Send`.
-    enum Role {
-        Leader(tokio::sync::watch::Sender<Option<thread_store_api::RestartRecoveryProbe>>),
-        Follower(tokio::sync::watch::Receiver<Option<thread_store_api::RestartRecoveryProbe>>),
-    }
-    let role = {
-        let mut inflight = lock_inflight(store);
-        match inflight.get(&thread_id) {
-            Some(existing) => Role::Follower(existing.clone()),
-            None => {
-                let (sender, receiver) = tokio::sync::watch::channel(None);
-                inflight.insert(thread_id, receiver);
-                Role::Leader(sender)
-            }
-        }
-    };
-    match role {
-        Role::Leader(sender) => run_leader(store, thread_id, sender).await,
-        Role::Follower(receiver) => follow_leader(store, thread_id, receiver).await,
-    }
-}
-
-async fn follow_leader(
-    store: &LocalThreadStore,
-    thread_id: protocol::ThreadId,
-    mut receiver: tokio::sync::watch::Receiver<Option<thread_store_api::RestartRecoveryProbe>>,
-) -> thread_store_api::RestartRecoveryProbe {
-    loop {
-        if let Some(probe) = *receiver.borrow_and_update() {
-            return thread_store_api::RestartRecoveryProbe {
-                interrupted: probe.interrupted,
-                // Served from the merged in-flight probe, not a fresh scan.
-                // This keeps `cache_hits` meaningful: merged work is reported
-                // as a hit and never double-counted as an independent scan.
-                cache_hit: true,
-            };
-        }
-        if receiver.changed().await.is_err() {
-            // Leader cancelled without publishing; do the probe ourselves.
-            return Box::pin(restart_recovery_probe_uncached(store, thread_id)).await;
-        }
-    }
-}
-
-type InflightMap = std::collections::HashMap<
-    protocol::ThreadId,
-    tokio::sync::watch::Receiver<Option<thread_store_api::RestartRecoveryProbe>>,
->;
-
-fn lock_inflight(store: &LocalThreadStore) -> std::sync::MutexGuard<'_, InflightMap> {
-    // A poisoned map only ever came from a panic during a pure get/insert with
-    // no `.await`; recover the data and proceed.
-    store
-        .restart_recovery_inflight
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-async fn run_leader(
-    store: &LocalThreadStore,
-    thread_id: protocol::ThreadId,
-    sender: tokio::sync::watch::Sender<Option<thread_store_api::RestartRecoveryProbe>>,
-) -> thread_store_api::RestartRecoveryProbe {
-    let _guard = RestartRecoveryLeaderGuard {
-        store,
-        thread_id,
-    };
-    let probe = Box::pin(restart_recovery_probe_uncached(store, thread_id)).await;
-    // Publish to any followers before the guard drops the entry.
-    let _ = sender.send(Some(probe));
-    probe
-}
-
-/// Drop guard that removes this thread's in-flight entry when the leader
-/// finishes, including when the leader future is cancelled/dropped before
-/// publishing.
-struct RestartRecoveryLeaderGuard<'a> {
-    store: &'a LocalThreadStore,
-    thread_id: protocol::ThreadId,
-}
-
-impl Drop for RestartRecoveryLeaderGuard<'_> {
-    fn drop(&mut self) {
-        lock_inflight(self.store).remove(&self.thread_id);
-    }
-}
-
-async fn restart_recovery_probe_uncached(
-    store: &LocalThreadStore,
-    thread_id: protocol::ThreadId,
-) -> thread_store_api::RestartRecoveryProbe {
     let not_interrupted = thread_store_api::RestartRecoveryProbe {
         interrupted: false,
         cache_hit: false,
@@ -701,10 +597,6 @@ async fn restart_recovery_probe_uncached(
             cache_hit: true,
         };
     }
-    #[cfg(test)]
-    store
-        .restart_recovery_scans
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let interrupted = scan_head_for_restart_interruption(head).await;
     store
         .restart_recovery_cache
@@ -1183,79 +1075,6 @@ mod tests {
         };
         std::fs::write(&base, format!("{metadata}\n{tail}\n")).unwrap();
         base
-    }
-
-    /// Single-flight: concurrent probes of the *same* thread must share one
-    /// leader's durable scan instead of each redoing the path-lookup + manifest
-    /// resolve + `session_meta` check + tail scan. Before single-flight this
-    /// 4×N burst did N×4 scans (measured 32 for 4 callers × 8 threads); after
-    /// it does exactly one scan per thread (8), with the rest reported as
-    /// `cache_hit`. Every caller must observe the same verdict.
-    #[tokio::test]
-    async fn restart_recovery_single_flight_collapses_same_thread_concurrency() {
-        use std::sync::Arc;
-        use std::sync::atomic::Ordering;
-
-        let home = TempDir::new().expect("temp dir");
-        let store = LocalThreadStore::new(test_config(home.path()), None);
-        // Mix interrupted and clean threads so a shared-but-wrong verdict would
-        // be observable.
-        let ids: Vec<(ThreadId, bool)> = (0..8)
-            .map(|i| (ThreadId::new(), i % 2 == 0))
-            .collect();
-        for (id, interrupted) in &ids {
-            write_restart_rollout(home.path(), *id, *interrupted);
-        }
-
-        store.restart_recovery_scans.store(0, Ordering::Relaxed);
-        // A cyclic barrier forces the 4 callers to reach each thread's probe
-        // together, so the test exercises true same-key overlap deterministically
-        // instead of relying on scheduler lockstep. Without single-flight that
-        // overlap would produce 4 scans per thread; with it, exactly 1.
-        const CALLERS: usize = 4;
-        let barrier = Arc::new(tokio::sync::Barrier::new(CALLERS));
-        let mut handles = Vec::new();
-        for _ in 0..CALLERS {
-            let store = store.clone();
-            let ids = ids.clone();
-            let barrier = Arc::clone(&barrier);
-            handles.push(tokio::spawn(async move {
-                let mut verdicts = Vec::new();
-                for (id, _) in &ids {
-                    barrier.wait().await;
-                    let probe = super::restart_recovery_probe(&store, *id).await;
-                    verdicts.push((*id, probe.interrupted));
-                }
-                verdicts
-            }));
-        }
-        let mut all = Vec::new();
-        for handle in handles {
-            all.push(handle.await.expect("probe task"));
-        }
-
-        let scans = store.restart_recovery_scans.load(Ordering::Relaxed);
-        assert_eq!(
-            scans,
-            ids.len(),
-            "single-flight must scan each thread exactly once (got {scans} for {} threads)",
-            ids.len()
-        );
-
-        // Every caller must see the same, correct verdict per thread.
-        for (id, interrupted) in &ids {
-            for verdicts in &all {
-                let got = verdicts
-                    .iter()
-                    .find(|(tid, _)| tid == id)
-                    .map(|(_, v)| *v)
-                    .expect("verdict present");
-                assert_eq!(
-                    got, *interrupted,
-                    "merged verdict must equal the thread's true state"
-                );
-            }
-        }
     }
 
     #[tokio::test]
