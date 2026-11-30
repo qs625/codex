@@ -60,7 +60,7 @@ impl Session {
         exec_policy_loader: Arc<dyn ExecPolicyLoader>,
         tx_event: Sender<Event>,
         agent_status: watch::Sender<AgentStatus>,
-        initial_history: InitialHistory,
+        mut initial_history: InitialHistory,
         session_source: SessionSource,
         skill_service: skill_service_api::SharedSkillServiceApi,
         plugins_manager: SharedPluginRuntime,
@@ -739,12 +739,21 @@ impl Session {
             // sync afterwards.
             let mut durable_full_prepared_ids = std::collections::HashSet::new();
             let setup_display_history_started = sink.as_ref().map(|_| std::time::Instant::now());
-            let display_rollout_items = match &initial_history {
+            let display_rollout_items = match initial_history {
                 InitialHistory::Resumed(history) => {
-                    durable_full_prepared_ids = crate::session::display_history::durable_full_prepared_ids(
-                        &history.history,
-                    );
-                    crate::session::display_history::clone_resumed_display_items(&history.history)
+                    // The display projection clones the whole resumed rollout
+                    // (and drops each TurnContext's ~1MB snapshot payload). That
+                    // is synchronous CPU work on a potentially huge history, so
+                    // running it on the async worker starves the concurrently
+                    // spawned stored-head read: the queue delay it reports ends
+                    // up tracking this clone's duration. Move the owned history
+                    // into the blocking pool, compute there, and hand it back so
+                    // the downstream resume path keeps reading the same data
+                    // (no second deep copy).
+                    let projected = build_resumed_display_projection_blocking(history).await;
+                    durable_full_prepared_ids = projected.durable_full_prepared_ids;
+                    initial_history = InitialHistory::Resumed(projected.history);
+                    projected.display_rollout_items
                 }
                 history => {
                     let mut items = match live_thread_init.as_ref() {
@@ -755,9 +764,10 @@ impl Session {
                             .unwrap_or_default(),
                         None => Vec::new(),
                     };
-                    if let InitialHistory::Forked(forked_items) = history {
+                    if let InitialHistory::Forked(forked_items) = &history {
                         items.extend(forked_items.iter().cloned());
                     }
+                    initial_history = history;
                     items
                 }
             };
@@ -1015,6 +1025,62 @@ impl Session {
     }
 }
 
+/// Result of projecting a resumed rollout for the display store off the async
+/// worker.
+struct ResumedDisplayProjection {
+    /// The original resumed history, handed back so the resume path keeps
+    /// reading the full durable rollout (no second deep copy).
+    history: protocol::protocol::ResumedHistory,
+    /// Slimmed display items, byte-for-byte what
+    /// `clone_resumed_display_items` produced on the async worker before.
+    display_rollout_items: Vec<RolloutItem>,
+    /// Prepared ids that durably own a full section payload.
+    durable_full_prepared_ids: std::collections::HashSet<String>,
+    /// The thread the projection actually ran on, captured so tests can prove
+    /// it is off the async worker.
+    #[cfg(test)]
+    executed_on: std::thread::ThreadId,
+}
+
+/// Build the resumed display projection on the blocking pool.
+///
+/// The display clone is synchronous CPU work over the whole rollout (it drops
+/// each TurnContext's ~1MB snapshot payload), so running it on the async worker
+/// starves the concurrently spawned stored-head read. Moving the owned history
+/// into `spawn_blocking` keeps that CPU off the async worker while reusing the
+/// same data, and hands the untouched history back for the resume path.
+///
+/// A panic in the projection is propagated via `resume_unwind` so it surfaces
+/// exactly like the previous inline clone did, rather than being silently
+/// dropped by a `JoinError`.
+async fn build_resumed_display_projection_blocking(
+    history: protocol::protocol::ResumedHistory,
+) -> ResumedDisplayProjection {
+    let join = tokio::task::spawn_blocking(move || {
+        let durable_full_prepared_ids =
+            crate::session::display_history::durable_full_prepared_ids(&history.history);
+        let display_rollout_items =
+            crate::session::display_history::clone_resumed_display_items(&history.history);
+        ResumedDisplayProjection {
+            history,
+            display_rollout_items,
+            durable_full_prepared_ids,
+            #[cfg(test)]
+            executed_on: std::thread::current().id(),
+        }
+    });
+    match join.await {
+        Ok(projection) => projection,
+        Err(err) if err.is_panic() => std::panic::resume_unwind(err.into_panic()),
+        Err(err) => {
+            // `spawn_blocking` only fails by panic or cancellation; a cancelled
+            // projection cannot be reconstructed, so surface it as a panic-like
+            // abort instead of inventing an empty display.
+            panic!("resumed display projection task was cancelled: {err}");
+        }
+    }
+}
+
 /// Stable label for the `InitialHistory` arm, so log rows can be grouped by
 /// NEW vs RESUME without a post-hoc join against `state_5`.
 fn initial_history_kind(history: &InitialHistory) -> &'static str {
@@ -1044,5 +1110,221 @@ fn emit_feature_metrics(
                 ],
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod resumed_display_projection_tests {
+    use super::*;
+
+    fn resumed_history(count: usize) -> protocol::protocol::ResumedHistory {
+        protocol::protocol::ResumedHistory {
+            conversation_id: ThreadId::new(),
+            history: (0..count)
+                .map(|num_turns| {
+                    RolloutItem::EventMsg(protocol::protocol::EventMsg::ThreadRolledBack(
+                        protocol::protocol::ThreadRolledBackEvent {
+                            num_turns: num_turns as u32,
+                        },
+                    ))
+                })
+                .collect(),
+            rollout_path: None,
+        }
+    }
+
+    /// A `TurnContext` whose `init_context_snapshot` carries a non-empty
+    /// `prepared_display_item.sections` payload, so the display clone must take
+    /// the slim branch (drop the payload) rather than a verbatim `item.clone()`.
+    fn turn_context_with_payload() -> RolloutItem {
+        let section = protocol::items::InjectedContextSection {
+            id: Some("canonical:0".to_string()),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(0),
+            label: "Tools".to_string(),
+            text: "schema ".repeat(2048),
+            structured: None,
+        };
+        let prepared = protocol::items::InjectedContextItem {
+            id: "canonical".to_string(),
+            kind: Some(protocol::items::InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".to_string()),
+            title: "Initialization".to_string(),
+            preview: "Tools".to_string(),
+            sections: vec![section],
+        };
+        RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some("turn-with-payload".to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::OnRequest,
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: crate::ReasoningSummaryConfig::default(),
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: vec!["developer payload".repeat(512)],
+                contextual_user_sections: vec!["contextual payload".repeat(512)],
+                assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                    id: prepared.id.clone(),
+                    injection_reason: prepared.injection_reason.clone(),
+                    sections: prepared.sections.clone(),
+                }),
+                prepared_display_item: Some(prepared),
+            }),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
+    #[test]
+    fn resumed_display_projection_matches_inline_reference() {
+        let history = resumed_history(64);
+        let expected_ids =
+            crate::session::display_history::durable_full_prepared_ids(&history.history);
+        let expected_items =
+            crate::session::display_history::clone_resumed_display_items(&history.history);
+        let expected_history = history.history.clone();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let (projection, returned_history) = runtime.block_on(async move {
+            let projection = build_resumed_display_projection_blocking(history).await;
+            let returned_history = projection.history.history.clone();
+            (projection, returned_history)
+        });
+
+        assert_eq!(
+            serde_json::to_value(&projection.display_rollout_items).unwrap(),
+            serde_json::to_value(&expected_items).unwrap(),
+            "offloaded projection must match the inline clone item-for-item"
+        );
+        assert_eq!(
+            projection.durable_full_prepared_ids, expected_ids,
+            "offloaded projection must match the inline durable-id scan"
+        );
+        assert_eq!(
+            serde_json::to_value(&returned_history).unwrap(),
+            serde_json::to_value(&expected_history).unwrap(),
+            "the untouched resumed history must be handed back unchanged"
+        );
+    }
+
+    /// Proves the resumed display projection runs off the async worker: the
+    /// blocking-pool thread that executes it must differ from the worker thread
+    /// that drives the session-init future. This is the deterministic form of
+    /// "the projection no longer starves the concurrently spawned stored-head
+    /// read": if the clone ran inline, both thread ids would be identical.
+    #[test]
+    fn resumed_display_projection_runs_off_the_async_worker() {
+        let history = resumed_history(200_000);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let (async_worker_thread, projection_thread) = runtime.block_on(async move {
+            let async_worker_thread = std::thread::current().id();
+            let projection = build_resumed_display_projection_blocking(history).await;
+            (async_worker_thread, projection.executed_on)
+        });
+        assert_ne!(
+            async_worker_thread, projection_thread,
+            "the resumed display projection must run off the async worker"
+        );
+    }
+
+    /// The offloaded projection must take the `TurnContext` slim branch: the
+    /// display items drop the section payload, while the history handed back to
+    /// the resume path keeps the full payload untouched.
+    #[test]
+    fn resumed_display_projection_slims_turn_context_payload_but_keeps_history() {
+        let mut history = resumed_history(3);
+        history.history.push(turn_context_with_payload());
+        let durable_ids_before =
+            crate::session::display_history::durable_full_prepared_ids(&history.history);
+        assert!(
+            durable_ids_before.contains("canonical"),
+            "fixture must own a full prepared payload before projection"
+        );
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let projection = runtime.block_on(build_resumed_display_projection_blocking(history));
+
+        // The slim display copy drops the payload on the projected TurnContext.
+        let slim_context = projection
+            .display_rollout_items
+            .iter()
+            .find_map(|item| match item {
+                RolloutItem::TurnContext(context)
+                    if context.turn_id.as_deref() == Some("turn-with-payload") =>
+                {
+                    Some(context)
+                }
+                _ => None,
+            })
+            .expect("slim TurnContext must be projected");
+        let slim_snapshot = slim_context
+            .init_context_snapshot
+            .as_ref()
+            .expect("slim snapshot must remain");
+        assert!(
+            slim_snapshot.developer_sections.is_empty(),
+            "display copy must drop developer sections"
+        );
+        let slim_prepared = slim_snapshot
+            .prepared_display_item
+            .as_ref()
+            .expect("prepared identity must survive");
+        assert_eq!(slim_prepared.id, "canonical");
+        assert!(
+            slim_prepared.sections.is_empty(),
+            "display copy must drop the prepared section payload"
+        );
+
+        // The history handed back to the resume path keeps the full payload.
+        let kept_context = projection
+            .history
+            .history
+            .iter()
+            .find_map(|item| match item {
+                RolloutItem::TurnContext(context)
+                    if context.turn_id.as_deref() == Some("turn-with-payload") =>
+                {
+                    Some(context)
+                }
+                _ => None,
+            })
+            .expect("resumed history must keep its TurnContext");
+        let kept_prepared = kept_context
+            .init_context_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.prepared_display_item.as_ref())
+            .expect("resumed history must keep the prepared item");
+        assert_eq!(
+            kept_prepared.sections.len(),
+            1,
+            "resume path must still read the full durable payload (no second deep copy)"
+        );
+        assert_eq!(
+            projection.durable_full_prepared_ids, durable_ids_before,
+            "durable ids are captured before the clone drops the payload"
+        );
     }
 }
