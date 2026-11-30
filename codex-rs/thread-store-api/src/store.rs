@@ -30,13 +30,8 @@ use crate::UpdateThreadMetadataParams;
 ///
 /// `interrupted` is the verdict the caller must act on (identical whether or
 /// not the probe was served from a cache). `cache_hit` is purely observational:
-/// it lets the caller report how many probes avoided re-reading the rollout tail
-/// — either by hitting the process-local result cache or by being merged with a
-/// concurrent in-flight probe of the same thread (single-flight). A merged
-/// follower reports `cache_hit = true` even when the leader returned a negative
-/// (no path / manifest / session_meta mismatch) that never touched the result
-/// cache, so `cache_hit` means "did not scan here", not "served from the result
-/// cache specifically".
+/// it lets the caller report how many probes were served from the process-local
+/// result cache instead of re-reading the rollout tail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RestartRecoveryProbe {
     pub interrupted: bool,
