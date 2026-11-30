@@ -141,6 +141,14 @@ pub(crate) struct AsyncManagedClient {
     pub(crate) client: Shared<BoxFuture<'static, Result<ManagedClient, StartupOutcomeError>>>,
     pub(crate) startup_snapshot: Option<Arc<Vec<ToolInfo>>>,
     pub(crate) startup_complete: Arc<AtomicBool>,
+    /// Set once the shared startup future has resolved to a terminal `Err`.
+    ///
+    /// A failed launch is terminal: the `Shared` future replays the same error
+    /// to every later awaiter. Teardown (`shutdown`) must not re-await it just
+    /// to log the already-reported failure again. This flag is the reliable
+    /// signal for "startup finished and failed" (unlike `Shared::peek`, which
+    /// returns `None` once a given handle has already yielded its output).
+    pub(crate) startup_failed: Arc<AtomicBool>,
     pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) cancel_token: CancellationToken,
     /// Local child pid, filled in once the transport is created. `0` means
@@ -218,6 +226,8 @@ impl AsyncManagedClient {
         let startup_tool_filter = tool_filter;
         let startup_complete = Arc::new(AtomicBool::new(false));
         let startup_complete_for_fut = Arc::clone(&startup_complete);
+        let startup_failed = Arc::new(AtomicBool::new(false));
+        let startup_failed_for_fut = Arc::clone(&startup_failed);
         let child_pid = Arc::new(AtomicU32::new(0));
         let child_pid_for_fut = Arc::clone(&child_pid);
         let cancel_token_for_fut = cancel_token.clone();
@@ -269,6 +279,9 @@ impl AsyncManagedClient {
             };
 
             startup_complete_for_fut.store(true, Ordering::Release);
+            if matches!(outcome, Err(StartupOutcomeError::Failed { .. })) {
+                startup_failed_for_fut.store(true, Ordering::Release);
+            }
             outcome
         };
         let client = fut.boxed().shared();
@@ -283,6 +296,7 @@ impl AsyncManagedClient {
             client,
             startup_snapshot,
             startup_complete,
+            startup_failed,
             tool_plugin_provenance,
             cancel_token,
             child_pid,
@@ -291,6 +305,22 @@ impl AsyncManagedClient {
 
     pub(crate) async fn client(&self) -> Result<ManagedClient, StartupOutcomeError> {
         self.client.clone().await
+    }
+
+    /// The terminal startup error, if startup already finished with `Err`.
+    ///
+    /// Clones the `Shared` handle and polls the clone once. A completed shared
+    /// future resolves immediately for every clone (unlike `Shared::peek`, which
+    /// returns `None` once a given handle has already yielded). Returns `None`
+    /// while startup is still in flight or after a successful start.
+    pub(crate) fn startup_error(&self) -> Option<StartupOutcomeError> {
+        if !self.startup_failed.load(Ordering::Acquire) {
+            return None;
+        }
+        match self.client.clone().now_or_never() {
+            Some(Err(error)) => Some(error),
+            _ => None,
+        }
     }
 
     /// Whether `initialize` + `tools/list` have finished.
@@ -315,6 +345,19 @@ impl AsyncManagedClient {
 
     pub(crate) async fn shutdown(&self) {
         self.cancel_token.cancel();
+        // `startup_complete` flips exactly when the shared `client` future has
+        // already resolved to a terminal outcome. In that case `client().await`
+        // cannot do any more work: it either yields the ready client (which we
+        // still must shut down) or replays the cached `Err`. Replaying the
+        // cached failure here is pure noise: a launch that already failed (e.g.
+        // `Auth required`) was reported once by the startup/ensure path, and
+        // re-awaiting it during teardown only re-emits the same WARN for every
+        // shutdown. Skip the redundant await once startup is known to have
+        // failed; an in-flight startup (not yet complete) still gets awaited so
+        // a child that was still handshaking is cancelled and torn down.
+        if self.startup_failed.load(Ordering::Acquire) {
+            return;
+        }
         match self.client().await {
             Ok(client) => client.client.shutdown().await,
             Err(StartupOutcomeError::Cancelled) => {}
@@ -980,6 +1023,7 @@ mod tests {
                 client: futures::future::ready(Ok(managed)).boxed().shared(),
                 startup_snapshot: None,
                 startup_complete: Arc::new(AtomicBool::new(true)),
+                startup_failed: Arc::new(AtomicBool::new(false)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
@@ -1283,6 +1327,60 @@ mod tests {
         finish_catalog(fixture, transport).await;
     }
 
+    /// Teardown of a child whose startup already failed must not re-await the
+    /// cached error and re-emit the "failed to initialize MCP client during
+    /// shutdown" WARN. That WARN is the fleet-wide noise (128/24h) from
+    /// auth-failed children being torn down; it must be silent when the failure
+    /// was already reported at launch.
+    #[tokio::test]
+    #[serial_test::serial(provider_phase_trace)]
+    async fn shutdown_of_already_failed_client_does_not_rewarn() {
+        let buffer: &'static std::sync::Mutex<Vec<u8>> =
+            Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+        struct Writer(&'static std::sync::Mutex<Vec<u8>>);
+        impl std::io::Write for Writer {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("buffer").extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let subscriber = tracing_subscriber::fmt()
+            .with_level(true)
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(move || Writer(buffer))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let fixture = AsyncManagedClient {
+            client: futures::future::ready::<Result<ManagedClient, StartupOutcomeError>>(Err(
+                StartupOutcomeError::Failed {
+                    error: "handshaking with MCP server failed: Auth required".into(),
+                },
+            ))
+            .boxed()
+            .shared(),
+            startup_snapshot: None,
+            startup_complete: Arc::new(AtomicBool::new(true)),
+            startup_failed: Arc::new(AtomicBool::new(true)),
+            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+            cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        };
+
+        fixture.shutdown().await;
+
+        let logs = String::from_utf8(buffer.lock().expect("buffer").clone()).expect("utf8");
+        assert!(
+            !logs.contains("failed to initialize MCP client during shutdown"),
+            "shutdown of an already-failed child must not re-log the WARN: {logs}"
+        );
+        assert!(fixture.cancel_token.is_cancelled());
+    }
+
     #[tokio::test]
     async fn shared_catalog_errors_cancelled_shutdown_and_new_client_are_independent() {
         for error in [
@@ -1295,6 +1393,7 @@ mod tests {
                 client: futures::future::ready(Err(error)).boxed().shared(),
                 startup_snapshot: Some(std::sync::Arc::new(catalog_tools(1, 8, 0))),
                 startup_complete: Arc::new(AtomicBool::new(true)),
+                startup_failed: Arc::new(AtomicBool::new(true)),
                 tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
                 cancel_token: CancellationToken::new(),
                 child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),

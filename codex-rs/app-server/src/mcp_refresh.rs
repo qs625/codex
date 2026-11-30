@@ -127,6 +127,25 @@ where
     }
 }
 
+/// Re-arm MCP servers for every live thread after the account credentials
+/// changed (sign-in / token refresh).
+///
+/// A thread whose MCP child failed at startup (`Auth required`) otherwise keeps
+/// that failure forever: the child is cached and every later caller replays the
+/// same error. Queueing a refresh rebuilds the connection manager with the
+/// freshly reloaded auth, so the next turn re-attempts the server (e.g.
+/// `codex_apps`) instead of staying permanently unavailable. This reuses the
+/// existing refresh path, so it stays a single owner (the live session) of the
+/// child lifecycle and never spawns children from the client.
+pub(crate) async fn queue_auth_recovery_refresh<R>(
+    runtime: &R,
+    config_manager: &ConfigManager,
+) where
+    R: McpRefreshRuntime + LiveThreadInspectionRuntime + LiveThreadCommandRuntime + ?Sized,
+{
+    queue_best_effort_refresh(runtime, config_manager).await;
+}
+
 async fn plan_refreshes<R>(
     runtime: &R,
     config_manager: &ConfigManager,
