@@ -294,14 +294,19 @@ export function validateWorkspaceDraft(
   }
   const editedIds = new Set<string>();
   for (const change of Object.values(draft.providers)) {
-    const retryValues: Partial<Record<ProviderRetryField, number | null>> = {};
     const original = snapshot.providers.find((row) => row.id === change.originalId && isOwnedProvider(snapshot, row));
-    if (original) for (const field of PROVIDER_RETRY_FIELDS) retryValues[field] = original[field] ?? null;
-    if (change.value) for (const field of PROVIDER_RETRY_FIELDS) retryValues[field] = change.value[field] ?? null;
-    if (change.patch) for (const field of PROVIDER_RETRY_FIELDS) {
-      if (Object.hasOwn(change.patch, field)) retryValues[field] = (change.patch[field] as number | null | undefined) ?? null;
+    // A pure removal (no replacement value, no patch) discards the provider, so
+    // any historical retry values it carries must not block the removal.
+    const removing = change.value === null && !change.patch;
+    if (!removing) {
+      const retryValues: Partial<Record<ProviderRetryField, number | null>> = {};
+      if (original) for (const field of PROVIDER_RETRY_FIELDS) retryValues[field] = original[field] ?? null;
+      if (change.value) for (const field of PROVIDER_RETRY_FIELDS) retryValues[field] = change.value[field] ?? null;
+      if (change.patch) for (const field of PROVIDER_RETRY_FIELDS) {
+        if (Object.hasOwn(change.patch, field)) retryValues[field] = (change.patch[field] as number | null | undefined) ?? null;
+      }
+      for (const message of Object.values(retryFieldErrors(retryValues))) if (message) errors.push(message);
     }
-    for (const message of Object.values(retryFieldErrors(retryValues))) if (message) errors.push(message);
     if (change.patch) {
       for (const [key, value] of Object.entries(change.patch)) {
         if (key === "apiKey") {

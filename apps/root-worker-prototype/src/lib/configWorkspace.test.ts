@@ -228,6 +228,19 @@ test("retry provider patch preserves 0, clears on null and blocks out-of-range c
   assert.equal(buildWorkspaceWrite("user", original, draft)!.providers[0]!.patch!.requestMaxRetries, null);
 });
 
+test("removing a provider is not blocked by a historical invalid retry value", () => {
+  const original = snapshot();
+  // A file with a legacy invalid value (e.g. a 0 backoff start) must still be
+  // removable; only edits/replacements re-validate retry fields.
+  original.providers[0] = { ...original.providers[0]!, requestRetryBaseDelayMs: 0, editableFields: ["id", "name", "baseUrl"] };
+  const draft = emptyConfigDraft();
+  draft.providers["provider:one"] = { originalId: "one", value: null };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)!.providers, [
+    { originalId: "one", value: null },
+  ]);
+});
+
 test("catalog rows write overrides via catalogModels while manual rows keep plain model edits", () => {
   const original = snapshot();
   original.values.model_provider = "one";
