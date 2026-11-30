@@ -85,14 +85,18 @@ pub(super) async fn thread_context(
     Ok(context)
 }
 
-/// Project the selected layer's `model_options` plus the active provider's
-/// catalog rows into the read response.
+/// Project the selected layer's `model_options` plus the bundled catalog rows
+/// into the read response.
 ///
-/// Catalog rows are only produced for the active provider: the built-in
-/// catalog is only wired to that provider elsewhere (`models.rs`), so showing
-/// catalog values for other providers would advertise numbers that do not
-/// apply. A catalog row that already has a `model_options` entry is merged into
-/// that configured row instead of being listed twice.
+/// The bundled catalog is the OpenAI catalog, but OpenAI-compatible providers
+/// (e.g. a `responses` proxy) still want to see those models and their context
+/// limits for reference. So the catalog is projected under the active provider
+/// id regardless of which provider is active. Only the active provider's
+/// catalog rows are writable (they carry the layer's `readonly_reason`); this
+/// function is only ever called for the active provider (`cfg.model_provider`),
+/// so a non-active provider's catalog rows are never produced here. A catalog
+/// row that already has a `model_options` entry for the same `(provider, model)`
+/// is merged into that configured row instead of being listed twice.
 fn project_model_options(
     selected_layer: Option<&ConfigLayerEntry>,
     active_provider: Option<&str>,
@@ -140,16 +144,14 @@ fn project_model_options(
         })
         .collect();
 
-    // The bundled catalog is the OpenAI catalog, and only the active provider
-    // has it wired in (`models.rs` passes it for `model_provider_id` alone).
-    // A custom active provider loads its models from its endpoint instead, so
-    // listing OpenAI catalog rows under it would advertise the wrong models.
+    // The bundled catalog is the OpenAI catalog. An OpenAI-compatible provider
+    // still benefits from seeing those models and their context limits, so the
+    // catalog is projected under the active provider id regardless of provider.
     // An unset `model_provider` resolves to the OpenAI provider at runtime, so
-    // treat it the same here instead of dropping every catalog row.
+    // treat it the same here.
     let provider = active_provider.unwrap_or(model_service_api::OPENAI_PROVIDER_ID);
-    let catalog = (provider == model_service_api::OPENAI_PROVIDER_ID)
-        .then(|| model_service::bundled_models_response().ok())
-        .flatten()
+    let catalog = model_service::bundled_models_response()
+        .ok()
         .map(|catalog| (provider.to_owned(), catalog));
 
     let mut rows = Vec::new();
@@ -668,5 +670,144 @@ impl ConfigRequestProcessor {
             enabled: outcome.is_skill_enabled(skill),
         }).collect();
         (instructions, skills)
+    }
+}
+
+#[cfg(test)]
+mod model_options_tests {
+    use super::*;
+    use app_server_protocol::ConfigWorkspaceModelSource;
+
+    fn user_layer(config: &str) -> ConfigLayerEntry {
+        let file = AbsolutePathBuf::from_absolute_path("/tmp/config.toml").expect("absolute path");
+        ConfigLayerEntry::new(
+            ConfigLayerSource::User { file, profile: None },
+            toml::from_str::<toml::Value>(config).expect("valid toml"),
+        )
+    }
+
+    /// A non-OpenAI active provider (e.g. an OpenAI-compatible `traex` proxy)
+    /// must still see the bundled catalog rows, attributed to that provider, so
+    /// the config UI can show catalog models and their context limits.
+    #[test]
+    fn non_openai_active_provider_projects_bundled_catalog_under_that_provider() {
+        let layer = user_layer(
+            r#"
+model_provider = "traex"
+"#,
+        );
+        let rows = project_model_options(
+            Some(&layer),
+            Some("traex"),
+            None,
+            /*user_scope*/ true,
+        );
+
+        let catalog_rows: Vec<_> = rows
+            .iter()
+            .filter(|row| row.source == Some(ConfigWorkspaceModelSource::Catalog))
+            .collect();
+        assert!(
+            !catalog_rows.is_empty(),
+            "non-openai active provider must still project catalog rows"
+        );
+        // Every catalog row is attributed to the active provider, not `openai`,
+        // and carries the catalog context limits.
+        for row in &catalog_rows {
+            assert_eq!(row.provider, "traex");
+            assert!(row.index.is_none());
+            assert!(row.catalog_context_window.is_some());
+            assert!(row.effective_max_context_window.is_some());
+        }
+        // The GPT model the user relies on is present from the catalog.
+        assert!(
+            catalog_rows.iter().any(|row| row.model == "gpt-6.1-sol"),
+            "expected catalog to include gpt-6.1-sol"
+        );
+    }
+
+    /// A configured `model_options` entry that matches a catalog slug
+    /// (case-sensitive, same as the runtime `slug == model` match) is folded
+    /// into that catalog row as an Override, not duplicated.
+    #[test]
+    fn configured_entry_matching_catalog_slug_is_merged_as_override() {
+        let layer = user_layer(
+            r#"
+model_provider = "traex"
+
+[[model_options]]
+model = "gpt-6.1-sol"
+provider = "traex"
+context_window = 123456
+"#,
+        );
+        let rows = project_model_options(Some(&layer), Some("traex"), None, true);
+
+        let matching: Vec<_> = rows
+            .iter()
+            .filter(|row| row.model == "gpt-6.1-sol")
+            .collect();
+        assert_eq!(matching.len(), 1, "catalog + configured must not duplicate");
+        let row = matching[0];
+        assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Override));
+        assert_eq!(row.provider, "traex");
+        assert_eq!(row.index, Some(0));
+        // The configured context_window is surfaced, catalog values still shown.
+        assert_eq!(row.context_window, Some(123456));
+        assert!(row.catalog_context_window.is_some());
+    }
+
+    /// A configured entry whose model differs from the catalog slug only by
+    /// case is NOT the same model at runtime (`slug == model` is exact), so it
+    /// stays a separate Configured row rather than being merged case-insensitively.
+    #[test]
+    fn configured_entry_with_different_case_is_kept_separate() {
+        let layer = user_layer(
+            r#"
+model_provider = "traex"
+
+[[model_options]]
+model = "GPT-6.1-Sol"
+provider = "traex"
+"#,
+        );
+        let rows = project_model_options(Some(&layer), Some("traex"), None, true);
+
+        let configured: Vec<_> = rows
+            .iter()
+            .filter(|row| row.source == Some(ConfigWorkspaceModelSource::Configured))
+            .collect();
+        assert_eq!(configured.len(), 1);
+        assert_eq!(configured[0].model, "GPT-6.1-Sol");
+        assert_eq!(configured[0].provider, "traex");
+        // The lowercase catalog row is still present separately.
+        assert!(
+            rows.iter()
+                .any(|row| row.model == "gpt-6.1-sol"
+                    && row.source == Some(ConfigWorkspaceModelSource::Catalog))
+        );
+    }
+
+    /// The row's `max_context_window` overrides the catalog value (not a `min`),
+    /// even when it exceeds the catalog max.
+    #[test]
+    fn configured_max_context_window_overrides_catalog_value() {
+        let layer = user_layer(
+            r#"
+model_provider = "traex"
+
+[[model_options]]
+model = "gpt-6.1-sol"
+provider = "traex"
+max_context_window = 99999999
+"#,
+        );
+        let rows = project_model_options(Some(&layer), Some("traex"), None, true);
+        let row = rows
+            .iter()
+            .find(|row| row.model == "gpt-6.1-sol")
+            .expect("row");
+        assert_eq!(row.source, Some(ConfigWorkspaceModelSource::Override));
+        assert_eq!(row.effective_max_context_window, Some(99999999));
     }
 }
