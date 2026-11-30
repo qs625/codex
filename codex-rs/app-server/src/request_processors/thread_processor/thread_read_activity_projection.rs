@@ -4696,6 +4696,67 @@ mod restore_persisted_injected_context_turns_tests {
         // Initialization rewrite + many distinct turns.
         let large = large_rewrite_history(thread_id, 12);
         assert_owned_prepare_matches_compact_native_input(&large, thread_id);
+
+        // TurnContext is the axis `compact_native` rewrites (it zeroes every
+        // field except `turn_id`). Put one *inside* a turn it binds (turn_id ==
+        // "turn-0") and give it an init_context_snapshot so the display slim
+        // branch runs. This makes the parity a real falsifier: if compact_native
+        // altered the projected turn_id, the two paths would diverge here.
+        let mut with_turn_context = Vec::new();
+        with_turn_context.push(completed_context_for_thread(
+            thread_id,
+            "init-rewrite",
+            protocol::items::InjectedContextKind::Initialization,
+            Vec::new(),
+        ));
+        with_turn_context.push(RolloutItem::TurnContext(turn_context_fixture(
+            "turn-0",
+            "developer instructions ".repeat(2048),
+        )));
+        with_turn_context.push({
+            let mut item = completed_user_for_thread(thread_id, "user-0", "hello 0");
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.turn_id = "turn-0".to_string();
+            }
+            item
+        });
+        with_turn_context.push({
+            let mut item = completed_agent_for_thread(thread_id, "agent-0", "hi 0");
+            if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = &mut item {
+                event.turn_id = "turn-0".to_string();
+            }
+            item
+        });
+        assert_owned_prepare_matches_compact_native_input(&with_turn_context, thread_id);
+    }
+
+    fn turn_context_fixture(
+        turn_id: &str,
+        developer_instructions: String,
+    ) -> protocol::protocol::TurnContextItem {
+        protocol::protocol::TurnContextItem {
+            turn_id: Some(turn_id.to_string()),
+            trace_id: None,
+            cwd: std::path::PathBuf::from("/"),
+            current_date: None,
+            timezone: None,
+            approval_policy: protocol::protocol::AskForApproval::OnRequest,
+            sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: Some(developer_instructions),
+            init_context_snapshot: None,
+            final_output_json_schema: None,
+            truncation_policy: None,
+        }
     }
 
     /// Documents why the B follow-up cannot simply borrow the raw slice: the
