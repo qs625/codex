@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -33,7 +32,14 @@ impl Default for ActiveTurn {
 pub(crate) struct RunningTask {
     pub(crate) code_mode_admission: Arc<crate::code_mode_continuation::CodeModeExecutionAdmission>,
     pub(crate) code_mode_tracker: Option<crate::SharedTurnDiffTracker>,
-    pub(crate) done: Arc<Notify>,
+    /// Fires exactly once when the task body has finished (or dropped without
+    /// completing). A stateful signal, not `Notify`: the completion fact is
+    /// retained so an abort that starts waiting after the body already
+    /// finished still observes it instead of timing out. `Notify` keeps no
+    /// permit, which raced the abort's `notified()` against the body's
+    /// `notify_waiters()` on the restart path and produced the spurious
+    /// "didn't complete gracefully after 100ms" warning.
+    pub(crate) done: tokio::sync::oneshot::Receiver<()>,
     pub(crate) kind: TaskKind,
     pub(crate) records_turn_token_usage_on_span: bool,
     pub(crate) task: Arc<dyn AnySessionTask>,

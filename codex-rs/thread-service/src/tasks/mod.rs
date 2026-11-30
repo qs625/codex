@@ -11,7 +11,6 @@ use std::time::Instant;
 use codex_extension_api::ExtensionData;
 use futures::future::BoxFuture;
 use tokio::select;
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 use tracing::Instrument;
@@ -456,7 +455,7 @@ impl Session {
         let token_usage_at_turn_start = self.total_token_usage().await.unwrap_or_default();
 
         let cancellation_token = CancellationToken::new();
-        let done = Arc::new(Notify::new());
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
 
         self.services
             .guardian_rejection_circuit_breaker
@@ -520,7 +519,11 @@ impl Session {
         let mut active = self.active_turn.lock().await;
         let turn = active.get_or_insert_with(ActiveTurn::default);
         debug_assert!(turn.tasks.is_empty());
-        let done_clone = Arc::clone(&done);
+        // The sender is owned by the task body so dropping the task (abort,
+        // panic) also resolves the completion signal. It is sent exactly once
+        // on the normal path; a second send after the receiver is gone is a
+        // harmless error.
+        let mut done_tx = Some(done_tx);
         let session_ctx = Arc::new(SessionTaskContext::new(
             Arc::clone(self),
             Arc::clone(&turn_extension_data),
@@ -578,7 +581,9 @@ impl Session {
                     sess.on_task_finished(Arc::clone(&ctx_for_finish), last_agent_message)
                         .await;
                 }
-                done_clone.notify_waiters();
+                if let Some(done_tx) = done_tx.take() {
+                    let _ = done_tx.send(());
+                }
             }
             .instrument(task_span),
         );
@@ -588,7 +593,7 @@ impl Session {
         let running_task = RunningTask {
             code_mode_admission: Arc::new(Default::default()),
             code_mode_tracker: None,
-            done,
+            done: done_rx,
             handle: AbortOnDropHandle::new(handle),
             shutdown_settlement: ShutdownTaskSettlement::Execution,
             kind: task_kind,
@@ -1414,7 +1419,7 @@ impl Session {
             .await;
     }
 
-    async fn handle_task_abort(self: &Arc<Self>, task: RunningTask, reason: TurnAbortReason) {
+    async fn handle_task_abort(self: &Arc<Self>, mut task: RunningTask, reason: TurnAbortReason) {
         let sub_id = task.turn_context.sub_id.clone();
         if task.cancellation_token.is_cancelled() {
             return;
@@ -1428,7 +1433,7 @@ impl Session {
         let session_task = task.task;
 
         select! {
-            _ = task.done.notified() => {
+            _ = &mut task.done => {
             },
             _ = tokio::time::sleep(Duration::from_millis(GRACEFULL_INTERRUPTION_TIMEOUT_MS)) => {
                 warn!("task {sub_id} didn't complete gracefully after {}ms", GRACEFULL_INTERRUPTION_TIMEOUT_MS);
@@ -1479,6 +1484,15 @@ impl Session {
             .lock()
             .await
             .clear_turn(&task.turn_context.sub_id);
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn handle_task_abort_for_test(
+        self: &Arc<Self>,
+        task: RunningTask,
+        reason: TurnAbortReason,
+    ) {
+        self.handle_task_abort(task, reason).await;
     }
 }
 

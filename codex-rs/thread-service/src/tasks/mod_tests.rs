@@ -1,5 +1,14 @@
 use super::emit_turn_memory_metric;
 use super::emit_turn_network_proxy_metric;
+use crate::session::tests::make_session_and_context_with_rx;
+use crate::session::turn_context::TurnContext;
+use crate::tasks::SessionTask;
+use crate::tasks::SessionTaskContext;
+use crate::tasks::TaskKind;
+use protocol::user_input::UserInput;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 use codex_otel::MetricsClient;
 use codex_otel::MetricsConfig;
 use codex_otel::SessionTelemetry;
@@ -176,5 +185,83 @@ fn emit_turn_memory_metric_records_config_disabled_without_citations() {
             ("has_citations".to_string(), "false".to_string()),
             ("read_allowed".to_string(), "false".to_string()),
         ])
+    );
+}
+
+/// The completion signal must be stateful: once the task body finished, an
+/// abort that starts waiting afterwards resolves immediately instead of
+/// sleeping the full grace period. A bare `Notify` loses this wakeup (it keeps
+/// no permit), which is what produced the spurious "didn't complete gracefully
+/// after 100ms" warning on the restart path.
+#[tokio::test]
+async fn completion_signal_retains_fact_for_late_abort() {
+    let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
+    done_tx.send(()).unwrap();
+    // The send happened before anyone awaited the receiver; a `Notify` here
+    // would stay pending. The stateful signal resolves immediately.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut done_rx)
+            .await
+            .is_ok(),
+        "completion must be observable after the fact, not only when awaited concurrently"
+    );
+}
+
+struct InstantFinishTask;
+impl SessionTask for InstantFinishTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+    fn span_name(&self) -> &'static str {
+        "test.instant_finish"
+    }
+    async fn run(
+        self: Arc<Self>,
+        _session: Arc<SessionTaskContext>,
+        _ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        _token: CancellationToken,
+    ) -> Option<String> {
+        Some("done".to_string())
+    }
+}
+
+/// `handle_task_abort` must observe a completion that already fired before it
+/// starts waiting, instead of sleeping the full grace period. This is the exact
+/// restart-path race: the task body sends completion (it skips
+/// `on_task_finished` when cancelled) while the abort is still setting up its
+/// wait. With a `Notify` the wakeup is lost and the abort warns after 100ms.
+#[tokio::test]
+async fn handle_task_abort_observes_already_fired_completion() {
+    let (session, context, _rx) = make_session_and_context_with_rx().await;
+    // Build a running task whose completion signal already fired.
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    done_tx.send(()).unwrap();
+    let (handle, _abort_guard) = {
+        let handle = tokio::spawn(async {});
+        (tokio_util::task::AbortOnDropHandle::new(handle), ())
+    };
+    let task = crate::state::RunningTask {
+        code_mode_admission: Arc::new(Default::default()),
+        code_mode_tracker: None,
+        done: done_rx,
+        kind: TaskKind::Regular,
+        records_turn_token_usage_on_span: false,
+        task: Arc::new(InstantFinishTask),
+        cancellation_token: CancellationToken::new(),
+        handle,
+        shutdown_settlement: crate::tasks::ShutdownTaskSettlement::Execution,
+        turn_context: context,
+        turn_extension_data: Arc::new(codex_extension_api::ExtensionData::new("test")),
+        _timer: None,
+    };
+    let started = std::time::Instant::now();
+    session
+        .handle_task_abort_for_test(task, protocol::protocol::TurnAbortReason::Interrupted)
+        .await;
+    assert!(
+        started.elapsed() < Duration::from_millis(90),
+        "an already-fired completion must resolve immediately, not wait the 100ms grace: {:?}",
+        started.elapsed()
     );
 }
