@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -912,11 +913,11 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
   }
   handleCellMeasurementsRef.current = handleCellMeasurements;
 
-  function handleToolOpenChange(cellId: string, isOpen: boolean) {
+  const handleToolOpenChange = useCallback((cellId: string, isOpen: boolean) => {
     setToolCellOpenOverrides((current) =>
       updateToolCellOpenOverrides(current, cellId, isOpen),
     );
-  }
+  }, []);
 
   return (
     <div
@@ -938,22 +939,22 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
               searchMatch={searchMatchCellIds.has(cell.id)}
               top={layout.offsets[index] ?? 0}
             >
-              {renderConversationCell(
-                cell,
-                resolveToolCellOpen(cell, toolCellOpenOverrides),
-                selectedToolTransactionId,
-                inspectableToolTransactionIds,
-                isToolInspectorOpen,
-                onOpenLocalFile,
-                onOpenArtifactUrl,
-                onNavigateToAgent,
-                handleToolOpenChange,
-                onSelectToolTransaction,
-                onInspectAnnotation,
-                selectedInjectedContextItemId,
-                onSelectInjectedContext,
-                onOpenRecordedPatch,
-              )}
+              <ConversationCellRow
+                cell={cell}
+                isToolOpen={resolveToolCellOpen(cell, toolCellOpenOverrides)}
+                selectedToolEntryId={selectedToolTransactionId}
+                inspectableToolTransactionIds={inspectableToolTransactionIds}
+                isToolInspectorOpen={isToolInspectorOpen}
+                onOpenLocalFile={onOpenLocalFile}
+                onOpenArtifactUrl={onOpenArtifactUrl}
+                onNavigateToAgent={onNavigateToAgent}
+                onToolOpenChange={handleToolOpenChange}
+                onSelectToolTransaction={onSelectToolTransaction}
+                onInspectAnnotation={onInspectAnnotation}
+                selectedInjectedContextItemId={selectedInjectedContextItemId}
+                onSelectInjectedContext={onSelectInjectedContext}
+                onOpenRecordedPatch={onOpenRecordedPatch}
+              />
             </MeasuredConversationCell>
           );
         })}
@@ -966,6 +967,20 @@ export function conversationCellInstanceKey(
   cellId: string,
 ) {
   return conversationKey ? `${conversationKey}:${cellId}` : cellId;
+}
+
+// Opt-in diagnostics (same flag as client performance tracing): count actual
+// row-build executions so a browser harness can prove that a scroll-only
+// re-render no longer rebuilds every visible row. Zero cost when disabled.
+declare global {
+  interface Window {
+    __morpheusRowRenderCount?: number;
+  }
+}
+function recordRowRender() {
+  if (!CLIENT_PERFORMANCE_ENABLED || typeof window === "undefined") return;
+  window.__morpheusRowRenderCount =
+    (window.__morpheusRowRenderCount ?? 0) + 1;
 }
 
 function conversationEntryContainsId(
@@ -990,7 +1005,7 @@ function renderConversationCell(
   onNavigateToAgent:
     | ((threadId: string, agentPath: string) => void)
     | undefined,
-  onToolOpenChange: (cellId: string, isOpen: boolean) => void,
+  onToggleOpen: (open: boolean) => void,
   onSelectToolTransaction:
     | ((itemId: string, trigger: HTMLElement) => void)
     | undefined,
@@ -998,14 +1013,12 @@ function renderConversationCell(
     | ((entryId: string, trigger: HTMLElement) => void)
     | undefined,
   selectedInjectedContextItemId: string | null,
-  onSelectInjectedContext?: (
-    itemId: string,
-    sectionIndex?: number | null,
-  ) => void,
+  onSelectInjectedContextSection: ((sectionIndex?: number) => void) | undefined,
   onOpenRecordedPatch?: OpenRecordedPatch,
 ) {
+  recordRowRender();
   const patch = cell.entries[0]?.fileChange;
-  if (patch && cell.entries.length === 1) return <FileChangeRow item={patch} isOpen={isToolOpen} onToggleOpen={open => onToolOpenChange(cell.id, open)} onOpenRecordedPatch={onOpenRecordedPatch} />;
+  if (patch && cell.entries.length === 1) return <FileChangeRow item={patch} isOpen={isToolOpen} onToggleOpen={onToggleOpen} onOpenRecordedPatch={onOpenRecordedPatch} />;
   if (cell.kind === "event") {
     return (
       <EventRow
@@ -1028,9 +1041,7 @@ function renderConversationCell(
       <ContextRow
         entry={entry}
         isSelected={entry.id === selectedInjectedContextItemId}
-        onSelect={(sectionIndex) =>
-          onSelectInjectedContext?.(entry.id, sectionIndex ?? null)
-        }
+        onSelect={onSelectInjectedContextSection}
       />
     );
   }
@@ -1040,7 +1051,7 @@ function renderConversationCell(
       <ToolRow
         entries={cell.entries}
         isOpen={isToolOpen}
-        onToggleOpen={(open) => onToolOpenChange(cell.id, open)}
+        onToggleOpen={onToggleOpen}
         selectedEntryId={selectedToolEntryId}
         inspectableEntryIds={inspectableToolTransactionIds}
         isInspectorOpen={isToolInspectorOpen}
@@ -1067,6 +1078,82 @@ function renderConversationCell(
     />
   );
 }
+
+// Binds this cell's id to the list-level handlers once, so the row components
+// receive referentially stable `onToggleOpen`/`onSelect` callbacks across
+// scroll-driven re-renders of the virtual list. Without this, every scroll
+// frame created fresh closures, defeating the row-level memo comparators and
+// re-parsing markdown for every visible row.
+const ConversationCellRow = memo(function ConversationCellRow({
+  cell,
+  isToolOpen,
+  selectedToolEntryId,
+  inspectableToolTransactionIds,
+  isToolInspectorOpen,
+  onOpenLocalFile,
+  onOpenArtifactUrl,
+  onNavigateToAgent,
+  onToolOpenChange,
+  onSelectToolTransaction,
+  onInspectAnnotation,
+  selectedInjectedContextItemId,
+  onSelectInjectedContext,
+  onOpenRecordedPatch,
+}: {
+  cell: ConversationCell;
+  isToolOpen: boolean;
+  selectedToolEntryId: string | null;
+  inspectableToolTransactionIds: ReadonlySet<string> | undefined;
+  isToolInspectorOpen: boolean;
+  onOpenLocalFile: (target: string) => void;
+  onOpenArtifactUrl: OpenUserLink;
+  onNavigateToAgent:
+    | ((threadId: string, agentPath: string) => void)
+    | undefined;
+  onToolOpenChange: (cellId: string, isOpen: boolean) => void;
+  onSelectToolTransaction:
+    | ((itemId: string, trigger: HTMLElement) => void)
+    | undefined;
+  onInspectAnnotation:
+    | ((entryId: string, trigger: HTMLElement) => void)
+    | undefined;
+  selectedInjectedContextItemId: string | null;
+  onSelectInjectedContext:
+    | ((itemId: string, sectionIndex?: number | null) => void)
+    | undefined;
+  onOpenRecordedPatch?: OpenRecordedPatch;
+}) {
+  const cellId = cell.id;
+  const onToggleOpen = useCallback(
+    (open: boolean) => onToolOpenChange(cellId, open),
+    [onToolOpenChange, cellId],
+  );
+  const contextEntryId = cell.kind === "context" ? cell.entries[0]?.id : null;
+  const onSelectInjectedContextSection = useCallback(
+    (sectionIndex?: number) => {
+      if (contextEntryId != null) {
+        onSelectInjectedContext?.(contextEntryId, sectionIndex ?? null);
+      }
+    },
+    [onSelectInjectedContext, contextEntryId],
+  );
+  return renderConversationCell(
+    cell,
+    isToolOpen,
+    selectedToolEntryId,
+    inspectableToolTransactionIds,
+    isToolInspectorOpen,
+    onOpenLocalFile,
+    onOpenArtifactUrl,
+    onNavigateToAgent,
+    onToggleOpen,
+    onSelectToolTransaction,
+    onInspectAnnotation,
+    selectedInjectedContextItemId,
+    contextEntryId != null ? onSelectInjectedContextSection : undefined,
+    onOpenRecordedPatch,
+  );
+});
 
 function MeasuredConversationCell({
   cellId,
