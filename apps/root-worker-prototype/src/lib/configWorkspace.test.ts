@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigWorkspaceReadResponse, RunModel } from "../types";
 import {
-  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, providerFields, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
+  buildWorkspaceWrite, draftProviderChoices, emptyConfigDraft, modelRowDraft, newModelKey,
+  normalizeProviderFieldValue, parseContextInput, parseRetryInput, providerFields, retryFieldErrors,
+  snapshotModelKey, validateWorkspaceDraft, workspaceModelChoices, workspaceReferenceErrors,
 } from "./configWorkspace";
 
 function snapshot(): ConfigWorkspaceReadResponse {
@@ -40,7 +42,7 @@ test("shared provider choices preserve validation and reference projections with
   const removed = emptyConfigDraft();
   removed.providers.one = { originalId: "one", value: null };
   removed.fields.model = "";
-  removed.models.new = { index: null, model: "", provider: "missing", remove: false };
+  removed.models["new-model:1"] = { index: null, model: "", provider: "missing", remove: false };
   drafts.push(removed);
   const added = emptyConfigDraft();
   added.providers.new = { originalId: null, value: { ...providerFields(original.providers[1]!), id: "new" } };
@@ -189,4 +191,91 @@ test("provider fields reject secret-bearing URLs and accept variable names only"
   const draft = emptyConfigDraft();
   draft.providers.one = { originalId: "one", value: { ...providerFields(original.providers[0]!), envKey: "secret value" } };
   assert.ok(validateWorkspaceDraft(original, draft).includes("Environment key must be a variable name."));
+});
+
+test("retry inputs distinguish 0 (unlimited) from empty (clear) and reject non-integers", () => {
+  assert.equal(parseRetryInput("0"), 0);
+  assert.equal(parseRetryInput("5"), 5);
+  assert.equal(parseRetryInput(""), null);
+  assert.equal(parseRetryInput("   "), null);
+  assert.equal(parseRetryInput("1.5"), "invalid");
+  assert.equal(parseRetryInput("-1"), "invalid");
+  assert.equal(parseRetryInput("abc"), "invalid");
+  // `Number("") === 0`; the parser must not treat empty as unlimited.
+  assert.notEqual(parseRetryInput(""), 0);
+  // `0` stays 0 on the wire, empty clears to null, text fields clear on "".
+  assert.equal(normalizeProviderFieldValue("requestMaxRetries", 0), 0);
+  assert.equal(normalizeProviderFieldValue("requestMaxRetries", null), null);
+  assert.equal(normalizeProviderFieldValue("name", ""), null);
+  assert.equal(normalizeProviderFieldValue("name", "  x "), "  x ");
+  assert.deepEqual(retryFieldErrors({ requestMaxRetries: 0, streamMaxRetries: 100 }), {});
+  assert.ok(retryFieldErrors({ requestMaxRetries: 101 }).requestMaxRetries);
+  assert.ok(retryFieldErrors({ requestRetryBaseDelayMs: 0 }).requestRetryBaseDelayMs);
+  assert.ok(retryFieldErrors({ requestRetryBaseDelayMs: 2000, requestRetryMaxDelayMs: 500 }).requestRetryMaxDelayMs);
+});
+
+test("retry provider patch preserves 0, clears on null and blocks out-of-range counts", () => {
+  const original = snapshot();
+  original.providers[0]!.editableFields = ["name", "baseUrl", "requestMaxRetries", "streamMaxRetries"];
+  const draft = emptyConfigDraft();
+  draft.providers.one = { originalId: "one", value: null, patch: { requestMaxRetries: 0 } };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.equal(buildWorkspaceWrite("user", original, draft)!.providers[0]!.patch!.requestMaxRetries, 0);
+  draft.providers.one.patch = { requestMaxRetries: 250 };
+  assert.ok(validateWorkspaceDraft(original, draft).length > 0);
+  draft.providers.one.patch = { requestMaxRetries: null };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.equal(buildWorkspaceWrite("user", original, draft)!.providers[0]!.patch!.requestMaxRetries, null);
+});
+
+test("removing a provider is not blocked by a historical invalid retry value", () => {
+  const original = snapshot();
+  // A file with a legacy invalid value (e.g. a 0 backoff start) must still be
+  // removable; only edits/replacements re-validate retry fields. `two` is not the
+  // default provider and is not referenced by any model.
+  original.providers[1] = { ...original.providers[1]!, requestRetryBaseDelayMs: 0, editableFields: ["id", "name", "baseUrl"] };
+  const draft = emptyConfigDraft();
+  draft.providers["provider:two"] = { originalId: "two", value: null };
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)!.providers, [
+    { originalId: "two", value: null },
+  ]);
+});
+
+test("catalog rows write overrides via catalogModels while manual rows keep plain model edits", () => {
+  const original = snapshot();
+  original.values.model_provider = "one";
+  original.modelOptions = [
+    { index: null, model: "gpt-5.4", provider: "one", source: "catalog",
+      catalogContextWindow: 272000, catalogMaxContextWindow: 1000000, effectiveMaxContextWindow: 1000000,
+      contextWindow: null, readonlyReason: null },
+    { index: 0, model: "manual", provider: "one", source: "configured", readonlyReason: null },
+  ];
+  // Unedited catalog row writes nothing.
+  assert.equal(buildWorkspaceWrite("user", original, emptyConfigDraft()), null);
+  // Setting a catalog override writes a catalogModels edit, not a models edit.
+  const draft = emptyConfigDraft();
+  draft.models[snapshotModelKey(0)] = { ...modelRowDraft(original.modelOptions[0]!), contextWindow: "500000" };
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft)!.catalogModels, [
+    { provider: "one", model: "gpt-5.4", contextWindow: 500000 },
+  ]);
+  // Over-limit catalog value is rejected; clearing writes a null override.
+  draft.models[snapshotModelKey(0)]!.contextWindow = "2000000";
+  assert.ok(validateWorkspaceDraft(original, draft).some((error) => error.includes("1000000")));
+  draft.models[snapshotModelKey(0)]!.contextWindow = "";
+  assert.deepEqual(validateWorkspaceDraft(original, draft), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, draft), null);
+  // A manual row's positive context is accepted with no catalog limit.
+  const manual = emptyConfigDraft();
+  manual.models[snapshotModelKey(1)] = { ...modelRowDraft(original.modelOptions[1]!), contextWindow: "123456" };
+  assert.deepEqual(validateWorkspaceDraft(original, manual), []);
+  assert.deepEqual(buildWorkspaceWrite("user", original, manual)!.catalogModels, [
+    { provider: "one", model: "manual", contextWindow: 123456 },
+  ]);
+  // New manual model with context adds the entry then sets its override.
+  const added = emptyConfigDraft();
+  added.models[newModelKey(1)] = { index: null, model: "fresh", provider: "one", remove: false, contextWindow: "9000" };
+  const write = buildWorkspaceWrite("user", original, added)!;
+  assert.deepEqual(write.models, [{ index: null, model: "fresh", provider: "one", remove: false }]);
+  assert.deepEqual(write.catalogModels, [{ provider: "one", model: "fresh", contextWindow: 9000 }]);
 });

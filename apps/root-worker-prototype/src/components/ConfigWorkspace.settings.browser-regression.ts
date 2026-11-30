@@ -31,7 +31,7 @@ test("Providers preserve auth ownership and Application hides Android secrets ac
     await page.getByRole("button", { name: "Add model entry", exact: true }).click();
     const newModel = page.getByLabel("Model entry name", { exact: true });
     await newModel.fill("attached-model");
-    assert.equal(await newModel.locator("..").getAttribute("data-provider"), "custom-provider");
+    assert.equal(await newModel.locator("xpath=ancestor::*[@data-provider][1]").getAttribute("data-provider"), "custom-provider");
     await page.getByRole("button", { name: "Discard new provider", exact: true }).click();
     assert.equal(await page.getByRole("button", { name: "Save", exact: true }).isDisabled(), true);
     await page.locator('[data-provider-id="custom"] > button').click();

@@ -109,6 +109,37 @@
 .config-provider-detail-actions { position: absolute; top: 0; right: 0; display: flex; justify-content: flex-end; gap: 8px; }
 .config-provider-models button.config-open-file { border: 1px solid #d9dce2; border-radius: 4px; background: #f8f8f8; color: inherit; }
 .config-provider-detail .config-field-error { grid-column: 2; }
+
+/* Retries section (Provider detail, between base fields and Models). */
+.config-provider-retries { margin: 18px 0 16px; }
+.config-provider-retries .config-workspace-heading { padding: 8px 0 6px; }
+.config-provider-pill { flex: 0 0 auto; font-size: 11px; color: #555; background: #fafbfc; border: 1px solid #e2e4e9; border-radius: 4px; padding: 1px 8px; }
+.config-provider-retry-intro { margin: 0 0 10px; font-size: 12px; color: #555; line-height: 1.45; }
+.config-provider-retry-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; }
+.config-provider-retry-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.config-provider-retry-field > label { font-size: 12px; font-weight: 500; }
+.config-provider-retry-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.config-provider-retry-control input { max-width: 160px; }
+.config-provider-retry-hint { color: #777; font-size: 11px; }
+.config-provider-retry-field-full { grid-column: 1 / -1; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; align-items: center; }
+.config-provider-retry-field-full > label { white-space: nowrap; }
+
+/* Models section (catalog + manual rows). */
+.config-provider-models-intro { margin: 0 0 12px; font-size: 12px; color: #555; line-height: 1.45; }
+.config-provider-model-row { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) 28px; align-items: start; gap: 8px 12px; padding: 10px 0; margin: 0; border: 0; border-bottom: 1px solid #edf0f3; min-width: 0; }
+.config-provider-model-row > small { grid-column: 1 / -1; }
+.config-provider-model-row > select { grid-column: 1 / -1; }
+.config-provider-model-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.config-provider-model-label { font-size: 12px; font-weight: 500; }
+.config-provider-model-readonly { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 5px 9px; border: 1px solid #d3d9e3; border-radius: 4px; background: #fbfbfc; min-width: 0; }
+.config-provider-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.config-provider-badge { flex: 0 0 auto; font-size: 11px; font-weight: 500; }
+.config-provider-badge-catalog { color: #667085; }
+.config-provider-badge-override { color: #155eef; }
+.config-provider-model-hint { color: #777; font-size: 11px; }
+.config-provider-model-actions { display: flex; justify-content: flex-end; align-items: center; padding-top: 22px; }
+.config-provider-model-row-removed { opacity: .6; }
+
 .config-provider-auth .settings-auth-status, .config-provider-auth .settings-auth-pending { padding: 0; border: 0; border-radius: 0; background: transparent; }
 .config-provider-auth .settings-auth-status span, .config-provider-auth .settings-auth-status small,
 .config-provider-auth .settings-auth-pending strong, .config-provider-auth .settings-auth-pending span { color: inherit; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
@@ -128,6 +159,8 @@
 .config-workspace-decision button, .config-workspace-conflict button { margin: 4px 8px 0 0; }
 .config-workspace-notice { color: #26703d; }
 .config-workspace-footer { flex-shrink: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid #e7e9ed; font-size: 11px; }
+.config-workspace-footer-status { line-height: 1.5; }
+.config-workspace-footer-error { color: #b42318; }
 .config-workspace-footer > div { display: flex; gap: 8px; }
 .config-workspace-footer .primary { background: #155eef; color: #fff; border-color: #155eef; }
 .config-workspace-resource pre { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 12px; border-top: 1px solid #e7e9ed; padding: 14px 0; }
@@ -175,6 +208,14 @@ button.config-resource-select[aria-pressed="true"] { background: #eaf1ff; border
   .config-workspace-field { grid-template-columns: 116px minmax(0, 1fr); }
   .config-field-source { grid-column: 2; padding-top: 0; }
   .config-workspace-provider-editor > small { margin-left: 0; }
+  .config-provider-retry-field-full { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .config-provider-retry-field-full > label { padding-top: 0; }
+  .config-provider-retry-field-full .config-provider-retry-control input { max-width: none; }
+  .config-provider-model-row { grid-template-columns: minmax(0, 1fr) 28px; }
+  .config-provider-model-cell:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .config-provider-model-actions { grid-column: 2; grid-row: 1; padding-top: 22px; }
+  .config-provider-model-cell:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .config-provider-model-row > select { grid-column: 1 / -1; }
 }
 @container configPane (max-width: 460px) {
   .config-provider-detail .config-workspace-field { grid-template-columns: minmax(0, 1fr); }
@@ -191,4 +232,5 @@ button.config-resource-select[aria-pressed="true"] { background: #eaf1ff; border
   .config-workspace-model input, .config-workspace-model select { flex: 0 0 auto; }
   .config-context-thread { align-items: start; }
   .config-workspace-footer { padding: 8px 12px; }
+  .config-provider-retry-grid { grid-template-columns: minmax(0, 1fr); }
 }
