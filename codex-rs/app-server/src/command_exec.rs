@@ -863,6 +863,10 @@ async fn run_command(params: RunCommandParams) {
         .await;
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "stdout/stderr readers run independently; the delivery lock must stay held across replay-sequence allocation and delta delivery so the list snapshot watermark is always a prefix and deltas cannot interleave out of order"
+)]
 fn spawn_process_output(params: SpawnProcessOutputParams) -> tokio::task::JoinHandle<String> {
     let SpawnProcessOutputParams {
         process_id,

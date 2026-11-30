@@ -405,6 +405,10 @@ impl ThreadWatchManager {
         ThreadWatchActiveGuard::new(self.clone(), thread_id.to_string(), guard_type)
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the per-thread transition guard is held across the state mutation and the published notification so status transitions for one thread stay serialized and ordered"
+    )]
     async fn mutate_and_publish<F>(&self, thread_id: String, mutate: F)
     where
         F: FnOnce(&mut ThreadWatchState) -> Option<ThreadStatusChangedNotification>,

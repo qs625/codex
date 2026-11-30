@@ -1068,7 +1068,7 @@ async fn load_resume_config_with_vanished_provider_fallback(
         .load_for_cwd(request_overrides.clone(), typesafe_overrides.clone(), cwd)
         .await
         .map_err(|err| config_load_error(&err))?;
-    if let (Some(timings), Some(started)) = (timings.as_deref_mut(), reload_started) {
+    if let (Some(timings), Some(started)) = (timings, reload_started) {
         timings.fallback_reload = Some(started.elapsed());
     }
     Ok((reloaded, Some(warning)))
@@ -2060,6 +2060,10 @@ impl ThreadRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the thread-state lock is held across the name-mutation round trip and its notification so the rename is serialized against concurrent reads of the same thread"
+    )]
     pub(crate) async fn thread_set_name(
         &self,
         request_id: ConnectionRequestId,

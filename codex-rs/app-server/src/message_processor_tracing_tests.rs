@@ -940,6 +940,7 @@ fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
 }
 
 #[test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
     run_current_thread_test_with_stack("restart-cancelled-listener", async {
     use app_server_protocol::{ThreadLifecycleFinalStatus, ThreadLifecycleStatus};
@@ -1973,6 +1974,7 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
 
 #[test]
 #[serial(app_server_tracing)]
+#[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
 fn thread_read_phase_measurement_real_handler_baseline() -> Result<()> {
     run_current_thread_test_with_stack("thread_read_phase_measurement_real_handler_baseline", async {
         let mut harness = TracingHarness::new().await?;

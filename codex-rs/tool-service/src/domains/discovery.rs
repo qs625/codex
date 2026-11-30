@@ -675,12 +675,12 @@ mod tests {
             json!({"type": "object", "properties": {}}),
         );
 
-        let infos = [&invalid, &valid]
+        let infos_len = [&invalid, &valid]
             .into_iter()
             .filter_map(|tool| tool_info_to_search_info(tool, true))
-            .collect::<Vec<_>>();
+            .count();
 
-        assert_eq!(infos.len(), 1);
+        assert_eq!(infos_len, 1);
     }
 
     #[test]

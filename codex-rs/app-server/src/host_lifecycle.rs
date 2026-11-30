@@ -52,6 +52,10 @@ impl Drop for AppServerHostLifecycleToolRuntime {
 }
 
 impl HostLifecycleToolRuntime for AppServerHostLifecycleToolRuntime {
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "request_task lock serializes relaunch requests: the new request must await the previous owner (logging its failure) and then replace it in one critical section, so two restart requests can never run concurrently"
+    )]
     fn request_client_relaunch<'a>(
         &'a self,
         request: HostRelaunchRequest,

@@ -435,6 +435,10 @@ impl ThreadRequestProcessor {
         })
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the startup-resume guard is held across native-thread load so exactly one resume runs per thread and concurrent reads observe the loaded thread"
+    )]
     pub(super) async fn thread_read_response_inner(
         &self,
         params: ThreadReadParams,
@@ -1852,7 +1856,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     display_snapshot: thread_service_api::LiveThreadDisplaySnapshot,
     include_turns: bool,
     display_items_revision: Option<u64>,
-    mut timings: Option<&mut ThreadReadTimings>,
+    timings: Option<&mut ThreadReadTimings>,
 ) -> Thread {
     // Only the `thread/read` live path passes timings; the other callers pass
     // `None` and read no clock. Each lap below is `None` unless tracing is on,
@@ -1970,7 +1974,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         if !projected {
             let owned: Vec<RolloutItem> = items
                 .into_iter()
-                .map(|item| std::sync::Arc::unwrap_or_clone(item))
+                .map(std::sync::Arc::unwrap_or_clone)
                 .collect();
             populate_projected_display_turns_from_owned_rollout_items(&mut thread, owned);
         }
@@ -1998,7 +2002,7 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
         thread.turns.clear();
         turns_clear_elapsed = turns_tail_started.map(|started| started.elapsed());
     }
-    if let Some(timings) = timings.as_deref_mut() {
+    if let Some(timings) = timings {
         timings.view_proj_build_thread = build_thread_elapsed;
         timings.view_proj_presentation = presentation_elapsed;
         timings.view_proj_stats = stats_elapsed;
@@ -4423,6 +4427,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "manual 100-row latency benchmark"]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     async fn benchmark_100_row_bounded_collection() {
         const ROWS: usize = 100;
         const ROW_DELAY: std::time::Duration = std::time::Duration::from_millis(2);

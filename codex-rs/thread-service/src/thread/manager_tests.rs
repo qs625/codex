@@ -243,6 +243,7 @@ async fn archive_thread_for_agent_delete_treats_missing_rollout_as_nothing_to_ar
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn runtime_restart_cancelled_prepare_tracks_accepted_and_retries_rejected_snapshot() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
@@ -422,6 +423,7 @@ async fn runtime_restart_idle_loaded_writer_flush_failure_is_not_prepared() -> a
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the mcp manager write lock across shutdown awaits to verify runtime-restart ordering")]
 async fn runtime_restart_waits_for_owned_canonical_commit_but_not_mcp_cleanup() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
@@ -469,6 +471,7 @@ async fn runtime_restart_waits_for_owned_canonical_commit_but_not_mcp_cleanup() 
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the mcp manager write lock across shutdown awaits to verify runtime-restart ordering")]
 async fn runtime_restart_timed_out_canonical_commit_remains_owned_for_retry() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         use crate::session::tests::{RetractionFailingThreadStore, RetractionPersistenceFailure};
@@ -526,6 +529,8 @@ fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input(
     });
 }
 
+#[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn runtime_restart_failure_restores_admission_and_is_consumed_as_one_self_input_inner()
 -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -618,6 +623,8 @@ fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output(
     });
 }
 
+#[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn runtime_restart_live_tool_failure_consumes_one_input_and_one_matching_output_inner()
 -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -789,6 +796,7 @@ async fn runtime_restart_pending_owned_host_future_is_dropped_without_self_wait(
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn runtime_restart_prepares_durable_snapshots_without_waiting_for_resource_teardown() -> anyhow::Result<()> {
     tokio::time::timeout(Duration::from_secs(30), async {
         let config = test_config().await;
@@ -1419,6 +1427,7 @@ async fn feedback_rollout_path_reads_native_and_external_live_threads() -> anyho
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Result<()> {
     use thread_service_api::{LiveThreadListenerRuntime, LiveThreadTurnRuntime};
     let temp = tempdir()?;
@@ -1458,6 +1467,7 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn presentation_identity_matches_native_external_and_missing_display() -> anyhow::Result<()> {
     use thread_service_api::LiveThreadPresentationRuntime;
     use thread_service_api::LiveThreadHistoryRuntime;
@@ -5039,6 +5049,7 @@ async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
 /// on machines with limited memory.
 #[tokio::test]
 #[ignore = "isolated external live display snapshot measurement"]
+#[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
 async fn external_live_display_snapshot_measurement() -> anyhow::Result<()> {
     use thread_service_api::LiveThreadHistoryRuntime;
 

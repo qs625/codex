@@ -5,6 +5,7 @@ use codex_code_mode_api::RuntimeResponse;
 use protocol::models::CodeModeCellStatus;
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
     for shutdown_op in [false, true] {
         let (_, config_turn) = make_session_and_context().await;
@@ -65,6 +66,7 @@ async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn persistent_shutdown_without_writer_retains_failed_settlement() {
     let (mut session, mut origin) = make_session_and_context().await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
@@ -102,6 +104,7 @@ async fn persistent_shutdown_without_writer_retains_failed_settlement() {
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn shutdown_finalizer_cancel_at_last_lock_preserves_pending_until_retry() {
     let (session, origin, events, _manager) = cell_execution_fixture().await;
     let rollout = session.current_rollout_path().await.unwrap().unwrap();
@@ -180,6 +183,7 @@ async fn shutdown_finalizer_cancel_at_last_lock_preserves_pending_until_retry() 
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn shutdown_notification_drain_cancel_preserves_current_tail_and_order() {
     for outcome in [0, 1, 2] {
         let (mut session, mut origin) = make_session_and_context().await;
@@ -552,6 +556,7 @@ async fn cancelling_queued_nested_call_does_not_wait_for_or_borrow_other_active_
 }
 
 #[tokio::test]
+#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn mcp_elicitation_rechecks_owner_after_manager_wait_and_turn_replacement() {
     let (session, origin, events) = make_session_and_context_with_rx().await;
     let _ = origin.self_weak.set(Arc::downgrade(&origin));

@@ -2641,6 +2641,7 @@ impl ThreadServiceState {
     }
 
     #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn pause_resume_before_claim_for_test(&self) {
         let hook = self
             .resume_before_claim_hook

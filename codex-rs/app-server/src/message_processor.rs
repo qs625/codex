@@ -1126,6 +1126,10 @@ impl MessageProcessor {
 
         // The transport drains in-flight RPCs before calling this. A Host
         // shutdown RPC may already have completed the same cleanup.
+        #[expect(
+            clippy::async_yields_async,
+            reason = "get_or_init stores the shutdown future once and shares it so every caller awaits the same task; the async block returns that shared future by design"
+        )]
         let shutdown = self.runtime_shutdown
             .get_or_init(|| async {
                 let processor = self.thread_processor.clone();

@@ -247,10 +247,6 @@ pub(crate) fn set_auto_compact_test_hook(hook: AutoCompactTestHook) -> AutoCompa
 /// - If the model sends only an assistant message, we record it in the
 ///   conversation history and consider the turn complete.
 ///
-#[expect(
-    clippy::await_holding_invalid_type,
-    reason = "turn execution must keep active-turn state transitions atomic"
-)]
 pub(crate) async fn run_turn(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
@@ -1855,6 +1851,7 @@ mod compact_trigger_trace_tests {
 
     #[tokio::test]
     #[serial_test::serial(compact_trigger_trace)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn compact_trigger_trace_gate_and_four_reasons() {
         let home = tempfile::tempdir().unwrap();
         let flag = home.path().join("diagnostics/provider-phase-trace.flag");
@@ -2104,6 +2101,7 @@ mod recovery_snapshot_tests {
         ).await.expect("entire controlled recovery must finish within 30 seconds");
     }
 
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     async fn drive_controlled_case(outcome: &str) {
         let (session, mut context, rx) = crate::session::tests::make_session_and_context_with_rx().await;
         let mut raw_session = Arc::try_unwrap(session).ok().expect("fixture has one strong owner");

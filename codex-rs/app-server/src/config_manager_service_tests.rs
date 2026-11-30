@@ -146,6 +146,7 @@ fn contended_writes_finish_with_one_blocking_worker() -> Result<()> {
 }
 
 #[test]
+#[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
 fn config_lock_subprocess_helper() -> Result<()> {
     use std::io::Write;
     let Some(path) = std::env::var_os("CONFIG_MANAGER_TEST_LOCK") else {

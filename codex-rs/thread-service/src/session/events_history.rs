@@ -422,6 +422,7 @@ mod init_context_tool_fact_tests {
 
     #[tokio::test]
     #[ignore = "bounded full-typed buffered retention measurement; synthetic input only"]
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     async fn prepared_recovery_buffered_measurement() {
         use std::io::Write;
         let reader = std::env::var("PREPARED_MEASURE_READER").unwrap();
@@ -701,6 +702,7 @@ mod init_context_tool_fact_tests {
 
     #[test]
     #[ignore = "isolated prepared-fact scan measurement; no user rollout input"]
+    #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
     fn measure_prepared_display_fact_scan() {
         let rounds = 100;
         let payload = "synthetic unrelated history ".repeat(1024);
@@ -855,6 +857,7 @@ mod init_context_tool_fact_tests {
 
     #[tokio::test]
     #[ignore = "isolated synthetic owning-payload capacity measurement"]
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     async fn display_checkpoint_ownership_measurement() {
         use protocol::models::FunctionCallOutputPayload;
         for rounds in [1, 2, 4] {
@@ -3877,10 +3880,6 @@ impl Session {
         self.send_event(turn_context, event).await;
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "MCP app context rendering reads through the session-owned manager guard"
-    )]
     #[cfg(test)]
     pub(crate) async fn build_initial_context(
         &self,
@@ -6245,6 +6244,7 @@ mod retraction_tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn owned_display_append_matches_borrowed_retraction_and_presentation() {
         let (borrowed_session, _) = crate::session::tests::make_session_and_context().await;
         let (owned_session, _) = crate::session::tests::make_session_and_context().await;
@@ -6305,6 +6305,7 @@ mod retraction_tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn display_replacement_moves_items_and_rebuilds_live_fields() {
         let (session, _) = crate::session::tests::make_session_and_context().await;
         session

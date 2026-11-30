@@ -215,14 +215,14 @@ pub(crate) fn build_display_turns_from_rollout_items_for_thread_timed(
     }
     let merge_started = trace.then(std::time::Instant::now);
     merge_associated_compaction_tools(&mut turns);
-    if let (Some(started), Some(t)) = (merge_started, timings.as_deref_mut()) {
+    if let (Some(started), Some(t)) = (merge_started, timings) {
         t.view_merge_tools = Some(started.elapsed());
     }
     turns
 }
 
 fn build_display_turns_from_projection_items(projection_items: &[RolloutItem]) -> Vec<Turn> {
-    let mut turns = thread_history::build_turns_from_rollout_items(&projection_items);
+    let mut turns = thread_history::build_turns_from_rollout_items(projection_items);
     merge_associated_compaction_tools(&mut turns);
     turns
 }
@@ -2812,18 +2812,19 @@ mod restore_persisted_injected_context_turns_tests {
         let mut turns = build_display_turns_from_rollout_items(&rollout_items);
         prune_turns_to_latest_compaction_boundary(&mut turns);
         place_compaction_initialization_after_summary(&mut turns);
-        let contexts = turns
-            .iter()
-            .flat_map(|turn| turn.items.iter())
-            .filter_map(|item| match item {
-                ThreadItem::InjectedContext {
-                    id, kind, sections, ..
-                } => Some((id, kind, sections)),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-
-        assert!(contexts.is_empty());
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .filter_map(|item| match item {
+                    ThreadItem::InjectedContext {
+                        id, kind, sections, ..
+                    } => Some((id, kind, sections)),
+                    _ => None,
+                })
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
@@ -6037,6 +6038,7 @@ mod turns_projection_cost_tests {
     }
 
     #[test]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn turns_projection_cost_decomposition() {
         const ITERATIONS: u32 = 10;
 
@@ -6237,6 +6239,7 @@ mod turns_projection_cost_tests {
     /// borrowed local-clone projection.
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn shared_boundary_real_rollout_before_after() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -6349,6 +6352,7 @@ mod turns_projection_cost_tests {
 
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn turns_projection_real_rollout_cost() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -6526,6 +6530,7 @@ mod turns_projection_cost_tests {
     /// forced owned copy of the same data), not an absolute wall-clock bound, so
     /// it is stable across machines. Run with --nocapture to see the numbers.
     #[test]
+    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
     fn shared_boundary_id_projection_is_much_cheaper_than_owned_copy() {
         // Real shape (thread 01a1f87f): 20 turn_contexts, each ~2.1MB of
         // init-context sections, all sharing one prepared_display_item.id. Model

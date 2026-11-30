@@ -768,10 +768,6 @@ impl Session {
         self.maybe_start_goal_continuation_turn().await;
     }
 
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "goal continuation reservation must atomically check pending work and reserve the active turn"
-    )]
     async fn maybe_start_goal_continuation_turn(self: &Arc<Self>) {
         let restart_permit = match self
             .services
@@ -928,6 +924,7 @@ impl Session {
     }
 
     #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn goal_continuation_before_launch_hook(&self) {
         let hook = self
             .goal_continuation_before_launch_hook

@@ -530,6 +530,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::print_stdout, reason = "test emits bench/diagnostic timing output to stdout")]
     fn packed_resumed_prefix_uses_one_small_append_tail() {
         const COUNT: u32 = 19_996;
         let mut items = Vec::with_capacity(COUNT as usize);
@@ -1695,6 +1696,7 @@ mod tests {
     ///     session_new_history_steps_cost --ignored --nocapture
     #[test]
     #[ignore = "requires RESTORE_REAL_ROLLOUT to point at a rollout head segment"]
+    #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
     fn session_new_history_steps_cost() {
         let Ok(path) = std::env::var("RESTORE_REAL_ROLLOUT") else {
             eprintln!("RESTORE_REAL_ROLLOUT not set; skipping");

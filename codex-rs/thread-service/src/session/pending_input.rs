@@ -242,6 +242,7 @@ impl Session {
     }
 
     #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     pub(crate) async fn has_trigger_turn_mailbox_items(&self) -> bool {
         let _scheduler = self.scheduler.lock().await;
         self.sync_mailbox_pending_buffer().await;

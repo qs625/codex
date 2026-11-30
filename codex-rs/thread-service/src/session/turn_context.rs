@@ -1172,6 +1172,7 @@ impl Session {
     }
 
     #[cfg(test)]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     pub(crate) async fn new_turn_with_sub_id(
         &self,
         sub_id: String,

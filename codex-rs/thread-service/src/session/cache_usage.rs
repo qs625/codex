@@ -164,6 +164,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn cancelled_admission_does_not_capture_or_replace_a_scope_behind_write_gate() {
         let (session, _context) = crate::session::tests::make_session_and_context().await;
         session.begin_cache_turn("previous").await;

@@ -402,7 +402,7 @@ async fn thread_list_stays_active_during_retryable_failure_and_completes_after_r
     .await;
 
     let codex_home = TempDir::new()?;
-    create_runtime_config(codex_home.path(), &server.uri())?;
+    create_runtime_config(codex_home.path(), server.uri())?;
     let mut mcp = init_mcp(codex_home.path()).await?;
 
     let start_id = mcp
