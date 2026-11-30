@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ConversationVirtualList } from "../components/ConversationVirtualList";
 import type { ConversationCell, ConversationEntry } from "../types";
@@ -148,6 +148,69 @@ function Harness() {
 }
 
 document.body.style.minWidth = "0";
+
+// Render-count fixture: a tall list of tool cells scrolled via scrollTop only.
+// With the row-memo fix, a scroll-only change (same visible window) must not
+// rebuild rows; the counter is bumped inside renderConversationCell.
+function RowRenderCountFixture() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => setReady(true), []);
+  const cells = useMemo(
+    () =>
+      Array.from({ length: 40 }, (_, index): ConversationCell => ({
+        id: `row-${index}`,
+        kind: "tool",
+        entries: [
+          {
+            ...entry(`row-${index}`),
+            toolDetails: "Synthetic command detail line.\n".repeat(6),
+          },
+        ],
+      })),
+    [],
+  );
+  return (
+    <>
+      <div
+        data-testid="render-count-panel"
+        className="conversation-panel"
+        style={{ height: 440, width: "100%" }}
+      >
+        <div ref={containerRef} className="conversation-scroll">
+          {ready && (
+            <ConversationVirtualList
+              cells={cells}
+              conversationKey="render-count"
+              containerRef={containerRef}
+              focusedItem={null}
+              onOpenLocalFile={() => {}}
+              onOpenArtifactUrl={() => {}}
+              searchCurrentCellId={null}
+              searchMatchCellIds={new Set()}
+            />
+          )}
+        </div>
+      </div>
+      <button
+        id="reset-row-count"
+        onClick={() => {
+          (window as unknown as { __morpheusRowRenderCount?: number })
+            .__morpheusRowRenderCount = 0;
+        }}
+      >
+        reset row count
+      </button>
+    </>
+  );
+}
+
 createRoot(document.getElementById("root")!).render(
-  new URLSearchParams(location.search).has("summary") ? <SummaryFixture /> : <Harness />,
+  new URLSearchParams(location.search).has("summary") ? (
+    <SummaryFixture />
+  ) : new URLSearchParams(location.search).has("row-render-count") ? (
+    <RowRenderCountFixture />
+  ) : (
+    <Harness />
+  ),
 );
