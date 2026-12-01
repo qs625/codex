@@ -1,8 +1,8 @@
 use std::future::Future;
 use std::path::PathBuf;
 
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::HookAdditionalContext;
+use context_manager::ContextualUserFragment;
+use context_manager::HookAdditionalContext;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use hooks_api::PermissionRequestDecision;
 use hooks_api::PermissionRequestOutcome;
@@ -346,7 +346,7 @@ where
 pub async fn run_pre_compact_hooks<H>(
     host: &H,
     turn: &H::Turn,
-    trigger: codex_analytics_api::CompactionTrigger,
+    trigger: analytics_api::CompactionTrigger,
 ) -> PreCompactHookOutcome
 where
     H: HookRuntimeHost,
@@ -387,7 +387,7 @@ pub enum PostCompactHookOutcome {
 pub async fn run_post_compact_hooks<H>(
     host: &H,
     turn: &H::Turn,
-    trigger: codex_analytics_api::CompactionTrigger,
+    trigger: analytics_api::CompactionTrigger,
 ) -> PostCompactHookOutcome
 where
     H: HookRuntimeHost,
@@ -742,10 +742,10 @@ fn hook_permission_mode(approval_policy: AskForApproval) -> String {
     .to_string()
 }
 
-fn compaction_trigger_label(value: codex_analytics_api::CompactionTrigger) -> &'static str {
+fn compaction_trigger_label(value: analytics_api::CompactionTrigger) -> &'static str {
     match value {
-        codex_analytics_api::CompactionTrigger::Manual => "manual",
-        codex_analytics_api::CompactionTrigger::Auto => "auto",
+        analytics_api::CompactionTrigger::Manual => "manual",
+        analytics_api::CompactionTrigger::Auto => "auto",
     }
 }
 

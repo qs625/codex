@@ -21,13 +21,13 @@ default = []
 test-support = [
     "approval-service",
     "config-service/test-support",
-    "codex-exec-server",
+    "exec-server",
     "codex-login",
-    "codex-network-proxy",
+    "network-proxy",
     "skill-service",
     "state",
     "thread-store",
-    "codex-workflow",
+    "workflow",
 ]
 
 [dependencies]
@@ -36,16 +36,16 @@ base64 = { workspace = true }
 app-server-protocol = { workspace = true }
 async-channel = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-codex-approval-service-api = { workspace = true }
+approval-service-api = { workspace = true }
 approval-service = { workspace = true, optional = true }
-codex-analytics-api = { workspace = true }
-codex-agent-runtime = { workspace = true }
-codex-agent-roles = { workspace = true }
-codex-apply-patch = { workspace = true }
-codex-async-utils = { workspace = true }
+analytics-api = { workspace = true }
+agent-runtime = { workspace = true }
+agent-roles = { workspace = true }
+apply-patch = { workspace = true }
+async-utils = { workspace = true }
 codex-auth-types = { workspace = true }
 transport-client = { workspace = true }
-codex-code-mode-api = { workspace = true }
+code-mode-api = { workspace = true }
 command-service = { workspace = true }
 command-service-api = { workspace = true }
 compact-service-api = { workspace = true }
@@ -53,20 +53,20 @@ transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 config-service = { workspace = true }
 codex-connectors-api = { workspace = true }
-codex-config-permissions = { workspace = true }
-codex-config-toml = { workspace = true }
+config-permissions = { workspace = true }
+config-toml = { workspace = true }
 codex-config-types = { workspace = true }
-codex-context-manager = { workspace = true }
+context-manager = { workspace = true }
 context-usage = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 skill-service = { workspace = true, optional = true }
-codex-exec-server-protocol = { workspace = true }
+exec-server-protocol = { workspace = true }
 exec-server-api = { workspace = true }
-codex-exec-server = { workspace = true, optional = true }
-codex-extension-api = { workspace = true }
+exec-server = { workspace = true, optional = true }
+extension-api = { workspace = true }
 codex-features = { workspace = true }
-codex-feedback-api = { workspace = true }
+feedback-api = { workspace = true }
 file-subscription = { workspace = true }
 codex-login = { workspace = true, optional = true, features = ["model-provider-auth"] }
 memory-service-api = { workspace = true }
@@ -77,19 +77,19 @@ metrics-api = { workspace = true }
 model-input = { workspace = true }
 model-service = { workspace = true }
 model-service-api = { workspace = true }
-codex-shell-utils = { workspace = true }
+shell-utils = { workspace = true }
 permissions-service-api = { workspace = true }
 codex-file-system = { workspace = true }
 codex-git-info = { workspace = true }
-codex-guardian = { workspace = true }
+guardian = { workspace = true }
 hooks = { workspace = true }
 hooks-api = { workspace = true }
 goal-service = { workspace = true }
 goal-service-api = { workspace = true }
 state-api = { workspace = true }
-codex-network-proxy = { workspace = true, optional = true }
+network-proxy = { workspace = true, optional = true }
 codex-network-proxy-api = { workspace = true }
-codex-openai-files-api = { workspace = true }
+openai-files-api = { workspace = true }
 codex-otel = { workspace = true }
 permissions-service = { workspace = true }
 session-telemetry-api = { workspace = true }
@@ -108,20 +108,20 @@ thread-store = { workspace = true, optional = true }
 tool-config = { workspace = true }
 codex-tool-service-api = { workspace = true }
 turn-items = { workspace = true }
-codex-turn-metadata = { workspace = true }
+turn-metadata = { workspace = true }
 user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-backoff = { workspace = true }
-codex-utils-image = { workspace = true }
+utils-backoff = { workspace = true }
+utils-image = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
-codex-utils-path = { workspace = true }
-codex-utils-pty = { workspace = true }
+utils-path = { workspace = true }
+utils-pty = { workspace = true }
 codex-utils-string = { workspace = true }
 utils-stream-parser = { workspace = true }
-codex-utils-template = { workspace = true }
-codex-workflow-api = { workspace = true }
-codex-workflow = { workspace = true, optional = true }
+utils-template = { workspace = true }
+workflow-api = { workspace = true }
+workflow = { workspace = true, optional = true }
 futures = { workspace = true, features = ["executor"] }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
@@ -152,7 +152,7 @@ codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-
 
 [dev-dependencies]
 codex-git-info = { workspace = true, features = ["collect-counter"] }
-codex-code-mode = { workspace = true, features = ["test-support"] }
+code-mode = { workspace = true, features = ["test-support"] }
 approval-service = { workspace = true }
 assert_matches = { workspace = true }
 async-trait = { workspace = true }
@@ -161,11 +161,11 @@ thread-history = { workspace = true }
 config-service = { workspace = true, features = ["test-support"] }
 skill-service = { workspace = true }
 permissions-service = { workspace = true }
-codex-exec-server = { workspace = true }
-codex-arg0 = { workspace = true }
+exec-server = { workspace = true }
+arg0 = { workspace = true }
 codex-login = { workspace = true, features = ["model-provider-auth"] }
-codex-network-proxy = { workspace = true }
-codex-openai-files = { workspace = true }
+network-proxy = { workspace = true }
+openai-files = { workspace = true }
 codex-otel = { workspace = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
@@ -173,7 +173,7 @@ rollout-trace = { workspace = true }
 codex-sandboxing = { workspace = true }
 state = { workspace = true }
 thread-store = { workspace = true }
-codex-tool-service = { workspace = true }
+tool-service = { workspace = true }
 core_test_support = { workspace = true }
 ctor = { workspace = true }
 dirs = { workspace = true }

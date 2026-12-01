@@ -12,7 +12,7 @@ mod user_shell;
 
 use std::sync::Arc;
 
-use codex_approval_service_api::ApprovalSessionCapability;
+use approval_service_api::ApprovalSessionCapability;
 use command_service_api::CommandServiceApi;
 use command_service_api::CommandServiceFuture;
 use command_service_api::CommandServiceSessionState;
@@ -256,7 +256,7 @@ impl CommandServiceSessionState for CommandSessionState {
                 .resize_terminal(
                     process_id,
                     expected_call_id,
-                    codex_utils_pty::TerminalSize { rows, cols },
+                    utils_pty::TerminalSize { rows, cols },
                 )
                 .await
                 .map_err(|err| CommandSessionError::new(err.to_string()))

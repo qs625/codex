@@ -6,21 +6,21 @@ use crate::session::session::approval_review_runtime_impl;
 use crate::session::session::approval_support_impl::permission_request_hook_payload;
 use crate::session::turn_context::TurnContext;
 use crate::tool_dispatch_trace::ToolDispatchTrace;
-use codex_agent_runtime::BudgetLimitSteering;
-use codex_agent_runtime::TerminalMetricEmission;
-use codex_approval_service_api::ApprovalSessionCapability;
-use codex_approval_service_api::DeferredNetworkApproval;
-use codex_approval_service_api::GuardianReviewDispatch;
-use codex_approval_service_api::PermissionRequestPayload;
-use codex_approval_service_api::ReviewAssessmentRecord;
-use codex_approval_service_api::ReviewRejectionRecord;
-use codex_approval_service_api::ReviewRuntimeError;
-use codex_approval_service_api::ReviewRuntimeOutcome;
-use codex_approval_service_api::ReviewRuntimeResult;
-use codex_approval_service_api::ToolPermissionGrants;
-use codex_code_mode_api::ExecuteRequest;
-use codex_code_mode_api::RuntimeResponse;
-use codex_guardian::GuardianApprovalRequest;
+use agent_runtime::BudgetLimitSteering;
+use agent_runtime::TerminalMetricEmission;
+use approval_service_api::ApprovalSessionCapability;
+use approval_service_api::DeferredNetworkApproval;
+use approval_service_api::GuardianReviewDispatch;
+use approval_service_api::PermissionRequestPayload;
+use approval_service_api::ReviewAssessmentRecord;
+use approval_service_api::ReviewRejectionRecord;
+use approval_service_api::ReviewRuntimeError;
+use approval_service_api::ReviewRuntimeOutcome;
+use approval_service_api::ReviewRuntimeResult;
+use approval_service_api::ToolPermissionGrants;
+use code_mode_api::ExecuteRequest;
+use code_mode_api::RuntimeResponse;
+use guardian::GuardianApprovalRequest;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
 use codex_sandboxing_api::SharedSandboxRuntime;
 use codex_sandboxing_api::ToolSandboxContext;
@@ -78,8 +78,8 @@ use tool_service_api::ToolPayload;
 
 fn track_review_analytics_event(
     session: &Session,
-    tracking: &codex_analytics_api::GuardianReviewTrackContext,
-    result: codex_analytics_api::GuardianReviewAnalyticsResult,
+    tracking: &analytics_api::GuardianReviewTrackContext,
+    result: analytics_api::GuardianReviewAnalyticsResult,
     completed_at_ms: u64,
 ) {
     session
@@ -94,7 +94,7 @@ pub(crate) enum SessionToolNetworkApprovalState {
 }
 
 pub(crate) struct SessionToolNetworkApprovalHandle {
-    pub(crate) service: Arc<dyn codex_approval_service_api::SessionNetworkApprovalApi>,
+    pub(crate) service: Arc<dyn approval_service_api::SessionNetworkApprovalApi>,
     pub(crate) mode: thread_service_api::NetworkApprovalMode,
     pub(crate) cancellation_token: tokio_util::sync::CancellationToken,
     pub(crate) state: SessionToolNetworkApprovalState,
@@ -150,8 +150,8 @@ impl thread_service_api::ToolRuntimeNetworkApprovalHandle for SessionToolNetwork
 
 pub(crate) fn map_network_trigger(
     trigger: thread_service_api::ToolRuntimeNetworkApprovalTrigger,
-) -> codex_guardian::GuardianNetworkAccessTrigger {
-    codex_guardian::GuardianNetworkAccessTrigger {
+) -> guardian::GuardianNetworkAccessTrigger {
+    guardian::GuardianNetworkAccessTrigger {
         call_id: trigger.call_id,
         tool_name: trigger.tool_name,
         command: trigger.command,
@@ -1409,11 +1409,11 @@ impl ThreadContextCapability for Session {
     fn code_mode_execute(
         &self,
         request: ExecuteRequest,
-        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-        host: Arc<dyn codex_code_mode_api::CodeModeTurnHost>,
+        cancellation: code_mode_api::CodeModeBoxFuture<'static, ()>,
+        host: Arc<dyn code_mode_api::CodeModeTurnHost>,
     ) -> SessionCapabilityFuture<
         '_,
-        Result<RuntimeResponse, codex_code_mode_api::CodeModeExecutionError>,
+        Result<RuntimeResponse, code_mode_api::CodeModeExecutionError>,
     > {
         Box::pin(async move { Session::code_mode_execute(self, request, cancellation, host).await })
     }
@@ -1601,7 +1601,7 @@ impl ApprovalSessionCapability for Session {
                 Some(rejection) => {
                     rejections.insert(
                         review_id,
-                        codex_guardian::GuardianRejection {
+                        guardian::GuardianRejection {
                             rationale: rejection.rationale,
                             source: rejection.source,
                         },
@@ -1616,8 +1616,8 @@ impl ApprovalSessionCapability for Session {
 
     fn track_review_analytics<'a>(
         &'a self,
-        tracking: codex_analytics_api::GuardianReviewTrackContext,
-        result: codex_analytics_api::GuardianReviewAnalyticsResult,
+        tracking: analytics_api::GuardianReviewTrackContext,
+        result: analytics_api::GuardianReviewAnalyticsResult,
         completed_at_ms: u64,
     ) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
@@ -1635,7 +1635,7 @@ impl ApprovalSessionCapability for Session {
             if !approval_origin_active(turn).await {
                 return ReviewRuntimeResult {
                     outcome: ReviewRuntimeOutcome::Error(ReviewRuntimeError::Cancelled),
-                    analytics_result: codex_analytics_api::GuardianReviewAnalyticsResult::without_session(),
+                    analytics_result: analytics_api::GuardianReviewAnalyticsResult::without_session(),
                 };
             }
             let Some(turn) = turn_context(turn)
@@ -1644,7 +1644,7 @@ impl ApprovalSessionCapability for Session {
                 return ReviewRuntimeResult {
                     outcome: ReviewRuntimeOutcome::Error(ReviewRuntimeError::Cancelled),
                     analytics_result:
-                        codex_analytics_api::GuardianReviewAnalyticsResult::without_session(),
+                        analytics_api::GuardianReviewAnalyticsResult::without_session(),
                 };
             };
             let Ok(request) = serde_json::from_value::<GuardianApprovalRequestPayload>(request)
@@ -1657,7 +1657,7 @@ impl ApprovalSessionCapability for Session {
                         message: "invalid guardian approval request".to_string(),
                     }),
                     analytics_result:
-                        codex_analytics_api::GuardianReviewAnalyticsResult::without_session(),
+                        analytics_api::GuardianReviewAnalyticsResult::without_session(),
                 };
             };
             let request = match request {
@@ -1735,7 +1735,7 @@ impl ApprovalSessionCapability for Session {
                     host,
                     protocol,
                     port,
-                    trigger: trigger.map(|trigger| codex_guardian::GuardianNetworkAccessTrigger {
+                    trigger: trigger.map(|trigger| guardian::GuardianNetworkAccessTrigger {
                         call_id: trigger.call_id,
                         tool_name: trigger.tool_name,
                         command: trigger.command,
@@ -1768,7 +1768,7 @@ impl ApprovalSessionCapability for Session {
                     tool_title,
                     tool_description,
                     annotations: annotations.map(|annotations| {
-                        codex_guardian::GuardianMcpAnnotations {
+                        guardian::GuardianMcpAnnotations {
                             destructive_hint: annotations.destructive_hint,
                             open_world_hint: annotations.open_world_hint,
                             read_only_hint: annotations.read_only_hint,
@@ -1794,7 +1794,7 @@ impl ApprovalSessionCapability for Session {
                 turn,
                 request,
                 retry_reason,
-                codex_guardian::guardian_output_schema(),
+                guardian::guardian_output_schema(),
                 None,
             )
             .await;
@@ -1874,7 +1874,7 @@ impl ApprovalSessionCapability for Session {
                 .lock()
                 .await
                 .record_denial(turn_id);
-            let codex_guardian::GuardianRejectionCircuitBreakerAction::InterruptTurn {
+            let guardian::GuardianRejectionCircuitBreakerAction::InterruptTurn {
                 consecutive_denials,
                 recent_denials,
             } = action
@@ -1892,7 +1892,7 @@ impl ApprovalSessionCapability for Session {
                     EventMsg::GuardianWarning(protocol::protocol::WarningEvent {
                         message: format!(
                             "Automatic approval review rejected too many approval requests for this turn ({consecutive_denials} consecutive, {recent_denials} in the last {} reviews); interrupting the turn.",
-                            codex_guardian::AUTO_REVIEW_DENIAL_WINDOW_SIZE
+                            guardian::AUTO_REVIEW_DENIAL_WINDOW_SIZE
                         ),
                     }),
                 )
@@ -2105,11 +2105,11 @@ impl ApprovalSessionCapability for Session {
                     .approval_service
                     .review_guardian_request(GuardianReviewDispatch {
                         session: session
-                            as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+                            as Arc<dyn approval_service_api::ApprovalSessionCapability>,
                         turn: turn.self_arc()
                             as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                         review_id: uuid::Uuid::new_v4().to_string(),
-                        request: codex_guardian::GuardianApprovalRequest::ExecCommand {
+                        request: guardian::GuardianApprovalRequest::ExecCommand {
                             id: call_id,
                             command,
                             cwd,
@@ -2120,7 +2120,7 @@ impl ApprovalSessionCapability for Session {
                         },
                         retry_reason: reason,
                         approval_request_source:
-                            codex_analytics_api::GuardianApprovalRequestSource::MainTurn,
+                            analytics_api::GuardianApprovalRequestSource::MainTurn,
                         cancellation_token: None,
                     })
                     .await

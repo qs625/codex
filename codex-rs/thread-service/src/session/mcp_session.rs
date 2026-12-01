@@ -502,7 +502,7 @@ async fn review_guardian_mcp_elicitation(
         .services
         .mcp_service
         .review_guardian_elicitation(
-            Arc::clone(&session) as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+            Arc::clone(&session) as Arc<dyn approval_service_api::ApprovalSessionCapability>,
             Arc::clone(&turn_context) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
             request,
         )

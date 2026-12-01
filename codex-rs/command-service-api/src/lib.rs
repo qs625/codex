@@ -4,8 +4,8 @@ mod process_exec_contracts;
 mod session_controller;
 mod unified_exec_error;
 
-pub use codex_approval_service_api::PermissionRequestPayload;
-pub use codex_approval_service_api::ToolPermissionGrants;
+pub use approval_service_api::PermissionRequestPayload;
+pub use approval_service_api::ToolPermissionGrants;
 pub use command_contracts::CommandNotifyOnArg;
 pub use command_contracts::ExecCommandApprovalMode;
 pub use command_contracts::ExecCommandArgs;
@@ -68,7 +68,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use async_channel::Sender;
-use codex_approval_service_api::ApprovalSessionCapability;
+use approval_service_api::ApprovalSessionCapability;
 pub use codex_sandboxing_api::ApplyPatchEnvironment;
 pub use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
 pub use codex_sandboxing_api::ResolvedExecCommandEnvironment;

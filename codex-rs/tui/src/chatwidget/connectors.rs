@@ -450,8 +450,8 @@ impl ChatWidget {
     }
 }
 
-fn chatgpt_config_from_core(config: &Config) -> codex_chatgpt::ChatGptConfig {
-    codex_chatgpt::ChatGptConfig {
+fn chatgpt_config_from_core(config: &Config) -> chatgpt::ChatGptConfig {
+    chatgpt::ChatGptConfig {
         codex_home: config.codex_home.to_path_buf(),
         cli_auth_credentials_store_mode: config.cli_auth_credentials_store_mode,
         forced_chatgpt_workspace_id: config.forced_chatgpt_workspace_id.clone(),

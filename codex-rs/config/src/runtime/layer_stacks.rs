@@ -1,6 +1,6 @@
-use codex_config_state::ConfigLayerEntry;
-use codex_config_state::ConfigLayerStack;
-use codex_config_state::ConfigLayerStackOrdering;
+use config_state::ConfigLayerEntry;
+use config_state::ConfigLayerStack;
+use config_state::ConfigLayerStackOrdering;
 use hooks_api::HookConfigLayerEntry;
 use hooks_api::HookConfigLayerStack;
 use hooks_api::HookManagedHooksRequirement;
@@ -118,10 +118,10 @@ pub fn plugin_config_layer_stack_from_config_layer_stack(
 mod tests {
     use super::*;
     use crate::ConfigBuilder;
-    use codex_config_requirements::ConfigRequirements;
-    use codex_config_requirements::RequirementSource;
-    use codex_config_requirements::RequirementsExecPolicy;
-    use codex_config_requirements::Sourced;
+    use config_requirements::ConfigRequirements;
+    use config_requirements::RequirementSource;
+    use config_requirements::RequirementsExecPolicy;
+    use config_requirements::Sourced;
     use codex_config_types::ConfigLayerSource;
     use permissions_service_api::Decision;
     use permissions_service_api::Policy;

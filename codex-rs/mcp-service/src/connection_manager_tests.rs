@@ -2737,7 +2737,7 @@ fn scripted_client(tools: Vec<ToolInfo>) -> AsyncManagedClient {
     // tests only need a `ManagedClient` handle plus a tool catalog, and the
     // catalog lives in `ManagedClient::tools` so no server round-trip occurs.
     let future = async move {
-        let rmcp = codex_rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
+        let rmcp = rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
             .await
             .map_err(|error| StartupOutcomeError::Failed {
                 error: error.to_string(),
@@ -2803,7 +2803,7 @@ impl ServerStarter for TokenAwareStarter {
             }
             Ok(ManagedClient {
                 client: Arc::new(
-                    codex_rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
+                    rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
                         .await
                         .map_err(|error| StartupOutcomeError::Failed {
                             error: error.to_string(),
@@ -2835,7 +2835,7 @@ impl ServerStarter for TokenAwareStarter {
 /// nothing in these tests sends a request over it.
 struct NoopTransport;
 
-impl codex_rmcp_client::InProcessTransportFactory for NoopTransport {
+impl rmcp_client::InProcessTransportFactory for NoopTransport {
     fn open(
         &self,
     ) -> futures::future::BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {

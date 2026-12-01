@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use codex_analytics_api::HookRunFact;
-use codex_analytics_api::build_track_events_context;
+use analytics_api::HookRunFact;
+use analytics_api::build_track_events_context;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use hooks::HookRuntimeHost;
 use hooks::HookRuntimeTurn;
@@ -186,7 +186,7 @@ fn hook_run_analytics_payload(
     thread_id: String,
     turn_context: &TurnContext,
     completed: &HookCompletedEvent,
-) -> (codex_analytics_api::TrackEventsContext, HookRunFact) {
+) -> (analytics_api::TrackEventsContext, HookRunFact) {
     (
         build_track_events_context(
             turn_context.model_info.slug.clone(),

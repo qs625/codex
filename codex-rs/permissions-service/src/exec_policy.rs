@@ -8,11 +8,11 @@ use permissions_service_api::Evaluation;
 use permissions_service_api::MatchOptions;
 use permissions_service_api::Policy;
 use permissions_service_api::RuleMatch;
-use codex_shell_utils::bash::parse_shell_lc_plain_commands;
-use codex_shell_utils::bash::parse_shell_lc_single_command_prefix;
-use codex_shell_utils::is_dangerous_command::command_might_be_dangerous;
-use codex_shell_utils::is_safe_command::is_known_safe_command;
-use codex_shell_utils::shlex_join;
+use shell_utils::bash::parse_shell_lc_plain_commands;
+use shell_utils::bash::parse_shell_lc_single_command_prefix;
+use shell_utils::is_dangerous_command::command_might_be_dangerous;
+use shell_utils::is_safe_command::is_known_safe_command;
+use shell_utils::shlex_join;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::ExecPolicyAmendment;
 use protocol::models::PermissionProfile;
@@ -320,7 +320,7 @@ pub fn render_decision_for_unmatched_command(
         ExecPolicyCommandOrigin::Generic => is_known_safe_command(command),
         #[cfg(windows)]
         ExecPolicyCommandOrigin::PowerShell => {
-            codex_shell_utils::is_safe_command::is_safe_powershell_words(command)
+            shell_utils::is_safe_command::is_safe_powershell_words(command)
         }
     };
 
@@ -351,7 +351,7 @@ pub fn render_decision_for_unmatched_command(
         ExecPolicyCommandOrigin::Generic => command_might_be_dangerous(command),
         #[cfg(windows)]
         ExecPolicyCommandOrigin::PowerShell => {
-            codex_shell_utils::is_dangerous_command::is_dangerous_powershell_words(command)
+            shell_utils::is_dangerous_command::is_dangerous_powershell_words(command)
         }
     };
     if command_is_dangerous || environment_lacks_sandbox_protections {
@@ -452,7 +452,7 @@ pub fn commands_for_exec_policy(command: &[String]) -> ExecPolicyCommands {
     #[cfg(windows)]
     {
         if let Some(commands) =
-            codex_shell_utils::powershell::parse_powershell_command_into_plain_commands(command)
+            shell_utils::powershell::parse_powershell_command_into_plain_commands(command)
             && !commands.is_empty()
         {
             return ExecPolicyCommands {

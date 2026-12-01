@@ -10,14 +10,14 @@ use crate::planning::create_workflow_list_tool;
 use crate::planning::create_workflow_resume_tool;
 use crate::planning::create_workflow_start_tool;
 use crate::planning::create_workflow_status_tool;
-use codex_workflow_api::WorkflowAbortArgs;
-use codex_workflow_api::WorkflowApi;
-use codex_workflow_api::WorkflowDescribeArgs;
-use codex_workflow_api::WorkflowExecutionContext;
-use codex_workflow_api::WorkflowResumeArgs;
-use codex_workflow_api::WorkflowStartArgs;
-use codex_workflow_api::WorkflowStatusArgs;
-use codex_workflow_api::workflow_tool_output_json;
+use workflow_api::WorkflowAbortArgs;
+use workflow_api::WorkflowApi;
+use workflow_api::WorkflowDescribeArgs;
+use workflow_api::WorkflowExecutionContext;
+use workflow_api::WorkflowResumeArgs;
+use workflow_api::WorkflowStartArgs;
+use workflow_api::WorkflowStatusArgs;
+use workflow_api::workflow_tool_output_json;
 use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use thread_service_api::ThreadTurnCapability;
@@ -160,6 +160,6 @@ fn parse_arguments<T: DeserializeOwned>(call: &ToolCall) -> Result<T, FunctionCa
 
 fn workflow_discovery_context(
     turn: &Arc<dyn ThreadTurnCapability>,
-) -> Result<codex_workflow_api::WorkflowDiscoveryContext, FunctionCallError> {
+) -> Result<workflow_api::WorkflowDiscoveryContext, FunctionCallError> {
     Ok(turn.discovery_context().into())
 }

@@ -2,8 +2,8 @@
 
 mod common;
 
-use codex_exec_server::InitializeParams;
-use codex_exec_server::InitializeResponse;
+use exec_server::InitializeParams;
+use exec_server::InitializeResponse;
 use common::exec_server::exec_server;
 use jsonrpc_types::JSONRPCMessage;
 use jsonrpc_types::JSONRPCResponse;

@@ -1,6 +1,6 @@
 use codex_git_info::merge_base_with_head;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_template::Template;
+use utils_template::Template;
 use protocol::protocol::ReviewRequest;
 use protocol::protocol::ReviewTarget;
 use std::sync::LazyLock;

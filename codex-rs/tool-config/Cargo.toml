@@ -17,5 +17,5 @@ codex-features = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-pty = { workspace = true }
+utils-pty = { workspace = true }
 tracing = { workspace = true }

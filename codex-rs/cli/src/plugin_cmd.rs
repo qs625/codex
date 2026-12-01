@@ -2,7 +2,7 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use clap::Parser;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use plugin_service::ConfiguredMarketplace;
 use plugin_service::PluginInstallRequest;
 use plugin_service::PluginsConfigInput;

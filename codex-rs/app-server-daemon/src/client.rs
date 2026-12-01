@@ -11,7 +11,7 @@ use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::RequestId;
-use codex_uds::UnixStream;
+use uds::UnixStream;
 use futures::SinkExt;
 use futures::StreamExt;
 use tokio::time::timeout;

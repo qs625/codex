@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use codex_approval_service_api::ApprovalServiceApi;
-use codex_approval_service_api::ApprovalSessionCapability;
-use codex_approval_service_api::GuardianReviewDispatch;
-use codex_approval_service_api::PermissionRequestPayload;
+use approval_service_api::ApprovalServiceApi;
+use approval_service_api::ApprovalSessionCapability;
+use approval_service_api::GuardianReviewDispatch;
+use approval_service_api::PermissionRequestPayload;
 use hooks_api::PermissionRequestDecision;
 use mcp_service_api::McpAppUsageMetadata;
 use mcp_service_api::McpRuntimeFuture;
@@ -472,7 +472,7 @@ impl McpServiceApi for McpService {
     ) -> McpRuntimeFuture<'a, anyhow::Result<Option<mcp_types::ElicitationResponse>>> {
         let approval_api = Arc::clone(&self.approval_api);
         Box::pin(async move {
-            if !codex_approval_service_api::routes_approval_to_guardian(
+            if !approval_service_api::routes_approval_to_guardian(
                 &turn.approval_policy(),
                 turn.approvals_reviewer(),
             ) {
@@ -502,14 +502,14 @@ impl McpServiceApi for McpService {
             };
 
             let review = approval_api
-                .review_guardian_request(codex_approval_service_api::GuardianReviewDispatch {
+                .review_guardian_request(approval_service_api::GuardianReviewDispatch {
                     session,
                     turn,
                     review_id: uuid::Uuid::new_v4().to_string(),
                     request: guardian_request,
                     retry_reason: None,
                     approval_request_source:
-                        codex_analytics_api::GuardianApprovalRequestSource::MainTurn,
+                        analytics_api::GuardianApprovalRequestSource::MainTurn,
                     cancellation_token: None,
                 })
                 .await;
@@ -524,7 +524,7 @@ impl McpServiceApi for McpService {
 
     fn rewrite_tool_arguments_for_openai_files<'a>(
         &self,
-        uploader: &'a dyn codex_openai_files_api::OpenAiFileUploader,
+        uploader: &'a dyn openai_files_api::OpenAiFileUploader,
         auth: Option<&'a codex_auth_types::RequestAuthSnapshot>,
         chatgpt_base_url: &'a str,
         turn: &'a dyn ThreadRuntimeCapability,
@@ -1106,7 +1106,7 @@ impl McpToolApprovalReviewHost for ServiceMcpHost {
 
     async fn review_guardian_mcp_tool_approval(
         &self,
-        request: codex_guardian::GuardianApprovalRequest,
+        request: guardian::GuardianApprovalRequest,
         monitor_reason: Option<String>,
     ) -> (ReviewDecision, Option<String>) {
         let Some(approval_session) = self.approval_session.as_ref() else {
@@ -1124,7 +1124,7 @@ impl McpToolApprovalReviewHost for ServiceMcpHost {
                 request,
                 retry_reason: monitor_reason,
                 approval_request_source:
-                    codex_analytics_api::GuardianApprovalRequestSource::MainTurn,
+                    analytics_api::GuardianApprovalRequestSource::MainTurn,
                 cancellation_token: None,
             })
             .await;

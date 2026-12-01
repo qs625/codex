@@ -3,7 +3,7 @@ use futures::Future;
 use protocol::protocol::ReviewDecision;
 use serde::Serialize;
 
-pub(crate) use codex_approval_service_api::PermissionRequestPayload;
+pub(crate) use approval_service_api::PermissionRequestPayload;
 
 #[derive(Clone, Default, Debug)]
 pub(crate) struct ApprovalStore {

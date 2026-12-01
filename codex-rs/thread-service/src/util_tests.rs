@@ -1,8 +1,8 @@
 use super::*;
 use codex_auth_types::AuthEnvTelemetryMetadata;
-use codex_feedback_api::FeedbackRequestTags;
-use codex_feedback_api::emit_feedback_request_tags;
-use codex_feedback_api::emit_feedback_request_tags_with_auth_env;
+use feedback_api::FeedbackRequestTags;
+use feedback_api::emit_feedback_request_tags;
+use feedback_api::emit_feedback_request_tags_with_auth_env;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;

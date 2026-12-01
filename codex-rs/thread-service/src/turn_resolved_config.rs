@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use codex_analytics_api::TurnResolvedConfigFact;
+use analytics_api::TurnResolvedConfigFact;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::ModeKind;
 use protocol::config_types::Personality;

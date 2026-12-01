@@ -8,12 +8,12 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use async_channel::Sender;
-use codex_approval_service_api::ApprovalSessionCapability;
+use approval_service_api::ApprovalSessionCapability;
 use codex_config_types::Constrained;
 use codex_config_types::McpServerTransportConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
 use codex_connectors_api::AppInfo;
-use codex_openai_files_api::OpenAiFileUploader;
+use openai_files_api::OpenAiFileUploader;
 use config_service::Config;
 use exec_server_api::ExecBackend;
 use exec_server_api::ExecEnvironment;

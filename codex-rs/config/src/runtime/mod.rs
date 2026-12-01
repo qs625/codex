@@ -8,29 +8,29 @@ use crate::loader::ThreadConfigLoader;
 use crate::loader::build_cli_overrides_layer;
 use codex_auth_types::AuthManagerConfig;
 use codex_auth_types::ForcedChatgptWorkspaceIds;
-use codex_config_requirements::ConfigRequirements;
-use codex_config_requirements::ConfigRequirementsToml;
-use codex_config_requirements::ConstrainedWithSource;
-use codex_config_requirements::FeatureRequirementsToml;
-use codex_config_requirements::FilesystemConstraints;
-use codex_config_requirements::McpServerIdentity;
-use codex_config_requirements::McpServerRequirement;
-use codex_config_requirements::PluginRequirementsToml;
-use codex_config_requirements::SandboxModeRequirement;
-use codex_config_requirements::Sourced;
-use codex_config_requirements::sandbox_mode_requirement_for_permission_profile;
-pub use codex_config_state::ConfigLayerStack;
-use codex_config_state::ConfigLayerStackOrdering;
-use codex_config_state::first_layer_config_error;
-use codex_config_state::io_error_from_config_error;
-use codex_config_state::merge_toml_values;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::config_toml::DEFAULT_PROJECT_DOC_MAX_BYTES;
-pub use codex_config_toml::config_toml::RealtimeConfig;
-use codex_config_toml::config_without_lock_controls;
-pub use codex_config_toml::deserialize_config_toml_with_base;
-use codex_config_toml::profile_toml::ConfigProfile;
-use codex_config_toml::read_config_lock_from_path;
+use config_requirements::ConfigRequirements;
+use config_requirements::ConfigRequirementsToml;
+use config_requirements::ConstrainedWithSource;
+use config_requirements::FeatureRequirementsToml;
+use config_requirements::FilesystemConstraints;
+use config_requirements::McpServerIdentity;
+use config_requirements::McpServerRequirement;
+use config_requirements::PluginRequirementsToml;
+use config_requirements::SandboxModeRequirement;
+use config_requirements::Sourced;
+use config_requirements::sandbox_mode_requirement_for_permission_profile;
+pub use config_state::ConfigLayerStack;
+use config_state::ConfigLayerStackOrdering;
+use config_state::first_layer_config_error;
+use config_state::io_error_from_config_error;
+use config_state::merge_toml_values;
+use config_toml::config_toml::ConfigToml;
+use config_toml::config_toml::DEFAULT_PROJECT_DOC_MAX_BYTES;
+pub use config_toml::config_toml::RealtimeConfig;
+use config_toml::config_without_lock_controls;
+pub use config_toml::deserialize_config_toml_with_base;
+use config_toml::profile_toml::ConfigProfile;
+use config_toml::read_config_lock_from_path;
 use codex_config_types::AuthCredentialsStoreMode;
 use codex_config_types::ConfigLayerSource;
 use codex_config_types::McpServerConfig;
@@ -58,7 +58,7 @@ use codex_file_system::ExecutorFileSystem;
 use codex_file_system::LOCAL_FS;
 use codex_git_info::resolve_root_git_project_for_trust;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path::normalize_for_native_workdir;
+use utils_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use mcp_types::McpConfig;
 use memory_service_api::memory_root;
@@ -142,9 +142,9 @@ pub use builder::load_config_as_toml_with_cli_and_load_options_and_layer_loader;
 pub use builder::load_config_as_toml_with_cli_and_loader_overrides;
 pub use builder::load_config_as_toml_with_cli_overrides;
 pub use builder::resolve_profile_v2_config_path;
-pub use codex_agent_roles::AgentCapabilityAllowlist;
-pub use codex_agent_roles::AgentRoleConfig;
-pub use codex_agent_roles::AgentRoleSource;
+pub use ::agent_roles::AgentCapabilityAllowlist;
+pub use ::agent_roles::AgentRoleConfig;
+pub use ::agent_roles::AgentRoleSource;
 pub use codex_config_types::CONFIG_TOML_FILE;
 pub use codex_config_types::Constrained;
 pub use codex_config_types::ConstraintError;
@@ -198,10 +198,10 @@ const DEFAULT_IGNORE_LARGE_UNTRACKED_FILES: i64 = 10 * 1024 * 1024;
 fn lock_layer_from_config(
     lock_path: &AbsolutePathBuf,
     lockfile: &codex_config_types::ConfigLockfileToml<ConfigToml>,
-) -> std::io::Result<codex_config_state::ConfigLayerEntry> {
+) -> std::io::Result<config_state::ConfigLayerEntry> {
     let value = toml::Value::try_from(config_without_lock_controls(&lockfile.config))
         .map_err(|err| std::io::Error::other(format!("failed to serialize config lock: {err}")))?;
-    Ok(codex_config_state::ConfigLayerEntry::new(
+    Ok(config_state::ConfigLayerEntry::new(
         ConfigLayerSource::User {
             file: lock_path.clone(),
             profile: None,

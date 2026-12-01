@@ -75,7 +75,7 @@ impl Session {
         sandbox_runtime: codex_sandboxing_api::SharedSandboxRuntime,
         network_proxy_runtime_factory: SharedNetworkProxyRuntimeFactory,
         command_service_api: Arc<dyn CommandServiceApi>,
-        extensions: Arc<codex_extension_api::ExtensionRegistry<config_service::Config>>,
+        extensions: Arc<extension_api::ExtensionRegistry<config_service::Config>>,
         agent_control: AgentControl,
         environment_manager: Arc<dyn ExecEnvironmentProvider>,
         analytics_events_client: Option<AnalyticsEventsClient>,
@@ -653,12 +653,12 @@ impl Session {
                 config.background_terminal_max_timeout,
             ));
             let session_extension_data =
-                codex_extension_api::ExtensionData::new(session_id.to_string());
+                extension_api::ExtensionData::new(session_id.to_string());
             session_extension_data.insert(command_service_state.manager_handle());
             let thread_extension_data =
-                codex_extension_api::ExtensionData::new(init.thread_id.to_string());
+                extension_api::ExtensionData::new(init.thread_id.to_string());
             for contributor in extensions.thread_lifecycle_contributors() {
-                contributor.on_thread_start(codex_extension_api::ThreadStartInput {
+                contributor.on_thread_start(extension_api::ThreadStartInput {
                     config: config.as_ref(),
                     session_store: &session_extension_data,
                     thread_store: &thread_extension_data,

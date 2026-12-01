@@ -10,9 +10,9 @@ use anyhow::Context;
 use anyhow::bail;
 use app_server_protocol::item_event_to_server_notification;
 use clap::Parser;
-use codex_arg0::Arg0DispatchPaths;
-use codex_arg0::arg0_dispatch_or_else;
-use codex_code_mode_api::DisabledCodeModeRuntimeFactory;
+use arg0::Arg0DispatchPaths;
+use arg0::arg0_dispatch_or_else;
+use code_mode_api::DisabledCodeModeRuntimeFactory;
 use codex_config_types::AuthCredentialsStoreMode;
 use codex_config_types::History;
 use codex_config_types::MemoriesConfig;
@@ -26,9 +26,9 @@ use codex_config_types::TuiKeymap;
 use codex_config_types::TuiNotificationSettings;
 use codex_config_types::TuiPetAnchor;
 use codex_config_types::UriBasedFileOpener;
-use codex_exec_server::EnvironmentManager;
-use codex_exec_server::ExecServerRuntimePaths;
-use codex_extension_api::empty_extension_registry;
+use exec_server::EnvironmentManager;
+use exec_server::ExecServerRuntimePaths;
+use extension_api::empty_extension_registry;
 use codex_features::Features;
 use codex_login::AuthManager;
 use codex_login::default_client::set_default_originator;
@@ -151,19 +151,19 @@ async fn run_main(arg0_paths: Arg0DispatchPaths) -> anyhow::Result<()> {
                 auth_manager.clone(),
                 model_provider_auth_manager(Some(auth_manager.clone())),
             );
-            let agent_tool_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
+            let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                 thread_service.clone();
-            let workflow_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
+            let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                 thread_service.clone();
             let command_service = Arc::new(command_service::CommandService::new());
             let approval_service = Arc::new(approval_service::ApprovalService);
             let goal_service = Arc::new(goal_service::GoalService);
             let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
-            let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
+            let workflow_service = Arc::new(workflow::WorkflowService::new(
                 config.codex_home.clone(),
                 workflow_thread_runtime,
             ));
-            let tool_service = Arc::new(codex_tool_service::ToolService::new(
+            let tool_service = Arc::new(tool_service::ToolService::new(
                 approval_service.clone(),
                 command_service.clone(),
                 goal_service.clone(),

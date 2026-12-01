@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use codex_approval_service_api::ApprovalSessionCapability;
+use approval_service_api::ApprovalSessionCapability;
 use tool_service_api::ToolSpecRequest;
 
 pub(crate) struct TypedToolSpecRequest<'a> {

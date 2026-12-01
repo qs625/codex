@@ -453,7 +453,7 @@ mod tests {
         fn run_exec_command<'a>(
             &'a self,
             _session: Arc<dyn ThreadContextCapability>,
-            _approval_session: Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+            _approval_session: Arc<dyn approval_service_api::ApprovalSessionCapability>,
             _turn: Arc<dyn thread_service_api::ThreadRuntimeCapability>,
             _call_id: String,
             _display_item_id: String,

@@ -1,4 +1,4 @@
-use codex_chatgpt::ChatGptConfig;
+use chatgpt::ChatGptConfig;
 use codex_features::Feature;
 use thread_service::config::Config;
 

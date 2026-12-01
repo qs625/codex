@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use file_watcher::FileWatcher;
 #[cfg(unix)]
-use codex_utils_pty::process_group::kill_process_group;
+use utils_pty::process_group::kill_process_group;
 #[cfg(unix)]
-use codex_utils_pty::process_group::terminate_process_group;
+use utils_pty::process_group::terminate_process_group;
 use protocol::ThreadId;
 use protocol::event_command::EventCommandEvent;
 use protocol::event_command::EventCommandEventKind;

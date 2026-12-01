@@ -15,9 +15,9 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 async-channel = { workspace = true }
-codex-async-utils = { workspace = true }
-codex-analytics-api = { workspace = true }
-codex-approval-service-api = { workspace = true }
+async-utils = { workspace = true }
+analytics-api = { workspace = true }
+approval-service-api = { workspace = true }
 codex-auth-types = { workspace = true }
 transport-client-identity = { workspace = true }
 config-service = { workspace = true }
@@ -27,18 +27,18 @@ skill-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 exec-server-api = { workspace = true }
 codex-features = { workspace = true }
-codex-guardian = { workspace = true }
+guardian = { workspace = true }
 mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }
 model-service-api = { workspace = true }
 model-service = { workspace = true }
-codex-openai-files-api = { workspace = true }
+openai-files-api = { workspace = true }
 protocol = { workspace = true }
 tool-config = { workspace = true }
 codex-tool-service-api = { workspace = true }
 hooks-api = { workspace = true }
 metrics-api = { workspace = true }
-codex-rmcp-client = { workspace = true }
+rmcp-client = { workspace = true }
 thread-service-api = { workspace = true }
 codex-utils-string = { workspace = true }
 futures = { workspace = true }
@@ -57,8 +57,8 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 config-service = { workspace = true, features = ["test-support"] }
-codex-exec-server-protocol = { workspace = true }
-codex-openai-files = { workspace = true }
+exec-server-protocol = { workspace = true }
+openai-files = { workspace = true }
 pretty_assertions = { workspace = true }
 rmcp = { workspace = true, default-features = false, features = ["base64", "macros", "schemars", "server"] }
 tempfile = { workspace = true }

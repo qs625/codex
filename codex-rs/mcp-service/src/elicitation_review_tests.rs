@@ -64,7 +64,7 @@ fn guardian_elicitation_review_request_builds_mcp_tool_call() {
     else {
         panic!("expected Guardian MCP tool call request");
     };
-    let codex_guardian::GuardianApprovalRequest::McpToolCall {
+    let guardian::GuardianApprovalRequest::McpToolCall {
         id,
         server,
         tool_name,
@@ -101,7 +101,7 @@ fn guardian_elicitation_review_request_defaults_missing_tool_params() {
     else {
         panic!("expected Guardian MCP tool call request");
     };
-    let codex_guardian::GuardianApprovalRequest::McpToolCall { arguments, .. } = *guardian_request
+    let guardian::GuardianApprovalRequest::McpToolCall { arguments, .. } = *guardian_request
     else {
         panic!("expected Guardian MCP tool call request");
     };

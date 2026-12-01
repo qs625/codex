@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use codex_extension_api::ExtensionToolExecutor;
-use codex_extension_api::FunctionCallError;
-use codex_extension_api::JsonToolOutput;
-use codex_extension_api::ResponsesApiTool;
-use codex_extension_api::ToolCall;
-use codex_extension_api::ToolExecutor;
-use codex_extension_api::ToolName;
-use codex_extension_api::ToolSpec;
-use codex_extension_api::parse_tool_input_schema;
+use extension_api::ExtensionToolExecutor;
+use extension_api::FunctionCallError;
+use extension_api::JsonToolOutput;
+use extension_api::ResponsesApiTool;
+use extension_api::ToolCall;
+use extension_api::ToolExecutor;
+use extension_api::ToolName;
+use extension_api::ToolSpec;
+use extension_api::parse_tool_input_schema;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -130,7 +130,7 @@ where
     fn handle<'a>(
         &'a self,
         call: ToolCall,
-    ) -> codex_extension_api::ToolExecutorFuture<'a, Self::Output>
+    ) -> extension_api::ToolExecutorFuture<'a, Self::Output>
     where
         Self: 'a,
     {
@@ -190,7 +190,7 @@ where
     fn handle<'a>(
         &'a self,
         call: ToolCall,
-    ) -> codex_extension_api::ToolExecutorFuture<'a, Self::Output>
+    ) -> extension_api::ToolExecutorFuture<'a, Self::Output>
     where
         Self: 'a,
     {
@@ -272,7 +272,7 @@ where
     fn handle<'a>(
         &'a self,
         call: ToolCall,
-    ) -> codex_extension_api::ToolExecutorFuture<'a, Self::Output>
+    ) -> extension_api::ToolExecutorFuture<'a, Self::Output>
     where
         Self: 'a,
     {

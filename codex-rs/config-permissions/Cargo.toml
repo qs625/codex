@@ -1,13 +1,13 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-config-permissions"
+name = "config-permissions"
 version.workspace = true
 description = "Permission profile TOML types and network proxy projection helpers."
 
 [lib]
 doctest = false
-name = "codex_config_permissions"
+name = "config_permissions"
 path = "src/lib.rs"
 
 [lints]

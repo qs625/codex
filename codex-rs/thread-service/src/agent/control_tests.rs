@@ -12,10 +12,10 @@ use crate::config::Config;
 use crate::config::ConfigBuilder;
 use crate::state_db_bridge::init_state_db;
 use assert_matches::assert_matches;
-use codex_agent_runtime::ThreadIdleReason;
-use codex_agent_runtime::ThreadPostTurnState;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::SubagentNotification;
+use agent_runtime::ThreadIdleReason;
+use agent_runtime::ThreadPostTurnState;
+use context_manager::ContextualUserFragment;
+use context_manager::SubagentNotification;
 use codex_features::Feature;
 use codex_login::CodexAuth;
 use goal_service::GoalService;
@@ -303,7 +303,7 @@ impl AgentControlHarness {
                 config.model_provider.clone(),
                 crate::test_support::model_provider_factory_for_tests(),
                 config.codex_home.to_path_buf(),
-                std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
                 state_db.clone(),
                 live_thread_factory,
             );
@@ -332,7 +332,7 @@ impl AgentControlHarness {
             self.config.model_provider.clone(),
             crate::test_support::model_provider_factory_for_tests(),
             self.config.codex_home.to_path_buf(),
-            std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+            std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             self.state_db.clone(),
         );
         let control = manager.agent_control();
@@ -2369,7 +2369,7 @@ async fn spawn_agent_respects_max_threads_limit() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let control = manager.agent_control();
 
@@ -2422,7 +2422,7 @@ async fn spawn_agent_releases_slot_after_shutdown() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let control = manager.agent_control();
 
@@ -2466,7 +2466,7 @@ async fn spawn_agent_limit_shared_across_clones() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let control = manager.agent_control();
     let cloned = control.clone();
@@ -2512,7 +2512,7 @@ async fn resume_agent_respects_max_threads_limit() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let control = manager.agent_control();
 
@@ -2568,7 +2568,7 @@ async fn resume_agent_releases_slot_after_resume_failure() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let control = manager.agent_control();
 
@@ -2604,7 +2604,7 @@ async fn repeated_live_resume_does_not_consume_an_extra_spawn_slot() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let control = manager.agent_control();
     let resumable_id = control
@@ -6838,7 +6838,7 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         state_db.clone(),
     );
     let control = manager.agent_control();
@@ -6982,7 +6982,7 @@ async fn resume_thread_subagent_restores_stored_agent_path_when_resume_source_om
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        std::sync::Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         state_db.clone(),
     );
     let control = manager.agent_control();

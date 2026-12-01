@@ -70,11 +70,11 @@ use app_server_protocol::experimental_required_message;
 use async_trait::async_trait;
 use analytics::AnalyticsEventsClient;
 use analytics::AppServerRpcTransport;
-use codex_arg0::Arg0DispatchPaths;
+use arg0::Arg0DispatchPaths;
 use codex_auth_types::AuthMode as LoginAuthMode;
-use codex_chatgpt::workspace_settings;
-use codex_exec_server::EnvironmentManager;
-use codex_feedback::CodexFeedback;
+use chatgpt::workspace_settings;
+use exec_server::EnvironmentManager;
+use feedback::CodexFeedback;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth::ExternalAuth;
@@ -83,7 +83,7 @@ use codex_login::auth::ExternalAuthRefreshError;
 use codex_login::auth::ExternalAuthRefreshReason;
 use codex_login::auth::ExternalAuthTokens;
 use codex_login::model_provider_auth_manager;
-use codex_terminal_detection::user_agent;
+use terminal_detection::user_agent;
 use exec_server_api::ExecEnvironmentProvider;
 use plugin_service::PluginAnalyticsEventSink;
 use plugin_service::PluginsManager;
@@ -562,17 +562,17 @@ impl MessageProcessor {
                 outgoing.clone(),
                 thread_state_manager.clone(),
             ));
-        let host_lifecycle_tool_runtime: Arc<dyn codex_tool_service::HostLifecycleToolRuntime> =
+        let host_lifecycle_tool_runtime: Arc<dyn tool_service::HostLifecycleToolRuntime> =
             host_lifecycle_runtime.clone();
         let workflow_service_slot = std::sync::OnceLock::new();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
-                let agent_tool_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
+                let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                     thread_service.clone();
                 let host_lifecycle_runtime = Some(Arc::clone(&host_lifecycle_tool_runtime));
-                let workflow_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
+                let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                     thread_service.clone();
-                let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
+                let workflow_service = Arc::new(workflow::WorkflowService::new(
                     config.codex_home.clone(),
                     workflow_thread_runtime,
                 ));
@@ -582,7 +582,7 @@ impl MessageProcessor {
                 let approval_service = Arc::new(approval_service::ApprovalService);
                 let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
                 let tool_service =
-                    Arc::new(codex_tool_service::ToolService::new_with_host_lifecycle(
+                    Arc::new(tool_service::ToolService::new_with_host_lifecycle(
                         approval_service,
                         Arc::new(command_service::CommandService::new()),
                         Arc::new(goal_service::GoalService),
@@ -623,16 +623,16 @@ impl MessageProcessor {
                         thread_state_manager.clone(),
                     )),
                     Arc::new(model_service::DefaultModelProviderFactory),
-                    Arc::new(codex_code_mode::V8CodeModeRuntimeFactory),
+                    Arc::new(code_mode::V8CodeModeRuntimeFactory),
                     Arc::new(command_service::CommandService::new()),
                     Arc::new(approval_service::ApprovalService),
                     Arc::new(goal_service::GoalService),
                     Arc::new(mcp_service::DefaultMcpAuthRuntime),
                     Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-                    Arc::new(codex_openai_files::ReqwestOpenAiFileUploader),
+                    Arc::new(openai_files::ReqwestOpenAiFileUploader),
                     Arc::new(permissions_service::StarlarkExecPolicyLoader),
                     Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-                    Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+                    Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
                     Arc::new(codex_sandboxing::SandboxManager::new()),
                     Arc::new(codex_otel::OtelSessionTelemetryFactory),
                     Arc::new(hooks::HooksRuntimeFactory),

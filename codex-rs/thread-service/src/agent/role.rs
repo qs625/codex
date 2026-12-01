@@ -1,4 +1,4 @@
-pub(crate) use codex_agent_runtime::apply_role_to_config;
+pub(crate) use agent_runtime::apply_role_to_config;
 
 #[cfg(test)]
 #[path = "role_tests.rs"]

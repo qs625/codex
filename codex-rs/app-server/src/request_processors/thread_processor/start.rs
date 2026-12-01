@@ -2,7 +2,7 @@ use super::listing::project_thread_from_runtime_snapshots;
 use super::*;
 use crate::request_processors::thread_processor::ops::ThreadStartAgent;
 use crate::request_processors::thread_processor::ops::parse_thread_start_agent;
-use codex_agent_runtime::AgentMetadata;
+use agent_runtime::AgentMetadata;
 use futures::StreamExt;
 use protocol::AgentPath;
 use std::future::Future;

@@ -42,7 +42,7 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::rollout_path;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
-use codex_exec_server::LOCAL_FS;
+use exec_server::LOCAL_FS;
 use codex_git_info::resolve_root_git_project_for_trust;
 use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use codex_utils_absolute_path::AbsolutePathBuf;

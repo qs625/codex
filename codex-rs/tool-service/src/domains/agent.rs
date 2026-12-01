@@ -11,7 +11,7 @@ use crate::planning::create_list_agents_tool;
 use crate::planning::create_poll_event_tool;
 use crate::planning::create_read_agent_tool;
 use crate::planning::create_spawn_agent_tool_v2;
-use codex_agent_runtime::SpawnAgentToolRequest;
+use agent_runtime::SpawnAgentToolRequest;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
 use protocol::openai_models::ReasoningEffort;
@@ -624,7 +624,7 @@ fn from_runtime_spawn_request(
         message: request.message,
         task_name: request.task_name,
         provider: request.provider.map(|provider| match provider {
-            codex_agent_runtime::SpawnAgentProvider::Native => {
+            agent_runtime::SpawnAgentProvider::Native => {
                 thread_service_api::ThreadSpawnAgentProvider::Native
             }
         }),

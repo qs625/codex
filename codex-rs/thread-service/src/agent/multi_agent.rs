@@ -7,16 +7,16 @@ use crate::agent::role::apply_role_to_config;
 use crate::agent::spawn_support::*;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
-use codex_agent_roles::DEFAULT_ROLE_NAME;
-use codex_agent_runtime::CloseAgentToolResult;
-use codex_agent_runtime::ListAgentsToolResult;
-use codex_agent_runtime::ReadAgentToolResult;
-use codex_agent_runtime::SpawnAgentToolRequest;
-use codex_agent_runtime::SpawnAgentToolResult;
-use codex_agent_runtime::render_input_preview;
-use codex_utils_image::base64_image_data_url_payload;
-use codex_utils_image::decode_base64_image_bytes;
-use codex_utils_image::dimensions_from_memory;
+use agent_roles::DEFAULT_ROLE_NAME;
+use agent_runtime::CloseAgentToolResult;
+use agent_runtime::ListAgentsToolResult;
+use agent_runtime::ReadAgentToolResult;
+use agent_runtime::SpawnAgentToolRequest;
+use agent_runtime::SpawnAgentToolResult;
+use agent_runtime::render_input_preview;
+use utils_image::base64_image_data_url_payload;
+use utils_image::decode_base64_image_bytes;
+use utils_image::dimensions_from_memory;
 use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::models::ContentItem;
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn followup_tool_images_resolve_only_from_current_model_visible_history() {
-        use codex_context_manager::ContextManager;
+        use context_manager::ContextManager;
         use protocol::openai_models::InputModality;
 
         for custom in [false, true] {

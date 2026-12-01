@@ -1,7 +1,7 @@
 use std::pin::Pin;
 use std::sync::Arc;
 
-use codex_extension_api::ExtensionData;
+use extension_api::ExtensionData;
 use turn_items::FinalizedTurnItemFacts;
 use turn_items::completed_item_defers_mailbox_delivery_to_next_turn;
 use turn_items::finalize_agent_message_content;
@@ -18,10 +18,10 @@ use crate::parse_turn_item;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::state_db_bridge as state_db;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::ImageGenerationInstructions;
+use context_manager::ContextualUserFragment;
+use context_manager::ImageGenerationInstructions;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_image::decode_base64_image_bytes;
+use utils_image::decode_base64_image_bytes;
 use futures::Future;
 use memory_service_api::citations::parse_memory_citation;
 use memory_service_api::citations::thread_ids_from_memory_citation;

@@ -35,18 +35,18 @@ async fn run_exec_server_command(
             .executor_id
             .ok_or_else(|| anyhow::anyhow!("--executor-id is required when --remote is set"))?;
         let mut remote_config =
-            codex_exec_server::RemoteExecutorConfig::new(base_url, executor_id)?;
+            exec_server::RemoteExecutorConfig::new(base_url, executor_id)?;
         if let Some(name) = cmd.name {
             remote_config.name = name;
         }
-        codex_exec_server::run_remote_executor(remote_config, runtime_paths).await?;
+        exec_server::run_remote_executor(remote_config, runtime_paths).await?;
         return Ok(());
     }
     let listen_url = cmd
         .listen
         .as_deref()
-        .unwrap_or(codex_exec_server::DEFAULT_LISTEN_URL);
-    codex_exec_server::run_main(listen_url, runtime_paths)
+        .unwrap_or(exec_server::DEFAULT_LISTEN_URL);
+    exec_server::run_main(listen_url, runtime_paths)
         .await
         .map_err(anyhow::Error::from_boxed)
 }
@@ -210,11 +210,11 @@ async fn run_debug_prompt_input_command(
         auth_manager.clone(),
         codex_login::model_provider_auth_manager(Some(auth_manager)),
     );
-    let missing_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
+    let missing_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
         Weak::<thread_service::ThreadService>::new();
-    let missing_agent_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
+    let missing_agent_runtime: Weak<dyn tool_service::AgentToolRuntime> =
         Weak::<thread_service::ThreadService>::new();
-    let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
+    let workflow_service = Arc::new(workflow::WorkflowService::new(
         config.codex_home.clone(),
         missing_thread_runtime,
     ));
@@ -228,7 +228,7 @@ async fn run_debug_prompt_input_command(
         auth_runtimes,
         Arc::new(model_service::DefaultModelProviderFactory),
         Arc::new(approval_service::ApprovalService),
-        Arc::new(codex_tool_service::ToolService::new(
+        Arc::new(tool_service::ToolService::new(
             Arc::new(approval_service::ApprovalService),
             Arc::new(command_service::CommandService::new()),
             Arc::new(goal_service::GoalService),

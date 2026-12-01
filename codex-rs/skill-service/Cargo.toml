@@ -26,7 +26,7 @@ remote-http = [
 
 [dependencies]
 anyhow = { workspace = true }
-codex-async-utils = { workspace = true }
+async-utils = { workspace = true }
 codex-auth-types = { workspace = true, optional = true }
 transport-client-types = { workspace = true, optional = true }
 skill-service-api = { workspace = true }

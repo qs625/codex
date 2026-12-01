@@ -239,7 +239,7 @@ use crate::skills_helpers::skill_display_name;
 use crate::tui::FrameRequester;
 use crate::ui_consts::LIVE_PREFIX_COLS;
 use app_server_protocol::AppInfo;
-use codex_file_search::FileMatch;
+use file_search::FileMatch;
 #[cfg(test)]
 use plugin_service_api::AppConnectorId;
 use plugin_service_api::PluginCapabilitySummary;
@@ -8465,7 +8465,7 @@ mod tests {
             vec![FileMatch {
                 score: 1,
                 path: PathBuf::from("src/main.rs"),
-                match_type: codex_file_search::MatchType::File,
+                match_type: file_search::MatchType::File,
                 root: PathBuf::from("/tmp"),
                 indices: None,
             }],

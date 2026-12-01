@@ -4,8 +4,8 @@ use std::path::Path;
 
 use super::TransportEvent;
 use crate::transport::websocket::run_websocket_connection;
-use codex_uds::UnixListener;
-use codex_uds::UnixStream;
+use uds::UnixListener;
+use uds::UnixStream;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
 use tokio::sync::mpsc;
@@ -91,7 +91,7 @@ async fn run_control_socket_acceptor(
 
 async fn prepare_control_socket_path(socket_path: &Path) -> IoResult<()> {
     if let Some(parent) = socket_path.parent() {
-        codex_uds::prepare_private_socket_directory(parent).await?;
+        uds::prepare_private_socket_directory(parent).await?;
     }
 
     match UnixStream::connect(socket_path).await {
@@ -118,7 +118,7 @@ async fn prepare_control_socket_path(socket_path: &Path) -> IoResult<()> {
         return Ok(());
     }
 
-    if !codex_uds::is_stale_socket_path(socket_path).await? {
+    if !uds::is_stale_socket_path(socket_path).await? {
         return Err(std::io::Error::new(
             ErrorKind::AlreadyExists,
             format!(

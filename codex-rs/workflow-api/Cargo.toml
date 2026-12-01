@@ -1,5 +1,5 @@
 [package]
-name = "codex-workflow-api"
+name = "workflow-api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-codex-config-state = { workspace = true }
+config-state = { workspace = true }
 codex-config-types = { workspace = true }
 protocol = { workspace = true }
 thread-service-api = { workspace = true }

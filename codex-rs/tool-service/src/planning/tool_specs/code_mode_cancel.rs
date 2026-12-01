@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 pub fn create_cancel_tool() -> ToolSpec {
     ToolSpec::Function(ResponsesApiTool {
-        name: codex_code_mode_api::CANCEL_TOOL_NAME.to_string(),
-        description: codex_code_mode_api::build_cancel_tool_description(),
+        name: code_mode_api::CANCEL_TOOL_NAME.to_string(),
+        description: code_mode_api::build_cancel_tool_description(),
         strict: false,
         parameters: JsonSchema::object(
             BTreeMap::from([(

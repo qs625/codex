@@ -1,8 +1,8 @@
 use transport_client_identity::originator;
 use config_service::Config;
 use config_service::edit::ConfigEditsBuilder;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::profile_toml::ConfigProfile;
+use config_toml::config_toml::ConfigToml;
+use config_toml::profile_toml::ConfigProfile;
 use codex_config_types::WindowsSandboxModeToml;
 use codex_features::Feature;
 use codex_features::Features;

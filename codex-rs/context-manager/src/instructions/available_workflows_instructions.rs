@@ -1,5 +1,5 @@
-use codex_workflow_api::WorkflowRegistry;
-use codex_workflow_api::render_available_workflows;
+use workflow_api::WorkflowRegistry;
+use workflow_api::render_available_workflows;
 
 use super::ContextualUserFragment;
 
@@ -50,9 +50,9 @@ impl ContextualUserFragment for AvailableWorkflowsInstructions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_workflow_api::WorkflowInputSpec;
-    use codex_workflow_api::WorkflowSource;
-    use codex_workflow_api::WorkflowSummary;
+    use workflow_api::WorkflowInputSpec;
+    use workflow_api::WorkflowSource;
+    use workflow_api::WorkflowSummary;
     use std::collections::BTreeMap;
 
     #[test]

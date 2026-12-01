@@ -57,11 +57,11 @@ use crate::unified_exec::events::emit_unified_exec_begin;
 use crate::unified_exec::exec_env_policy_from_shell_policy;
 use crate::unified_exec::exec_server_spawn_params;
 use crate::unified_exec::generate_chunk_id;
-use codex_approval_service_api::ApprovalSessionCapability;
-use codex_approval_service_api::network_approval_context_from_payload;
+use approval_service_api::ApprovalSessionCapability;
+use approval_service_api::network_approval_context_from_payload;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_output_truncation::approx_token_count;
-use codex_utils_pty::TerminalSize;
+use utils_pty::TerminalSize;
 use command_service_api::CommandSessionController;
 use command_service_api::CommandSessionError;
 use command_service_api::CommandSessionFuture;
@@ -274,7 +274,7 @@ fn exec_server_params_for_request(
     request: &ExecRequest,
     exec_server_env_config: Option<&ExecServerEnvConfig>,
     tty: bool,
-) -> codex_exec_server_protocol::ExecParams {
+) -> exec_server_protocol::ExecParams {
     exec_server_spawn_params(
         process_id,
         ExecServerSpawnRequest {
@@ -290,8 +290,8 @@ fn exec_server_params_for_request(
 
 fn pty_spawn_terminal_size(
     size: Option<command_service_api::ExecCommandTerminalSize>,
-) -> codex_utils_pty::TerminalSize {
-    size.map(|size| codex_utils_pty::TerminalSize {
+) -> utils_pty::TerminalSize {
+    size.map(|size| utils_pty::TerminalSize {
         rows: size.rows,
         cols: size.cols,
     })
@@ -405,7 +405,7 @@ async fn reject_unapproved_decision(
         ReviewDecision::Denied | ReviewDecision::Abort => {
             let reason = if let Some(review_id) = review_id {
                 let rejection = session.take_review_rejection(review_id).await;
-                codex_approval_service_api::guardian_rejection_message_from_rationale(
+                approval_service_api::guardian_rejection_message_from_rationale(
                     rejection
                         .as_ref()
                         .map(|rejection| rejection.rationale.as_str()),
@@ -416,7 +416,7 @@ async fn reject_unapproved_decision(
             Err(ToolError::Rejected(reason))
         }
         ReviewDecision::TimedOut => Err(ToolError::Rejected(
-            codex_approval_service_api::guardian_timeout_message(),
+            approval_service_api::guardian_timeout_message(),
         )),
         ReviewDecision::Approved
         | ReviewDecision::ApprovedExecpolicyAmendment { .. }
@@ -554,7 +554,7 @@ async fn spawn_unified_exec_process(
         session_shell.shell_type,
         tool_config::ToolUserShellType::PowerShell
     ) {
-        codex_shell_utils::powershell::prefix_powershell_script_with_utf8(&command)
+        shell_utils::powershell::prefix_powershell_script_with_utf8(&command)
     } else {
         command
     };
@@ -1542,7 +1542,7 @@ impl UnifiedExecProcessManager {
             .ok_or(UnifiedExecError::MissingCommandLine)?;
         let spawn_result = if tty {
             let terminal_size = pty_spawn_terminal_size(request.terminal_size);
-            codex_utils_pty::pty::spawn_process_with_inherited_fds(
+            utils_pty::pty::spawn_process_with_inherited_fds(
                 program,
                 args,
                 request.cwd.as_path(),
@@ -1553,7 +1553,7 @@ impl UnifiedExecProcessManager {
             )
             .await
         } else {
-            codex_utils_pty::pipe::spawn_process_no_stdin_with_inherited_fds(
+            utils_pty::pipe::spawn_process_no_stdin_with_inherited_fds(
                 program,
                 args,
                 request.cwd.as_path(),

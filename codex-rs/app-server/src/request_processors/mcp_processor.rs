@@ -12,11 +12,11 @@ use std::io;
 const MCP_TOOL_THREAD_ID_META_KEY: &str = "threadId";
 
 fn mcp_runtime_environment(
-    environment: Arc<codex_exec_server::Environment>,
+    environment: Arc<exec_server::Environment>,
     fallback_cwd: std::path::PathBuf,
 ) -> McpRuntimeEnvironment {
     let local_http_client: Arc<dyn exec_server_api::HttpClient> =
-        Arc::new(codex_exec_server::ReqwestHttpClient);
+        Arc::new(exec_server::ReqwestHttpClient);
     McpRuntimeEnvironment::new(mcp_service_api::McpRuntimeEnvironmentParams {
         remote_available: environment.is_remote(),
         remote_exec_backend: environment.get_exec_backend(),

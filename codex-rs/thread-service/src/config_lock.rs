@@ -1,8 +1,8 @@
 use anyhow::Context;
-use codex_config_toml::clear_config_lock_debug_controls;
-use codex_config_toml::config_lockfile;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::toml_round_trip;
+use config_toml::clear_config_lock_debug_controls;
+use config_toml::config_lockfile;
+use config_toml::config_toml::ConfigToml;
+use config_toml::toml_round_trip;
 use codex_config_types::ConfigLockfileToml;
 use codex_config_types::MemoriesConfig;
 use codex_config_types::MemoriesToml;

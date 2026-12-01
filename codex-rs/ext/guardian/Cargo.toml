@@ -1,11 +1,11 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-guardian"
+name = "guardian"
 version.workspace = true
 
 [lib]
-name = "codex_guardian"
+name = "guardian"
 path = "src/lib.rs"
 doctest = false
 
@@ -14,10 +14,10 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-analytics-api = { workspace = true }
-codex-context-manager = { workspace = true }
+analytics-api = { workspace = true }
+context-manager = { workspace = true }
 protocol = { workspace = true }
-codex-shell-utils = { workspace = true }
+shell-utils = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

@@ -1,15 +1,15 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use codex_extension_api::ContextContributor;
-use codex_extension_api::ExtensionData;
-use codex_extension_api::ExtensionToolExecutor;
-use codex_extension_api::PromptSlot;
-use codex_extension_api::ToolCall;
-use codex_extension_api::ToolContributor;
-use codex_extension_api::ToolName;
-use codex_extension_api::ToolOutput;
-use codex_extension_api::ToolPayload;
+use extension_api::ContextContributor;
+use extension_api::ExtensionData;
+use extension_api::ExtensionToolExecutor;
+use extension_api::PromptSlot;
+use extension_api::ToolCall;
+use extension_api::ToolContributor;
+use extension_api::ToolName;
+use extension_api::ToolOutput;
+use extension_api::ToolPayload;
 use codex_utils_absolute_path::test_support::PathBufExt;
 use codex_utils_absolute_path::test_support::PathExt;
 use codex_utils_absolute_path::test_support::test_path_buf;

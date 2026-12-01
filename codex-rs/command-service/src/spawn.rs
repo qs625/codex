@@ -53,13 +53,13 @@ pub(crate) async fn spawn_child_async(request: SpawnChildRequest<'_>) -> std::io
     #[cfg(unix)]
     unsafe {
         #[cfg(target_os = "linux")]
-        let parent_pid = codex_utils_pty::process_group::current_pid_for_parent_death_signal();
+        let parent_pid = utils_pty::process_group::current_pid_for_parent_death_signal();
         cmd.pre_exec(move || {
-            codex_utils_pty::process_group::detach_from_tty()?;
+            utils_pty::process_group::detach_from_tty()?;
 
             #[cfg(target_os = "linux")]
             {
-                codex_utils_pty::process_group::set_parent_death_signal(parent_pid)?;
+                utils_pty::process_group::set_parent_death_signal(parent_pid)?;
             }
             Ok(())
         });

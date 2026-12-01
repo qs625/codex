@@ -9,15 +9,15 @@ pub(crate) use crate::session::session::approval_review_session_impl::build_guar
 pub(crate) use approval_service::guardian::guardian_rejection_message;
 pub(crate) use approval_service::guardian::guardian_timeout_message;
 pub(crate) use approval_service::guardian::review_approval_request;
-pub(crate) use codex_approval_service_api::GUARDIAN_REVIEWER_NAME;
-pub(crate) use codex_guardian::GuardianMcpAnnotations;
-pub(crate) use codex_guardian::GuardianNetworkAccessTrigger;
-pub(crate) use codex_guardian::guardian_approval_request_to_json;
-pub(crate) use codex_guardian::guardian_assessment_action;
-pub(crate) use codex_guardian::guardian_output_schema;
-pub(crate) use codex_guardian::guardian_policy_prompt;
-pub(crate) use codex_guardian::guardian_policy_prompt_with_config;
-pub(crate) use codex_guardian::guardian_request_turn_id;
+pub(crate) use approval_service_api::GUARDIAN_REVIEWER_NAME;
+pub(crate) use guardian::GuardianMcpAnnotations;
+pub(crate) use guardian::GuardianNetworkAccessTrigger;
+pub(crate) use guardian::guardian_approval_request_to_json;
+pub(crate) use guardian::guardian_assessment_action;
+pub(crate) use guardian::guardian_output_schema;
+pub(crate) use guardian::guardian_policy_prompt;
+pub(crate) use guardian::guardian_policy_prompt_with_config;
+pub(crate) use guardian::guardian_request_turn_id;
 pub(crate) use protocol::protocol::GuardianAssessmentOutcome;
 #[path = "guardian_internal_tests.rs"]
 mod tests;

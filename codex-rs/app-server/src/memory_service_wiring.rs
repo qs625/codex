@@ -11,7 +11,7 @@ use codex_login::auth_env_telemetry::collect_auth_env_telemetry;
 use codex_login::default_client::originator;
 use codex_otel::SessionTelemetry;
 use codex_otel::Timer;
-use codex_terminal_detection::user_agent;
+use terminal_detection::user_agent;
 use futures::StreamExt;
 use memory_service_api::MemoryConsolidationAgent;
 use memory_service_api::MemoryRuntimeFuture;
@@ -416,7 +416,7 @@ impl MemoryStartupRuntime for AppServerMemoryStartupAdapter {
                 .config
                 .model_reasoning_summary
                 .unwrap_or(context.model_info.default_reasoning_summary);
-            let turn_metadata_header = codex_turn_metadata::build_turn_metadata_header(
+            let turn_metadata_header = turn_metadata::build_turn_metadata_header(
                 &self.config.cwd,
                 /*sandbox*/ None,
             )

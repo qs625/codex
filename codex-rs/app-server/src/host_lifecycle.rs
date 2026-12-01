@@ -4,10 +4,10 @@ use thread_service::ThreadService;
 use app_server_protocol::ClientRelaunchRequestParams;
 use app_server_protocol::ClientRelaunchRequestResponse;
 use app_server_protocol::ServerRequestPayload;
-use codex_tool_service::HostLifecycleToolRuntime;
-use codex_tool_service::HostRelaunchRequest;
-use codex_tool_service::HostRelaunchResult;
-use codex_tool_service::HostRelaunchStatus;
+use tool_service::HostLifecycleToolRuntime;
+use tool_service::HostRelaunchRequest;
+use tool_service::HostRelaunchResult;
+use tool_service::HostRelaunchStatus;
 use tool_service_api::ToolServiceFuture;
 
 use crate::outgoing_message::OutgoingMessageSender;

@@ -1,5 +1,5 @@
 [package]
-name = "codex-config-toml"
+name = "config-toml"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ description = "Schema-heavy config.toml shapes shared by Codex config loaders an
 
 [lib]
 doctest = false
-name = "codex_config_toml"
+name = "config_toml"
 path = "src/lib.rs"
 
 [lints]
@@ -16,13 +16,13 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 codex-auth-types = { workspace = true }
-codex-config-permissions = { workspace = true }
+config-permissions = { workspace = true }
 codex-config-types = { workspace = true }
 codex-features = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-path = { workspace = true }
+utils-path = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

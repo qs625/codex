@@ -6,8 +6,8 @@ use std::process::Command;
 use std::process::Stdio;
 use std::time::Duration;
 
-use codex_exec_server::CODEX_FS_HELPER_ARG1;
-use codex_exec_server::ExecServerRuntimePaths;
+use ::exec_server::CODEX_FS_HELPER_ARG1;
+use ::exec_server::ExecServerRuntimePaths;
 use codex_sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
 use test_binary_support::TestBinaryDispatchGuard;
 use test_binary_support::TestBinaryDispatchMode;
@@ -180,7 +180,7 @@ fn maybe_run_exec_server_from_test_binary(guard: Option<&TestBinaryDispatchGuard
             std::process::exit(1);
         }
     };
-    let exit_code = match runtime.block_on(codex_exec_server::run_main(&listen_url, runtime_paths))
+    let exit_code = match runtime.block_on(::exec_server::run_main(&listen_url, runtime_paths))
     {
         Ok(()) => 0,
         Err(error) => {

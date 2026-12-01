@@ -24,7 +24,7 @@ use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::RefreshTokenError;
 use codex_login::default_client::get_codex_user_agent;
-use codex_utils_backoff::backoff;
+use utils_backoff::backoff;
 use hmac::Hmac;
 use hmac::Mac;
 use protocol::account::PlanType;

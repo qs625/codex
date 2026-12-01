@@ -215,7 +215,7 @@ impl ToolsConfig {
         } else if features.enabled(Feature::ShellZshFork) {
             ConfigShellToolType::ShellCommand
         } else if unified_exec_enabled {
-            if codex_utils_pty::conpty_supported() {
+            if utils_pty::conpty_supported() {
                 ConfigShellToolType::UnifiedExec
             } else {
                 ConfigShellToolType::ShellCommand

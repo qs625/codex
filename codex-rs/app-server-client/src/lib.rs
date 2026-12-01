@@ -44,10 +44,10 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
 #[cfg(test)]
 use base64::Engine as _;
-use codex_arg0::Arg0DispatchPaths;
-pub use codex_exec_server::EnvironmentManager;
-pub use codex_exec_server::ExecServerRuntimePaths;
-use codex_feedback::CodexFeedback;
+use arg0::Arg0DispatchPaths;
+pub use exec_server::EnvironmentManager;
+pub use exec_server::ExecServerRuntimePaths;
+use feedback::CodexFeedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
@@ -92,7 +92,7 @@ pub mod legacy_core {
     }
 
     pub mod otel_init {
-        pub use codex_otel_init::*;
+        pub use otel_init::*;
     }
 
     pub mod personality_migration {
@@ -957,7 +957,7 @@ mod tests {
     use app_server_protocol::ThreadStartResponse;
     use app_server_protocol::ToolRequestUserInputParams;
     use app_server_protocol::ToolRequestUserInputQuestion;
-    use codex_uds::UnixListener;
+    use uds::UnixListener;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use config_service::ThreadConfigLoadErrorCode;
     use futures::SinkExt;

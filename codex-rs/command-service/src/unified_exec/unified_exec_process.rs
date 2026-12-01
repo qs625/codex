@@ -11,16 +11,16 @@ use tokio_util::sync::CancellationToken;
 
 use exec_server_api::ExecProcess;
 use exec_server_api::StartedExecProcess;
-use codex_exec_server_protocol::ReadResponse as ExecReadResponse;
-use codex_exec_server_protocol::WriteStatus;
+use exec_server_protocol::ReadResponse as ExecReadResponse;
+use exec_server_protocol::WriteStatus;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
 use protocol::protocol::TruncationPolicy;
 use codex_sandboxing_api::SandboxType;
 use codex_utils_output_truncation::formatted_truncate_text;
-use codex_utils_pty::ExecCommandSession;
-use codex_utils_pty::SpawnedPty;
-use codex_utils_pty::TerminalSize;
+use utils_pty::ExecCommandSession;
+use utils_pty::SpawnedPty;
+use utils_pty::TerminalSize;
 use command_service_api::is_likely_sandbox_denied;
 
 use super::DEFAULT_COMMAND_OUTPUT_MAX_TOKENS;
@@ -294,7 +294,7 @@ impl UnifiedExecProcess {
             mut exit_rx,
         } = spawned;
         let output_rx =
-            codex_utils_pty::combine_output_receivers_lossless(stdout_rx, stderr_rx);
+            utils_pty::combine_output_receivers_lossless(stdout_rx, stderr_rx);
         let mut managed = Self::new(
             ProcessHandle::Local(Box::new(process_handle)),
             sandbox_type,
@@ -471,10 +471,10 @@ impl Drop for UnifiedExecProcess {
 mod tests {
     use super::UnifiedExecError;
     use super::UnifiedExecProcess;
-    use codex_exec_server_protocol::ProcessId;
-    use codex_exec_server_protocol::ReadResponse;
-    use codex_exec_server_protocol::WriteResponse;
-    use codex_exec_server_protocol::WriteStatus;
+    use exec_server_protocol::ProcessId;
+    use exec_server_protocol::ReadResponse;
+    use exec_server_protocol::WriteResponse;
+    use exec_server_protocol::WriteStatus;
     use codex_sandboxing_api::SandboxType;
     use exec_server_api::ExecProcess;
     use exec_server_api::ExecProcessEventReceiver;

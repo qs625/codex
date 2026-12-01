@@ -5,7 +5,7 @@ use crate::guardian::GUARDIAN_REVIEWER_NAME;
 use crate::test_support::DisabledToolServiceForTests;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
 use codex_config_types::ConfigLayerSource;
-use codex_exec_server::EnvironmentManager;
+use exec_server::EnvironmentManager;
 use codex_features::Feature;
 use codex_login::AuthManager;
 use config_service::ConfigLayerEntry;
@@ -495,7 +495,7 @@ async fn process_compacted_history_preserves_separate_guardian_developer_message
         .iter()
         .filter_map(|item| match item {
             ResponseItem::Message { role, content, .. } if role == "developer" => {
-                codex_context_manager::content_items_to_text(content)
+                context_manager::content_items_to_text(content)
             }
             _ => None,
         })
@@ -650,10 +650,10 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         mcp_auth_runtime: Arc::new(mcp_service::DefaultMcpAuthRuntime),
         mcp_connection_runtime_factory: Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         network_proxy_runtime_factory: Arc::new(
-            codex_network_proxy::DefaultNetworkProxyRuntimeFactory,
+            network_proxy::DefaultNetworkProxyRuntimeFactory,
         ),
         command_service_api: Arc::new(command_service::CommandService::new()),
-        extensions: codex_extension_api::empty_extension_registry(),
+        extensions: extension_api::empty_extension_registry(),
         conversation_history: InitialHistory::New,
         session_source: SessionSource::SubAgent(SubAgentSource::Other(
             GUARDIAN_REVIEWER_NAME.to_string(),
@@ -680,9 +680,9 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         live_thread_factory: Arc::new(thread_store::DefaultLiveThreadFactory),
         attestation_provider: None,
         active_event_subscriptions: Arc::new(crate::ActiveEventSubscriptionTracker::default()),
-        openai_file_uploader: Arc::new(codex_openai_files_api::DisabledOpenAiFileUploader),
-        code_mode_service: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeService),
-        code_mode_runtime_factory: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        openai_file_uploader: Arc::new(openai_files_api::DisabledOpenAiFileUploader),
+        code_mode_service: Arc::new(code_mode_api::DisabledCodeModeRuntimeService),
+        code_mode_runtime_factory: Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         approval_service: Arc::new(approval_service::ApprovalService),
         goal_service: Arc::new(goal_service::GoalService),
         tool_service: Arc::new(DisabledToolServiceForTests),

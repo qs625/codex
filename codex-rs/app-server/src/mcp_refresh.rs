@@ -301,8 +301,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::extensions::FileSubscriptionThreadHost;
     use crate::extensions::thread_extensions;
-    use codex_arg0::Arg0DispatchPaths;
-    use codex_exec_server::EnvironmentManager;
+    use arg0::Arg0DispatchPaths;
+    use exec_server::EnvironmentManager;
     use file_watcher::FileWatcher;
     use codex_login::AuthManager;
     use codex_login::CodexAuth;
@@ -734,17 +734,17 @@ pub(crate) mod tests {
         let thread_watch_manager = crate::thread_status::ThreadWatchManager::new();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
-                let agent_tool_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
+                let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                     thread_service.clone();
-                let workflow_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
+                let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                     thread_service.clone();
-                let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
+                let workflow_service = Arc::new(workflow::WorkflowService::new(
                     good_config.codex_home.clone(),
                     workflow_thread_runtime,
                 ));
                 let approval_service = Arc::new(approval_service::ApprovalService);
                 let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
-                let tool_service = Arc::new(codex_tool_service::ToolService::new(
+                let tool_service = Arc::new(tool_service::ToolService::new(
                     approval_service,
                     Arc::new(command_service::CommandService::new()),
                     Arc::new(goal_service::GoalService),
@@ -776,16 +776,16 @@ pub(crate) mod tests {
                     "11111111-1111-4111-8111-111111111111".to_string(),
                     /*attestation_provider*/ None,
                     Arc::new(model_service::DefaultModelProviderFactory),
-                    Arc::new(codex_code_mode::V8CodeModeRuntimeFactory),
+                    Arc::new(code_mode::V8CodeModeRuntimeFactory),
                     Arc::new(command_service::CommandService::new()),
                     Arc::new(approval_service::ApprovalService),
                     Arc::new(goal_service::GoalService),
                     Arc::new(mcp_service::DefaultMcpAuthRuntime),
                     Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-                    Arc::new(codex_openai_files::ReqwestOpenAiFileUploader),
+                    Arc::new(openai_files::ReqwestOpenAiFileUploader),
                     Arc::new(permissions_service::StarlarkExecPolicyLoader),
                     Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-                    Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+                    Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
                     Arc::new(codex_sandboxing::SandboxManager::new()),
                     Arc::new(codex_otel::OtelSessionTelemetryFactory),
                     Arc::new(hooks::HooksRuntimeFactory),

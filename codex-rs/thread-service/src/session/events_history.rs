@@ -1737,9 +1737,9 @@ impl Session {
     fn init_context_workflow_registry(
         &self,
         turn_context: &TurnContext,
-    ) -> codex_workflow_api::WorkflowRegistry {
+    ) -> workflow_api::WorkflowRegistry {
         let trusted_discovery = turn_context.discovery_context();
-        let mut registry = codex_workflow_api::load_workflow_registry_from_roots(
+        let mut registry = workflow_api::load_workflow_registry_from_roots(
             trusted_discovery.home_root.clone(),
             trusted_discovery.project_roots.clone(),
         );
@@ -1772,7 +1772,7 @@ impl Session {
             return registry;
         }
 
-        let disabled_registry = codex_workflow_api::load_workflow_registry_from_roots(
+        let disabled_registry = workflow_api::load_workflow_registry_from_roots(
             trusted_discovery.home_root,
             disabled_project_roots,
         );
@@ -1867,9 +1867,9 @@ impl Session {
                 .and_then(|metadata| metadata.agent_role.clone())?
         };
         let source =
-            codex_agent_roles::resolve_role_config(&turn_context.config.agent_roles, &role_name)
+            agent_roles::resolve_role_config(&turn_context.config.agent_roles, &role_name)
                 .and_then(|role| match &role.source {
-                    Some(codex_agent_roles::AgentRoleSource::Plugin { plugin_id }) => {
+                    Some(agent_roles::AgentRoleSource::Plugin { plugin_id }) => {
                         Some(format!("plugin:{plugin_id}"))
                     }
                     None => role
@@ -1878,7 +1878,7 @@ impl Session {
                         .or(role.config_file.as_ref())
                         .map(|path| path.display().to_string()),
                 });
-        codex_agent_runtime::load_agent_role_layer(&turn_context.config, &role_name)
+        agent_runtime::load_agent_role_layer(&turn_context.config, &role_name)
             .await
             .ok()??
             .developer_instructions()
@@ -2738,7 +2738,7 @@ impl Session {
                 active.as_ref().filter(|active| active.tasks.contains_key(&turn_context.sub_id))
                     .map(|active| Arc::clone(&active.turn_state))
             };
-            let request = codex_guardian::GuardianApprovalRequest::RequestPermissions {
+            let request = guardian::GuardianApprovalRequest::RequestPermissions {
                 id: call_id,
                 turn_id: turn_context.sub_id.clone(),
                 reason: args.reason,
@@ -2749,14 +2749,14 @@ impl Session {
                 .approval_service
                 .review_guardian_request(GuardianReviewDispatch {
                     session: Arc::clone(self)
-                        as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+                        as Arc<dyn approval_service_api::ApprovalSessionCapability>,
                     turn: Arc::clone(turn_context)
                         as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                     review_id: uuid::Uuid::new_v4().to_string(),
                     request,
                     retry_reason: None,
                     approval_request_source:
-                        codex_analytics_api::GuardianApprovalRequestSource::MainTurn,
+                        analytics_api::GuardianApprovalRequestSource::MainTurn,
                     cancellation_token: Some(cancellation_token.clone()),
                 })
                 .await
@@ -3932,7 +3932,7 @@ impl Session {
         };
         laps.state_lock = laps.lap();
         if let Some(model_switch_message) =
-            codex_context_manager::build_model_instructions_update_item(
+            context_manager::build_model_instructions_update_item(
                 previous_turn_settings_view(previous_turn_settings.as_ref()),
                 &turn_context.model_info,
                 turn_context.personality,
@@ -4071,7 +4071,7 @@ impl Session {
                 None,
             );
         }
-        if let Some(realtime_update) = codex_context_manager::build_initial_realtime_item(
+        if let Some(realtime_update) = context_manager::build_initial_realtime_item(
             reference_context_item.as_ref(),
             previous_turn_settings_view(previous_turn_settings.as_ref()),
             turn_context.realtime_active,
@@ -4097,7 +4097,7 @@ impl Session {
                 && base_instructions == model_info.get_model_instructions(Some(personality));
             if !has_baked_personality
                 && let Some(personality_message) =
-                    codex_context_manager::personality_message_for(&model_info, personality)
+                    context_manager::personality_message_for(&model_info, personality)
             {
                 push_init_context_section(
                     &mut developer_sections,
@@ -4304,7 +4304,7 @@ impl Session {
                 Some(InitContextStructured::Environment(environment_structured)),
             );
             let multiagent = MultiagentContext::new(
-                codex_agent_runtime::current_agent_path_for_session(
+                agent_runtime::current_agent_path_for_session(
                     &session_source,
                     self.services
                         .agent_control
@@ -4372,20 +4372,20 @@ impl Session {
 
         let mut items = Vec::with_capacity(4);
         if let Some(developer_message) =
-            codex_context_manager::build_developer_update_item(developer_sections)
+            context_manager::build_developer_update_item(developer_sections)
         {
             items.push(developer_message);
         }
         for section in separate_developer_sections {
             if let Some(developer_message) =
-                codex_context_manager::build_developer_update_item(vec![section])
+                context_manager::build_developer_update_item(vec![section])
             {
                 items.push(developer_message);
             }
         }
         if let Some(usage_hint_text) = multi_agent_v2_usage_hint_text
             && let Some(usage_hint_message) =
-                codex_context_manager::build_developer_update_item(vec![
+                context_manager::build_developer_update_item(vec![
                     usage_hint_text.to_string(),
                 ])
         {
@@ -4398,7 +4398,7 @@ impl Session {
             items.push(usage_hint_message);
         }
         if let Some(contextual_user_message) =
-            codex_context_manager::build_contextual_user_message(contextual_user_sections)
+            context_manager::build_contextual_user_message(contextual_user_sections)
         {
             items.push(contextual_user_message);
         }
@@ -4408,7 +4408,7 @@ impl Session {
             && let Some(developer_instructions) = turn_context.developer_instructions.as_deref()
             && !developer_instructions.is_empty()
             && let Some(guardian_developer_message) =
-                codex_context_manager::build_developer_update_item(vec![
+                context_manager::build_developer_update_item(vec![
                     developer_instructions.to_string(),
                 ])
         {

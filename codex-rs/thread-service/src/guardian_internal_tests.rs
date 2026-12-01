@@ -9,14 +9,14 @@ use crate::session::history_test_support::SessionHistoryTestSupport;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
-use codex_analytics_api::GuardianApprovalRequestSource;
+use analytics_api::GuardianApprovalRequestSource;
 use codex_features::Feature;
 use codex_file_system::LOCAL_FS;
-use codex_guardian::GuardianApprovalRequest;
-use codex_guardian::GuardianPromptMode;
-use codex_guardian::GuardianTranscriptCursor;
-use codex_guardian::format_guardian_action_pretty;
-use codex_guardian::guardian_request_target_item_id;
+use guardian::GuardianApprovalRequest;
+use guardian::GuardianPromptMode;
+use guardian::GuardianTranscriptCursor;
+use guardian::format_guardian_action_pretty;
+use guardian::guardian_request_target_item_id;
 use codex_network_proxy_api::NetworkProxyConfig;
 use config_service::ConfigLayerStack;
 use config_service::FeatureRequirementsToml;
@@ -908,7 +908,7 @@ async fn guardian_review_request_layout_matches_model_visible_request_snapshot()
     ThreadId::from_string(guardian_thread_id).expect("guardian thread id should be a valid UUID");
     assert!(matches!(
         metadata.guardian_session_kind,
-        Some(codex_analytics_api::GuardianReviewSessionKind::TrunkNew)
+        Some(analytics_api::GuardianReviewSessionKind::TrunkNew)
     ));
     let request = request_log.single_request();
     let request_body = request.body_json();
@@ -1174,15 +1174,15 @@ async fn guardian_reuses_prompt_cache_key_and_appends_prior_reviews() -> anyhow:
     assert_eq!(third_assessment.outcome, GuardianAssessmentOutcome::Allow);
     assert!(matches!(
         first_metadata.guardian_session_kind,
-        Some(codex_analytics_api::GuardianReviewSessionKind::TrunkNew)
+        Some(analytics_api::GuardianReviewSessionKind::TrunkNew)
     ));
     assert!(matches!(
         second_metadata.guardian_session_kind,
-        Some(codex_analytics_api::GuardianReviewSessionKind::TrunkReused)
+        Some(analytics_api::GuardianReviewSessionKind::TrunkReused)
     ));
     assert!(matches!(
         third_metadata.guardian_session_kind,
-        Some(codex_analytics_api::GuardianReviewSessionKind::TrunkReused)
+        Some(analytics_api::GuardianReviewSessionKind::TrunkReused)
     ));
     ThreadId::from_string(
         first_metadata
@@ -1355,7 +1355,7 @@ async fn guardian_reused_trunk_ignores_stale_prior_turn_completion() -> anyhow::
     assert_eq!(first_assessment.rationale, "first guardian rationale");
     assert!(matches!(
         first_metadata.guardian_session_kind,
-        Some(codex_analytics_api::GuardianReviewSessionKind::TrunkNew)
+        Some(analytics_api::GuardianReviewSessionKind::TrunkNew)
     ));
 
     session
@@ -1399,7 +1399,7 @@ async fn guardian_reused_trunk_ignores_stale_prior_turn_completion() -> anyhow::
     assert_eq!(second_assessment.rationale, "second guardian rationale");
     assert!(matches!(
         second_metadata.guardian_session_kind,
-        Some(codex_analytics_api::GuardianReviewSessionKind::TrunkReused)
+        Some(analytics_api::GuardianReviewSessionKind::TrunkReused)
     ));
 
     assert_eq!(
@@ -1437,7 +1437,7 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
         ModelProviderInfo::create_openai_provider(Some(format!("{}/v1", server.uri()))),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (session, turn, rx) =
         crate::session::tests::make_session_and_context_with_auth_config_home_and_rx(

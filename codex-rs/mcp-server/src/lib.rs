@@ -5,11 +5,11 @@ use std::io::ErrorKind;
 use std::io::Result as IoResult;
 use std::sync::Arc;
 
-use codex_arg0::Arg0DispatchPaths;
-use codex_exec_server::EnvironmentManager;
-use codex_exec_server::ExecServerRuntimePaths;
+use arg0::Arg0DispatchPaths;
+use exec_server::EnvironmentManager;
+use exec_server::ExecServerRuntimePaths;
 use codex_login::default_client::set_default_client_residency_requirement;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use thread_service::config::ConfigBuilder;
 use thread_service::resolve_installation_id;
 
@@ -78,8 +78,8 @@ pub async fn run_main(
             std::io::Error::new(ErrorKind::InvalidData, format!("error loading config: {e}"))
         })?;
     set_default_client_residency_requirement(config.enforce_residency.value());
-    let otel = codex_otel_init::build_provider(
-        codex_otel_init::OtelProviderConfig {
+    let otel = otel_init::build_provider(
+        otel_init::OtelProviderConfig {
             codex_home: config.codex_home.as_path(),
             otel: &config.otel,
             analytics_enabled: config.analytics_enabled,
@@ -97,8 +97,8 @@ pub async fn run_main(
             format!("error loading otel config: {e}"),
         )
     })?;
-    codex_otel_init::record_process_start(otel.as_ref(), OTEL_SERVICE_NAME);
-    codex_otel_init::install_sqlite_telemetry(otel.as_ref(), OTEL_SERVICE_NAME);
+    otel_init::record_process_start(otel.as_ref(), OTEL_SERVICE_NAME);
+    otel_init::install_sqlite_telemetry(otel.as_ref(), OTEL_SERVICE_NAME);
     let state_db = rollout::state_db::init(&config).await;
     let environment_manager = Arc::new(
         EnvironmentManager::from_codex_home(
@@ -240,8 +240,8 @@ mod tests {
         config.otel.metrics_exporter = exporter;
         config.analytics_enabled = None;
 
-        let provider = codex_otel_init::build_provider(
-            codex_otel_init::OtelProviderConfig {
+        let provider = otel_init::build_provider(
+            otel_init::OtelProviderConfig {
                 codex_home: config.codex_home.as_path(),
                 otel: &config.otel,
                 analytics_enabled: config.analytics_enabled,

@@ -5,7 +5,7 @@ use protocol::config_types::ShellEnvironmentPolicy;
 
 #[derive(Clone, Debug)]
 pub struct ExecServerEnvConfig {
-    pub policy: codex_exec_server_protocol::ExecEnvPolicy,
+    pub policy: exec_server_protocol::ExecEnvPolicy,
     pub local_policy_env: HashMap<String, String>,
 }
 
@@ -39,8 +39,8 @@ pub fn apply_unified_exec_env(mut env: HashMap<String, String>) -> HashMap<Strin
 
 pub fn exec_env_policy_from_shell_policy(
     policy: &ShellEnvironmentPolicy,
-) -> codex_exec_server_protocol::ExecEnvPolicy {
-    codex_exec_server_protocol::ExecEnvPolicy {
+) -> exec_server_protocol::ExecEnvPolicy {
+    exec_server_protocol::ExecEnvPolicy {
         inherit: policy.inherit.clone(),
         ignore_default_excludes: policy.ignore_default_excludes,
         exclude: policy
@@ -77,7 +77,7 @@ pub fn exec_server_spawn_params(
     request: ExecServerSpawnRequest,
     exec_server_env_config: Option<&ExecServerEnvConfig>,
     tty: bool,
-) -> codex_exec_server_protocol::ExecParams {
+) -> exec_server_protocol::ExecParams {
     let (env_policy, env) = if let Some(exec_server_env_config) = exec_server_env_config {
         (
             Some(exec_server_env_config.policy.clone()),
@@ -87,7 +87,7 @@ pub fn exec_server_spawn_params(
         (None, request.env)
     };
 
-    codex_exec_server_protocol::ExecParams {
+    exec_server_protocol::ExecParams {
         process_id: exec_server_process_id(process_id).into(),
         argv: request.command,
         cwd: request.cwd,
@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn exec_server_params_use_env_policy_overlay_contract() {
         let exec_server_env_config = ExecServerEnvConfig {
-            policy: codex_exec_server_protocol::ExecEnvPolicy {
+            policy: exec_server_protocol::ExecEnvPolicy {
                 inherit: protocol::config_types::ShellEnvironmentPolicyInherit::Core,
                 ignore_default_excludes: false,
                 exclude: Vec::new(),

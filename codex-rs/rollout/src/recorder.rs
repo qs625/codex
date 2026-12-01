@@ -54,7 +54,7 @@ use crate::state_db;
 use crate::state_db::StateDbHandle;
 use codex_git_info::collect_git_info;
 use codex_git_info::get_git_repo_root;
-use codex_utils_path as path_utils;
+use utils_path as path_utils;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::GitInfo as ProtocolGitInfo;
 use protocol::protocol::InitialHistory;
@@ -2107,7 +2107,7 @@ pub fn is_restart_history_item(item: &RolloutItem) -> bool {
 }
 
 /// Whether `item` maps to an agent status. Kept exactly in sync with
-/// `codex_agent_runtime::status::agent_status_from_event`.
+/// `agent_runtime::status::agent_status_from_event`.
 pub fn is_agent_status_item(item: &RolloutItem) -> bool {
     matches!(
         item,

@@ -26,7 +26,7 @@ use app_server_protocol::PluginUninstallResponse;
 use app_server_protocol::RateLimitSnapshot;
 use app_server_protocol::SkillsListResponse;
 use app_server_protocol::ThreadGoalStatus;
-use codex_file_search::FileMatch;
+use file_search::FileMatch;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_approval_presets::ApprovalPreset;
 use protocol::ThreadId;

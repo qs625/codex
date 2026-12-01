@@ -7,12 +7,12 @@ use crate::planning::code_mode_exec_plan_for_specs;
 use crate::planning::collect_code_mode_tool_definitions;
 use crate::planning::create_code_mode_tool;
 use crate::planning::create_code_mode_cancel_tool;
-use codex_code_mode_api::CodeModeTurnHost;
-use codex_code_mode_api::ExecuteRequest;
-use codex_code_mode_api::FunctionCallOutputContentItem as CodeModeContentItem;
-use codex_code_mode_api::ImageDetail as CodeModeImageDetail;
-use codex_code_mode_api::RuntimeResponse;
-use codex_code_mode_api::parse_exec_source;
+use code_mode_api::CodeModeTurnHost;
+use code_mode_api::ExecuteRequest;
+use code_mode_api::FunctionCallOutputContentItem as CodeModeContentItem;
+use code_mode_api::ImageDetail as CodeModeImageDetail;
+use code_mode_api::RuntimeResponse;
+use code_mode_api::parse_exec_source;
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::formatted_truncate_text_content_items_with_policy;
 use codex_utils_output_truncation::truncate_function_output_items_with_policy;
@@ -56,7 +56,7 @@ pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &To
     tool_name.namespace.is_none()
         && matches!(
             tool_name.name.as_str(),
-            codex_code_mode_api::PUBLIC_TOOL_NAME | codex_code_mode_api::CANCEL_TOOL_NAME
+            code_mode_api::PUBLIC_TOOL_NAME | code_mode_api::CANCEL_TOOL_NAME
         )
 }
 
@@ -73,7 +73,7 @@ pub(crate) fn supports_parallel(_request: &TypedToolSpecRequest<'_>, _call: &Too
 
 pub(crate) fn requires_nested_tool_specs(call: &ToolCall) -> bool {
     call.tool_name.namespace.is_none()
-        && call.tool_name.name.as_str() == codex_code_mode_api::PUBLIC_TOOL_NAME
+        && call.tool_name.name.as_str() == code_mode_api::PUBLIC_TOOL_NAME
         && matches!(call.payload, ToolPayload::Custom { .. })
 }
 
@@ -117,7 +117,7 @@ pub(crate) async fn dispatch(
         Ok::<_, FunctionCallError>(match &call.payload {
             ToolPayload::Custom { input }
                 if call.tool_name.namespace.is_none()
-                    && call.tool_name.name.as_str() == codex_code_mode_api::PUBLIC_TOOL_NAME =>
+                    && call.tool_name.name.as_str() == code_mode_api::PUBLIC_TOOL_NAME =>
             {
                 dispatch_execute(
                     session.as_ref(),
@@ -136,7 +136,7 @@ pub(crate) async fn dispatch(
             }
             ToolPayload::Function { arguments }
                 if call.tool_name.namespace.is_none()
-                    && call.tool_name.name.as_str() == codex_code_mode_api::CANCEL_TOOL_NAME =>
+                    && call.tool_name.name.as_str() == code_mode_api::CANCEL_TOOL_NAME =>
             {
                 dispatch_cancel(session.as_ref(), arguments).await?
             }
@@ -219,10 +219,10 @@ async fn dispatch_execute(
         )
         .await
         .map_err(|error| match error {
-            codex_code_mode_api::CodeModeExecutionError::Admission(message) => {
+            code_mode_api::CodeModeExecutionError::Admission(message) => {
                 FunctionCallError::RespondToModel(message)
             }
-            codex_code_mode_api::CodeModeExecutionError::StartedAmbiguous(message) => {
+            code_mode_api::CodeModeExecutionError::StartedAmbiguous(message) => {
                 FunctionCallError::AmbiguousToolExecution(message)
             }
         })?;
@@ -385,7 +385,7 @@ fn code_mode_image_detail_into_protocol(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_code_mode_api::*;
+    use code_mode_api::*;
     use std::collections::HashMap;
     use std::sync::Mutex;
 
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn execute_call_requires_nested_tool_specs() {
         let call = tool_call(
-            codex_code_mode_api::PUBLIC_TOOL_NAME,
+            code_mode_api::PUBLIC_TOOL_NAME,
             ToolPayload::Custom {
                 input: "text(true)".to_string(),
             },
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn cancel_call_does_not_require_nested_tool_specs() {
         let call = tool_call(
-            codex_code_mode_api::CANCEL_TOOL_NAME,
+            code_mode_api::CANCEL_TOOL_NAME,
             ToolPayload::Function {
                 arguments: r#"{"cell_id":"cell-1"}"#.to_string(),
             },
@@ -524,13 +524,13 @@ mod tests {
     #[test]
     fn unsupported_code_mode_payloads_do_not_require_nested_tool_specs() {
         let invalid_execute = tool_call(
-            codex_code_mode_api::PUBLIC_TOOL_NAME,
+            code_mode_api::PUBLIC_TOOL_NAME,
             ToolPayload::Function {
                 arguments: "{}".to_string(),
             },
         );
         let invalid_cancel = tool_call(
-            codex_code_mode_api::CANCEL_TOOL_NAME,
+            code_mode_api::CANCEL_TOOL_NAME,
             ToolPayload::Custom {
                 input: "text(true)".to_string(),
             },

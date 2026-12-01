@@ -1,11 +1,11 @@
 use super::*;
 use crate::ExecPolicyManager;
-use codex_config_requirements::ConfigRequirements;
-use codex_config_requirements::ConfigRequirementsToml;
-use codex_config_requirements::RequirementSource;
-use codex_config_requirements::RequirementsExecPolicy;
-use codex_config_requirements::Sourced;
-use codex_config_state::ConfigLayerEntry;
+use config_requirements::ConfigRequirements;
+use config_requirements::ConfigRequirementsToml;
+use config_requirements::RequirementSource;
+use config_requirements::RequirementsExecPolicy;
+use config_requirements::Sourced;
+use config_state::ConfigLayerEntry;
 use codex_config_types::ConfigLayerSource;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use permissions_service_api::Decision;

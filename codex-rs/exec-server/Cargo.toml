@@ -1,5 +1,5 @@
 [package]
-name = "codex-exec-server"
+name = "exec-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,15 +18,15 @@ base64 = { workspace = true }
 bytes = { workspace = true }
 transport-client = { workspace = true }
 exec-server-api = { workspace = true }
-codex-exec-server-protocol = { workspace = true }
+exec-server-protocol = { workspace = true }
 codex-file-system = { workspace = true }
 jsonrpc-types = { workspace = true }
 protocol = { workspace = true }
 codex-sandboxing-api = { workspace = true }
 codex-sandboxing = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-pty = { workspace = true }
-codex-utils-rustls-provider = { workspace = true }
+utils-pty = { workspace = true }
+utils-rustls-provider = { workspace = true }
 futures = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls-tls", "stream"] }
 prost = "0.14.3"

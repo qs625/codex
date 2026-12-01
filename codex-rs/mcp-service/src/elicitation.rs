@@ -15,7 +15,7 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
 use async_channel::Sender;
-use codex_rmcp_client::SendElicitation;
+use rmcp_client::SendElicitation;
 use futures::future::FutureExt;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;

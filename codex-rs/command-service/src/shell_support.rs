@@ -15,7 +15,7 @@ use codex_sandboxing_api::SandboxCommand;
 use codex_sandboxing_api::SandboxType;
 use tool_config::ToolUserShellType;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path::paths_match_after_normalization;
+use utils_path::paths_match_after_normalization;
 
 use crate::runtime_support::ToolError;
 

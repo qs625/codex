@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 async-channel = { workspace = true }
-codex-approval-service-api = { workspace = true }
+approval-service-api = { workspace = true }
 codex-auth-types = { workspace = true }
 config-service = { workspace = true }
 codex-config-types = { workspace = true }
@@ -24,7 +24,7 @@ skill-service-api = { workspace = true }
 tool-config = { workspace = true }
 exec-server-api = { workspace = true }
 mcp-types = { workspace = true }
-codex-openai-files-api = { workspace = true }
+openai-files-api = { workspace = true }
 protocol = { workspace = true }
 plugin-service-api = { workspace = true }
 thread-service-api = { workspace = true }

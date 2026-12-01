@@ -24,10 +24,10 @@ use app_server_protocol::FsWriteFileResponse;
 use app_server_protocol::JSONRPCErrorError;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use codex_exec_server::CopyOptions;
-use codex_exec_server::CreateDirectoryOptions;
-use codex_exec_server::ExecutorFileSystem;
-use codex_exec_server::RemoveOptions;
+use exec_server::CopyOptions;
+use exec_server::CreateDirectoryOptions;
+use exec_server::ExecutorFileSystem;
+use exec_server::RemoveOptions;
 use std::io;
 use std::sync::Arc;
 

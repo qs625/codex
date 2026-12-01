@@ -28,17 +28,17 @@ app-server-daemon = { workspace = true }
 app-server-protocol = { workspace = true, features = ["schema-export"] }
 app-server-test-client = { workspace = true }
 codex-auth-types = { workspace = true }
-codex-arg0 = { workspace = true }
-codex-chatgpt = { workspace = true, features = ["apply-command"] }
+arg0 = { workspace = true }
+chatgpt = { workspace = true, features = ["apply-command"] }
 cloud-tasks = { path = "../cloud-tasks" }
-codex-utils-cli = { workspace = true }
+utils-cli = { workspace = true }
 command-service = { workspace = true }
 codex-config-types = { workspace = true }
 thread-service = { workspace = true }
 plugin-service = { workspace = true }
 codex-exec = { workspace = true }
 exec-server-api = { workspace = true }
-codex-exec-server = { workspace = true }
+exec-server = { workspace = true }
 permissions-service = { workspace = true }
 codex-features = { workspace = true }
 goal-service = { workspace = true }
@@ -51,27 +51,27 @@ codex-mcp-server = { workspace = true }
 mcp-types = { workspace = true }
 model-service = { workspace = true }
 model-service-api = { workspace = true }
-codex-network-proxy = { workspace = true }
+network-proxy = { workspace = true }
 permissions-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 codex-responses-api-proxy = { workspace = true }
-codex-rmcp-client = { workspace = true }
+rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
 codex-sandboxing = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 codex-stdio-to-uds = { workspace = true }
-codex-terminal-detection = { workspace = true }
+terminal-detection = { workspace = true }
 thread-service-api = { workspace = true }
 thread-store = { workspace = true }
 tool-config = { workspace = true }
-codex-tool-service = { workspace = true }
+tool-service = { workspace = true }
 codex-tui = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-path = { workspace = true }
-codex-workflow = { workspace = true }
+utils-path = { workspace = true }
+workflow = { workspace = true }
 crossterm = { workspace = true }
 http = { workspace = true }
 libc = { workspace = true }

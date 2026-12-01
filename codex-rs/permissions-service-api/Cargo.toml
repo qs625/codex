@@ -13,7 +13,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-codex-config-permissions = { workspace = true }
+config-permissions = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 multimap = { workspace = true }
 protocol = { workspace = true }

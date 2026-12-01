@@ -22,7 +22,7 @@ use crate::build_mcp_tool_call_completed_item;
 use crate::build_mcp_tool_call_started_item;
 use crate::handle_approved_mcp_tool_call;
 
-// Keep the MCP event result cap aligned with codex_utils_pty::DEFAULT_OUTPUT_BYTES_CAP
+// Keep the MCP event result cap aligned with utils_pty::DEFAULT_OUTPUT_BYTES_CAP
 // without making mcp-service depend on the pty crate for a constant.
 const MCP_TOOL_CALL_EVENT_RESULT_MAX_BYTES: usize = 1024 * 1024;
 

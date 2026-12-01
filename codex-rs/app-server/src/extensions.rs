@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::sync::Weak;
 
-use codex_extension_api::ExtensionRegistry;
-use codex_extension_api::ExtensionRegistryBuilder;
+use extension_api::ExtensionRegistry;
+use extension_api::ExtensionRegistryBuilder;
 use file_watcher::FileWatcher;
 use futures::future::BoxFuture;
 use protocol::ThreadId;

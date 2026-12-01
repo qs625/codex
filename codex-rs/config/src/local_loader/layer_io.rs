@@ -3,10 +3,10 @@ use super::macos::ManagedAdminConfigLayer;
 #[cfg(target_os = "macos")]
 use super::macos::load_managed_admin_config_layer;
 use crate::local_loader::strict_config::config_error_from_ignored_toml_value_fields;
-use codex_config_state::config_error_from_toml;
-use codex_config_state::io_error_from_config_error;
+use config_state::config_error_from_toml;
+use config_state::io_error_from_config_error;
 use crate::loader::LoaderOverrides;
-use codex_config_toml::config_toml::ConfigToml;
+use config_toml::config_toml::ConfigToml;
 use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;

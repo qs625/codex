@@ -298,7 +298,7 @@ impl CommandExecRequestProcessor {
         };
         let managed_network_requirements_enabled =
             self.config.managed_network_requirements_enabled();
-        let network_proxy_runtime_factory = codex_network_proxy::DefaultNetworkProxyRuntimeFactory;
+        let network_proxy_runtime_factory = network_proxy::DefaultNetworkProxyRuntimeFactory;
         let started_network_proxy = match self.config.permissions.network.as_ref() {
             Some(spec) => match spec
                 .start_proxy(
@@ -551,7 +551,7 @@ impl CommandExecRequestProcessor {
 }
 
 fn command_exec_terminal_size_from_pty(
-    size: codex_utils_pty::TerminalSize,
+    size: utils_pty::TerminalSize,
 ) -> app_server_protocol::CommandExecTerminalSize {
     app_server_protocol::CommandExecTerminalSize {
         rows: size.rows,
@@ -570,7 +570,7 @@ fn command_exec_terminal_size_from_command(
 
 enum TerminalControl {
     Write(Vec<u8>),
-    Resize(codex_utils_pty::TerminalSize),
+    Resize(utils_pty::TerminalSize),
     Terminate,
 }
 

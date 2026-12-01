@@ -90,7 +90,7 @@ fn client_with_receiver() -> (AnalyticsEventsClient, mpsc::Receiver<AnalyticsFac
 async fn api_sink_subagent_fact_reaches_queue_and_event() {
     let (client, mut receiver) = client_with_receiver();
     client.api_client().track_subagent_thread_started(
-        codex_analytics_api::SubAgentThreadStartedInput {
+        analytics_api::SubAgentThreadStartedInput {
             thread_id: "api-thread".to_string(),
             parent_thread_id: None,
             product_client_id: "api-client".to_string(),

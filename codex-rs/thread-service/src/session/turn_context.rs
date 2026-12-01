@@ -187,7 +187,7 @@ pub struct TurnContext {
     pub(crate) truncation_policy: TruncationPolicy,
     pub(crate) dynamic_tools: Vec<DynamicToolSpec>,
     pub(crate) turn_metadata_state: Arc<TurnMetadataState>,
-    pub(crate) extension_data: Arc<codex_extension_api::ExtensionData>,
+    pub(crate) extension_data: Arc<extension_api::ExtensionData>,
     pub(crate) turn_skills: TurnSkillsContext,
     pub(crate) turn_timing_state: Arc<TurnTimingState>,
     pub(crate) server_model_warning_emitted: AtomicBool,
@@ -761,7 +761,7 @@ impl TurnContext {
         .with_max_concurrent_threads_per_session(Some(
             config.multi_agent_v2.max_concurrent_threads_per_session,
         ))
-        .with_agent_type_description(codex_agent_roles::spawn_tool_spec::build(
+        .with_agent_type_description(agent_roles::spawn_tool_spec::build(
             &config.agent_roles,
         ))
         .with_agent_tool_patterns(config.agent_tool_patterns.clone());
@@ -980,7 +980,7 @@ impl Session {
             .try_into()
             .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
         let mut startup_warnings = Vec::new();
-        let agent_roles = codex_agent_roles::load_agent_roles(
+        let agent_roles = agent_roles::load_agent_roles(
             LOCAL_FS.as_ref(),
             &cfg,
             &config.config_layer_stack,
@@ -998,7 +998,7 @@ impl Session {
         config: &Config,
         role_name: &str,
     ) -> Option<String> {
-        codex_agent_runtime::load_agent_role_layer(config, role_name)
+        agent_runtime::load_agent_role_layer(config, role_name)
             .await
             .ok()??
             .developer_instructions()
@@ -1114,7 +1114,7 @@ impl Session {
                 .multi_agent_v2
                 .max_concurrent_threads_per_session,
         ))
-        .with_agent_type_description(codex_agent_roles::spawn_tool_spec::build(
+        .with_agent_type_description(agent_roles::spawn_tool_spec::build(
             &per_turn_config.agent_roles,
         ))
         .with_agent_tool_patterns(per_turn_config.agent_tool_patterns.clone());
@@ -1138,7 +1138,7 @@ impl Session {
             network.is_some(),
         ));
         let (current_date, timezone) = local_time_context();
-        let extension_data = Arc::new(codex_extension_api::ExtensionData::new(sub_id.clone()));
+        let extension_data = Arc::new(extension_api::ExtensionData::new(sub_id.clone()));
         TurnContext {
             session: Weak::new(),
             self_weak: OnceLock::new(),
@@ -1809,7 +1809,7 @@ mod skill_cache_freshness_tests {
     use std::sync::Arc;
 
     fn turn_environment(remote_url: Option<String>) -> TurnEnvironment {
-        let environment = codex_exec_server::Environment::create_for_tests(remote_url)
+        let environment = exec_server::Environment::create_for_tests(remote_url)
             .expect("test environment");
         TurnEnvironment {
             environment_id: "test".to_string(),

@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 #[cfg(any(test, feature = "test-support"))]
-use codex_code_mode_api::DisabledCodeModeRuntimeFactory;
+use code_mode_api::DisabledCodeModeRuntimeFactory;
 #[cfg(any(test, feature = "test-support"))]
 use codex_features::Feature;
 use codex_login::AuthManager;
@@ -454,7 +454,7 @@ where
 
 #[cfg(any(test, feature = "test-support"))]
 pub async fn make_session_and_context_with_code_mode_runtime(
-    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+    code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>) {
     make_session_and_context_with_auth_and_code_mode_runtime(
         CodexAuth::from_api_key("Test API Key"), None, |_| {}, code_mode_runtime,
@@ -466,7 +466,7 @@ async fn make_session_and_context_with_auth_and_code_mode_runtime<F>(
     auth: CodexAuth,
     session_source: Option<SessionSource>,
     configure_config: F,
-    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+    code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>)
 where
     F: FnOnce(&mut Config),
@@ -502,7 +502,7 @@ async fn make_session_and_context_with_native_runtime_inner<F>(
     auth: CodexAuth,
     session_source: Option<SessionSource>,
     configure_config: F,
-    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+    code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>, Arc<ThreadService>)
 where F: FnOnce(&mut Config) {
     set_thread_service_test_mode(/*enabled*/ true);
@@ -527,7 +527,7 @@ where F: FnOnce(&mut Config) {
             None
         };
     let auth_manager = auth_manager_from_auth_with_home(auth, config.codex_home.to_path_buf());
-    let environment_manager = Arc::new(codex_exec_server::EnvironmentManager::default_for_tests());
+    let environment_manager = Arc::new(exec_server::EnvironmentManager::default_for_tests());
     let thread_store = Arc::new(LocalThreadStore::new(
         LocalThreadStoreConfig::from_config(&config),
         state_db.clone(),
@@ -537,7 +537,7 @@ where F: FnOnce(&mut Config) {
         thread_auth_runtimes_from_auth_manager(auth_manager),
         session_source.clone().unwrap_or(SessionSource::Exec),
         environment_manager.clone(),
-        Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
+        Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
         /*analytics_events_client*/ None,
         thread_store,
         state_db,

@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use codex_extension_api::ExtensionToolExecutor;
-use codex_extension_api::ResponsesApiTool;
-use codex_extension_api::ToolSpec;
-use codex_extension_api::parse_tool_input_schema;
+use extension_api::ExtensionToolExecutor;
+use extension_api::ResponsesApiTool;
+use extension_api::ToolSpec;
+use extension_api::parse_tool_input_schema;
 use protocol::ThreadId;
 use schemars::JsonSchema;
 

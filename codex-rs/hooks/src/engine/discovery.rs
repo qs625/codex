@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use codex_config_state::version_for_toml;
+use config_state::version_for_toml;
 use codex_config_types::ConfigLayerSource;
 use codex_config_types::HookEventsToml;
 use codex_config_types::HookHandlerConfig;

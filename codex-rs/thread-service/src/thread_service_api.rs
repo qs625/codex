@@ -5,7 +5,7 @@ use crate::agent::multi_agent;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::thread::ThreadService;
-use codex_agent_runtime::SpawnAgentProvider;
+use agent_runtime::SpawnAgentProvider;
 use protocol::error::Result as CodexResult;
 use protocol::models::ResponseItem;
 use thread_service_api::AgentDirectoryListRequest;
@@ -68,8 +68,8 @@ fn session(turn: &TurnContext) -> Arc<Session> {
 
 fn to_runtime_spawn_request(
     request: ThreadSpawnAgentRequest,
-) -> codex_agent_runtime::SpawnAgentToolRequest {
-    codex_agent_runtime::SpawnAgentToolRequest {
+) -> agent_runtime::SpawnAgentToolRequest {
+    agent_runtime::SpawnAgentToolRequest {
         message: request.message,
         task_name: request.task_name,
         provider: request.provider.map(|provider| match provider {
@@ -144,24 +144,24 @@ fn resolve_runtime_root_thread_provider(
 
 
 fn from_runtime_spawn_result(
-    result: codex_agent_runtime::SpawnAgentToolResult,
+    result: agent_runtime::SpawnAgentToolResult,
 ) -> ThreadSpawnAgentResult {
     match result {
-        codex_agent_runtime::SpawnAgentToolResult::WithNickname {
+        agent_runtime::SpawnAgentToolResult::WithNickname {
             task_name,
             nickname,
         } => ThreadSpawnAgentResult::WithNickname {
             task_name,
             nickname,
         },
-        codex_agent_runtime::SpawnAgentToolResult::HiddenMetadata { task_name } => {
+        agent_runtime::SpawnAgentToolResult::HiddenMetadata { task_name } => {
             ThreadSpawnAgentResult::HiddenMetadata { task_name }
         }
     }
 }
 
 fn from_runtime_close_result(
-    result: codex_agent_runtime::CloseAgentToolResult,
+    result: agent_runtime::CloseAgentToolResult,
 ) -> ThreadCloseAgentResult {
     ThreadCloseAgentResult {
         previous_status: result.previous_status,
@@ -169,7 +169,7 @@ fn from_runtime_close_result(
 }
 
 fn from_runtime_list_result(
-    result: codex_agent_runtime::ListAgentsToolResult,
+    result: agent_runtime::ListAgentsToolResult,
 ) -> ThreadListAgentsResult {
     ThreadListAgentsResult {
         agents: result
@@ -186,7 +186,7 @@ fn from_runtime_list_result(
 }
 
 fn from_runtime_read_agent_result(
-    result: codex_agent_runtime::ReadAgentToolResult,
+    result: agent_runtime::ReadAgentToolResult,
 ) -> ThreadReadAgentResult {
     ThreadReadAgentResult {
         agent: ThreadAgentDetails {

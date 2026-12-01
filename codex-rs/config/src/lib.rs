@@ -155,7 +155,7 @@ pub use loader::project_trust_key;
 pub use remote_loader::RemoteThreadConfigLoader;
 pub use local_loader::config_error_from_ignored_toml_fields;
 pub use local_loader::host_name;
-pub use codex_config_state::version_for_toml;
+pub use config_state::version_for_toml;
 pub use codex_config_types::CONFIG_TOML_FILE;
 pub use codex_config_types::ConfigLayerSource;
 pub use codex_utils_absolute_path::AbsolutePathBuf;

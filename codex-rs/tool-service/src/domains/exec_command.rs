@@ -6,12 +6,12 @@ use crate::planning::CommandToolOptions;
 use crate::planning::ToolName;
 use crate::planning::ToolSpec;
 use crate::planning::create_exec_command_tool_with_environment_id;
-use codex_approval_service_api::ApprovalServiceApi;
-use codex_approval_service_api::ApprovalSessionCapability;
-use codex_approval_service_api::ExecCommandApprovalDispatch;
-use codex_approval_service_api::ExecCommandApprovalKey;
-use codex_approval_service_api::ExecCommandApprovalOutcome;
-use codex_approval_service_api::ExecCommandApprovalRequirement;
+use approval_service_api::ApprovalServiceApi;
+use approval_service_api::ApprovalSessionCapability;
+use approval_service_api::ExecCommandApprovalDispatch;
+use approval_service_api::ExecCommandApprovalKey;
+use approval_service_api::ExecCommandApprovalOutcome;
+use approval_service_api::ExecCommandApprovalRequirement;
 use command_service_api::CommandServiceApi;
 use command_service_api::ExecCommandApprovalMode;
 use command_service_api::ExecCommandArgs;
@@ -179,7 +179,7 @@ async fn dispatch_exec_command(
         .resolve_exec_command(&args.cmd, args.login, model_shell.as_ref())
         .map_err(FunctionCallError::RespondToModel)?;
     let command = resolved_command.command;
-    let command_for_display = codex_shell_utils::parse_command::shlex_join(&command);
+    let command_for_display = shell_utils::parse_command::shlex_join(&command);
 
     let ExecCommandArgs {
         tty,
@@ -327,7 +327,7 @@ async fn dispatch_exec_command(
                 }
             },
             approval_keys: vec![ExecCommandApprovalKey {
-                command: codex_shell_utils::canonicalize_command_for_approval(&command),
+                command: shell_utils::canonicalize_command_for_approval(&command),
                 cwd: cwd.clone(),
                 tty,
                 sandbox_permissions: effective_additional_permissions.sandbox_permissions,
@@ -557,7 +557,7 @@ fn terminal_size_for_exec_command(
 mod tests {
     use super::*;
 
-    use codex_approval_service_api::ApprovalServiceFuture;
+    use approval_service_api::ApprovalServiceFuture;
     use command_service_api::CommandServiceFuture;
     use command_service_api::CommandSessionError;
     use command_service_api::CommandWaitOperation;
@@ -575,13 +575,13 @@ mod tests {
     impl ApprovalServiceApi for PanickingApprovalService {
         fn create_session_network_approval(
             &self,
-        ) -> Arc<dyn codex_approval_service_api::SessionNetworkApprovalApi> {
+        ) -> Arc<dyn approval_service_api::SessionNetworkApprovalApi> {
             panic!("unexpected session network approval creation")
         }
 
         fn request_apply_patch_approval(
             &self,
-            _request: codex_approval_service_api::ApplyPatchApprovalDispatch,
+            _request: approval_service_api::ApplyPatchApprovalDispatch,
         ) -> ApprovalServiceFuture<'_, Result<(), String>> {
             Box::pin(async { panic!("unexpected apply_patch approval request") })
         }
@@ -595,8 +595,8 @@ mod tests {
 
         fn review_guardian_request(
             &self,
-            _request: codex_approval_service_api::GuardianReviewDispatch,
-        ) -> ApprovalServiceFuture<'_, codex_approval_service_api::GuardianReviewResult> {
+            _request: approval_service_api::GuardianReviewDispatch,
+        ) -> ApprovalServiceFuture<'_, approval_service_api::GuardianReviewResult> {
             Box::pin(async { panic!("unexpected guardian review request") })
         }
     }
@@ -607,7 +607,7 @@ mod tests {
         fn run_exec_command<'a>(
             &'a self,
             _session: Arc<dyn thread_service_api::ThreadContextCapability>,
-            _approval_session: Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+            _approval_session: Arc<dyn approval_service_api::ApprovalSessionCapability>,
             _state: Arc<dyn command_service_api::CommandServiceSessionState>,
             _turn: Arc<dyn ThreadRuntimeCapability>,
             _call_id: String,
@@ -689,7 +689,7 @@ mod tests {
         fn run_exec_command<'a>(
             &'a self,
             _session: Arc<dyn thread_service_api::ThreadContextCapability>,
-            _approval_session: Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+            _approval_session: Arc<dyn approval_service_api::ApprovalSessionCapability>,
             _turn: Arc<dyn ThreadRuntimeCapability>,
             _call_id: String,
             _display_item_id: String,

@@ -1,6 +1,6 @@
-use codex_context_manager::EnvironmentContext;
-use codex_context_manager::EnvironmentContextEnvironment;
-use codex_context_manager::NetworkContext;
+use context_manager::EnvironmentContext;
+use context_manager::EnvironmentContextEnvironment;
+use context_manager::NetworkContext;
 
 use crate::runtime_shell_model::Shell;
 use crate::session::turn_context::TurnContext;

@@ -9,7 +9,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Context;
-use codex_uds::UnixListener;
+use uds::UnixListener;
 use pretty_assertions::assert_eq;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;

@@ -1,4 +1,4 @@
-use codex_utils_path::normalize_for_path_comparison;
+use utils_path::normalize_for_path_comparison;
 use protocol::ThreadId;
 use protocol::dynamic_tools::DynamicToolSpec;
 use state_api::SharedStateDbRuntime;

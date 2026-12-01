@@ -1,5 +1,5 @@
-use codex_file_search::FileMatch;
-use codex_file_search::MatchType;
+use file_search::FileMatch;
+use file_search::MatchType;
 use utils_fuzzy_match::fuzzy_match;
 
 use super::candidate::Candidate;

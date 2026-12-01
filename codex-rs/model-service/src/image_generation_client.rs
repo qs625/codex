@@ -1,8 +1,8 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use codex_utils_image::PromptImageMode;
-use codex_utils_image::load_for_prompt_bytes;
+use utils_image::PromptImageMode;
+use utils_image::load_for_prompt_bytes;
 use http::HeaderMap;
 use http::HeaderValue;
 use http::Method;

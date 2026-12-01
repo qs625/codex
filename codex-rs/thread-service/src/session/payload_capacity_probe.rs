@@ -37,7 +37,7 @@ pub(super) fn claim(attempted: &mut bool, nonempty: impl FnOnce() -> bool, model
 
 pub(super) fn model_sample(
     attempted: &mut bool,
-    history: &codex_context_manager::ContextManager,
+    history: &context_manager::ContextManager,
 ) -> Option<Sample> {
     claim(attempted, || !history.raw_items().is_empty(), true)
         .then(|| Sample::model(history.raw_items(), history.raw_items_capacity()))
@@ -988,7 +988,7 @@ mod tests {
             // No await under an entered span; the synchronous model hook and
             // actual emitter must explicitly detach from this sensitive parent.
             let mut attempted = false;
-            let mut history = codex_context_manager::ContextManager::new();
+            let mut history = context_manager::ContextManager::new();
             history.replace(vec![message("PRIVATE-BODY".into())]);
             span.in_scope(|| {
                 model_sample(&mut attempted, &history).unwrap().emit(session.thread_id());

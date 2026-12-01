@@ -1,8 +1,8 @@
-use codex_context_manager::ContextManager;
-use codex_context_manager::estimate_response_item_model_visible_bytes;
-use codex_context_manager::is_contextual_dev_message_content;
-use codex_context_manager::is_contextual_user_fragment;
-use codex_context_manager::is_contextual_user_message_content;
+use context_manager::ContextManager;
+use context_manager::estimate_response_item_model_visible_bytes;
+use context_manager::is_contextual_dev_message_content;
+use context_manager::is_contextual_user_fragment;
+use context_manager::is_contextual_user_message_content;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::models::ContentItem;
 use protocol::models::FunctionCallOutputContentItem;
@@ -327,7 +327,7 @@ fn build_thread_context_usage_inner(
             }
             ResponseItem::Reasoning { .. } => {
                 if let Some(bytes) = history.reasoning_content_replay()
-                    .and_then(|replay| codex_context_manager::estimate_projected_reasoning_bytes(item, replay))
+                    .and_then(|replay| context_manager::estimate_projected_reasoning_bytes(item, replay))
                 {
                     categories.reasoning = categories.reasoning.saturating_add(bytes);
                 } else {
@@ -882,7 +882,7 @@ mod tests {
     use super::build_thread_context_usage_with_compact_replacement_history;
     use super::classify_developer_message;
     use super::parse_explicit_skill_injections;
-    use codex_context_manager::ContextManager;
+    use context_manager::ContextManager;
     use pretty_assertions::assert_eq;
     use protocol::AgentPath;
     use protocol::error::ModelInputItemKind;
@@ -981,7 +981,7 @@ mod tests {
             Some(&error_param),
         );
         let expected_notice_bytes =
-            codex_context_manager::estimate_response_item_model_visible_bytes(&notice);
+            context_manager::estimate_response_item_model_visible_bytes(&notice);
         let usage = usage_for_items(vec![
             ResponseItem::FunctionCall {
                 id: None,

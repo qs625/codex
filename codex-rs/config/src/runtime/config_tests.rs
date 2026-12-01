@@ -10294,7 +10294,7 @@ codex_version = "older-version"
 
 [config]
 "#,
-            codex_config_toml::CONFIG_LOCK_VERSION
+            config_toml::CONFIG_LOCK_VERSION
         ),
     )?;
     std::fs::write(

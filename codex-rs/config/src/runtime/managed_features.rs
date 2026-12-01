@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use codex_config_requirements::ConstrainedWithSource;
-use codex_config_requirements::FeatureRequirementsToml;
-use codex_config_requirements::Sourced;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::profile_toml::ConfigProfile;
+use config_requirements::ConstrainedWithSource;
+use config_requirements::FeatureRequirementsToml;
+use config_requirements::Sourced;
+use config_toml::config_toml::ConfigToml;
+use config_toml::profile_toml::ConfigProfile;
 use codex_config_types::Constrained;
 use codex_config_types::ConstraintError;
 use codex_config_types::ConstraintResult;

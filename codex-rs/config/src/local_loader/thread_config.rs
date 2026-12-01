@@ -4,7 +4,7 @@ use crate::loader::ThreadConfigLoadError;
 use crate::loader::ThreadConfigLoadErrorCode;
 use crate::loader::ThreadConfigLoader;
 use crate::loader::ThreadConfigSource;
-use codex_config_state::ConfigLayerEntry;
+use config_state::ConfigLayerEntry;
 use codex_config_types::ConfigLayerSource;
 use toml::Value as TomlValue;
 

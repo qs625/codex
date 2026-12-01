@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use codex_utils_template::Template;
+use utils_template::Template;
 use protocol::config_types::WebSearchMode;
 use protocol::items::TurnItem;
 use protocol::models::ContentItem;

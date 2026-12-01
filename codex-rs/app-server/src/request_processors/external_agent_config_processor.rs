@@ -25,7 +25,7 @@ use app_server_protocol::McpServerMigration;
 use app_server_protocol::MigrationDetails;
 use app_server_protocol::PluginsMigration;
 use app_server_protocol::ServerNotification;
-use codex_arg0::Arg0DispatchPaths;
+use arg0::Arg0DispatchPaths;
 use external_agent_sessions::ExternalAgentSessionMigration as CoreSessionMigration;
 use external_agent_sessions::ImportedExternalAgentSession;
 use external_agent_sessions::PendingSessionImport;

@@ -1,5 +1,5 @@
 use crate::config::edit::ConfigEditsBuilder;
-use codex_config_toml::config_toml::ConfigToml;
+use config_toml::config_toml::ConfigToml;
 use protocol::config_types::Personality;
 use std::io;
 use std::path::Path;

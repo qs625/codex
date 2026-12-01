@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_channel::Sender;
-use codex_analytics_api::GuardianApprovalRequestSource;
-use codex_approval_service_api::GuardianReviewDispatch;
-use codex_approval_service_api::routes_approval_to_guardian;
-use codex_async_utils::OrCancelExt;
+use analytics_api::GuardianApprovalRequestSource;
+use approval_service_api::GuardianReviewDispatch;
+use approval_service_api::routes_approval_to_guardian;
+use async_utils::OrCancelExt;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
@@ -42,7 +42,7 @@ use crate::session::emit_subagent_session_started;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use codex_auth_types::SharedAuthRuntime;
-use codex_guardian::GuardianApprovalRequest;
+use guardian::GuardianApprovalRequest;
 use mcp_service::build_guardian_mcp_tool_review_request;
 use mcp_types::MCP_TOOL_APPROVAL_ACCEPT;
 use mcp_types::MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION;
@@ -500,7 +500,7 @@ async fn handle_exec_approval(
             .approval_service
             .review_guardian_request(GuardianReviewDispatch {
                 session: Arc::clone(parent_session)
-                    as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+                    as Arc<dyn approval_service_api::ApprovalSessionCapability>,
                 turn: Arc::clone(parent_ctx)
                     as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                 review_id: uuid::Uuid::new_v4().to_string(),
@@ -617,7 +617,7 @@ async fn handle_patch_approval(
                 .approval_service
                 .review_guardian_request(GuardianReviewDispatch {
                     session: Arc::clone(parent_session)
-                        as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+                        as Arc<dyn approval_service_api::ApprovalSessionCapability>,
                     turn: Arc::clone(parent_ctx)
                         as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                     review_id: uuid::Uuid::new_v4().to_string(),
@@ -750,7 +750,7 @@ async fn maybe_auto_review_mcp_request_user_input(
         .approval_service
         .review_guardian_request(GuardianReviewDispatch {
             session: Arc::clone(parent_session)
-                as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+                as Arc<dyn approval_service_api::ApprovalSessionCapability>,
             turn: Arc::clone(parent_ctx) as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
             review_id: uuid::Uuid::new_v4().to_string(),
             request: build_guardian_mcp_tool_review_request(

@@ -1,11 +1,11 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-turn-metadata"
+name = "turn-metadata"
 version.workspace = true
 
 [lib]
-name = "codex_turn_metadata"
+name = "turn_metadata"
 path = "src/lib.rs"
 
 [lints]

@@ -9,15 +9,15 @@ use crate::session::session::Session;
 use crate::session::turn::ModelContextQuarantineState;
 use crate::session::turn_context::TurnContext;
 use crate::util::backoff;
-use codex_async_utils::OrCancelExt;
-use codex_analytics_api::CodexCompactionEvent;
-use codex_analytics_api::CompactionImplementation;
-use codex_analytics_api::CompactionPhase;
-use codex_analytics_api::CompactionReason;
-use codex_analytics_api::CompactionStatus;
-use codex_analytics_api::CompactionStrategy;
-use codex_analytics_api::CompactionTrigger;
-use codex_analytics_api::now_unix_seconds;
+use async_utils::OrCancelExt;
+use analytics_api::CodexCompactionEvent;
+use analytics_api::CompactionImplementation;
+use analytics_api::CompactionPhase;
+use analytics_api::CompactionReason;
+use analytics_api::CompactionStatus;
+use analytics_api::CompactionStrategy;
+use analytics_api::CompactionTrigger;
+use analytics_api::now_unix_seconds;
 use codex_features::Feature;
 use turn_items::last_assistant_message_from_turn;
 #[cfg(test)]
@@ -582,9 +582,9 @@ async fn run_compact_task_inner_impl(
                     client_session.begin_request_transport();
                 }
                 let delay = crate::util::capped_backoff(
-                    codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY,
+                    utils_backoff::DEFAULT_RETRY_BASE_DELAY,
                     retries.min(8),
-                    codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY,
+                    utils_backoff::DEFAULT_RETRY_MAX_DELAY,
                 );
                 warn!(
                     retries,
@@ -1646,11 +1646,11 @@ pub(crate) fn compaction_status_from_result<T>(result: &CodexResult<T>) -> Compa
 }
 
 pub(crate) fn collect_user_messages(items: &[ResponseItem]) -> Vec<std::borrow::Cow<'_, str>> {
-    codex_context_manager::collect_compaction_user_messages(items, Some(SUMMARY_PREFIX))
+    context_manager::collect_compaction_user_messages(items, Some(SUMMARY_PREFIX))
 }
 
 pub(crate) fn is_summary_message(message: &str) -> bool {
-    codex_context_manager::is_compaction_summary_message(message, Some(SUMMARY_PREFIX))
+    context_manager::is_compaction_summary_message(message, Some(SUMMARY_PREFIX))
 }
 
 #[cfg(test)]

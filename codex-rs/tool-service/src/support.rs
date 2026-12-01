@@ -1,5 +1,5 @@
-use codex_apply_patch::ApplyPatchAction;
-use codex_apply_patch::ApplyPatchFileChange;
+use apply_patch::ApplyPatchAction;
+use apply_patch::ApplyPatchFileChange;
 use codex_sandboxing_api::ApplyPatchEnvironment;
 use codex_sandboxing_api::get_platform_sandbox;
 use codex_utils_absolute_path::AbsolutePathBuf;

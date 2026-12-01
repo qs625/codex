@@ -5,20 +5,20 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use codex_config_types::McpServerConfig;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::GuardianFollowupReviewReminder;
+use context_manager::ContextualUserFragment;
+use context_manager::GuardianFollowupReviewReminder;
 use codex_features::Feature;
-use codex_guardian::GuardianPromptItems;
-use codex_guardian::GuardianPromptMode;
-use codex_guardian::GuardianReviewForkSnapshot;
-use codex_guardian::GuardianReviewModelInfo;
-use codex_guardian::GuardianReviewSessionHost;
-pub(crate) use codex_guardian::GuardianReviewSessionOutcome;
-use codex_guardian::GuardianReviewSpawnKind;
-use codex_guardian::build_guardian_prompt_items_from_entries;
-use codex_guardian::collect_guardian_transcript_entries;
-use codex_guardian::guardian_policy_prompt;
-use codex_guardian::guardian_policy_prompt_with_config;
+use guardian::GuardianPromptItems;
+use guardian::GuardianPromptMode;
+use guardian::GuardianReviewForkSnapshot;
+use guardian::GuardianReviewModelInfo;
+use guardian::GuardianReviewSessionHost;
+pub(crate) use guardian::GuardianReviewSessionOutcome;
+use guardian::GuardianReviewSpawnKind;
+use guardian::build_guardian_prompt_items_from_entries;
+use guardian::collect_guardian_transcript_entries;
+use guardian::guardian_policy_prompt;
+use guardian::guardian_policy_prompt_with_config;
 use codex_network_proxy_api::NetworkProxyConfig;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
@@ -48,11 +48,11 @@ use crate::session::Codex;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 
-use codex_approval_service_api::GUARDIAN_REVIEWER_NAME;
-use codex_guardian::GuardianApprovalRequest;
+use approval_service_api::GUARDIAN_REVIEWER_NAME;
+use guardian::GuardianApprovalRequest;
 
 pub(crate) type GuardianReviewSessionManager =
-    codex_guardian::GuardianReviewSessionManager<Session>;
+    guardian::GuardianReviewSessionManager<Session>;
 
 #[derive(Clone)]
 pub struct GuardianReviewSessionRequest {

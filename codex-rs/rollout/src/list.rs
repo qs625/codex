@@ -1,7 +1,7 @@
 #![allow(warnings, clippy::all)]
 
 use async_trait::async_trait;
-use codex_utils_path as path_utils;
+use utils_path as path_utils;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -24,7 +24,7 @@ use super::SESSIONS_SUBDIR;
 use super::layout;
 use crate::rollout_protocol::EventMsg;
 use crate::state_db;
-use codex_file_search as file_search;
+use file_search as file_search;
 use protocol::ThreadId;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RolloutLine;

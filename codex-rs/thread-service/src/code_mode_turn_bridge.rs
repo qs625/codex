@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use codex_code_mode_api::CodeModeNestedToolCall;
-use codex_code_mode_api::CodeModeToolKind;
+use code_mode_api::CodeModeNestedToolCall;
+use code_mode_api::CodeModeToolKind;
 use serde_json::Value as JsonValue;
 use tokio_util::sync::CancellationToken;
 
@@ -14,7 +14,7 @@ use tool_service_api::ToolCallSource;
 use tool_service_api::ToolName;
 use tool_service_api::ToolPayload;
 
-const PUBLIC_TOOL_NAME: &str = codex_code_mode_api::PUBLIC_TOOL_NAME;
+const PUBLIC_TOOL_NAME: &str = code_mode_api::PUBLIC_TOOL_NAME;
 
 /// Returns true for the un-namespaced code-mode `exec` tool.
 fn is_exec_tool_name(tool_name: &ToolName) -> bool {
@@ -129,7 +129,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::build_nested_tool_payload;
-    use codex_code_mode_api::CodeModeToolKind;
+    use code_mode_api::CodeModeToolKind;
     use codex_features::Feature;
     use serde_json::json;
     use tool_service_api::ToolName;
@@ -149,7 +149,7 @@ mod tests {
             turn.config.model_provider.clone(),
             crate::test_support::model_provider_factory_for_tests(),
             turn.config.codex_home.to_path_buf(),
-            Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+            Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         );
         session.services.agent_control = manager.agent_control();
         let session = Arc::new(session);
@@ -172,7 +172,7 @@ mod tests {
             model_service_api::unavailable_model_attempt_context(),
             None,
         ).expect("cell host");
-        let nested_call = |name: &str| codex_code_mode_api::CodeModeNestedToolCall {
+        let nested_call = |name: &str| code_mode_api::CodeModeNestedToolCall {
             cell_id: "recorded-cell".to_string(),
             runtime_tool_call_id: "nested-call".to_string(),
             tool_name: ToolName::plain(name),

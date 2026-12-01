@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 protocol = { workspace = true }
-codex-utils-image = { workspace = true }
+utils-image = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }

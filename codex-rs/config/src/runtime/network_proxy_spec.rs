@@ -1,6 +1,6 @@
-use codex_config_requirements::NetworkConstraints;
-use codex_config_requirements::NetworkDomainPermissionsToml;
-use codex_config_requirements::NetworkUnixSocketPermissionsToml;
+use config_requirements::NetworkConstraints;
+use config_requirements::NetworkDomainPermissionsToml;
+use config_requirements::NetworkUnixSocketPermissionsToml;
 use codex_network_proxy_api::BlockedRequestObserver;
 use codex_network_proxy_api::NetworkDecision;
 use codex_network_proxy_api::NetworkDomainPermission;

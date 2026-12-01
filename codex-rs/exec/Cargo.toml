@@ -25,24 +25,24 @@ workspace = true
 config-service = { workspace = true }
 anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
-codex-arg0 = { workspace = true }
+arg0 = { workspace = true }
 app-server-client = { workspace = true }
 app-server-protocol = { workspace = true }
-codex-cloud-requirements = { workspace = true }
+cloud-requirements = { workspace = true }
 thread-service = { workspace = true }
 permissions-service = { workspace = true }
-codex-feedback = { workspace = true }
+feedback = { workspace = true }
 codex-features = { workspace = true }
 codex-git-info = { workspace = true }
 codex-login = { workspace = true }
 model-service-api = { workspace = true }
 codex-otel = { workspace = true }
-codex-otel-init = { workspace = true }
+otel-init = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
 codex-sandboxing = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-cli = { workspace = true }
+utils-cli = { workspace = true }
 utils-oss = { workspace = true }
 utils-sandbox-summary = { workspace = true }
 owo-colors = { workspace = true }
@@ -68,7 +68,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
-codex-apply-patch = { workspace = true }
+apply-patch = { workspace = true }
 command-service = { workspace = true }
 codex-utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }

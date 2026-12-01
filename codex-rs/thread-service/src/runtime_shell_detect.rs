@@ -2,12 +2,12 @@ use crate::runtime_shell_model::ShellType;
 use std::path::PathBuf;
 
 pub(crate) fn detect_shell_type(shell_path: &PathBuf) -> Option<ShellType> {
-    codex_shell_utils::detect_shell_type(shell_path).map(|shell_type| match shell_type {
-        codex_shell_utils::ShellType::Zsh => ShellType::Zsh,
-        codex_shell_utils::ShellType::Bash => ShellType::Bash,
-        codex_shell_utils::ShellType::PowerShell => ShellType::PowerShell,
-        codex_shell_utils::ShellType::Sh => ShellType::Sh,
-        codex_shell_utils::ShellType::Cmd => ShellType::Cmd,
+    shell_utils::detect_shell_type(shell_path).map(|shell_type| match shell_type {
+        shell_utils::ShellType::Zsh => ShellType::Zsh,
+        shell_utils::ShellType::Bash => ShellType::Bash,
+        shell_utils::ShellType::PowerShell => ShellType::PowerShell,
+        shell_utils::ShellType::Sh => ShellType::Sh,
+        shell_utils::ShellType::Cmd => ShellType::Cmd,
     })
 }
 

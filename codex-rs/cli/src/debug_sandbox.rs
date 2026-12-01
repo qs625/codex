@@ -14,7 +14,7 @@ use codex_sandboxing::seatbelt::CreateSeatbeltCommandArgsParams;
 #[cfg(target_os = "macos")]
 use codex_sandboxing::seatbelt::create_seatbelt_command_args;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use command_service::create_env;
 use protocol::config_types::SandboxMode;
 use protocol::permissions::NetworkSandboxPolicy;
@@ -224,7 +224,7 @@ async fn run_command_under_sandbox(
     let _ = log_denials;
 
     let managed_network_requirements_enabled = config.managed_network_requirements_enabled();
-    let network_proxy_runtime_factory = codex_network_proxy::DefaultNetworkProxyRuntimeFactory;
+    let network_proxy_runtime_factory = network_proxy::DefaultNetworkProxyRuntimeFactory;
 
     // This proxy should only live for the lifetime of the child process.
     let network_proxy = match config.permissions.network.as_ref() {

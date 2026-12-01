@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::session::turn_context::TurnContext;
-use codex_approval_service_api::routes_approval_to_guardian;
+use approval_service_api::routes_approval_to_guardian;
 
 impl thread_service_api::ThreadRuntimeCapability for TurnContext {
     fn runtime_turn_id(&self) -> String {

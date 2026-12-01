@@ -5,9 +5,9 @@ use std::io;
 
 use bel::BelBackend;
 use codex_config_types::NotificationMethod;
-use codex_terminal_detection::TerminalInfo;
-use codex_terminal_detection::TerminalName;
-use codex_terminal_detection::terminal_info;
+use terminal_detection::TerminalInfo;
+use terminal_detection::TerminalName;
+use terminal_detection::terminal_info;
 use osc9::Osc9Backend;
 
 #[derive(Debug)]
@@ -66,8 +66,8 @@ mod tests {
     use super::detect_backend;
     use super::supports_osc9;
     use codex_config_types::NotificationMethod;
-    use codex_terminal_detection::TerminalInfo;
-    use codex_terminal_detection::TerminalName;
+    use terminal_detection::TerminalInfo;
+    use terminal_detection::TerminalName;
     use pretty_assertions::assert_eq;
 
     fn test_terminal(name: TerminalName) -> TerminalInfo {

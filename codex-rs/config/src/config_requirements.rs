@@ -1,1 +1,1 @@
-pub use codex_config_requirements::*;
+pub use config_requirements::*;

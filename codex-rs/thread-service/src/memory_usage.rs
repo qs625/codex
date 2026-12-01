@@ -1,7 +1,7 @@
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
-use codex_shell_utils::is_safe_command::is_known_safe_command;
-use codex_shell_utils::parse_command::parse_command;
+use shell_utils::is_safe_command::is_known_safe_command;
+use shell_utils::parse_command::parse_command;
 use command_service_api::ExecCommandArgs;
 use command_service_api::resolve_exec_command_for_parts;
 use protocol::parse_command::ParsedCommand;

@@ -1,5 +1,5 @@
-use codex_context_manager::AvailablePluginsInstructions;
-use codex_context_manager::ContextualUserFragment;
+use context_manager::AvailablePluginsInstructions;
+use context_manager::ContextualUserFragment;
 use plugin_service_api::PluginCapabilitySummary;
 use pretty_assertions::assert_eq;
 use protocol::user_input::UserInput;

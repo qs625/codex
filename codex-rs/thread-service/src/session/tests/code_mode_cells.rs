@@ -1,7 +1,7 @@
 use super::*;
 use pretty_assertions::assert_eq;
-use codex_code_mode_api::FunctionCallOutputContentItem as CellContent;
-use codex_code_mode_api::RuntimeResponse;
+use code_mode_api::FunctionCallOutputContentItem as CellContent;
+use code_mode_api::RuntimeResponse;
 use protocol::models::CodeModeCellStatus;
 
 #[tokio::test]
@@ -14,7 +14,7 @@ async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
             config_turn.config.model_provider.clone(),
             crate::test_support::model_provider_factory_for_tests(),
             config_turn.config.codex_home.to_path_buf(),
-            Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+            Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         );
         // This existing helper constructs Session::new with config.ephemeral,
         // rather than detaching a persistent session's writer.
@@ -73,7 +73,7 @@ async fn persistent_shutdown_without_writer_retains_failed_settlement() {
         CodexAuth::from_api_key("dummy"), origin.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         origin.config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     session.services.agent_control = manager.agent_control();
     let (sender, events) = async_channel::unbounded();
@@ -310,7 +310,7 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
     let server = start_mock_server().await;
     // The foreground exec yield is a fixed 10s default; shrink it for this test
     // so the cell hands off to the background quickly, then emits its terminal.
-    let _restore_yield = codex_code_mode::set_exec_yield_time_ms_for_test(200);
+    let _restore_yield = code_mode::set_exec_yield_time_ms_for_test(200);
     let script = "await new Promise(r => setTimeout(r, 500)); text('after-normal-done');";
     mount_sse_sequence(&server, vec![
         sse(vec![
@@ -330,7 +330,7 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
         ]),
     ]).await;
     let mut builder = test_codex()
-        .with_code_mode_runtime(Arc::new(codex_code_mode::V8CodeModeRuntimeFactory::default()))
+        .with_code_mode_runtime(Arc::new(code_mode::V8CodeModeRuntimeFactory::default()))
         .with_config(|config| { config.model_provider.supports_websockets = false; });
     let test = builder.build(&server).await?;
     test.submit_turn("Start the background cell.").await?;
@@ -413,7 +413,7 @@ async fn cell_execution_fixture_with_failure(
         origin.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         origin.config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     session.services.agent_control = manager.agent_control();
     origin.dynamic_tools.push(protocol::dynamic_tools::DynamicToolSpec {
@@ -426,13 +426,13 @@ async fn cell_execution_fixture_with_failure(
     let (sender, receiver) = async_channel::unbounded();
     session.tx_event = sender;
     let runtime = std::sync::Weak::<crate::ThreadService>::new();
-    session.services.tool_service = Arc::new(codex_tool_service::ToolService::new(
+    session.services.tool_service = Arc::new(tool_service::ToolService::new(
         Arc::clone(&session.services.approval_service),
         Arc::clone(&session.services.command_service_api),
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(codex_workflow::WorkflowService::new(
+        Arc::new(workflow::WorkflowService::new(
             origin.config.codex_home.clone(), runtime.clone(),
         )),
         runtime,
@@ -807,7 +807,7 @@ async fn cancelling_user_input_wait_closes_only_its_response_channel() {
 
 #[tokio::test]
 async fn continuation_cannot_borrow_approval_authority_from_another_owner() {
-    use codex_approval_service_api::ApprovalSessionCapability;
+    use approval_service_api::ApprovalSessionCapability;
     use protocol::protocol::ReviewDecision;
     for owner_active in [false, true] {
         let (session, origin, events) = make_session_and_context_with_rx().await;
@@ -848,13 +848,13 @@ async fn continuation_cannot_borrow_approval_authority_from_another_owner() {
 // (still far above their synchronous completion time, so they are unaffected).
 #[serial_test::serial(code_mode_exec_yield_override)]
 async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
-    use codex_code_mode_api::CodeModeRuntimeFactory;
+    use code_mode_api::CodeModeRuntimeFactory;
     // Shrink the foreground exec yield so the initial handoff is fast; the
     // production default is a fixed 10s.
-    let _restore_yield = codex_code_mode::set_exec_yield_time_ms_for_test(200);
+    let _restore_yield = code_mode::set_exec_yield_time_ms_for_test(200);
     let (mut session, mut origin) = make_session_and_context().await;
     session.services.code_mode_service =
-        codex_code_mode::V8CodeModeRuntimeFactory::default().create_service();
+        code_mode::V8CodeModeRuntimeFactory::default().create_service();
     attach_thread_persistence(&mut session).await;
     let session = Arc::new(session);
     let _ = session.self_weak.set(Arc::downgrade(&session));
@@ -866,7 +866,7 @@ async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
     let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jN1kAAAAASUVORK5CYII=";
     let cell_id = session.code_mode_allocate_cell_id();
     let initial = session.code_mode_execute(
-        codex_code_mode_api::ExecuteRequest {
+        code_mode_api::ExecuteRequest {
             cell_id: cell_id.clone(),
             tool_call_id: "origin-exec".into(),
             enabled_tools: Vec::new(),
@@ -933,11 +933,11 @@ async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
 
 #[tokio::test]
 async fn aborted_initial_commit_waiter_keeps_real_writer_and_resolves_ready_or_ambiguity() {
-    use codex_code_mode_api::CodeModeRuntimeFactory;
+    use code_mode_api::CodeModeRuntimeFactory;
     for success in [false, true] {
         let (mut session, mut origin) = make_session_and_context().await;
         session.services.code_mode_service =
-            codex_code_mode::V8CodeModeRuntimeFactory::default().create_service();
+            code_mode::V8CodeModeRuntimeFactory::default().create_service();
         let rollout = attach_thread_persistence(&mut session).await;
         let writer = session.services.live_thread.clone().unwrap();
         let entered = Arc::new(tokio::sync::Notify::new());
@@ -961,7 +961,7 @@ async fn aborted_initial_commit_waiter_keeps_real_writer_and_resolves_ready_or_a
         let _ = origin.self_weak.set(Arc::downgrade(&origin));
         let external = CancellationToken::new();
         let result = session.code_mode_execute(
-            codex_code_mode_api::ExecuteRequest {
+            code_mode_api::ExecuteRequest {
                 cell_id: session.code_mode_allocate_cell_id(),
                 tool_call_id: "origin-exec".into(),
                 enabled_tools: Vec::new(),
@@ -1012,14 +1012,14 @@ async fn aborted_initial_commit_waiter_keeps_real_writer_and_resolves_ready_or_a
 fn cell_host(
     session: &Arc<Session>,
     origin: &Arc<TurnContext>,
-) -> Arc<dyn codex_code_mode_api::CodeModeTurnHost> {
+) -> Arc<dyn code_mode_api::CodeModeTurnHost> {
     try_cell_host(session, origin).expect("cell delivery admission")
 }
 
 fn try_cell_host(
     session: &Arc<Session>,
     origin: &Arc<TurnContext>,
-) -> Result<Arc<dyn codex_code_mode_api::CodeModeTurnHost>, FunctionCallError> {
+) -> Result<Arc<dyn code_mode_api::CodeModeTurnHost>, FunctionCallError> {
     crate::code_mode_cell_host::CellHost::new(
         session,
         origin.clone(),

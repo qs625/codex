@@ -398,7 +398,7 @@ mod thread_processor_behavior_tests {
                 Some(actual.cwd.to_path_buf()),
             )
             .await?;
-        codex_agent_runtime::apply_role_to_config(&mut expected, Some("live_role"))
+        agent_runtime::apply_role_to_config(&mut expected, Some("live_role"))
             .await
             .map_err(anyhow::Error::msg)?;
 
@@ -1246,7 +1246,7 @@ mod thread_processor_behavior_tests {
             ("model_reasoning_effort".into(), serde_json::json!("high")),
             ("service_tier".into(), serde_json::json!("flex")),
         ])), ConfigOverrides::default(), Some(home.path().to_path_buf())).await?;
-        codex_agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
+        agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
             .map_err(anyhow::Error::msg)?;
         let layers = initial.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
@@ -1311,7 +1311,7 @@ mod thread_processor_behavior_tests {
             ("profile".into(), serde_json::json!("caller_profile")),
             ("profiles.caller_profile.model".into(), serde_json::json!("caller-profile-model")),
         ])), ConfigOverrides::default(), Some(home.path().to_path_buf())).await?;
-        codex_agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
+        agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
             .map_err(anyhow::Error::msg)?;
         let layers = initial.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
@@ -4372,7 +4372,7 @@ mod thread_processor_behavior_tests {
 
     #[test]
     fn native_agent_role_for_resume_uses_root_agent_metadata() {
-        let metadata = codex_agent_runtime::AgentMetadata {
+        let metadata = agent_runtime::AgentMetadata {
             agent_role: Some("role-only".to_string()),
             ..Default::default()
         };

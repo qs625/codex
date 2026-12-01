@@ -10,13 +10,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 
-use codex_exec_server_protocol::ExecParams;
-use codex_exec_server_protocol::HttpRequestParams;
-use codex_exec_server_protocol::HttpRequestResponse;
-use codex_exec_server_protocol::ProcessId;
-use codex_exec_server_protocol::ProcessOutputChunk;
-use codex_exec_server_protocol::ReadResponse;
-use codex_exec_server_protocol::WriteResponse;
+use exec_server_protocol::ExecParams;
+use exec_server_protocol::HttpRequestParams;
+use exec_server_protocol::HttpRequestResponse;
+use exec_server_protocol::ProcessId;
+use exec_server_protocol::ProcessOutputChunk;
+use exec_server_protocol::ReadResponse;
+use exec_server_protocol::WriteResponse;
 use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use futures::future::BoxFuture;
@@ -316,8 +316,8 @@ fn absolute_path(path: PathBuf) -> std::io::Result<AbsolutePathBuf> {
 mod tests {
     use super::ExecProcessEvent;
     use super::ExecProcessEventLog;
-    use codex_exec_server_protocol::ExecOutputStream;
-    use codex_exec_server_protocol::ProcessOutputChunk;
+    use exec_server_protocol::ExecOutputStream;
+    use exec_server_protocol::ProcessOutputChunk;
     use pretty_assertions::assert_eq;
     use tokio::time::Duration;
     use tokio::time::timeout;

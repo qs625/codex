@@ -1,7 +1,7 @@
-use codex_workflow_api::WorkflowAgentBinding;
-use codex_workflow_api::WorkflowRuntimeBridge;
-use codex_workflow_api::WorkflowRuntimeError;
-use codex_workflow_api::WorkflowRuntimeRequest;
+use workflow_api::WorkflowAgentBinding;
+use workflow_api::WorkflowRuntimeBridge;
+use workflow_api::WorkflowRuntimeError;
+use workflow_api::WorkflowRuntimeRequest;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;

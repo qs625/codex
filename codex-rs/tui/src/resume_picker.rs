@@ -38,7 +38,7 @@ use app_server_protocol::ThreadSourceKind;
 use chrono::DateTime;
 use chrono::Utc;
 use codex_config_types::SessionPickerViewMode;
-use codex_utils_path as path_utils;
+use utils_path as path_utils;
 use color_eyre::eyre::Result;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;

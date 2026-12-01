@@ -1,6 +1,6 @@
-pub use codex_approval_service_api::ExecPolicyNetworkRuleAmendment;
-pub use codex_approval_service_api::execpolicy_network_rule_amendment;
-pub use codex_approval_service_api::network_approval_context_from_payload;
+pub use approval_service_api::ExecPolicyNetworkRuleAmendment;
+pub use approval_service_api::execpolicy_network_rule_amendment;
+pub use approval_service_api::network_approval_context_from_payload;
 
 #[cfg(test)]
 mod tests {

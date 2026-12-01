@@ -1,7 +1,7 @@
-use codex_config_permissions::NetworkDomainPermissionToml;
-use codex_config_permissions::NetworkDomainPermissionsToml;
-use codex_config_permissions::NetworkUnixSocketPermissionToml;
-use codex_config_permissions::NetworkUnixSocketPermissionsToml;
+use config_permissions::NetworkDomainPermissionToml;
+use config_permissions::NetworkDomainPermissionsToml;
+use config_permissions::NetworkUnixSocketPermissionToml;
+use config_permissions::NetworkUnixSocketPermissionsToml;
 use multimap::MultiMap;
 use protocol::config_types::SandboxMode;
 use protocol::models::PermissionProfile;

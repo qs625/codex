@@ -1,7 +1,7 @@
 use super::*;
-use codex_extension_api::ExtensionData;
-use codex_extension_api::TurnItemContributionFuture;
-use codex_extension_api::TurnItemContributor;
+use extension_api::ExtensionData;
+use extension_api::TurnItemContributionFuture;
+use extension_api::TurnItemContributor;
 use pretty_assertions::assert_eq;
 use protocol::items::AgentMessageContent;
 use protocol::models::ContentItem;
@@ -43,7 +43,7 @@ fn source_usage_survives_model_and_telemetry_terminal_mapping() {
 fn provider_tool_filter_removes_only_freeform_exec_and_is_request_scoped() {
     let specs = vec![
         tool_service_api::ToolSpec::Freeform(tool_service_api::FreeformTool {
-            name: codex_code_mode_api::PUBLIC_TOOL_NAME.to_string(),
+            name: code_mode_api::PUBLIC_TOOL_NAME.to_string(),
             description: "execute code".to_string(),
             format: tool_service_api::FreeformToolFormat {
                 r#type: "grammar".to_string(),
@@ -269,7 +269,7 @@ fn assistant_output_text(text: &str) -> ResponseItem {
     }
 }
 
-fn history_with_function_transaction(call_id: &str) -> codex_context_manager::ContextManager {
+fn history_with_function_transaction(call_id: &str) -> context_manager::ContextManager {
     let items = vec![
         ResponseItem::FunctionCall {
             id: None,
@@ -283,7 +283,7 @@ fn history_with_function_transaction(call_id: &str) -> codex_context_manager::Co
             output: FunctionCallOutputPayload::from_text("done".to_string()),
         },
     ];
-    let mut history = codex_context_manager::ContextManager::new();
+    let mut history = context_manager::ContextManager::new();
     history.record_items(
         items.iter(),
         codex_utils_output_truncation::TruncationPolicy::Tokens(10_000),
@@ -438,7 +438,7 @@ async fn item_retraction_fails_closed_without_persistence_backend() {
 #[tokio::test]
 async fn plan_mode_uses_contributed_turn_item_for_last_agent_message() {
     let (mut session, turn_context) = crate::session::tests::make_session_and_context().await;
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.turn_item_contributor(Arc::new(RewriteAgentMessageContributor));
     session.services.extensions = Arc::new(builder.build());
     let turn_store = ExtensionData::new(turn_context.sub_id.clone());
@@ -763,7 +763,7 @@ fn raw_split_prefix_reproduces_the_missing_output_panic() {
 
     let prefix = items[raw.prefix_start..raw.prefix_len].to_vec();
     let projected = std::panic::catch_unwind(|| {
-        codex_context_manager::ContextManager::project_prompt_items(prefix, &[])
+        context_manager::ContextManager::project_prompt_items(prefix, &[])
     });
     let panicked_with_missing = match projected {
         Ok(_) => false,
@@ -784,7 +784,7 @@ fn raw_split_prefix_reproduces_the_missing_output_panic() {
     let snapped = snap_suffix_trim_plan_to_pairs(&items, raw);
     let snapped_prefix = items[snapped.prefix_start..snapped.prefix_len].to_vec();
     let ok = std::panic::catch_unwind(|| {
-        codex_context_manager::ContextManager::project_prompt_items(snapped_prefix, &[])
+        context_manager::ContextManager::project_prompt_items(snapped_prefix, &[])
     });
     assert!(ok.is_ok(), "snapped prefix must not split the pair");
 }
@@ -932,8 +932,8 @@ fn backoff_delay_is_capped_and_jittered() {
     assert_eq!(source, RetryAttemptSource::Backoff);
     assert_eq!(retry_after, None);
 
-    let max = codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY;
-    let base = codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY;
+    let max = utils_backoff::DEFAULT_RETRY_MAX_DELAY;
+    let base = utils_backoff::DEFAULT_RETRY_BASE_DELAY;
     // Every attempt stays within its jitter window and never exceeds the cap.
     for attempt in 1..=12u64 {
         let delay = retry_delay(&err, attempt);

@@ -211,7 +211,7 @@ allow_login_shell = false
             .expect("write approval role");
             config.agent_roles.insert(
                 "custom".to_string(),
-                codex_agent_roles::AgentRoleConfig {
+                agent_roles::AgentRoleConfig {
                     description: Some("Custom role".to_string()),
                     config_file: Some(role_file.to_path_buf()),
                     ..Default::default()
@@ -219,7 +219,7 @@ allow_login_shell = false
             );
             config.agent_roles.insert(
                 "approval".to_string(),
-                codex_agent_roles::AgentRoleConfig {
+                agent_roles::AgentRoleConfig {
                     description: Some("Approval role".to_string()),
                     config_file: Some(approval_role_file.to_path_buf()),
                     ..Default::default()
@@ -329,7 +329,7 @@ Reload developer instructions v1.
         |_| {},
     )
     .await;
-    let agent_metadata = codex_agent_runtime::AgentMetadata {
+    let agent_metadata = agent_runtime::AgentMetadata {
         agent_id: Some(session.conversation_id),
         agent_path: Some(protocol::AgentPath::try_from("/root").expect("valid agent path")),
         agent_role: Some("reload".to_string()),
@@ -585,7 +585,7 @@ Reload developer instructions v1.
         |_| {},
     )
     .await;
-    let agent_metadata = codex_agent_runtime::AgentMetadata {
+    let agent_metadata = agent_runtime::AgentMetadata {
         agent_id: Some(session.conversation_id),
         agent_path: Some(protocol::AgentPath::try_from("/root").expect("valid agent path")),
         agent_role: Some("reload".to_string()),
@@ -1361,8 +1361,8 @@ async fn submission_loop_channel_close_emits_thread_stop_lifecycle() {
         expected_thread_id: ThreadId,
     }
 
-    impl codex_extension_api::ThreadLifecycleContributor<crate::config::Config> for ThreadStopRecorder {
-        fn on_thread_stop(&self, input: codex_extension_api::ThreadStopInput<'_>) {
+    impl extension_api::ThreadLifecycleContributor<crate::config::Config> for ThreadStopRecorder {
+        fn on_thread_stop(&self, input: extension_api::ThreadStopInput<'_>) {
             assert_eq!(
                 self.expected_thread_id.to_string(),
                 input.thread_store.level_id()
@@ -1375,7 +1375,7 @@ async fn submission_loop_channel_close_emits_thread_stop_lifecycle() {
 
     let (mut session, turn_context) = make_session_and_context().await;
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
     builder.thread_lifecycle_contributor(Arc::new(ThreadStopRecorder {
         calls: Arc::clone(&calls),
         expected_thread_id: session.conversation_id,
@@ -1406,8 +1406,8 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         expected_turn_id: String,
     }
 
-    impl codex_extension_api::ThreadLifecycleContributor<crate::config::Config> for LifecycleRecorder {
-        fn on_thread_stop(&self, input: codex_extension_api::ThreadStopInput<'_>) {
+    impl extension_api::ThreadLifecycleContributor<crate::config::Config> for LifecycleRecorder {
+        fn on_thread_stop(&self, input: extension_api::ThreadStopInput<'_>) {
             assert_eq!(
                 self.expected_thread_id.to_string(),
                 input.thread_store.level_id()
@@ -1419,8 +1419,8 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         }
     }
 
-    impl codex_extension_api::TurnLifecycleContributor for LifecycleRecorder {
-        fn on_turn_abort(&self, input: codex_extension_api::TurnAbortInput<'_>) {
+    impl extension_api::TurnLifecycleContributor for LifecycleRecorder {
+        fn on_turn_abort(&self, input: extension_api::TurnAbortInput<'_>) {
             assert_eq!(
                 self.expected_thread_id.to_string(),
                 input.thread_store.level_id()
@@ -1440,7 +1440,7 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         turn_context.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         turn_context.config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     session.services.agent_control = manager.agent_control();
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1449,7 +1449,7 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         expected_thread_id: session.conversation_id,
         expected_turn_id: turn_context.sub_id.clone(),
     });
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
     builder.thread_lifecycle_contributor(recorder.clone());
     builder.turn_lifecycle_contributor(recorder);
     session.services.extensions = Arc::new(builder.build());
@@ -1545,16 +1545,16 @@ async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn
 
 async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) {
     struct Recorder(Arc<std::sync::Mutex<Vec<&'static str>>>);
-    impl codex_extension_api::TurnLifecycleContributor for Recorder {
-        fn on_turn_start(&self, _input: codex_extension_api::TurnStartInput<'_>) {
+    impl extension_api::TurnLifecycleContributor for Recorder {
+        fn on_turn_start(&self, _input: extension_api::TurnStartInput<'_>) {
             self.0.lock().unwrap().push("start");
         }
-        fn on_turn_abort(&self, _input: codex_extension_api::TurnAbortInput<'_>) {
+        fn on_turn_abort(&self, _input: extension_api::TurnAbortInput<'_>) {
             self.0.lock().unwrap().push("abort");
         }
     }
-    impl codex_extension_api::ThreadLifecycleContributor<crate::config::Config> for Recorder {
-        fn on_thread_stop(&self, _input: codex_extension_api::ThreadStopInput<'_>) {
+    impl extension_api::ThreadLifecycleContributor<crate::config::Config> for Recorder {
+        fn on_thread_stop(&self, _input: extension_api::ThreadStopInput<'_>) {
             self.0.lock().unwrap().push("stop");
         }
     }
@@ -1564,14 +1564,14 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
         turn_context.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         turn_context.config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     session.services.agent_control = manager.agent_control();
     let (tx, rx) = async_channel::unbounded();
     session.tx_event = tx;
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorder = Arc::new(Recorder(Arc::clone(&calls)));
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
     builder.turn_lifecycle_contributor(recorder.clone());
     builder.thread_lifecycle_contributor(recorder);
     session.services.extensions = Arc::new(builder.build());
@@ -2064,16 +2064,16 @@ where
     let network_approval: Arc<dyn SessionNetworkApprovalApi> =
         Arc::new(NetworkApprovalService::default());
     let environment: Arc<dyn exec_server_api::ExecEnvironment> = Arc::new(
-        codex_exec_server::Environment::create_for_tests(/*exec_server_url*/ None)
+        exec_server::Environment::create_for_tests(/*exec_server_url*/ None)
             .expect("create environment"),
     );
     let command_service_state = Arc::new(command_service::CommandSessionState::new(
         config.background_terminal_max_timeout,
     ));
     let session_extension_data =
-        codex_extension_api::ExtensionData::new(agent_control.session_id().to_string());
+        extension_api::ExtensionData::new(agent_control.session_id().to_string());
     session_extension_data.insert(command_service_state.manager_handle());
-    let thread_extension_data = codex_extension_api::ExtensionData::new(thread_id.to_string());
+    let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
         codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
@@ -2153,7 +2153,7 @@ where
         mcp_auth_runtime: Arc::new(mcp_service::DefaultMcpAuthRuntime),
         mcp_connection_runtime_factory: Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         network_proxy_runtime_factory: Arc::new(
-            codex_network_proxy::DefaultNetworkProxyRuntimeFactory,
+            network_proxy::DefaultNetworkProxyRuntimeFactory,
         ),
         mcp_startup_cancellation_token: Mutex::new(CancellationToken::new()),
         command_service_state,
@@ -2193,7 +2193,7 @@ where
         mcp_service: Arc::new(mcp_service::McpService::new(Arc::new(
             approval_service::ApprovalService,
         ))),
-        extensions: Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
+        extensions: Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
         session_extension_data,
         thread_extension_data,
         agent_control,
@@ -2209,13 +2209,13 @@ where
         attestation_provider: None,
         active_event_subscriptions: Arc::new(crate::ActiveEventSubscriptionTracker::default()),
         model_client_api,
-        openai_file_uploader: Arc::new(codex_openai_files_api::DisabledOpenAiFileUploader),
-        code_mode_service: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeService),
-        code_mode_runtime_factory: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        openai_file_uploader: Arc::new(openai_files_api::DisabledOpenAiFileUploader),
+        code_mode_service: Arc::new(code_mode_api::DisabledCodeModeRuntimeService),
+        code_mode_runtime_factory: Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         approval_service: Arc::new(approval_service::ApprovalService),
         goal_service: Arc::new(goal_service::GoalService),
         tool_service: Arc::new(DisabledToolServiceForTests),
-        environment_manager: Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        environment_manager: Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     };
 
     let effective_skill_roots = services
@@ -2307,7 +2307,7 @@ where
         unlocked_turn_build_hook: Mutex::new(None),
         mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
         rollout_materialize_count: std::sync::atomic::AtomicUsize::new(0),
-        goal_runtime: codex_agent_runtime::GoalRuntimeState::new(),
+        goal_runtime: agent_runtime::GoalRuntimeState::new(),
         guardian_review_session: crate::session::session::approval_review_session_impl::GuardianReviewSessionManager::default(),
         services,
         next_internal_sub_id: AtomicU64::new(0),
@@ -2708,7 +2708,7 @@ async fn spawn_task_does_not_update_previous_turn_settings_for_non_run_turn_task
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, tc, _rx) = make_session_and_context_with_auth_config_home_and_rx(
         CodexAuth::from_api_key("Test API Key"),
@@ -3054,7 +3054,7 @@ async fn build_initial_context_uses_root_scope_agent_metadata_path() {
     {
         let mut state = session.state.lock().await;
         state.session_configuration.root_agent_metadata =
-            Some(codex_agent_runtime::AgentMetadata {
+            Some(agent_runtime::AgentMetadata {
                 agent_path: Some(
                     protocol::AgentPath::try_from("/owner_dev").expect("valid agent path"),
                 ),
@@ -3093,20 +3093,20 @@ async fn make_multi_agent_v2_usage_hint_test_session() -> (Arc<Session>, Arc<Tur
 struct PromptExtensionTestContributor;
 struct PromptExtensionTestState;
 
-impl codex_extension_api::ContextContributor for PromptExtensionTestContributor {
+impl extension_api::ContextContributor for PromptExtensionTestContributor {
     fn contribute<'a>(
         &'a self,
-        _session_store: &'a codex_extension_api::ExtensionData,
-        thread_store: &'a codex_extension_api::ExtensionData,
+        _session_store: &'a extension_api::ExtensionData,
+        thread_store: &'a extension_api::ExtensionData,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Vec<codex_extension_api::PromptFragment>> + Send + 'a>,
+        Box<dyn std::future::Future<Output = Vec<extension_api::PromptFragment>> + Send + 'a>,
     > {
         Box::pin(async move {
             thread_store
                 .get::<PromptExtensionTestState>()
                 .is_some()
                 .then(|| {
-                    codex_extension_api::PromptFragment::developer_policy(
+                    extension_api::PromptFragment::developer_policy(
                         "prompt extension enabled",
                     )
                 })
@@ -3117,8 +3117,8 @@ impl codex_extension_api::ContextContributor for PromptExtensionTestContributor 
 }
 
 fn prompt_extension_test_registry()
--> Arc<codex_extension_api::ExtensionRegistry<crate::config::Config>> {
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+-> Arc<extension_api::ExtensionRegistry<crate::config::Config>> {
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.prompt_contributor(Arc::new(PromptExtensionTestContributor));
     Arc::new(builder.build())
 }
@@ -3127,20 +3127,20 @@ struct CountingPromptContributor {
     calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
-impl codex_extension_api::ContextContributor for CountingPromptContributor {
+impl extension_api::ContextContributor for CountingPromptContributor {
     fn contribute<'a>(
         &'a self,
-        _session_store: &'a codex_extension_api::ExtensionData,
-        _thread_store: &'a codex_extension_api::ExtensionData,
+        _session_store: &'a extension_api::ExtensionData,
+        _thread_store: &'a extension_api::ExtensionData,
     ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Vec<codex_extension_api::PromptFragment>> + Send + 'a>,
+        Box<dyn std::future::Future<Output = Vec<extension_api::PromptFragment>> + Send + 'a>,
     > {
         Box::pin(async move {
             self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             vec![
-                codex_extension_api::PromptFragment::developer_policy("counted developer fragment"),
-                codex_extension_api::PromptFragment::new(
-                    codex_extension_api::PromptSlot::ContextualUser,
+                extension_api::PromptFragment::developer_policy("counted developer fragment"),
+                extension_api::PromptFragment::new(
+                    extension_api::PromptSlot::ContextualUser,
                     "counted contextual fragment",
                 ),
             ]
@@ -3152,7 +3152,7 @@ impl codex_extension_api::ContextContributor for CountingPromptContributor {
 async fn startup_assembly_runs_async_context_contributors_once() {
     let (mut session, turn_context) = make_session_and_context().await;
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.prompt_contributor(Arc::new(CountingPromptContributor {
         calls: Arc::clone(&calls),
     }));
@@ -4115,7 +4115,7 @@ async fn handle_output_item_done_records_image_save_history_message() {
     let mut ctx = HandleOutputCtx {
         sess: Arc::clone(&session),
         turn_context: Arc::clone(&turn_context),
-        turn_store: Arc::new(codex_extension_api::ExtensionData::new(
+        turn_store: Arc::new(extension_api::ExtensionData::new(
             turn_context.sub_id.clone(),
         )),
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),
@@ -4141,7 +4141,7 @@ async fn handle_output_item_done_records_image_save_history_message() {
         .parent()
         .expect("generated image path should have a parent");
     let image_message: ResponseItem =
-        ContextualUserFragment::into(codex_context_manager::ImageGenerationInstructions::new(
+        ContextualUserFragment::into(context_manager::ImageGenerationInstructions::new(
             image_output_dir.display(),
             image_output_path.display(),
         ));
@@ -4175,7 +4175,7 @@ async fn handle_output_item_done_skips_image_save_message_when_save_fails() {
     let mut ctx = HandleOutputCtx {
         sess: Arc::clone(&session),
         turn_context: Arc::clone(&turn_context),
-        turn_store: Arc::new(codex_extension_api::ExtensionData::new(
+        turn_store: Arc::new(extension_api::ExtensionData::new(
             turn_context.sub_id.clone(),
         )),
         tool_inputs: test_tool_inputs(Arc::clone(&session), Arc::clone(&turn_context)),

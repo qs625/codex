@@ -39,27 +39,27 @@ use async_channel::Receiver;
 use async_channel::Sender;
 use chrono::Local;
 use chrono::Utc;
-use codex_agent_runtime::AgentMetadata;
-use codex_agent_runtime::BudgetLimitSteering;
-use codex_agent_runtime::ListedAgent;
-use codex_agent_runtime::LiveAgent;
-use codex_agent_runtime::TerminalMetricEmission;
-use codex_agent_runtime::ThreadIdleReason;
-use codex_agent_runtime::ThreadPostTurnState;
-use codex_analytics_api::AnalyticsEventsClient;
-use codex_analytics_api::AppInvocation;
-use codex_analytics_api::InvocationType;
-use codex_analytics_api::SubAgentThreadStartedInput;
-use codex_analytics_api::build_track_events_context;
+use agent_runtime::AgentMetadata;
+use agent_runtime::BudgetLimitSteering;
+use agent_runtime::ListedAgent;
+use agent_runtime::LiveAgent;
+use agent_runtime::TerminalMetricEmission;
+use agent_runtime::ThreadIdleReason;
+use agent_runtime::ThreadPostTurnState;
+use analytics_api::AnalyticsEventsClient;
+use analytics_api::AppInvocation;
+use analytics_api::InvocationType;
+use analytics_api::SubAgentThreadStartedInput;
+use analytics_api::build_track_events_context;
 use codex_auth_types::AuthEnvTelemetryInput;
 use codex_auth_types::AuthRuntime;
 use codex_auth_types::SharedAuthRuntime;
 use codex_auth_types::collect_auth_env_telemetry;
-use codex_code_mode_api::CodeModeRuntimeFactory;
-use codex_code_mode_api::CodeModeRuntimeService;
-use codex_code_mode_api::ExecuteRequest;
-use codex_code_mode_api::RuntimeResponse;
-use codex_extension_api::PromptSlot;
+use code_mode_api::CodeModeRuntimeFactory;
+use code_mode_api::CodeModeRuntimeService;
+use code_mode_api::ExecuteRequest;
+use code_mode_api::RuntimeResponse;
+use extension_api::PromptSlot;
 use codex_features::FEATURES;
 use codex_features::Feature;
 use codex_features::unstable_features_warning_event;
@@ -71,9 +71,9 @@ use codex_network_proxy_api::NetworkProxyAuditMetadata;
 use codex_network_proxy_api::NetworkProxyRuntimeFactory;
 use codex_network_proxy_api::SharedNetworkProxyRuntime;
 use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
-use codex_openai_files_api::SharedOpenAiFileUploader;
+use openai_files_api::SharedOpenAiFileUploader;
 use codex_sandboxing_api::normalize_request_permissions_response;
-use codex_shell_utils::parse_command::parse_command;
+use shell_utils::parse_command::parse_command;
 use codex_utils_output_truncation::TruncationPolicy;
 use command_service_api::CommandSessionError;
 use command_service_api::CommandWaitOperation;
@@ -201,9 +201,9 @@ use uuid::Uuid;
 
 use crate::thread::ThreadConfigSnapshot;
 use codex_config_types::ConfigLayerSource;
-use codex_context_manager::ContextManager;
-use codex_context_manager::PreviousTurnSettingsView;
-use codex_context_manager::SettingsUpdateInput;
+use context_manager::ContextManager;
+use context_manager::PreviousTurnSettingsView;
+use context_manager::SettingsUpdateInput;
 use config_service::CONFIG_TOML_FILE;
 use config_service::CloudRequirementsLoader;
 use config_service::Config;
@@ -342,25 +342,25 @@ use crate::stream_events_utils::handle_output_item_done;
 use crate::tasks::ReviewTask;
 use crate::turn_timing::TurnTimingState;
 use crate::turn_timing::record_turn_ttfm_metric;
-use codex_approval_service_api::ApprovalServiceApi;
-use codex_approval_service_api::GuardianReviewDispatch;
-use codex_approval_service_api::execpolicy_network_rule_amendment;
-use codex_approval_service_api::is_guardian_reviewer_source;
-use codex_approval_service_api::routes_approval_to_guardian;
+use approval_service_api::ApprovalServiceApi;
+use approval_service_api::GuardianReviewDispatch;
+use approval_service_api::execpolicy_network_rule_amendment;
+use approval_service_api::is_guardian_reviewer_source;
+use approval_service_api::routes_approval_to_guardian;
 use codex_auth_types::TelemetryAuthMode;
-use codex_context_manager::ApprovedCommandPrefixSaved;
-use codex_context_manager::AppsInstructions;
-use codex_context_manager::AvailableAgentsInstructions;
-use codex_context_manager::AvailablePluginsInstructions;
-use codex_context_manager::AvailableSkillsInstructions;
-use codex_context_manager::AvailableWorkflowsInstructions;
-use codex_context_manager::CollaborationModeInstructions;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::MultiagentContext;
-use codex_context_manager::NetworkRuleSaved;
-use codex_context_manager::PermissionsInstructions;
-use codex_context_manager::PersonalitySpecInstructions;
-use codex_context_manager::UserInstructions;
+use context_manager::ApprovedCommandPrefixSaved;
+use context_manager::AppsInstructions;
+use context_manager::AvailableAgentsInstructions;
+use context_manager::AvailablePluginsInstructions;
+use context_manager::AvailableSkillsInstructions;
+use context_manager::AvailableWorkflowsInstructions;
+use context_manager::CollaborationModeInstructions;
+use context_manager::ContextualUserFragment;
+use context_manager::MultiagentContext;
+use context_manager::NetworkRuleSaved;
+use context_manager::PermissionsInstructions;
+use context_manager::PersonalitySpecInstructions;
+use context_manager::UserInstructions;
 use codex_git_info::get_git_repo_root;
 use codex_otel::context_from_w3c_trace_context;
 use codex_otel::current_span_trace_id;
@@ -773,9 +773,9 @@ impl Session {
     pub(crate) async fn code_mode_execute(
         &self,
         request: ExecuteRequest,
-        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-        host: Arc<dyn codex_code_mode_api::CodeModeTurnHost>,
-    ) -> Result<RuntimeResponse, codex_code_mode_api::CodeModeExecutionError> {
+        cancellation: code_mode_api::CodeModeBoxFuture<'static, ()>,
+        host: Arc<dyn code_mode_api::CodeModeTurnHost>,
+    ) -> Result<RuntimeResponse, code_mode_api::CodeModeExecutionError> {
         self.services
             .code_mode_service
             .execute_background(request, cancellation, host)
@@ -927,7 +927,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         thread_id: ThreadId,
-    ) -> CodexResult<codex_agent_runtime::AgentDetails> {
+    ) -> CodexResult<agent_runtime::AgentDetails> {
         self.services
             .agent_control
             .read_agent(self.conversation_id, &turn.session_source(), thread_id)
@@ -938,7 +938,7 @@ impl Session {
         &self,
         _turn: &TurnContext,
         thread_id: ThreadId,
-    ) -> CodexResult<codex_agent_runtime::AgentDetails> {
+    ) -> CodexResult<agent_runtime::AgentDetails> {
         self.services
             .agent_control
             .read_resolved_agent(thread_id)
@@ -1404,7 +1404,7 @@ impl Session {
             .command_service_state
             .run_exec_command(
                 Arc::clone(self) as Arc<dyn thread_service_api::ThreadContextCapability>,
-                Arc::clone(self) as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+                Arc::clone(self) as Arc<dyn approval_service_api::ApprovalSessionCapability>,
                 turn as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
                 call_id,
                 display_item_id,
@@ -1662,7 +1662,7 @@ impl Session {
         )).total_tokens
     }
 
-    pub(crate) async fn compact_token_usage_estimate(&self, turn_context: &TurnContext) -> codex_context_manager::TokenUsageEstimate {
+    pub(crate) async fn compact_token_usage_estimate(&self, turn_context: &TurnContext) -> context_manager::TokenUsageEstimate {
         let state = self.state.lock().await;
         let retain_reasoning = matches!(
             turn_context.provider.info().wire_api,
@@ -3219,7 +3219,7 @@ impl Session {
         let exec_policy = self.services.exec_policy.current();
         let environment_context =
             crate::context::environment_context_from_turn_context(current_context, shell.as_ref());
-        codex_context_manager::build_settings_update_items(SettingsUpdateInput {
+        context_manager::build_settings_update_items(SettingsUpdateInput {
             previous: reference_context_item,
             current_init_context_snapshot,
             previous_turn_settings: previous_turn_settings_view(previous_turn_settings.as_ref()),

@@ -13,14 +13,14 @@ test-support = []
 [dependencies]
 anyhow = { workspace = true }
 base64 = { workspace = true }
-codex-agent-roles = { workspace = true }
+agent-roles = { workspace = true }
 codex-auth-types = { workspace = true }
 compact-service-api = { workspace = true }
 command-service-api = { workspace = true }
-codex-config-permissions = { workspace = true }
-codex-config-requirements = { workspace = true }
-codex-config-state = { workspace = true }
-codex-config-toml = { workspace = true }
+config-permissions = { workspace = true }
+config-requirements = { workspace = true }
+config-state = { workspace = true }
+config-toml = { workspace = true }
 codex-config-types = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
@@ -48,7 +48,7 @@ tonic = { workspace = true }
 tonic-prost = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
-codex-utils-path = { workspace = true }
+utils-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 prost = "0.14.3"

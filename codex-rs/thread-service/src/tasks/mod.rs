@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use codex_extension_api::ExtensionData;
+use extension_api::ExtensionData;
 use futures::future::BoxFuture;
 use tokio::select;
 use tokio_util::sync::CancellationToken;
@@ -26,7 +26,7 @@ use crate::session::turn_context::TurnContext;
 use crate::state::ActiveTurn;
 use crate::state::RunningTask;
 use crate::state::TaskKind;
-use codex_analytics_api::TurnTokenUsageFact;
+use analytics_api::TurnTokenUsageFact;
 use codex_auth_types::SharedAuthRuntime;
 use config_service::Config;
 use hooks::PendingInputHookDisposition;

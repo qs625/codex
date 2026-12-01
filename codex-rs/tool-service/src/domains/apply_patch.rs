@@ -9,18 +9,18 @@ use std::time::Instant;
 use crate::planning::ToolEnvironmentMode;
 use crate::planning::ToolSpec;
 use crate::planning::create_apply_patch_freeform_tool;
-use codex_apply_patch::AppliedPatchDelta;
-use codex_apply_patch::ApplyPatchAction;
-use codex_apply_patch::ApplyPatchFileChange;
-use codex_apply_patch::Hunk;
-use codex_apply_patch::MaybeApplyPatchVerified;
-use codex_apply_patch::StreamingPatchParser;
-use codex_approval_service_api::ApplyPatchApprovalDispatch;
-use codex_approval_service_api::ApplyPatchApprovalKey;
-use codex_approval_service_api::ApplyPatchApprovalRequest;
-use codex_approval_service_api::ApprovalServiceApi;
-use codex_approval_service_api::ApprovalSessionCapability;
-use codex_approval_service_api::PermissionRequestPayload;
+use apply_patch::AppliedPatchDelta;
+use apply_patch::ApplyPatchAction;
+use apply_patch::ApplyPatchFileChange;
+use apply_patch::Hunk;
+use apply_patch::MaybeApplyPatchVerified;
+use apply_patch::StreamingPatchParser;
+use approval_service_api::ApplyPatchApprovalDispatch;
+use approval_service_api::ApplyPatchApprovalKey;
+use approval_service_api::ApplyPatchApprovalRequest;
+use approval_service_api::ApprovalServiceApi;
+use approval_service_api::ApprovalSessionCapability;
+use approval_service_api::PermissionRequestPayload;
 use codex_sandboxing_api::ApplyPatchEnvironment;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
 use codex_sandboxing_api::SandboxOverride;
@@ -265,7 +265,7 @@ async fn prepare_apply_patch(
         ));
     };
 
-    let args = codex_apply_patch::parse_patch(patch_input).map_err(|parse_error| {
+    let args = apply_patch::parse_patch(patch_input).map_err(|parse_error| {
         FunctionCallError::RespondToModel(format!("apply_patch verification failed: {parse_error}"))
     })?;
     let selected_environment_id = require_environment_id(args.environment_id.as_deref(), true)?;
@@ -277,7 +277,7 @@ async fn prepare_apply_patch(
         ));
     };
     let sandbox = turn.file_system_sandbox_context(None, &environment.cwd);
-    match codex_apply_patch::verify_apply_patch_args(
+    match apply_patch::verify_apply_patch_args(
         args,
         &environment.cwd,
         environment.environment.filesystem().as_ref(),
@@ -390,7 +390,7 @@ pub(crate) async fn intercept_apply_patch(
     _tool_name: &str,
 ) -> Result<Option<FunctionToolOutput>, FunctionCallError> {
     let sandbox = turn.file_system_sandbox_context(None, cwd);
-    match codex_apply_patch::maybe_parse_apply_patch_verified(
+    match apply_patch::maybe_parse_apply_patch_verified(
         command,
         cwd,
         environment.filesystem().as_ref(),
@@ -680,7 +680,7 @@ async fn run_apply_patch_attempt(
         file_system_sandbox_context_for_attempt(req, sandbox, tool_sandbox_context);
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    let result = codex_apply_patch::apply_patch(
+    let result = apply_patch::apply_patch(
         &req.action.patch,
         &req.action.cwd,
         &mut stdout,
@@ -1027,7 +1027,7 @@ fn hunk_source_path(hunk: &Hunk) -> &Path {
     }
 }
 
-fn format_update_chunks_for_progress(chunks: &[codex_apply_patch::UpdateFileChunk]) -> String {
+fn format_update_chunks_for_progress(chunks: &[apply_patch::UpdateFileChunk]) -> String {
     let mut unified_diff = String::new();
     for chunk in chunks {
         match &chunk.change_context {

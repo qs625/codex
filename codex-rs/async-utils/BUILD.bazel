@@ -2,5 +2,5 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "async-utils",
-    crate_name = "codex_async_utils",
+    crate_name = "async_utils",
 )

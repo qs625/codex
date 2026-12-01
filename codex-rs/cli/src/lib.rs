@@ -5,7 +5,7 @@ pub(crate) mod login;
 use clap::Parser;
 use config_service::LocalConfigLayerLoader;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use std::path::PathBuf;
 use std::sync::Arc;
 use thread_service::config::ConfigBuilder;

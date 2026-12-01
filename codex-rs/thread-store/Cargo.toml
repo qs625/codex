@@ -20,7 +20,7 @@ rollout = { workspace = true }
 rollout-api = { workspace = true }
 state = { workspace = true }
 thread-store-api = { workspace = true }
-codex-utils-path = { workspace = true }
+utils-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true }

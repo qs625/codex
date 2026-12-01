@@ -293,7 +293,7 @@ async fn run_script_with_timeout(
     #[cfg(unix)]
     unsafe {
         handler.pre_exec(|| {
-            codex_utils_pty::process_group::detach_from_tty()?;
+            utils_pty::process_group::detach_from_tty()?;
             Ok(())
         });
     }

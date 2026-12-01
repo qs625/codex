@@ -13,7 +13,7 @@ use crate::cwd_prompt::CwdPromptAction;
 use crate::cwd_prompt::CwdPromptOutcome;
 use crate::cwd_prompt::CwdSelection;
 use crate::tui::Tui;
-use codex_utils_path as path_utils;
+use utils_path as path_utils;
 use protocol::ThreadId;
 use serde::Deserialize;
 use serde_json::Value;

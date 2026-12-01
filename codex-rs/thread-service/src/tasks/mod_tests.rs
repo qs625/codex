@@ -252,7 +252,7 @@ async fn handle_task_abort_observes_already_fired_completion() {
         handle,
         shutdown_settlement: crate::tasks::ShutdownTaskSettlement::Execution,
         turn_context: context,
-        turn_extension_data: Arc::new(codex_extension_api::ExtensionData::new("test")),
+        turn_extension_data: Arc::new(extension_api::ExtensionData::new("test")),
         _timer: None,
     };
     let started = std::time::Instant::now();

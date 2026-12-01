@@ -15,10 +15,10 @@ workspace = true
 [dependencies]
 permissions-service-api = { workspace = true }
 anyhow = { workspace = true }
-codex-config-state = { workspace = true }
+config-state = { workspace = true }
 codex-config-types = { workspace = true }
 codex-network-proxy-api = { workspace = true }
-codex-shell-utils = { workspace = true }
+shell-utils = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 globset = { workspace = true }
 multimap = { workspace = true }
@@ -31,7 +31,7 @@ tracing = { workspace = true }
 protocol = { workspace = true }
 
 [dev-dependencies]
-codex-config-requirements = { workspace = true }
+config-requirements = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

@@ -1034,8 +1034,8 @@ mod tests {
     use app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
     use app_server_client::InProcessAppServerClient;
     use app_server_client::InProcessClientStartArgs;
-    use codex_arg0::Arg0DispatchPaths;
-    use codex_cloud_requirements::cloud_requirements_loader_for_storage;
+    use arg0::Arg0DispatchPaths;
+    use cloud_requirements::cloud_requirements_loader_for_storage;
     use codex_config_types::AuthCredentialsStoreMode;
 
     use pretty_assertions::assert_eq;
@@ -1063,7 +1063,7 @@ mod tests {
                 "https://chatgpt.com/backend-api/".to_string(),
             )
             .await,
-            feedback: codex_feedback::CodexFeedback::new(),
+            feedback: feedback::CodexFeedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(

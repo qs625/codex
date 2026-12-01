@@ -1,6 +1,6 @@
 use super::ContextualUserFragment;
 use permissions_service_api::Policy;
-use codex_utils_template::Template;
+use utils_template::Template;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::SandboxMode;
 use protocol::models::PermissionProfile;

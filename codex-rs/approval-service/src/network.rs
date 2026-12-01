@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use codex_approval_service_api::ActiveNetworkApproval;
-use codex_approval_service_api::ApprovalServiceFuture;
-use codex_approval_service_api::ApprovalSessionCapability;
-use codex_approval_service_api::PermissionRequestPayload;
-use codex_approval_service_api::SessionNetworkApprovalApi;
-use codex_guardian::GuardianNetworkAccessTrigger;
+use approval_service_api::ActiveNetworkApproval;
+use approval_service_api::ApprovalServiceFuture;
+use approval_service_api::ApprovalSessionCapability;
+use approval_service_api::PermissionRequestPayload;
+use approval_service_api::SessionNetworkApprovalApi;
+use guardian::GuardianNetworkAccessTrigger;
 use codex_network_proxy_api::BlockedRequest;
 use codex_network_proxy_api::BlockedRequestObserver;
 use codex_network_proxy_api::NetworkDecision;
@@ -242,7 +242,7 @@ impl NetworkApprovalService {
                 session.as_ref(),
                 turn.as_ref(),
                 review_id,
-                codex_guardian::GuardianApprovalRequest::NetworkAccess {
+                guardian::GuardianApprovalRequest::NetworkAccess {
                     id: guardian_approval_id.clone(),
                     turn_id: owner_call.as_ref().map_or_else(
                         || turn.runtime_turn_id_str().to_string(),
@@ -517,7 +517,7 @@ pub async fn begin_network_approval(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_approval_service_api::DeferredNetworkApproval;
+    use approval_service_api::DeferredNetworkApproval;
     use core_test_support::PathBufExt;
     use core_test_support::test_path_buf;
     use permissions_service::NetworkApprovalOutcome;

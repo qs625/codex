@@ -6,7 +6,7 @@ use app_server_protocol::PluginInstallPolicy;
 use app_server_protocol::PluginSharePrincipalRole;
 use app_server_protocol::PluginShareTargetRole;
 use codex_config_types::McpServerConfig;
-use codex_rmcp_client::perform_oauth_login_silent;
+use rmcp_client::perform_oauth_login_silent;
 use mcp_service::oauth_login_support;
 use mcp_service::should_retry_without_scopes;
 use mcp_types::McpOAuthLoginSupport;

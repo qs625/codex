@@ -10,10 +10,10 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
 use anyhow::bail;
-use codex_exec_server::ExecServerRuntimePaths;
-use codex_exec_server::InitializeParams;
-use codex_exec_server::InitializeResponse;
-use codex_exec_server::RemoteExecutorConfig;
+use exec_server::ExecServerRuntimePaths;
+use exec_server::InitializeParams;
+use exec_server::InitializeResponse;
+use exec_server::RemoteExecutorConfig;
 use futures::SinkExt;
 use futures::StreamExt;
 use jsonrpc_types::JSONRPCError;
@@ -68,7 +68,7 @@ async fn multiplexed_remote_executor_routes_independent_virtual_streams() -> Res
         EXECUTOR_ID.to_string(),
         REGISTRY_TOKEN.to_string(),
     )?;
-    let remote_executor = tokio::spawn(codex_exec_server::run_remote_executor(
+    let remote_executor = tokio::spawn(exec_server::run_remote_executor(
         config,
         runtime_paths,
     ));

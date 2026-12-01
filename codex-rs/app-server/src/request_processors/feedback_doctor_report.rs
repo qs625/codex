@@ -10,8 +10,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use codex_feedback::DOCTOR_REPORT_ATTACHMENT_FILENAME;
-use codex_feedback::FeedbackAttachment;
+use feedback::DOCTOR_REPORT_ATTACHMENT_FILENAME;
+use feedback::FeedbackAttachment;
 use serde_json::Value;
 use thread_service::config::Config;
 use tokio::process::Command;

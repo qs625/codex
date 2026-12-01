@@ -348,7 +348,7 @@ async fn exec_end_without_begin_uses_event_command() {
         "-lc".to_string(),
         "echo orphaned".to_string(),
     ];
-    let command_actions = codex_shell_utils::parse_command::parse_command(&command)
+    let command_actions = shell_utils::parse_command::parse_command(&command)
         .into_iter()
         .map(|parsed| AppServerCommandAction::from_core_with_cwd(parsed, &chat.config.cwd))
         .collect();
@@ -357,7 +357,7 @@ async fn exec_end_without_begin_uses_event_command() {
         &mut chat,
         AppServerThreadItem::CommandExecution {
             id: "call-orphan".to_string(),
-            command: codex_shell_utils::shlex_join(&command),
+            command: shell_utils::shlex_join(&command),
             cwd,
             process_id: None,
             source: ExecCommandSource::Agent,

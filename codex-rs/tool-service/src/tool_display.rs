@@ -236,7 +236,7 @@ mod tests {
             )
             .await;
         let agent: Arc<dyn crate::AgentToolRuntime> = runtime.clone();
-        let workflow: Arc<dyn codex_workflow::WorkflowThreadRuntime> = runtime;
+        let workflow: Arc<dyn workflow::WorkflowThreadRuntime> = runtime;
         let approvals = Arc::new(approval_service::ApprovalService);
         let service = ToolService::new(
             approvals.clone(),
@@ -244,7 +244,7 @@ mod tests {
             Arc::new(goal_service::GoalService),
             Arc::new(mcp_service::McpService::new(approvals)),
             Arc::new(permissions_service::PermissionsService),
-            Arc::new(codex_workflow::WorkflowService::new(
+            Arc::new(workflow::WorkflowService::new(
                 turn.config.codex_home.clone(),
                 Arc::downgrade(&workflow),
             )),

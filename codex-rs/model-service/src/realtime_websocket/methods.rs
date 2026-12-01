@@ -17,7 +17,7 @@ use crate::realtime_websocket::protocol::parse_realtime_event;
 use transport_client::backoff;
 use transport_client::maybe_build_rustls_client_config_with_custom_ca;
 use transport_client_identity::default_headers as default_client_headers;
-use codex_utils_rustls_provider::ensure_rustls_crypto_provider;
+use utils_rustls_provider::ensure_rustls_crypto_provider;
 use futures::SinkExt;
 use futures::StreamExt;
 use http::HeaderMap;

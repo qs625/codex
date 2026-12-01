@@ -17,7 +17,7 @@ use codex_login::login_with_api_key;
 use codex_login::logout_with_revoke;
 use codex_login::run_device_code_login;
 use codex_login::run_login_server;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use protocol::config_types::ForcedLoginMethod;
 use std::fs::OpenOptions;
 use std::io::IsTerminal;

@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codex_config_state::ConfigLayerStack;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::config_toml::RealtimeConfig;
+use config_state::ConfigLayerStack;
+use config_toml::config_toml::ConfigToml;
+use config_toml::config_toml::RealtimeConfig;
 use codex_config_types::AuthCredentialsStoreMode;
 use codex_config_types::ConfigLockfileToml;
 use codex_config_types::Constrained;

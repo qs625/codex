@@ -79,7 +79,7 @@ pub(crate) fn resolve_environment_selections(
 
 #[cfg(test)]
 mod tests {
-    use codex_exec_server::EnvironmentManager;
+    use exec_server::EnvironmentManager;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use exec_server_api::ExecServerRuntimePaths;
     use exec_server_api::LOCAL_ENVIRONMENT_ID;

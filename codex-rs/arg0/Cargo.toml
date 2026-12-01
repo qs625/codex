@@ -1,11 +1,11 @@
 [package]
-name = "codex-arg0"
+name = "arg0"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_arg0"
+name = "arg0"
 path = "src/lib.rs"
 doctest = false
 
@@ -14,9 +14,9 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-apply-patch = { workspace = true }
+apply-patch = { workspace = true }
 command-service = { workspace = true }
-codex-exec-server = { workspace = true }
+exec-server = { workspace = true }
 codex-linux-sandbox = { workspace = true }
 codex-sandboxing = { workspace = true }
 codex-utils-absolute-path = { workspace = true }

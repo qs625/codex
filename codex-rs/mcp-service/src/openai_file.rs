@@ -13,8 +13,8 @@
 use std::path::PathBuf;
 
 use codex_auth_types::RequestAuthSnapshot;
-use codex_openai_files_api::OpenAiFileUploadAuth;
-use codex_openai_files_api::OpenAiFileUploader;
+use openai_files_api::OpenAiFileUploadAuth;
+use openai_files_api::OpenAiFileUploader;
 use model_service_api::AuthProvider;
 use model_service_api::auth_provider_from_auth_snapshot;
 use serde_json::Value as JsonValue;
@@ -188,8 +188,8 @@ mod tests {
     use codex_auth_types::AuthMode;
     use codex_auth_types::BearerRequestAuthSnapshot;
     use codex_auth_types::RequestAuthSnapshot;
-    use codex_openai_files_api::OpenAiFileUploadFuture;
-    use codex_openai_files_api::UploadedOpenAiFile;
+    use openai_files_api::OpenAiFileUploadFuture;
+    use openai_files_api::UploadedOpenAiFile;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
     use tempfile::tempdir;
@@ -229,8 +229,8 @@ mod tests {
         })
     }
 
-    fn reqwest_uploader() -> codex_openai_files::ReqwestOpenAiFileUploader {
-        codex_openai_files::ReqwestOpenAiFileUploader
+    fn reqwest_uploader() -> openai_files::ReqwestOpenAiFileUploader {
+        openai_files::ReqwestOpenAiFileUploader
     }
 
     struct RecordingUploader {

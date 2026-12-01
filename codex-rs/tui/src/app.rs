@@ -126,10 +126,10 @@ use ansi_escape::ansi_escape_line;
 use config_service::LoaderOverrides;
 use config_service::ConfigLayerStackOrdering;
 use codex_config_types::ModelAvailabilityNuxConfig;
-use codex_exec_server::EnvironmentManager;
+use exec_server::EnvironmentManager;
 use codex_features::Feature;
 use codex_otel::SessionTelemetry;
-use codex_terminal_detection::user_agent;
+use terminal_detection::user_agent;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
@@ -394,7 +394,7 @@ fn session_summary(
     let usage_line = (!token_usage.is_zero()).then(|| token_usage.to_string());
     let thread_id =
         resumable_thread(thread_id, thread_name, rollout_path).map(|thread| thread.thread_id);
-    let resume_command = codex_utils_cli::resume_command(/*thread_name*/ None, thread_id);
+    let resume_command = utils_cli::resume_command(/*thread_name*/ None, thread_id);
 
     if usage_line.is_none() && resume_command.is_none() {
         return None;
@@ -494,7 +494,7 @@ pub(crate) struct App {
     /// This is used after a confirmed thread rollback to ensure scrollback reflects the trimmed
     /// transcript cells.
     pub(crate) backtrack_render_pending: bool,
-    pub(crate) feedback: codex_feedback::CodexFeedback,
+    pub(crate) feedback: feedback::CodexFeedback,
     feedback_audience: FeedbackAudience,
     environment_manager: Arc<EnvironmentManager>,
     remote_app_server_endpoint: Option<RemoteAppServerEndpoint>,
@@ -632,7 +632,7 @@ impl App {
         initial_prompt: Option<String>,
         initial_images: Vec<PathBuf>,
         session_selection: SessionSelection,
-        feedback: codex_feedback::CodexFeedback,
+        feedback: feedback::CodexFeedback,
         is_first_run: bool,
         entered_trust_nux: bool,
         should_prompt_windows_sandbox_nux_at_startup: bool,

@@ -18,8 +18,8 @@ The library is intentionally strict:
 ## Example
 
 ```rust
-use codex_utils_template::Template;
-use codex_utils_template::render;
+use utils_template::Template;
+use utils_template::render;
 
 let template = Template::parse(
     "Hello, {{ name }}.\nLiteral braces: {{{{ and }}}}.\nMode: {{ mode }}",

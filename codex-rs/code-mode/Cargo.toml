@@ -1,12 +1,12 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-code-mode"
+name = "code-mode"
 version.workspace = true
 
 [lib]
 doctest = false
-name = "codex_code_mode"
+name = "code_mode"
 path = "src/lib.rs"
 
 [features]
@@ -18,7 +18,7 @@ workspace = true
 
 [dependencies]
 async-channel = { workspace = true }
-codex-code-mode-api = { workspace = true }
+code-mode-api = { workspace = true }
 protocol = { workspace = true }
 deno_core_icudata = { workspace = true }
 serde_json = { workspace = true }

@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::client::AnalyticsEventsClient;
 use crate::events;
 use crate::facts;
-use codex_analytics_api as api;
-use codex_analytics_api::AnalyticsEventsSink;
+use analytics_api as api;
+use analytics_api::AnalyticsEventsSink;
 
 impl AnalyticsEventsClient {
     pub fn api_client(&self) -> api::AnalyticsEventsClient {

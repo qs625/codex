@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
-use codex_approval_service_api::is_guardian_reviewer_source;
+use approval_service_api::is_guardian_reviewer_source;
 use codex_features::Feature;
 use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_env_var_dependencies;
@@ -56,15 +56,15 @@ use crate::stream_events_utils::scoped_model_stream_item_id;
 use crate::turn_plugin_injection::build_plugin_injections;
 use crate::turn_timing::record_turn_ttft_metric;
 use crate::util::error_or_panic;
-use codex_analytics_api::AppInvocation;
-use codex_analytics_api::CompactionPhase;
-use codex_analytics_api::CompactionReason;
-use codex_analytics_api::InvocationType;
-use codex_analytics_api::SkillInvocation;
-use codex_analytics_api::build_track_events_context;
-use codex_async_utils::OrCancelExt;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::SkillInstructions;
+use analytics_api::AppInvocation;
+use analytics_api::CompactionPhase;
+use analytics_api::CompactionReason;
+use analytics_api::InvocationType;
+use analytics_api::SkillInvocation;
+use analytics_api::build_track_events_context;
+use async_utils::OrCancelExt;
+use context_manager::ContextualUserFragment;
+use context_manager::SkillInstructions;
 use codex_git_info::get_git_repo_root;
 use turn_items::AssistantMessageStreamParsers;
 use turn_items::ParsedAssistantTextDelta;
@@ -250,7 +250,7 @@ pub(crate) fn set_auto_compact_test_hook(hook: AutoCompactTestHook) -> AutoCompa
 pub(crate) async fn run_turn(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
-    turn_extension_data: Arc<codex_extension_api::ExtensionData>,
+    turn_extension_data: Arc<extension_api::ExtensionData>,
     input: Vec<UserInput>,
     allow_empty_input_without_pending: bool,
     prewarmed_client_session: Option<OwnedModelTurnClientApi>,
@@ -273,7 +273,7 @@ pub(crate) async fn run_turn(
 pub(crate) async fn run_turn_with_model_context_quarantine_state(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
-    turn_extension_data: Arc<codex_extension_api::ExtensionData>,
+    turn_extension_data: Arc<extension_api::ExtensionData>,
     mut input: Vec<UserInput>,
     allow_empty_input_without_pending: bool,
     prewarmed_client_session: Option<OwnedModelTurnClientApi>,
@@ -844,7 +844,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 
         // Construct the input that we will send to the model.
         let sampling_request_input: Vec<ResponseItem> = {
-            codex_context_manager::ContextManager::project_prompt_items(
+            context_manager::ContextManager::project_prompt_items(
                 sess.clone_prompt_history_items().await,
                 &turn_context.model_info.input_modalities,
             )
@@ -1330,7 +1330,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
 
 fn recoverable_model_context_target(
     error: &InvalidModelInputError,
-    history: &codex_context_manager::ContextManager,
+    history: &context_manager::ContextManager,
     quarantined_this_turn: &HashSet<ModelInputItemReference>,
 ) -> Option<ModelInputItemReference> {
     if error.error_type.as_deref() != Some("invalid_request_error")
@@ -1671,7 +1671,7 @@ async fn maybe_run_previous_model_inline_compact(
     sess: &Arc<Session>,
     turn_context: &Arc<TurnContext>,
     client_session: &mut dyn model_service_api::ModelTurnClientApi,
-    compact_usage: &codex_context_manager::TokenUsageEstimate,
+    compact_usage: &context_manager::TokenUsageEstimate,
     auto_compact_trigger: Option<AutoCompactTrigger>,
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
@@ -1742,7 +1742,7 @@ fn trace_auto_compact_trigger(
     sess: &Session,
     turn_context: &TurnContext,
     boundary: CompactTriggerBoundary,
-    usage: &codex_context_manager::TokenUsageEstimate,
+    usage: &context_manager::TokenUsageEstimate,
     trigger: Option<AutoCompactTrigger>,
     follow_up: Option<(bool, bool)>,
     previous_effective_window: Option<i64>,
@@ -1889,7 +1889,7 @@ mod compact_trigger_trace_tests {
             .without_time().with_ansi(false)
             .with_writer(move || writer.clone()).finish();
         let _guard = tracing::subscriber::set_default(subscriber);
-        let usage = codex_context_manager::TokenUsageEstimate {
+        let usage = context_manager::TokenUsageEstimate {
             total_tokens: 450_000,
             total_bytes: 3_400_000,
             wire_bytes: 3_400_000,
@@ -2790,7 +2790,7 @@ pub(crate) fn recovery_trim_for_byte_budget(
             .last()
             .copied()
             .unwrap_or(0)
-            .saturating_add(codex_context_manager::estimate_response_item_wire_bytes(item));
+            .saturating_add(context_manager::estimate_response_item_wire_bytes(item));
         wire_prefix_sum.push(next);
     }
     let range_bytes = |start: usize, end: usize| -> i64 {
@@ -2949,11 +2949,11 @@ async fn run_suffix_trimmed_context_limit_compact(
             "context-window compact recovery attempt"
         );
     }
-    codex_context_manager::preserve_relevant_model_context_quarantines(
+    context_manager::preserve_relevant_model_context_quarantines(
         &original_history.items,
         &mut prefix,
     );
-    codex_context_manager::preserve_relevant_model_context_quarantines(
+    context_manager::preserve_relevant_model_context_quarantines(
         &original_history.items,
         &mut suffix,
     );
@@ -3093,7 +3093,7 @@ async fn run_sampling_request_inner(
         let mut prompt_input = if let Some(input) = initial_input.take() {
             input
         } else {
-            codex_context_manager::ContextManager::project_prompt_items(
+            context_manager::ContextManager::project_prompt_items(
                 sess.clone_prompt_history_items().await,
                 &turn_context.model_info.input_modalities,
             )
@@ -3296,9 +3296,9 @@ fn retry_delay(error: &CodexErr, retries: u64) -> std::time::Duration {
         // provider earlier than it asked.
         CodexErr::Stream(_, Some(requested_delay)) => *requested_delay,
         _ => crate::util::capped_backoff(
-            codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY,
+            utils_backoff::DEFAULT_RETRY_BASE_DELAY,
             retries.min(8),
-            codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY,
+            utils_backoff::DEFAULT_RETRY_MAX_DELAY,
         ),
     }
 }
@@ -3327,11 +3327,11 @@ async fn emit_retry_attempt(
         next_attempt_at_ms,
         source,
         base_delay_ms: u64::try_from(
-            codex_utils_backoff::DEFAULT_RETRY_BASE_DELAY.as_millis(),
+            utils_backoff::DEFAULT_RETRY_BASE_DELAY.as_millis(),
         )
         .unwrap_or(u64::MAX),
         max_delay_ms: u64::try_from(
-            codex_utils_backoff::DEFAULT_RETRY_MAX_DELAY.as_millis(),
+            utils_backoff::DEFAULT_RETRY_MAX_DELAY.as_millis(),
         )
         .unwrap_or(u64::MAX),
         retry_after_ms: retry_after
@@ -3521,7 +3521,7 @@ pub(crate) async fn built_tools(
     let mcp_tools = has_mcp_servers.then_some(mcp_tool_exposure.direct_tools);
     let deferred_mcp_tools = mcp_tool_exposure.deferred_tools;
     let default_agent_type_description =
-        codex_agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
+        agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
     Ok(TurnToolInputs {
         session_capability,
         mcp_tools: mcp_tools.unwrap_or_default(),
@@ -3559,7 +3559,7 @@ pub(crate) fn tool_service_request<'a>(
         session_capability: tool_inputs.session_capability.clone(),
         session: Arc::clone(sess) as Arc<dyn thread_service_api::ThreadContextCapability>,
         approval_session: Arc::clone(sess)
-            as Arc<dyn codex_approval_service_api::ApprovalSessionCapability>,
+            as Arc<dyn approval_service_api::ApprovalSessionCapability>,
         session_command_state: Arc::clone(&sess.services.command_service_state)
             as Arc<dyn command_service_api::CommandServiceSessionState>,
         session_command_interaction: Arc::clone(sess)
@@ -3609,7 +3609,7 @@ fn filter_provider_tool_specs(
         !matches!(
             spec,
             tool_service_api::ToolSpec::Freeform(tool)
-                if tool.name == codex_code_mode_api::PUBLIC_TOOL_NAME
+                if tool.name == code_mode_api::PUBLIC_TOOL_NAME
         )
     });
     specs
@@ -3630,11 +3630,11 @@ pub(crate) async fn dispatch_tool_call(
 ) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
     let code_mode_host_result = (|| {
         Ok::<_, FunctionCallError>(if call.tool_name.namespace.is_none()
-        && call.tool_name.name == codex_code_mode_api::PUBLIC_TOOL_NAME
+        && call.tool_name.name == code_mode_api::PUBLIC_TOOL_NAME
     {
         let max_output_tokens = match &call.payload {
             tool_service_api::ToolPayload::Custom { input } =>
-                codex_code_mode_api::parse_exec_source(input)
+                code_mode_api::parse_exec_source(input)
                     .map_err(FunctionCallError::RespondToModel)?.max_output_tokens,
             _ => None,
         };
@@ -3777,7 +3777,7 @@ pub(crate) async fn handle_tool_call(
         Ok(tool_service_api::ToolCallOutcome::ReturnToModel(response)) => {
             let item = response.into_response().into();
             Ok(if error_call.tool_name.namespace.is_none()
-                && error_call.tool_name.name == codex_code_mode_api::PUBLIC_TOOL_NAME
+                && error_call.tool_name.name == code_mode_api::PUBLIC_TOOL_NAME
             {
                 crate::stream_events_utils::InFlightToolResult::ExecInitialOutput(item)
             } else {
@@ -3938,7 +3938,7 @@ pub(crate) struct SamplingRequest<'a> {
     pub(crate) tool_inputs_override: Option<Arc<TurnToolInputs>>,
     pub(crate) sess: Arc<Session>,
     pub(crate) turn_context: Arc<TurnContext>,
-    pub(crate) turn_store: Arc<codex_extension_api::ExtensionData>,
+    pub(crate) turn_store: Arc<extension_api::ExtensionData>,
     pub(crate) turn_diff_tracker: SharedTurnDiffTracker,
     pub(crate) client_session: &'a mut dyn model_service_api::ModelTurnClientApi,
     pub(crate) turn_metadata_header: Option<&'a str>,
@@ -3953,7 +3953,7 @@ struct TrySamplingRequest<'a> {
     tool_inputs: Arc<TurnToolInputs>,
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
-    turn_store: Arc<codex_extension_api::ExtensionData>,
+    turn_store: Arc<extension_api::ExtensionData>,
     client_session: &'a mut dyn model_service_api::ModelTurnClientApi,
     turn_metadata_header: Option<&'a str>,
     turn_diff_tracker: SharedTurnDiffTracker,
@@ -4134,7 +4134,7 @@ async fn flush_assistant_text_segments_for_item(
 async fn handle_assistant_item_done_in_plan_mode(
     sess: &Session,
     turn_context: &TurnContext,
-    turn_store: &codex_extension_api::ExtensionData,
+    turn_store: &extension_api::ExtensionData,
     item: &ResponseItem,
     state: &mut PlanModeStreamState,
     previously_active_item: Option<&TurnItem>,
@@ -4529,7 +4529,7 @@ async fn try_run_sampling_request_observed(
             .await
         {
             Ok(event) => event,
-            Err(codex_async_utils::CancelErr::Cancelled) => {
+            Err(async_utils::CancelErr::Cancelled) => {
                 break Err(CodexErr::TurnAborted.into());
             }
         };

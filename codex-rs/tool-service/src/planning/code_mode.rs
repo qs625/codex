@@ -1,8 +1,8 @@
 use crate::ResponsesApiNamespaceTool;
 use crate::ToolName;
 use crate::ToolSpec;
-use codex_code_mode_api::CodeModeToolKind;
-use codex_code_mode_api::ToolDefinition as CodeModeToolDefinition;
+use code_mode_api::CodeModeToolKind;
+use code_mode_api::ToolDefinition as CodeModeToolDefinition;
 
 pub fn collect_code_mode_tool_definitions<'a>(
     specs: impl IntoIterator<Item = &'a ToolSpec>,
@@ -10,8 +10,8 @@ pub fn collect_code_mode_tool_definitions<'a>(
     let mut tool_definitions = specs
         .into_iter()
         .flat_map(code_mode_tool_definitions_for_spec)
-        .filter(|definition| codex_code_mode_api::is_code_mode_nested_tool(&definition.name))
-        .map(codex_code_mode_api::augment_tool_definition)
+        .filter(|definition| code_mode_api::is_code_mode_nested_tool(&definition.name))
+        .map(code_mode_api::augment_tool_definition)
         .collect::<Vec<_>>();
     tool_definitions.sort_by(|left, right| left.name.cmp(&right.name));
     tool_definitions.dedup_by(|left, right| left.name == right.name);
@@ -24,7 +24,7 @@ pub fn collect_code_mode_exec_prompt_tool_definitions<'a>(
     let mut tool_definitions = specs
         .into_iter()
         .flat_map(code_mode_tool_definitions_for_spec)
-        .filter(|definition| codex_code_mode_api::is_code_mode_nested_tool(&definition.name))
+        .filter(|definition| code_mode_api::is_code_mode_nested_tool(&definition.name))
         .collect::<Vec<_>>();
     tool_definitions.sort_by(|left, right| left.name.cmp(&right.name));
     tool_definitions.dedup_by(|left, right| left.name == right.name);

@@ -36,7 +36,7 @@ pub use codex_config_types::{AgentRoleToml, AgentsToml};
 pub type ConfigLockfileToml = codex_config_types::ConfigLockfileToml<ConfigToml>;
 use codex_features::FeaturesToml;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path::normalize_for_path_comparison;
+use utils_path::normalize_for_path_comparison;
 pub use model_service_api::ModelOptionToml;
 use model_service_api::ModelProviderInfo;
 use model_service_api::deserialize_model_providers;

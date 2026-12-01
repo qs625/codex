@@ -1,9 +1,9 @@
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
-use codex_arg0::Arg0DispatchPaths;
+use arg0::Arg0DispatchPaths;
 use codex_config_types::ConfigLayerSource;
 use codex_login::AuthManager;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use config_service::ConfigLayerStackOrdering;
 use config_service::ConfigLoadError;
 use config_service::LoaderOverrides;
@@ -50,8 +50,8 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::TextPosition as AppTextPosition;
 use app_server_protocol::TextRange as AppTextRange;
 use analytics::AppServerRpcTransport;
-use codex_exec_server::EnvironmentManager;
-use codex_feedback::CodexFeedback;
+use exec_server::EnvironmentManager;
+use feedback::CodexFeedback;
 use exec_server_api::ExecServerRuntimePaths;
 use permissions_service::ExecPolicyError;
 use permissions_service::check_execpolicy_for_warnings;
@@ -556,8 +556,8 @@ pub async fn run_main_with_transport_options(
         }
     };
 
-    let otel = codex_otel_init::build_provider(
-        codex_otel_init::OtelProviderConfig {
+    let otel = otel_init::build_provider(
+        otel_init::OtelProviderConfig {
             codex_home: config.codex_home.as_path(),
             otel: &config.otel,
             analytics_enabled: config.analytics_enabled,
@@ -575,8 +575,8 @@ pub async fn run_main_with_transport_options(
             format!("error loading otel config: {e}"),
         )
     })?;
-    codex_otel_init::record_process_start(otel.as_ref(), OTEL_SERVICE_NAME);
-    codex_otel_init::install_sqlite_telemetry(otel.as_ref(), OTEL_SERVICE_NAME);
+    otel_init::record_process_start(otel.as_ref(), OTEL_SERVICE_NAME);
+    otel_init::install_sqlite_telemetry(otel.as_ref(), OTEL_SERVICE_NAME);
     let state_db = match rollout_state_db::try_init(&config).await {
         Ok(state_db) => Some(state_db),
         Err(err) => {

@@ -90,7 +90,7 @@ pub fn collect_guardian_transcript_entries(items: &[ResponseItem]) -> Vec<Guardi
         (!text.trim().is_empty()).then_some(GuardianTranscriptEntry { kind, text })
     };
     let content_entry = |kind, content| {
-        codex_context_manager::content_items_to_text(content)
+        context_manager::content_items_to_text(content)
             .and_then(|text| non_empty_entry(kind, text))
     };
     let serialized_entry =
@@ -99,14 +99,14 @@ pub fn collect_guardian_transcript_entries(items: &[ResponseItem]) -> Vec<Guardi
     for item in items {
         let entry = match item {
             ResponseItem::Message { role, content, .. } if role == "user" => {
-                if codex_context_manager::is_contextual_user_message_content(content) {
+                if context_manager::is_contextual_user_message_content(content) {
                     None
                 } else {
                     content_entry(GuardianTranscriptEntryKind::User, content)
                 }
             }
             ResponseItem::Message { role, content, .. } if role == "developer" => {
-                codex_context_manager::content_items_to_text(content).and_then(|text| {
+                context_manager::content_items_to_text(content).and_then(|text| {
                     text.starts_with(AUTO_REVIEW_DENIED_ACTION_APPROVAL_DEVELOPER_PREFIX)
                         .then_some(GuardianTranscriptEntry {
                             kind: GuardianTranscriptEntryKind::Developer,
