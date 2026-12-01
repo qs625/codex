@@ -595,3 +595,106 @@ fn hook_file_reads_use_the_awaited_path() {
         "the hook read must not fall back to blocking std::fs"
     );
 }
+
+fn loaded_plugin_with_error(
+    config_name: &str,
+    error: Option<&str>,
+) -> LoadedPlugin<McpServerConfig> {
+    LoadedPlugin {
+        config_name: config_name.to_string(),
+        manifest_name: None,
+        manifest_description: None,
+        root: AbsolutePathBuf::from_absolute_path_checked(std::env::temp_dir())
+            .expect("absolute temp dir"),
+        enabled: true,
+        skill_roots: Vec::new(),
+        disabled_skill_paths: HashSet::new(),
+        has_enabled_skills: false,
+        mcp_servers: HashMap::new(),
+        apps: Vec::new(),
+        hook_sources: Vec::new(),
+        hook_load_warnings: Vec::new(),
+        error: error.map(str::to_string),
+    }
+}
+
+fn capture_plugin_load_logs(outcome: &PluginLoadOutcome) -> String {
+    use tracing::Level;
+    use tracing_subscriber::fmt::format::FmtSpan;
+    use tracing_test::internal::MockWriter;
+
+    let buffer: &'static std::sync::Mutex<Vec<u8>> =
+        Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+    let subscriber = tracing_subscriber::fmt()
+        .with_level(true)
+        .with_ansi(false)
+        .with_max_level(Level::INFO)
+        .with_span_events(FmtSpan::NONE)
+        .with_writer(MockWriter::new(buffer))
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    log_plugin_load_errors(outcome);
+    drop(guard);
+    String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs")
+}
+
+/// Configured-but-uninstalled plugins are a steady state for clients that never
+/// call `plugin/list`. They must not produce one WARN per plugin on every
+/// spawn; a single INFO summary is the whole diagnostic.
+#[test]
+fn not_installed_plugins_are_summarized_at_info_without_warn() {
+    let outcome = PluginLoadOutcome::from_plugins(vec![
+        loaded_plugin_with_error("browser@openai-bundled", Some(NOT_INSTALLED_ERROR)),
+        loaded_plugin_with_error("computer-use@openai-bundled", Some(NOT_INSTALLED_ERROR)),
+        loaded_plugin_with_error("documents@openai-primary-runtime", None),
+    ]);
+
+    let logs = capture_plugin_load_logs(&outcome);
+
+    assert!(
+        !logs.contains("WARN"),
+        "not-installed plugins must not log WARN: {logs}"
+    );
+    assert_eq!(
+        logs.matches("not installed in the plugin cache").count(),
+        1,
+        "the steady state must be summarized once: {logs}"
+    );
+    assert!(
+        logs.contains("browser@openai-bundled") && logs.contains("computer-use@openai-bundled"),
+        "the summary must name the skipped plugins: {logs}"
+    );
+    assert!(
+        !logs.contains("documents@openai-primary-runtime"),
+        "installed plugins must not appear in the summary: {logs}"
+    );
+}
+
+/// A real load failure (missing manifest, unreadable path, bad id) still has to
+/// surface at WARN — the summary must not swallow actionable errors.
+#[test]
+fn genuine_plugin_load_failures_keep_warn() {
+    let outcome = PluginLoadOutcome::from_plugins(vec![
+        loaded_plugin_with_error("browser@openai-bundled", Some(NOT_INSTALLED_ERROR)),
+        loaded_plugin_with_error(
+            "broken@openai-bundled",
+            Some("missing or invalid plugin.json"),
+        ),
+    ]);
+
+    let logs = capture_plugin_load_logs(&outcome);
+
+    assert_eq!(
+        logs.matches("WARN").count(),
+        1,
+        "exactly one WARN for the real failure: {logs}"
+    );
+    assert!(
+        logs.contains("missing or invalid plugin.json"),
+        "the real failure must keep its message: {logs}"
+    );
+    assert!(
+        logs.contains("not installed in the plugin cache"),
+        "the not-installed plugin is still summarized: {logs}"
+    );
+}

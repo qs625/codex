@@ -47,6 +47,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use tempfile::TempDir;
+use tracing::info;
 use tracing::warn;
 
 const DEFAULT_SKILLS_DIR_NAME: &str = "skills";
@@ -66,15 +67,36 @@ enum NonCuratedCacheRefreshMode {
     ForceReinstall,
 }
 
+const NOT_INSTALLED_ERROR: &str = "plugin is not installed";
+
 pub fn log_plugin_load_errors(outcome: &PluginLoadOutcome) {
+    // A plugin that is configured but was never materialized into the cache is
+    // a steady state, not a per-spawn failure: clients that never issue
+    // `plugin/list` (the Morpheus desktop client) would otherwise log one WARN
+    // per configured plugin on every app-server spawn, forever. Collapse those
+    // into one INFO line; every real load failure keeps its WARN.
+    let mut not_installed = Vec::new();
     for plugin in outcome.plugins() {
-        if let Some(error) = plugin.error.as_deref() {
-            warn!(
-                plugin = plugin.config_name,
-                path = %plugin.root.display(),
-                "failed to load plugin: {error}"
-            );
+        let Some(error) = plugin.error.as_deref() else {
+            continue;
+        };
+        if error == NOT_INSTALLED_ERROR {
+            not_installed.push(plugin.config_name.as_str());
+            continue;
         }
+        warn!(
+            plugin = plugin.config_name,
+            path = %plugin.root.display(),
+            "failed to load plugin: {error}"
+        );
+    }
+    if !not_installed.is_empty() {
+        not_installed.sort_unstable();
+        info!(
+            plugins = %not_installed.join(","),
+            count = not_installed.len(),
+            "configured plugins are not installed in the plugin cache; skipping them"
+        );
     }
 }
 
@@ -705,7 +727,7 @@ async fn load_plugin(
     let loaded_plugin_id = match plugin_id {
         Ok(plugin_id) => {
             if !has_active_plugin_root {
-                loaded_plugin.error = Some("plugin is not installed".to_string());
+                loaded_plugin.error = Some(NOT_INSTALLED_ERROR.to_string());
                 return loaded_plugin;
             }
             plugin_id
