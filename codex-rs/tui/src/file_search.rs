@@ -2,10 +2,10 @@
 //!
 //! `ChatComposer` publishes every change of the `@token` as
 //! `AppEvent::StartFileSearch(query)`. This manager owns a single
-//! `codex-file-search` session for the current search root, updates the query
+//! `file-search` session for the current search root, updates the query
 //! on every keystroke, and drops the session when the query becomes empty.
 
-use file_search as file_search;
+use file_search as file_search_lib;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -21,7 +21,7 @@ pub(crate) struct FileSearchManager {
 
 struct SearchState {
     latest_query: String,
-    session: Option<file_search::FileSearchSession>,
+    session: Option<file_search_lib::FileSearchSession>,
     session_token: usize,
 }
 
@@ -80,9 +80,9 @@ impl FileSearchManager {
             app_tx: self.app_tx.clone(),
             session_token,
         });
-        let session = file_search::create_session(
+        let session = file_search_lib::create_session(
             vec![self.search_dir.clone()],
-            file_search::FileSearchOptions {
+            file_search_lib::FileSearchOptions {
                 compute_indices: true,
                 ..Default::default()
             },
@@ -106,7 +106,7 @@ struct TuiSessionReporter {
 }
 
 impl TuiSessionReporter {
-    fn send_snapshot(&self, snapshot: &file_search::FileSearchSnapshot) {
+    fn send_snapshot(&self, snapshot: &file_search_lib::FileSearchSnapshot) {
         #[expect(clippy::unwrap_used)]
         let st = self.state.lock().unwrap();
         if st.session_token != self.session_token
@@ -124,8 +124,8 @@ impl TuiSessionReporter {
     }
 }
 
-impl file_search::SessionReporter for TuiSessionReporter {
-    fn on_update(&self, snapshot: &file_search::FileSearchSnapshot) {
+impl file_search_lib::SessionReporter for TuiSessionReporter {
+    fn on_update(&self, snapshot: &file_search_lib::FileSearchSnapshot) {
         self.send_snapshot(snapshot);
     }
 

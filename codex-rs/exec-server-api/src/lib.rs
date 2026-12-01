@@ -1,6 +1,6 @@
 //! Lightweight exec-server runtime capability traits.
 //!
-//! `codex-exec-server-protocol` owns JSON-RPC wire DTOs. This crate owns the
+//! `exec-server-protocol` owns JSON-RPC wire DTOs. This crate owns the
 //! trait boundary that higher-level runtimes can depend on without compiling
 //! the concrete exec-server implementation, transport clients, HTTP stack, or
 //! local process runtime.

@@ -101,7 +101,7 @@ pub struct ReferenceUserInstructionsView {
 /// Clone a [`TurnContextItem`] keeping every field verbatim except the multi-MB
 /// section payloads: `prepared_display_item.sections` and `assembly.sections`
 /// become empty, while their identities (id/kind/title/preview and the
-/// envelope id/reason) are preserved. `codex-context-manager`'s settings-diff
+/// envelope id/reason) are preserved. `context-manager`'s settings-diff
 /// helpers never read those payloads, so feeding them this slim item yields the
 /// same update items as the full clone.
 fn slim_turn_context_item(item: &TurnContextItem) -> TurnContextItem {
@@ -366,7 +366,7 @@ impl ContextManager {
     /// `contextual_user_sections`/`prepared`/`assembly` *identities* as
     /// [`Self::reference_context_item`], but with the multi-MB
     /// `prepared_display_item.sections` and `assembly.sections` payloads
-    /// dropped. `codex-context-manager`'s settings-diff helpers never read
+    /// dropped. `context-manager`'s settings-diff helpers never read
     /// those payloads, so the produced update items are byte-identical.
     pub fn reference_context_item_slim(&self) -> Option<TurnContextItem> {
         self.reference_context_item.as_ref().map(slim_turn_context_item)
@@ -1246,7 +1246,7 @@ fn estimate_item_token_count(item: &ResponseItem) -> i64 {
 /// The estimator later converts bytes to tokens using a 4-bytes/token heuristic
 /// with ceiling division, so 7,373 bytes maps to approximately 1,844 tokens.
 const RESIZED_IMAGE_BYTES_ESTIMATE: i64 = 7373;
-// `codex-utils-image` owns original-detail patch counting; all other image
+// `utils-image` owns original-detail patch counting; all other image
 // inputs continue to use this fixed byte estimate.
 
 pub fn estimate_response_item_model_visible_bytes(item: &ResponseItem) -> i64 {

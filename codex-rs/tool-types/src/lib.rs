@@ -2,7 +2,7 @@
 //!
 //! This crate intentionally owns only lightweight, host-facing tool contracts.
 //! Concrete tool planning and spec builder logic should stay in owner service
-//! crates such as `codex-tool-service`.
+//! crates such as `tool-service`.
 
 mod function_call_error;
 mod json_schema;

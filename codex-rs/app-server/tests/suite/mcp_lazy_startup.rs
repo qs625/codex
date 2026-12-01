@@ -40,10 +40,10 @@ const MCP_TOOL_NAMESPACE: &str = "mcp__lazy_probe__";
 
 /// Locate the sibling `test_stdio_server` binary.
 ///
-/// `test_stdio_server` lives in `codex-rmcp-client`, not in the package under
+/// `test_stdio_server` lives in `rmcp-client`, not in the package under
 /// test, so `CARGO_BIN_EXE_*` is not exported for it. Fail loudly instead of
 /// skipping: a silently-skipped test would let this contract regress unnoticed.
-/// Build it first with `cargo build -p codex-rmcp-client --bin test_stdio_server`.
+/// Build it first with `cargo build -p rmcp-client --bin test_stdio_server`.
 fn test_stdio_server_bin() -> String {
     if let Ok(path) = core_test_support::stdio_server_bin() {
         return path;
@@ -65,7 +65,7 @@ fn test_stdio_server_bin() -> String {
     }
     panic!(
         "test_stdio_server is required by these tests but was not built; \
-         run `cargo build -p codex-rmcp-client --bin test_stdio_server` first"
+         run `cargo build -p rmcp-client --bin test_stdio_server` first"
     )
 }
 

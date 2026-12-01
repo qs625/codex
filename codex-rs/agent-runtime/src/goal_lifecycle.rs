@@ -41,7 +41,7 @@ pub enum GoalRuntimeEvent<'a, Turn: ?Sized> {
     ThreadResumed,
 }
 
-/// Host interface used by `codex-agent-runtime` goal lifecycle policy.
+/// Host interface used by `agent-runtime` goal lifecycle policy.
 ///
 /// Implementations own concrete runtime side effects: state database IO,
 /// telemetry, typed event emission, model-visible steering injection, and turn

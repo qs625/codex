@@ -5,7 +5,7 @@ use protocol::models::ResponseItem;
 use protocol::models::SearchToolCallParams;
 
 // TODO: this is temporary and will disappear in the next PR as
-// codex-extension-api becomes generic on Invocation.
+// extension-api becomes generic on Invocation.
 #[derive(Clone, Debug)]
 pub struct ToolCall {
     pub call_id: String,

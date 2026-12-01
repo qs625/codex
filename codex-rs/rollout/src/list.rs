@@ -24,7 +24,7 @@ use super::SESSIONS_SUBDIR;
 use super::layout;
 use crate::rollout_protocol::EventMsg;
 use crate::state_db;
-use file_search as file_search;
+use file_search as file_search_lib;
 use protocol::ThreadId;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RolloutLine;
@@ -2593,14 +2593,14 @@ async fn find_thread_path_by_id_str_in_subdir(
     // This is safe because we know the values are valid.
     #[allow(clippy::unwrap_used)]
     let limit = NonZero::new(1).unwrap();
-    let options = file_search::FileSearchOptions {
+    let options = file_search_lib::FileSearchOptions {
         limit,
         compute_indices: false,
         respect_gitignore: false,
         ..Default::default()
     };
 
-    let results = file_search::run(id_str, vec![root], options, /*cancel_flag*/ None)
+    let results = file_search_lib::run(id_str, vec![root], options, /*cancel_flag*/ None)
         .map_err(|e| io::Error::other(format!("file search failed: {e}")))?;
 
     // File search can match the rollout container by name and normalize to its
