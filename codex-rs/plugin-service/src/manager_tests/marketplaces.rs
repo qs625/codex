@@ -597,3 +597,94 @@ enabled = true
     );
 }
 
+/// A configured `local` marketplace whose source directory no longer holds a
+/// manifest contributes zero plugins, so its configured plugins never reach the
+/// loader. That must not be silent: it is reported through the same
+/// `errors` channel clients already render for broken marketplaces, and it is
+/// distinguishable from the "source is fine but nothing installed yet" case.
+#[tokio::test]
+async fn list_marketplaces_reports_configured_local_source_that_lost_its_manifest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let missing_source = tmp.path().join("gone-marketplace");
+    write_file(
+        &tmp.path().join(CONFIG_TOML_FILE),
+        &format!(
+            r#"[features]
+plugins = true
+
+[marketplaces.gone]
+source_type = "local"
+source = "{}"
+
+[plugins."toolkit@gone"]
+enabled = true
+"#,
+            missing_source.display()
+        ),
+    );
+
+    let config = load_config(tmp.path(), tmp.path()).await;
+    let outcome = PluginsManager::new(tmp.path().to_path_buf())
+        .list_marketplaces_for_config(&config, &[])
+        .unwrap();
+
+    assert!(
+        outcome.marketplaces.iter().all(|marketplace| marketplace.name != "gone"),
+        "a marketplace without a manifest must not be listed: {:?}",
+        outcome.marketplaces
+    );
+    assert_eq!(
+        outcome.errors.len(),
+        1,
+        "the unavailable configured source must be reported: {:?}",
+        outcome.errors
+    );
+    assert_eq!(
+        outcome.errors[0].path,
+        AbsolutePathBuf::try_from(missing_source.clone()).unwrap()
+    );
+    assert!(
+        outcome.errors[0].message.contains("`gone`"),
+        "the error must name the marketplace: {}",
+        outcome.errors[0].message
+    );
+}
+
+/// A healthy configured local source must not be reported as unavailable: the
+/// new error channel has to stay empty for the normal case.
+#[tokio::test]
+async fn list_marketplaces_does_not_report_healthy_local_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("healthy-marketplace");
+    write_file(
+        &source.join(".agents/plugins/marketplace.json"),
+        r#"{
+  "name": "healthy",
+  "plugins": []
+}"#,
+    );
+    write_file(
+        &tmp.path().join(CONFIG_TOML_FILE),
+        &format!(
+            r#"[features]
+plugins = true
+
+[marketplaces.healthy]
+source_type = "local"
+source = "{}"
+"#,
+            source.display()
+        ),
+    );
+
+    let config = load_config(tmp.path(), tmp.path()).await;
+    let outcome = PluginsManager::new(tmp.path().to_path_buf())
+        .list_marketplaces_for_config(&config, &[])
+        .unwrap();
+
+    assert!(
+        outcome.errors.is_empty(),
+        "a healthy source must not be reported: {:?}",
+        outcome.errors
+    );
+}
