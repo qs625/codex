@@ -398,7 +398,6 @@ pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
         ("<workflows_instructions>", "Workflows"),
         ("<agents_instructions>", "Agents"),
         ("<plugins_instructions>", "Plugins"),
-        ("<external_agent_tools>", "External Tool Specs"),
         ("<realtime_conversation>", "Realtime"),
         ("<personality_spec>", "Personality"),
         ("<collaboration_mode>", "Collaboration Mode"),
