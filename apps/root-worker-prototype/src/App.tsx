@@ -628,20 +628,19 @@ function App() {
         subscribedThreadIdsRef.current.has(threadId),
       subscribeThread: (threadId) =>
         window.codexDesktop.subscribeThread(threadId),
-      onSubscribed: (threadId, thread) => {
+      lifecycleStatus: (threadId) =>
+        threadsRef.current.find((candidate) => candidate.id === threadId)
+          ?.lifecycleStatus,
+      onSubscribed: (threadId, thread, lifecycleAtStart) => {
         markThreadSubscribed(threadId);
         if (!thread) {
           return;
         }
-        const metadata = thread as Thread;
-        const lifecycleStatusAtRequestStart = threadsRef.current.find(
-          (candidate) => candidate.id === threadId,
-        )?.lifecycleStatus;
         setThreads((current) =>
           upsertThreadMetadata(
             current,
-            metadata,
-            lifecycleStatusAtRequestStart,
+            thread as Thread,
+            lifecycleAtStart as Thread["lifecycleStatus"] | undefined,
           ),
         );
       },

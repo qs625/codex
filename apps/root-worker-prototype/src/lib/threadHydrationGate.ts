@@ -35,6 +35,12 @@ export type ThreadHydrationGate = {
   begin(threadId: string): void;
   /** Release one hydration read; waiters resume when the last one finishes. */
   release(threadId: string): void;
+  /**
+   * Settle `threadId` unconditionally, ignoring its reference count. Used when
+   * a selection is abandoned or a thread is removed: the read may still be in
+   * flight, but nothing should keep waiting on it.
+   */
+  cancel(threadId: string): void;
   /** Release every hydration read except `threadId` (selection moved on). */
   releaseAllExcept(threadId: string | null): void;
   /** Release every hydration read (unmount / thread removal). */
@@ -104,6 +110,7 @@ export function createThreadHydrationGate(): ThreadHydrationGate {
       pending.set(threadId, { ...createEntry(false), count: 1 });
     },
     release,
+    cancel: settle,
     releaseAllExcept,
     releaseAll() {
       releaseAllExcept(null);
@@ -116,8 +123,19 @@ export function createThreadHydrationGate(): ThreadHydrationGate {
 export type ThreadSubscriptionDeps = {
   isSubscribed(threadId: string): boolean;
   subscribeThread(threadId: string): Promise<{ thread?: unknown }>;
-  onSubscribed(threadId: string, thread: unknown): void;
+  /**
+   * Called once a real subscribe succeeds. `lifecycleAtStart` is captured
+   * before the RPC so the caller can avoid overwriting a lifecycle status that
+   * changed while the subscribe was in flight.
+   */
+  onSubscribed(
+    threadId: string,
+    thread: unknown,
+    lifecycleAtStart: unknown,
+  ): void;
   onError(error: unknown): void;
+  /** Lifecycle status snapshot used for the `onSubscribed` guard. */
+  lifecycleStatus(threadId: string): unknown;
 };
 
 export type ThreadSubscriptionCoordinator = {
@@ -150,12 +168,13 @@ export function createThreadSubscriptionCoordinator(
     if (deps.isSubscribed(threadId)) {
       return true;
     }
+    const lifecycleAtStart = deps.lifecycleStatus(threadId);
     try {
       const response = await deps.subscribeThread(threadId);
       if (removed.has(threadId)) {
         return false;
       }
-      deps.onSubscribed(threadId, response?.thread ?? null);
+      deps.onSubscribed(threadId, response?.thread ?? null, lifecycleAtStart);
       return true;
     } catch (error) {
       if (!removed.has(threadId)) {
@@ -178,11 +197,7 @@ export function createThreadSubscriptionCoordinator(
       gate.release(threadId);
     },
     dropHydration(threadId) {
-      if (!gate.waitFor(threadId)) {
-        return;
-      }
-      gate.releaseAllExcept(threadId);
-      gate.release(threadId);
+      gate.cancel(threadId);
     },
     dropOtherHydrations(threadId) {
       gate.releaseAllExcept(threadId);
@@ -192,15 +207,19 @@ export function createThreadSubscriptionCoordinator(
     },
     forget(threadId) {
       removed.add(threadId);
-      gate.releaseAllExcept(null);
+      gate.cancel(threadId);
       inFlight.delete(threadId);
     },
     ensureSubscribed(threadId) {
+      // Check the real subscription first: a thread that came back through
+      // `thread/started` is subscribed even if it still carries the removal
+      // marker, and must not be treated as removed.
+      if (deps.isSubscribed(threadId)) {
+        removed.delete(threadId);
+        return Promise.resolve(true);
+      }
       if (removed.has(threadId)) {
         return Promise.resolve(false);
-      }
-      if (deps.isSubscribed(threadId)) {
-        return Promise.resolve(true);
       }
       const existing = inFlight.get(threadId);
       if (existing) {

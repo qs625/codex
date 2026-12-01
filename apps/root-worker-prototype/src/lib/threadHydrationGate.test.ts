@@ -22,16 +22,20 @@ function harness({
   const reads: string[] = [];
   const subscribes: string[] = [];
   const errors: unknown[] = [];
+  const lifecycleSeen: unknown[] = [];
+  const lifecycleAtStart = { type: "active" };
   const coordinator = createThreadSubscriptionCoordinator({
     isSubscribed: (threadId) => subscribed.has(threadId),
+    lifecycleStatus: () => lifecycleAtStart,
     subscribeThread: (threadId) => {
       subscribes.push(threadId);
       return subscribeImpl
         ? subscribeImpl(threadId)
         : Promise.resolve({ thread: { id: threadId } });
     },
-    onSubscribed: (threadId) => {
+    onSubscribed: (threadId, _thread, lifecycleAtRequestStart) => {
       subscribed.add(threadId);
+      lifecycleSeen.push(lifecycleAtRequestStart);
     },
     onError: (error) => {
       errors.push(error);
@@ -53,7 +57,16 @@ function harness({
     }
   }
 
-  return { coordinator, reads, subscribes, errors, subscribed, loadThread };
+  return {
+    coordinator,
+    reads,
+    subscribes,
+    errors,
+    subscribed,
+    loadThread,
+    lifecycleSeen,
+    lifecycleAtStart,
+  };
 }
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -194,6 +207,74 @@ test("switching selection drops other hydrations but keeps the new one", async (
 
   assert.equal(await stale, true);
   assert.deepEqual(h.subscribes, ["thread-old"]);
+});
+
+test("forgetting one thread does not wake waiters of another thread", async () => {
+  const gate = createThreadHydrationGate();
+  gate.begin("thread-keep");
+  gate.begin("thread-drop");
+  let otherSettled = false;
+  void gate.waitFor("thread-keep")?.then(() => {
+    otherSettled = true;
+  });
+
+  gate.cancel("thread-drop");
+  await tick();
+  assert.equal(otherSettled, false, "another thread's waiter must stay pending");
+
+  gate.release("thread-keep");
+  await tick();
+  assert.equal(otherSettled, true);
+});
+
+test("a concurrent read keeps waiting even after the selection is dropped", async () => {
+  const gate = createThreadHydrationGate();
+  gate.reserve("thread-x");
+  let settled = false;
+  void gate.waitFor("thread-x")?.then(() => {
+    settled = true;
+  });
+  // Reservation taken over by the read, then a second concurrent read.
+  gate.begin("thread-x");
+  gate.begin("thread-x");
+  gate.release("thread-x");
+  await tick();
+  assert.equal(settled, false, "the second read still owns the marker");
+  gate.release("thread-x");
+  await tick();
+  assert.equal(settled, true);
+});
+
+test("dropping one thread's hydration leaves other threads untouched", async () => {
+  const gate = createThreadHydrationGate();
+  gate.begin("thread-keep");
+  gate.begin("thread-drop");
+  let keepSettled = false;
+  void gate.waitFor("thread-keep")?.then(() => {
+    keepSettled = true;
+  });
+
+  gate.cancel("thread-drop");
+  await tick();
+  assert.equal(keepSettled, false);
+});
+
+test("subscribe records the lifecycle status captured before the RPC", async () => {
+  const h = harness({});
+  await h.coordinator.ensureSubscribed("thread-life");
+  assert.deepEqual(h.lifecycleSeen, [h.lifecycleAtStart]);
+});
+
+test("a subscribed thread that still carries a removal marker is treated as subscribed", async () => {
+  const subscribed = new Set<string>();
+  const h = harness({ subscribed });
+  h.coordinator.forget("thread-j");
+  assert.equal(await h.coordinator.ensureSubscribed("thread-j"), false);
+
+  // `thread/started` subscribes the thread without going through hydration.
+  subscribed.add("thread-j");
+  assert.equal(await h.coordinator.ensureSubscribed("thread-j"), true);
+  assert.deepEqual(h.subscribes, []);
 });
 
 test("App wires reserve, begin, finish, and removal through the coordinator", () => {
