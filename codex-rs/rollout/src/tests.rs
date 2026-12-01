@@ -333,7 +333,6 @@ fn write_session_file_with_meta_id_at_path(
             dynamic_tools: None,
             memory_mode: None,
             subscriptions: None,
-            external_reconnect: None,
         },
         git: None,
     };
@@ -817,7 +816,6 @@ fn write_session_file_at_path(
             dynamic_tools: None,
             memory_mode: None,
             subscriptions: None,
-            external_reconnect: None,
         },
         git: None,
     };
@@ -1852,7 +1850,6 @@ async fn test_updated_at_uses_file_mtime() -> Result<()> {
                 dynamic_tools: None,
                 memory_mode: None,
                 subscriptions: None,
-                external_reconnect: None,
             },
             git: None,
         }),

@@ -1,4 +1,5 @@
 use super::*;
+use protocol::SessionId;
 use protocol::protocol::EventMsg;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadGoalRuntime;

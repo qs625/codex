@@ -16,7 +16,7 @@ use tokio::time::timeout;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[tokio::test]
-async fn thread_provider_list_scopes_native_roles_and_external_capabilities() -> Result<()> {
+async fn thread_provider_list_scopes_native_roles_and_capabilities() -> Result<()> {
     let codex_home = TempDir::new()?;
     write_models_cache(codex_home.path())?;
     let mut mcp = McpProcess::new(codex_home.path()).await?;
@@ -73,56 +73,11 @@ async fn thread_provider_list_scopes_native_roles_and_external_capabilities() ->
         native.capabilities.restore_snapshot,
         "native should advertise persisted snapshot restore support"
     );
-
-    for external_id in ["claude_cli", "opencode", "codex_cli"] {
-        let external = response
-            .data
-            .iter()
-            .find(|provider| provider.id == external_id)
-            .unwrap_or_else(|| panic!("{external_id} descriptor should be present"));
-        assert_eq!(external.kind, ThreadProviderKind::ExternalCli);
-        assert!(external.agent_types.is_empty());
-        assert_eq!(
-            external.model_selection.mode,
-            ThreadProviderModelSelectionMode::ProviderDefault
-        );
-        assert!(external.model_selection.model_providers.is_empty());
-        assert!(
-            external.capabilities.start_thread,
-            "{external_id} should advertise root thread/start because the provider has a backend session transport"
-        );
-        assert!(
-            external.capabilities.send_input,
-            "{external_id} should accept text input for a live external root thread"
-        );
-        assert!(
-            external.capabilities.close_thread,
-            "{external_id} should support closing live external root threads"
-        );
-        assert!(
-            external.capabilities.list_children,
-            "{external_id} should list external collaboration children"
-        );
-        assert!(
-            !external.capabilities.restore_thread,
-            "{external_id} should not advertise live restore/reconnect support"
-        );
-        assert!(
-            external.capabilities.restore_snapshot,
-            "{external_id} should advertise read-only persisted snapshot restore support"
-        );
-        assert!(external.capabilities.event_stream);
-        assert!(!external.capabilities.compact);
-        assert!(!external.capabilities.workflow);
-        assert!(external.capabilities.poll_event);
-        assert!(!external.capabilities.command_session);
-        assert!(!external.capabilities.permissions);
-        assert!(!external.capabilities.dynamic_tools);
-        assert!(
-            !external.capabilities.fork_thread,
-            "{external_id} should not advertise fork support"
-        );
-    }
+    assert_eq!(
+        response.data.len(),
+        1,
+        "threadProvider/list should expose only the native runtime provider"
+    );
 
     Ok(())
 }

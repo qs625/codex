@@ -1899,7 +1899,6 @@ async fn state_db_init_backfills_before_returning() -> anyhow::Result<()> {
             dynamic_tools: None,
             memory_mode: None,
             subscriptions: None,
-            external_reconnect: None,
         },
         git: None,
     };
@@ -6121,7 +6120,6 @@ fn test_session_meta(home: &Path, id: ThreadId, forked_from_id: Option<ThreadId>
         dynamic_tools: None,
         memory_mode: None,
         subscriptions: None,
-        external_reconnect: None,
     }
 }
 
@@ -6448,7 +6446,6 @@ async fn seeded_initial_git_survives_first_write_failure_and_retry() -> std::io:
             dynamic_tools: None,
             memory_mode: None,
             subscriptions: None,
-            external_reconnect: None,
         }),
         home.path().to_path_buf(),
         rollout_path.clone(),
