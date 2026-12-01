@@ -596,8 +596,10 @@ fn api_error_from_response_error(error: Error) -> ApiError {
         // Every remaining gateway error is treated as retryable. In particular
         // the traex `4001` / `ErrParamInvalid` "app is not found" failure is a
         // recoverable server-side registration state, not a bad request, so it
-        // must re-enter the normal bounded retry loop rather than terminate the
-        // turn. Backoff and the attempt cap still bound the retries.
+        // must re-enter the normal retry loop rather than terminate the turn.
+        // Retries still back off between attempts; how many are allowed follows
+        // the provider's `stream_max_retries` (unset/0 means retry until the
+        // turn is cancelled), so this never busy-loops.
         let delay = try_parse_retry_after(&error);
         let message = error.message.unwrap_or_default();
         ApiError::Retryable { message, delay }
@@ -1172,5 +1174,43 @@ mod gateway_error_retry_tests {
                 "expected retryable classification for {message}"
             );
         }
+    }
+
+    /// The retryable `else` is now the fallback, so lock the specific classes
+    /// that must keep winning ahead of it. A future reordering that let them
+    /// fall into the retry path (or, worse, a new catch-all) would fail here.
+    #[test]
+    fn specific_error_classes_still_win_over_the_retryable_fallback() {
+        let classify = |code: Option<&str>, error_type: Option<&str>, message: &str| {
+            api_error_from_response_error(Error {
+                r#type: error_type.map(str::to_string),
+                code: code.map(str::to_string),
+                param: None,
+                message: Some(message.to_string()),
+                plan_type: None,
+                resets_at: None,
+            })
+        };
+
+        assert!(matches!(
+            classify(Some("context_length_exceeded"), None, "too long"),
+            ApiError::ContextWindowExceeded
+        ));
+        assert!(matches!(
+            classify(Some("insufficient_quota"), None, "quota"),
+            ApiError::QuotaExceeded
+        ));
+        assert!(matches!(
+            classify(Some("cyber_policy"), None, "policy"),
+            ApiError::CyberPolicy { .. }
+        ));
+        assert!(matches!(
+            classify(
+                Some("invalid_request_error"),
+                None,
+                "trae gateway error (4001): rpc error: code = ErrParamInvalid",
+            ),
+            ApiError::InvalidModelInput(_)
+        ));
     }
 }
