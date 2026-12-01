@@ -74,7 +74,7 @@ use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::SharedOpenAiFileUploader;
 use codex_sandboxing_api::normalize_request_permissions_response;
 use shell_utils::parse_command::parse_command;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use command_service_api::CommandSessionError;
 use command_service_api::CommandWaitOperation;
 use command_service_api::CommandWaitRequest;
@@ -366,7 +366,7 @@ use otel::context_from_w3c_trace_context;
 use otel::current_span_trace_id;
 use otel::current_span_w3c_trace_context;
 use otel::set_parent_from_w3c_trace_context;
-use codex_sandboxing::WindowsSandboxLevelExt;
+use sandboxing::WindowsSandboxLevelExt;
 use codex_sandboxing_api::SharedSandboxRuntime;
 use turn_items::realtime_text_for_event;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -1173,7 +1173,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> anyhow::Result<Vec<codex_connectors_api::AppInfo>> {
+    ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
         self.services
             .mcp_service
             .fetch_accessible_connectors(

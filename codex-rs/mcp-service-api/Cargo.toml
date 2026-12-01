@@ -19,7 +19,7 @@ approval-service-api = { workspace = true }
 auth-types = { workspace = true }
 config-service = { workspace = true }
 codex-config-types = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 tool-config = { workspace = true }
 exec-server-api = { workspace = true }

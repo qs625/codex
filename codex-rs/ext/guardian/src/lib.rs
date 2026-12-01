@@ -112,12 +112,12 @@ fn guardian_truncate_text(content: &str, token_cap: usize) -> (String, bool) {
         return (String::new(), false);
     }
 
-    let max_bytes = codex_utils_output_truncation::approx_bytes_for_tokens(token_cap);
+    let max_bytes = utils_output_truncation::approx_bytes_for_tokens(token_cap);
     if content.len() <= max_bytes {
         return (content.to_string(), false);
     }
 
-    let omitted_tokens = codex_utils_output_truncation::approx_tokens_from_byte_count(
+    let omitted_tokens = utils_output_truncation::approx_tokens_from_byte_count(
         content.len().saturating_sub(max_bytes),
     );
     let marker = format!("<{TRUNCATION_TAG} omitted_approx_tokens=\"{omitted_tokens}\" />");

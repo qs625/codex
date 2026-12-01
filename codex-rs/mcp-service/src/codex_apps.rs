@@ -17,8 +17,8 @@ use crate::mcp_tools_cache::McpToolsCacheContext;
 use crate::mcp_tools_cache::load_cached_tools;
 use crate::mcp_tools_cache::sha1_hex;
 use crate::mcp_tools_cache::write_cached_tools;
-use codex_connectors_api::filter::is_connector_id_allowed;
-use codex_connectors_api::metadata::sanitize_name;
+use connectors_api::filter::is_connector_id_allowed;
+use connectors_api::metadata::sanitize_name;
 use mcp_types::CodexAppsToolsCacheKey;
 use mcp_types::ToolInfo;
 

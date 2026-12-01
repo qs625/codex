@@ -25,7 +25,7 @@ thread-store-api = { workspace = true }
 user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 chrono = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }

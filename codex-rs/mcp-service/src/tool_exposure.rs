@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use features::Feature;
 use config_service::Config;
 use mcp_service_api::McpToolExposure;

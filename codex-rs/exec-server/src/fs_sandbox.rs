@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use codex_sandboxing::SandboxManager;
+use sandboxing::SandboxManager;
 use codex_sandboxing_api::SandboxCommand;
 use codex_sandboxing_api::SandboxExecRequest;
 use codex_sandboxing_api::SandboxTransformRequest;

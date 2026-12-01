@@ -42,7 +42,7 @@ openai-files = { workspace = true }
 otel = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state-api = { workspace = true }
 thread-service-api = { workspace = true }
 thread-store = { workspace = true }

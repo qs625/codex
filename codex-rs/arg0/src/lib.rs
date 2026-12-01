@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use apply_patch::CODEX_CORE_APPLY_PATCH_ARG1;
 use exec_server::CODEX_FS_HELPER_ARG1;
-use codex_sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
+use sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
 use codex_utils_home_dir::find_codex_home;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;

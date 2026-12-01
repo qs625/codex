@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::session::turn_context::TurnContext;
 use codex_sandboxing_api::{ResolvedApplyPatchEnvironment, ToolSandboxContext};
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use protocol::config_types::{ApprovalsReviewer, ModeKind, WindowsSandboxLevel};
 use protocol::models::{PermissionProfile, AdditionalPermissionProfile};
 use protocol::permissions::FileSystemSandboxPolicy;
@@ -117,7 +117,7 @@ impl ThreadTurnCapability for BoundTurnCapabilities {
     fn auth_snapshot<'a>(&'a self) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         ThreadTurnCapability::auth_snapshot(self.authority.as_ref())
     }
-    fn cached_accessible_connectors_from_mcp_tools<'a>(&'a self, auth: Option<&'a auth_types::RequestAuthSnapshot>) -> SessionCapabilityFuture<'a, Option<Vec<codex_connectors_api::AppInfo>>> {
+    fn cached_accessible_connectors_from_mcp_tools<'a>(&'a self, auth: Option<&'a auth_types::RequestAuthSnapshot>) -> SessionCapabilityFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
         ThreadTurnCapability::cached_accessible_connectors_from_mcp_tools(self.authority.as_ref(), auth)
     }
     fn session_collaboration_mode<'a>(&'a self) -> SessionCapabilityFuture<'a, ModeKind> {

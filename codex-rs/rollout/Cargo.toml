@@ -26,7 +26,7 @@ rollout-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 utils-path = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 time = { workspace = true, features = [

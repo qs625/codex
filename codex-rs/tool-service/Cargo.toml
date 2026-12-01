@@ -22,7 +22,7 @@ auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service-api = { workspace = true }
 codex-config-types = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 extension-api = { workspace = true }
 file-system = { workspace = true }
 hooks-api = { workspace = true }
@@ -41,7 +41,7 @@ codex-tool-service-api = { workspace = true }
 shell-utils = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-image = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 workflow-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -52,7 +52,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 futures = { workspace = true }
 context-manager = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 secrets = { workspace = true }
 
 [dev-dependencies]

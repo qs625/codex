@@ -30,7 +30,7 @@ collaboration-mode-templates = { workspace = true }
 otel = { workspace = true }
 codex-tool-service-api = { workspace = true }
 utils-image = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 utils-template = { workspace = true }
 bytes = { workspace = true }
 base64 = { workspace = true }

@@ -1,4 +1,4 @@
-use codex_utils_output_truncation::approx_token_count;
+use utils_output_truncation::approx_token_count;
 use protocol::models::ResponseItem;
 use protocol::protocol::GuardianAssessmentOutcome;
 use protocol::protocol::GuardianRiskLevel;

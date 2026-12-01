@@ -2,7 +2,7 @@
 
 use context_manager::ContextManager;
 use context_manager::is_user_turn_boundary;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use protocol::models::ResponseItem;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::EventMsg;

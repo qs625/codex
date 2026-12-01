@@ -20,7 +20,7 @@ code-mode-api = { workspace = true }
 apply-patch = { workspace = true }
 agent-roles = { workspace = true }
 auth-types = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 permissions-service-api = { workspace = true }
 features = { workspace = true }
 file-system = { workspace = true }
@@ -36,7 +36,7 @@ thread-store-api = { workspace = true }
 tool-config = { workspace = true }
 tool-types = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["sync"] }

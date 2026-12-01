@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use codex_connectors_api::AppInfo;
-use codex_connectors_api::metadata::connector_display_label;
+use connectors_api::AppInfo;
+use connectors_api::metadata::connector_display_label;
 use context_manager::ContextualUserFragment;
 use context_manager::PluginInstructions;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;

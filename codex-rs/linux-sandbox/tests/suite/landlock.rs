@@ -185,7 +185,7 @@ async fn run_cmd_result_with_permission_profile_for_cwd(
         arg0: None,
     };
     let codex_linux_sandbox_exe = Some(codex_linux_sandbox_exe());
-    let sandbox_runtime = codex_sandboxing::SandboxManager::new();
+    let sandbox_runtime = sandboxing::SandboxManager::new();
 
     process_exec_tool_call(
         params,
@@ -446,7 +446,7 @@ async fn assert_network_blocked(cmd: &[&str]) {
 
     let codex_linux_sandbox_exe: Option<PathBuf> = Some(codex_linux_sandbox_exe());
     let permission_profile = PermissionProfile::read_only();
-    let sandbox_runtime = codex_sandboxing::SandboxManager::new();
+    let sandbox_runtime = sandboxing::SandboxManager::new();
     let result = process_exec_tool_call(
         params,
         &permission_profile,

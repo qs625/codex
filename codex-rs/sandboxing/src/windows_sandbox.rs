@@ -7,7 +7,7 @@ use codex_config_types::WindowsSandboxModeToml;
 use features::Feature;
 use features::Features;
 use features::FeaturesToml;
-use codex_utils_string::sanitize_metric_tag_value;
+use utils_string::sanitize_metric_tag_value;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::protocol::SandboxPolicy;
 use std::collections::BTreeMap;

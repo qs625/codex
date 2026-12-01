@@ -1,4 +1,4 @@
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use context_manager::AppsInstructions;
 use context_manager::ContextualUserFragment;
 use protocol::protocol::APPS_INSTRUCTIONS_CLOSE_TAG;

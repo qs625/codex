@@ -1,10 +1,10 @@
 //! Helpers for truncating tool and exec output using [`TruncationPolicy`](protocol::protocol::TruncationPolicy).
 
-pub use codex_utils_string::approx_bytes_for_tokens;
-pub use codex_utils_string::approx_token_count;
-pub use codex_utils_string::approx_tokens_from_byte_count;
-use codex_utils_string::truncate_middle_chars;
-use codex_utils_string::truncate_middle_with_token_budget;
+pub use utils_string::approx_bytes_for_tokens;
+pub use utils_string::approx_token_count;
+pub use utils_string::approx_tokens_from_byte_count;
+use utils_string::truncate_middle_chars;
+use utils_string::truncate_middle_with_token_budget;
 use protocol::models::FunctionCallOutputContentItem;
 
 pub use protocol::protocol::TruncationPolicy;

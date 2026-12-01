@@ -2,7 +2,7 @@ use config_service::Config;
 use config_service::AppsRequirementsToml;
 use codex_config_types::AppToolApproval;
 use codex_config_types::AppsConfigToml;
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::ToolAnnotations;
 use mcp_types::ToolInfo;

@@ -52,7 +52,7 @@ compact-service-api = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 config-service = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 config-permissions = { workspace = true }
 config-toml = { workspace = true }
 codex-config-types = { workspace = true }
@@ -98,7 +98,7 @@ realtime = { workspace = true }
 rollout = { workspace = true }
 rollout-trace-api = { workspace = true }
 rollout-api = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 codex-sandboxing-api = { workspace = true }
 reqwest = { workspace = true, features = ["json", "stream"] }
 state = { workspace = true, optional = true }
@@ -114,10 +114,10 @@ codex-utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
 codex-utils-home-dir = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 utils-path = { workspace = true }
 utils-pty = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 utils-stream-parser = { workspace = true }
 utils-template = { workspace = true }
 workflow-api = { workspace = true }
@@ -170,7 +170,7 @@ otel = { workspace = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
 rollout-trace = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state = { workspace = true }
 thread-store = { workspace = true }
 tool-service = { workspace = true }

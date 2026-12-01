@@ -5,7 +5,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_image::PromptImageMode;
 use utils_image::decode_base64_image_bytes;
 use utils_image::load_for_prompt_bytes;
-use codex_utils_string::truncate_middle_chars;
+use utils_string::truncate_middle_chars;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputContentItem;

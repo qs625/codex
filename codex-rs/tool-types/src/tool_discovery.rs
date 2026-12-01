@@ -1,4 +1,4 @@
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use serde::Deserialize;
 use serde::Serialize;
 

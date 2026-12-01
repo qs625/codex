@@ -20,7 +20,7 @@ workspace = true
 clap = { workspace = true, features = ["derive"] }
 process-hardening = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 globset = { workspace = true }
 landlock = { workspace = true }

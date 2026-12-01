@@ -39,7 +39,7 @@ otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 shell-utils = { workspace = true }
 state-api = { workspace = true }
 command-service = { workspace = true }

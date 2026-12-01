@@ -1,5 +1,5 @@
 [package]
-name = "codex-connectors-api"
+name = "connectors-api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

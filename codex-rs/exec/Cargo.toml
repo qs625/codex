@@ -40,7 +40,7 @@ otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-cli = { workspace = true }
 utils-oss = { workspace = true }

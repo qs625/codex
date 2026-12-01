@@ -72,7 +72,7 @@ pub use crate::remote::RemoteAppServerEndpoint;
 /// module exists so clients can remove a direct legacy runtime dependency
 /// while legacy startup/config paths are migrated to RPCs.
 pub mod legacy_core {
-    pub use codex_sandboxing::grant_read_root_non_elevated;
+    pub use sandboxing::grant_read_root_non_elevated;
     pub use permissions_service::check_execpolicy_for_warnings;
     pub use permissions_service::format_exec_policy_error_with_source;
     pub use thread_service::DEFAULT_AGENTS_MD_FILENAME;
@@ -117,7 +117,7 @@ pub mod legacy_core {
     }
 
     pub mod windows_sandbox {
-        pub use codex_sandboxing::*;
+        pub use sandboxing::*;
     }
 }
 

@@ -559,7 +559,7 @@ impl TurnContext {
     pub async fn cached_accessible_connectors_from_mcp_tools(
         &self,
         auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> Option<Vec<codex_connectors_api::AppInfo>> {
+    ) -> Option<Vec<connectors_api::AppInfo>> {
         self.session_arc()
             .services
             .mcp_service

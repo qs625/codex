@@ -387,7 +387,7 @@ async fn dispatch_exec_command(
         Err(UnifiedExecError::SandboxDenied { output, .. }) => {
             let output_text = output.aggregated_output.text;
             let original_token_count =
-                codex_utils_output_truncation::approx_token_count(&output_text);
+                utils_output_truncation::approx_token_count(&output_text);
             Ok(ExecCommandToolOutput {
                 event_call_id: call.call_id.clone(),
                 chunk_id: generate_chunk_id(),
@@ -473,7 +473,7 @@ struct ExecCommandEnvironmentArgs {
 
 fn effective_max_output_tokens(
     max_output_tokens: Option<usize>,
-    truncation_policy: codex_utils_output_truncation::TruncationPolicy,
+    truncation_policy: utils_output_truncation::TruncationPolicy,
 ) -> usize {
     resolve_max_tokens(max_output_tokens).min(truncation_policy.token_budget())
 }

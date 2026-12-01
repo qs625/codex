@@ -22,7 +22,7 @@ auth-types = { workspace = true }
 transport-client-identity = { workspace = true }
 config-service = { workspace = true }
 codex-config-types = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 exec-server-api = { workspace = true }
@@ -40,7 +40,7 @@ hooks-api = { workspace = true }
 metrics-api = { workspace = true }
 rmcp-client = { workspace = true }
 thread-service-api = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 regex-lite = { workspace = true }

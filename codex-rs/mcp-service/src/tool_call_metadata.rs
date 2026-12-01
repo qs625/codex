@@ -1,5 +1,5 @@
 use auth_types::RequestAuthSnapshot;
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use mcp_service_api::McpAppUsageMetadata;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::MCP_TOOL_CODEX_APPS_META_KEY;

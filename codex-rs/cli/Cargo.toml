@@ -59,7 +59,7 @@ codex-responses-api-proxy = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 codex-stdio-to-uds = { workspace = true }

@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use codex_connectors_api::AppInfo;
-use codex_connectors_api::metadata::connector_mention_slug;
+use connectors_api::AppInfo;
+use connectors_api::metadata::connector_mention_slug;
 use plugin_service_api::TOOL_MENTION_SIGIL;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;

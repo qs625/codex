@@ -12,7 +12,7 @@ use approval_service_api::ApprovalSessionCapability;
 use codex_config_types::Constrained;
 use codex_config_types::McpServerTransportConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use openai_files_api::OpenAiFileUploader;
 use config_service::Config;
 use exec_server_api::ExecBackend;

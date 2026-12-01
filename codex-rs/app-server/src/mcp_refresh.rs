@@ -786,7 +786,7 @@ pub(crate) mod tests {
                     Arc::new(permissions_service::StarlarkExecPolicyLoader),
                     Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                     Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
-                    Arc::new(codex_sandboxing::SandboxManager::new()),
+                    Arc::new(sandboxing::SandboxManager::new()),
                     Arc::new(otel::OtelSessionTelemetryFactory),
                     Arc::new(hooks::HooksRuntimeFactory),
                     Arc::new(memory_service::FsMemoryToolDeveloperInstructionsProvider),

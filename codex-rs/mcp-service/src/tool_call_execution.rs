@@ -300,7 +300,7 @@ pub fn build_codex_apps_auth_elicitation_request(
     let connector_id = metadata.and_then(|metadata| metadata.connector_id.as_deref());
     let connector_name = metadata.and_then(|metadata| metadata.connector_name.as_deref());
     let install_url = connector_id.map(|connector_id| {
-        codex_connectors_api::metadata::connector_install_url(
+        connectors_api::metadata::connector_install_url(
             connector_name.unwrap_or(connector_id),
             connector_id,
         )

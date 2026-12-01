@@ -540,7 +540,6 @@ dependencies = [
  "cloud-requirements",
  "code-mode",
  "codex-config-types",
- "codex-sandboxing",
  "codex-sandboxing-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
@@ -591,6 +590,7 @@ dependencies = [
  "rmcp-client",
  "rollout",
  "rollout-trace",
+ "sandboxing",
  "serde",
  "serde_json",
  "serial_test",
@@ -642,7 +642,6 @@ dependencies = [
  "app-server-protocol",
  "arg0",
  "base64 0.22.1",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "config-service",
  "exec-server",
@@ -654,6 +653,7 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "rollout",
+ "sandboxing",
  "serde",
  "serde_json",
  "tempfile",
@@ -698,8 +698,8 @@ dependencies = [
  "chrono",
  "clap",
  "codex-config-types",
- "codex-connectors-api",
  "codex-utils-absolute-path",
+ "connectors-api",
  "experimental-api-macros",
  "inventory",
  "jsonrpc-types",
@@ -916,12 +916,12 @@ dependencies = [
  "anyhow",
  "apply-patch",
  "codex-linux-sandbox",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
  "command-service",
  "dotenvy",
  "exec-server",
+ "sandboxing",
  "tempfile",
  "tokio",
 ]
@@ -2118,8 +2118,8 @@ dependencies = [
  "auth-types",
  "clap",
  "codex-config-types",
- "codex-connectors-api",
  "connectors",
+ "connectors-api",
  "git-info",
  "login",
  "model-service",
@@ -2414,7 +2414,6 @@ dependencies = [
  "codex-exec",
  "codex-mcp-server",
  "codex-responses-api-proxy",
- "codex-sandboxing",
  "codex-stdio-to-uds",
  "codex-tui",
  "codex-utils-absolute-path",
@@ -2449,6 +2448,7 @@ dependencies = [
  "rmcp-client",
  "rollout",
  "rollout-trace",
+ "sandboxing",
  "serde",
  "serde_json",
  "sqlx",
@@ -2501,20 +2501,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-connectors-api"
-version = "0.0.0"
-dependencies = [
- "pretty_assertions",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "sha1",
- "tempfile",
- "tracing",
- "ts-rs",
-]
-
-[[package]]
 name = "codex-debug-client"
 version = "0.0.0"
 dependencies = [
@@ -2538,7 +2524,6 @@ dependencies = [
  "assert_cmd",
  "clap",
  "cloud-requirements",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "command-service",
  "config-service",
@@ -2559,6 +2544,7 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "rollout",
+ "sandboxing",
  "serde",
  "serde_json",
  "supports-color 3.0.2",
@@ -2594,7 +2580,6 @@ name = "codex-linux-sandbox"
 version = "0.0.0"
 dependencies = [
  "clap",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "command-service",
  "globset",
@@ -2603,6 +2588,7 @@ dependencies = [
  "pretty_assertions",
  "process-hardening",
  "protocol",
+ "sandboxing",
  "seccompiler",
  "serde",
  "serde_json",
@@ -2622,7 +2608,6 @@ dependencies = [
  "arg0",
  "code-mode",
  "codex-config-types",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "command-service",
  "core_test_support",
@@ -2646,6 +2631,7 @@ dependencies = [
  "protocol",
  "rmcp",
  "rollout",
+ "sandboxing",
  "schemars 0.8.22",
  "serde",
  "serde_json",
@@ -2683,37 +2669,6 @@ dependencies = [
  "serde_json",
  "tiny_http",
  "zeroize",
-]
-
-[[package]]
-name = "codex-sandboxing"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "codex-config-types",
- "codex-sandboxing-api",
- "codex-utils-absolute-path",
- "codex-utils-string",
- "codex-windows-sandbox",
- "config-service",
- "config-toml",
- "dunce",
- "features",
- "libc",
- "metrics-api",
- "network-proxy",
- "network-proxy-api",
- "pretty_assertions",
- "protocol",
- "regex-lite",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
- "transport-client-identity",
- "url",
- "which 8.0.0",
 ]
 
 [[package]]
@@ -2788,10 +2743,8 @@ dependencies = [
  "cloud-requirements",
  "codex-cli",
  "codex-config-types",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
- "codex-utils-string",
  "codex-windows-sandbox",
  "color-eyre",
  "config-service",
@@ -2836,6 +2789,7 @@ dependencies = [
  "reqwest",
  "rmcp",
  "rollout",
+ "sandboxing",
  "serde",
  "serde_json",
  "serial_test",
@@ -2875,6 +2829,7 @@ dependencies = [
  "utils-path",
  "utils-sandbox-summary",
  "utils-sleep-inhibitor",
+ "utils-string",
  "uuid",
  "vt100",
  "webbrowser",
@@ -2909,24 +2864,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-utils-output-truncation"
-version = "0.0.0"
-dependencies = [
- "codex-utils-string",
- "pretty_assertions",
- "protocol",
-]
-
-[[package]]
-name = "codex-utils-string"
-version = "0.0.0"
-dependencies = [
- "pretty_assertions",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "codex-windows-sandbox"
 version = "0.0.0"
 dependencies = [
@@ -2935,7 +2872,6 @@ dependencies = [
  "chrono",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
- "codex-utils-string",
  "dirs-next",
  "dunce",
  "glob",
@@ -2949,6 +2885,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "utils-pty",
+ "utils-string",
  "windows 0.58.0",
  "windows-sys 0.52.0",
  "winres",
@@ -3018,7 +2955,6 @@ dependencies = [
  "codex-tool-service-api",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
- "codex-utils-output-truncation",
  "codex-windows-sandbox",
  "command-service-api",
  "exec-server-api",
@@ -3046,6 +2982,7 @@ dependencies = [
  "tokio-util",
  "tool-config",
  "tracing",
+ "utils-output-truncation",
  "utils-path",
  "utils-pty",
  "uuid",
@@ -3238,13 +3175,27 @@ name = "connectors"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-connectors-api",
+ "connectors-api",
  "pretty_assertions",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "urlencoding",
+]
+
+[[package]]
+name = "connectors-api"
+version = "0.0.0"
+dependencies = [
+ "pretty_assertions",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "tracing",
+ "ts-rs",
 ]
 
 [[package]]
@@ -3315,9 +3266,8 @@ version = "0.0.0"
 dependencies = [
  "agent-roles",
  "base64 0.22.1",
- "codex-connectors-api",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
+ "connectors-api",
  "image",
  "mcp-types",
  "permissions-service-api",
@@ -3329,6 +3279,7 @@ dependencies = [
  "skill-service-api",
  "tracing",
  "utils-image",
+ "utils-output-truncation",
  "utils-template",
  "workflow-api",
 ]
@@ -3447,7 +3398,6 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "code-mode-api",
- "codex-sandboxing",
  "codex-utils-absolute-path",
  "command-service",
  "config-service",
@@ -3478,6 +3428,7 @@ dependencies = [
  "regex-lite",
  "reqwest",
  "rollout",
+ "sandboxing",
  "serde_json",
  "shlex",
  "similar",
@@ -4595,7 +4546,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "codex-sandboxing",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "ctor 0.6.3",
@@ -4608,6 +4558,7 @@ dependencies = [
  "prost 0.14.3",
  "protocol",
  "reqwest",
+ "sandboxing",
  "serde",
  "serde_json",
  "serial_test",
@@ -4688,13 +4639,13 @@ version = "0.0.0"
 dependencies = [
  "app-server-protocol",
  "chrono",
- "codex-utils-output-truncation",
  "protocol",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thread-history",
+ "utils-output-truncation",
 ]
 
 [[package]]
@@ -6321,7 +6272,6 @@ dependencies = [
  "analytics-api",
  "anyhow",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
  "context-manager",
  "protocol",
  "serde",
@@ -6330,6 +6280,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "utils-output-truncation",
 ]
 
 [[package]]
@@ -6567,7 +6518,6 @@ dependencies = [
  "chrono",
  "codex-config-types",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
  "config-service",
  "config-state",
  "context-manager",
@@ -6586,6 +6536,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tracing",
  "turn-items",
+ "utils-output-truncation",
  "uuid",
 ]
 
@@ -7975,10 +7926,9 @@ dependencies = [
  "async-utils",
  "auth-types",
  "codex-config-types",
- "codex-connectors-api",
  "codex-tool-service-api",
- "codex-utils-string",
  "config-service",
+ "connectors-api",
  "exec-server-api",
  "exec-server-protocol",
  "features",
@@ -8017,6 +7967,7 @@ dependencies = [
  "tracing-test",
  "transport-client-identity",
  "url",
+ "utils-string",
  "uuid",
  "wiremock",
 ]
@@ -8030,9 +7981,9 @@ dependencies = [
  "async-channel",
  "auth-types",
  "codex-config-types",
- "codex-connectors-api",
  "codex-tool-service-api",
  "config-service",
+ "connectors-api",
  "exec-server-api",
  "http 1.4.0",
  "mcp-types",
@@ -8052,7 +8003,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-config-types",
- "codex-utils-output-truncation",
  "http 1.4.0",
  "plugin-service-api",
  "pretty_assertions",
@@ -8063,6 +8013,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "url",
+ "utils-output-truncation",
 ]
 
 [[package]]
@@ -8158,7 +8109,6 @@ dependencies = [
  "codex-config-types",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
  "core_test_support",
  "extension-api",
  "futures",
@@ -8186,6 +8136,7 @@ dependencies = [
  "tokio",
  "tracing",
  "turn-metadata",
+ "utils-output-truncation",
  "utils-template",
  "uuid",
  "wiremock",
@@ -8221,8 +8172,8 @@ dependencies = [
 name = "metrics-api"
 version = "0.0.0"
 dependencies = [
- "codex-utils-string",
  "serde",
+ "utils-string",
 ]
 
 [[package]]
@@ -8294,7 +8245,6 @@ dependencies = [
  "bytes",
  "chrono",
  "codex-tool-service-api",
- "codex-utils-output-truncation",
  "collaboration-mode-templates",
  "eventsource-stream",
  "feedback-api",
@@ -8326,6 +8276,7 @@ dependencies = [
  "tungstenite",
  "url",
  "utils-image",
+ "utils-output-truncation",
  "utils-rustls-provider",
  "utils-template",
  "uuid",
@@ -9308,7 +9259,6 @@ dependencies = [
  "chrono",
  "codex-config-types",
  "codex-utils-absolute-path",
- "codex-utils-string",
  "gethostname",
  "http 1.4.0",
  "metrics-api",
@@ -9330,6 +9280,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "utils-string",
 ]
 
 [[package]]
@@ -9696,10 +9647,10 @@ dependencies = [
  "auth-types",
  "chrono",
  "codex-config-types",
- "codex-connectors-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
  "config-service",
+ "connectors-api",
  "context-manager",
  "dirs",
  "file-system",
@@ -10088,7 +10039,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "codex-utils-absolute-path",
- "codex-utils-string",
  "http 1.4.0",
  "landlock",
  "network-proxy-api",
@@ -10105,6 +10055,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "ts-rs",
+ "utils-string",
  "uuid",
 ]
 
@@ -10717,7 +10668,6 @@ dependencies = [
  "chrono",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
- "codex-utils-output-truncation",
  "context-manager",
  "core_test_support",
  "file-system",
@@ -10734,6 +10684,7 @@ dependencies = [
  "tracing",
  "transport-client-identity",
  "user-info",
+ "utils-output-truncation",
 ]
 
 [[package]]
@@ -11035,7 +10986,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
- "codex-utils-string",
  "file-search",
  "git-info",
  "memchr",
@@ -11053,6 +11003,7 @@ dependencies = [
  "tracing",
  "transport-client-identity",
  "utils-path",
+ "utils-string",
  "uuid",
 ]
 
@@ -11060,11 +11011,11 @@ dependencies = [
 name = "rollout-api"
 version = "0.0.0"
 dependencies = [
- "codex-utils-output-truncation",
  "context-manager",
  "pretty_assertions",
  "protocol",
  "serde_json",
+ "utils-output-truncation",
 ]
 
 [[package]]
@@ -11338,6 +11289,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "sandboxing"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "codex-config-types",
+ "codex-sandboxing-api",
+ "codex-utils-absolute-path",
+ "codex-windows-sandbox",
+ "config-service",
+ "config-toml",
+ "dunce",
+ "features",
+ "libc",
+ "metrics-api",
+ "network-proxy",
+ "network-proxy-api",
+ "pretty_assertions",
+ "protocol",
+ "regex-lite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "transport-client-identity",
+ "url",
+ "utils-string",
+ "which 8.0.0",
 ]
 
 [[package]]
@@ -12163,9 +12145,8 @@ name = "skill-service-api"
 version = "0.0.0"
 dependencies = [
  "codex-config-types",
- "codex-connectors-api",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
+ "connectors-api",
  "file-system",
  "metrics-api",
  "plugin-service-api",
@@ -12176,6 +12157,7 @@ dependencies = [
  "tempfile",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
+ "utils-output-truncation",
 ]
 
 [[package]]
@@ -13119,14 +13101,10 @@ dependencies = [
  "code-mode",
  "code-mode-api",
  "codex-config-types",
- "codex-connectors-api",
- "codex-sandboxing",
  "codex-sandboxing-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
- "codex-utils-output-truncation",
- "codex-utils-string",
  "codex-windows-sandbox",
  "command-service",
  "command-service-api",
@@ -13134,6 +13112,7 @@ dependencies = [
  "config-permissions",
  "config-service",
  "config-toml",
+ "connectors-api",
  "context-manager",
  "context-usage",
  "core_test_support",
@@ -13191,6 +13170,7 @@ dependencies = [
  "rollout-api",
  "rollout-trace",
  "rollout-trace-api",
+ "sandboxing",
  "serde",
  "serde_json",
  "serial_test",
@@ -13229,9 +13209,11 @@ dependencies = [
  "user-info",
  "utils-backoff",
  "utils-image",
+ "utils-output-truncation",
  "utils-path",
  "utils-pty",
  "utils-stream-parser",
+ "utils-string",
  "utils-template",
  "uuid",
  "walkdir",
@@ -13252,11 +13234,10 @@ dependencies = [
  "auth-types",
  "code-mode-api",
  "codex-config-types",
- "codex-connectors-api",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
  "config-state",
+ "connectors-api",
  "features",
  "file-system",
  "git-info",
@@ -13274,6 +13255,7 @@ dependencies = [
  "tokio-util",
  "tool-config",
  "tool-types",
+ "utils-output-truncation",
  "uuid",
 ]
 
@@ -13679,15 +13661,13 @@ dependencies = [
  "chrono",
  "code-mode-api",
  "codex-config-types",
- "codex-connectors-api",
  "codex-sandboxing-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
- "codex-utils-output-truncation",
- "codex-utils-string",
  "command-service",
  "command-service-api",
  "config-service",
+ "connectors-api",
  "context-manager",
  "extension-api",
  "features",
@@ -13718,6 +13698,8 @@ dependencies = [
  "tracing",
  "url",
  "utils-image",
+ "utils-output-truncation",
+ "utils-string",
  "uuid",
  "workflow",
  "workflow-api",
@@ -13727,7 +13709,7 @@ dependencies = [
 name = "tool-types"
 version = "0.0.0"
 dependencies = [
- "codex-connectors-api",
+ "connectors-api",
  "pretty_assertions",
  "protocol",
  "serde",
@@ -14087,7 +14069,6 @@ version = "0.0.0"
 dependencies = [
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
- "codex-utils-string",
  "core_test_support",
  "git-info",
  "pretty_assertions",
@@ -14096,6 +14077,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "utils-string",
 ]
 
 [[package]]
@@ -14412,7 +14394,6 @@ name = "utils-image"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "codex-utils-string",
  "image",
  "lru 0.16.3",
  "mime_guess",
@@ -14420,6 +14401,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+ "utils-string",
 ]
 
 [[package]]
@@ -14438,6 +14420,15 @@ dependencies = [
  "lmstudio",
  "model-service-api",
  "ollama",
+]
+
+[[package]]
+name = "utils-output-truncation"
+version = "0.0.0"
+dependencies = [
+ "pretty_assertions",
+ "protocol",
+ "utils-string",
 ]
 
 [[package]]
@@ -14508,6 +14499,15 @@ name = "utils-stream-parser"
 version = "0.0.0"
 dependencies = [
  "pretty_assertions",
+]
+
+[[package]]
+name = "utils-string"
+version = "0.0.0"
+dependencies = [
+ "pretty_assertions",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

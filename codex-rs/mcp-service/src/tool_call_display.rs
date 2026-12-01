@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use codex_utils_string::sanitize_metric_tag_value;
+use utils_string::sanitize_metric_tag_value;
 use mcp_types::MCP_RESULT_TELEMETRY_SERVER_USER_FLOW_SPAN_ATTR;
 use mcp_types::MCP_RESULT_TELEMETRY_TARGET_ID_SPAN_ATTR;
 use mcp_types::mcp_tool_call_result_span_telemetry;

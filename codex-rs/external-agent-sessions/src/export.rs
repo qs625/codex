@@ -6,7 +6,7 @@ use crate::records::project_root_from_records;
 use crate::records::read_records;
 use crate::records::source_title_from_records;
 use crate::summarize_for_label;
-use codex_utils_output_truncation::approx_tokens_from_byte_count_i64;
+use utils_output_truncation::approx_tokens_from_byte_count_i64;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageEvent;

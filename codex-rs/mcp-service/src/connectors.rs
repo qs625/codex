@@ -11,9 +11,9 @@ use auth_types::RequestAuthSnapshot;
 use transport_client_identity::originator;
 use config_service::Config;
 use codex_config_types::ToolSuggestDiscoverableType;
-use codex_connectors_api::AppInfo;
-use codex_connectors_api::ConnectorDirectoryCacheContext;
-use codex_connectors_api::ConnectorDirectoryCacheKey;
+use connectors_api::AppInfo;
+use connectors_api::ConnectorDirectoryCacheContext;
+use connectors_api::ConnectorDirectoryCacheKey;
 use features::Feature;
 use exec_server_api::ExecEnvironmentProvider;
 use mcp_service_api::McpAuthRuntime;
@@ -95,12 +95,12 @@ pub async fn list_tool_suggest_discoverable_tools_with_auth(
     accessible_connectors: &[AppInfo],
 ) -> anyhow::Result<Vec<DiscoverableTool>> {
     let connector_ids = tool_suggest_connector_ids(config, plugin_runtime).await;
-    let directory_connectors = codex_connectors_api::merge::merge_plugin_connectors(
+    let directory_connectors = connectors_api::merge::merge_plugin_connectors(
         cached_directory_connectors_for_tool_suggest_with_auth(config, auth_context).await,
         connector_ids.iter().cloned(),
     );
     let discoverable_connectors =
-        codex_connectors_api::filter::filter_tool_suggest_discoverable_connectors(
+        connectors_api::filter::filter_tool_suggest_discoverable_connectors(
             directory_connectors,
             accessible_connectors,
             &connector_ids,
@@ -164,7 +164,7 @@ pub async fn list_cached_accessible_connectors_from_mcp_tools(
     }
     let cache_key = accessible_connectors_cache_key(config, connector_auth_context.as_ref());
     read_cached_accessible_connectors(&cache_key).map(|connectors| {
-        codex_connectors_api::filter::filter_disallowed_connectors(
+        connectors_api::filter::filter_disallowed_connectors(
             connectors,
             originator().value.as_str(),
         )
@@ -181,7 +181,7 @@ pub fn refresh_accessible_connectors_cache_from_mcp_tools(
     }
 
     let cache_key = accessible_connectors_cache_key(config, auth_context);
-    let accessible_connectors = codex_connectors_api::filter::filter_disallowed_connectors(
+    let accessible_connectors = connectors_api::filter::filter_disallowed_connectors(
         accessible_connectors_from_mcp_tools(mcp_tools),
         originator().value.as_str(),
     );
@@ -213,7 +213,7 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
     let tool_plugin_provenance = tool_plugin_provenance(&mcp_config);
     if !force_refetch && let Some(cached_connectors) = read_cached_accessible_connectors(&cache_key)
     {
-        let cached_connectors = codex_connectors_api::filter::filter_disallowed_connectors(
+        let cached_connectors = connectors_api::filter::filter_disallowed_connectors(
             cached_connectors,
             originator().value.as_str(),
         );
@@ -338,7 +338,7 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
         cancel_token.cancel();
     }
 
-    let accessible_connectors = codex_connectors_api::filter::filter_disallowed_connectors(
+    let accessible_connectors = connectors_api::filter::filter_disallowed_connectors(
         accessible_connectors_from_mcp_tools(&tools),
         originator().value.as_str(),
     );
@@ -424,7 +424,7 @@ async fn cached_directory_connectors_for_tool_suggest_with_auth(
         ),
     );
 
-    codex_connectors_api::cached_directory_connectors(&cache_context).unwrap_or_default()
+    connectors_api::cached_directory_connectors(&cache_context).unwrap_or_default()
 }
 
 fn read_cached_accessible_connectors(
@@ -456,7 +456,7 @@ fn write_cached_accessible_connectors(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     *cache_guard = Some(CachedAccessibleConnectors {
         key: cache_key,
-        expires_at: Instant::now() + codex_connectors_api::CONNECTORS_CACHE_TTL,
+        expires_at: Instant::now() + connectors_api::CONNECTORS_CACHE_TTL,
         connectors: connectors.to_vec(),
     });
 }
@@ -467,14 +467,14 @@ pub fn accessible_connectors_from_mcp_tools(mcp_tools: &[ToolInfo]) -> Vec<AppIn
             return None;
         }
         let connector_id = tool.connector_id.as_deref()?;
-        Some(codex_connectors_api::accessible::AccessibleConnectorTool {
+        Some(connectors_api::accessible::AccessibleConnectorTool {
             connector_id: connector_id.to_string(),
             connector_name: tool.connector_name.clone(),
             connector_description: tool.namespace_description.clone(),
             plugin_display_names: tool.plugin_display_names.clone(),
         })
     });
-    codex_connectors_api::accessible::collect_accessible_connectors(tools)
+    connectors_api::accessible::collect_accessible_connectors(tools)
 }
 
 pub fn with_app_plugin_sources(
@@ -493,9 +493,9 @@ pub fn with_app_plugin_sources(
 mod tests {
     use config_service::ConfigBuilder;
     use config_service::CONFIG_TOML_FILE;
-    use codex_connectors_api::merge::plugin_connector_to_app_info;
-    use codex_connectors_api::metadata::connector_install_url;
-    use codex_connectors_api::metadata::sanitize_name;
+    use connectors_api::merge::plugin_connector_to_app_info;
+    use connectors_api::metadata::connector_install_url;
+    use connectors_api::metadata::sanitize_name;
     use features::Feature;
     use mcp_types::CodexAppsAuthContext;
     use mcp_types::McpTool;

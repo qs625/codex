@@ -1,23 +1,23 @@
 use std::collections::HashMap;
 use std::future::Future;
 
-pub use codex_connectors_api::AppBranding;
-pub use codex_connectors_api::AppInfo;
-pub use codex_connectors_api::AppMetadata;
-pub use codex_connectors_api::AppSummary;
-pub use codex_connectors_api::CONNECTORS_CACHE_TTL;
-pub use codex_connectors_api::ConnectorDirectoryCacheContext;
-pub use codex_connectors_api::ConnectorDirectoryCacheKey;
-pub use codex_connectors_api::accessible;
-pub use codex_connectors_api::cached_directory_connectors;
-use codex_connectors_api::connector_install_url;
-pub use codex_connectors_api::filter;
-pub use codex_connectors_api::merge;
-pub use codex_connectors_api::metadata;
-use codex_connectors_api::normalize_connector_name;
-use codex_connectors_api::normalize_connector_value;
-use codex_connectors_api::unexpired_directory_connectors;
-use codex_connectors_api::write_cached_directory_connectors;
+pub use connectors_api::AppBranding;
+pub use connectors_api::AppInfo;
+pub use connectors_api::AppMetadata;
+pub use connectors_api::AppSummary;
+pub use connectors_api::CONNECTORS_CACHE_TTL;
+pub use connectors_api::ConnectorDirectoryCacheContext;
+pub use connectors_api::ConnectorDirectoryCacheKey;
+pub use connectors_api::accessible;
+pub use connectors_api::cached_directory_connectors;
+use connectors_api::connector_install_url;
+pub use connectors_api::filter;
+pub use connectors_api::merge;
+pub use connectors_api::metadata;
+use connectors_api::normalize_connector_name;
+use connectors_api::normalize_connector_value;
+use connectors_api::unexpired_directory_connectors;
+use connectors_api::write_cached_directory_connectors;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -316,7 +316,7 @@ fn directory_app_to_app_info(app: DirectoryApp) -> AppInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_connectors_api::clear_directory_memory_cache_for_tests;
+    use connectors_api::clear_directory_memory_cache_for_tests;
     use pretty_assertions::assert_eq;
     use std::sync::Arc;
     use std::sync::LazyLock;

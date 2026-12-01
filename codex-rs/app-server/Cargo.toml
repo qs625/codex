@@ -88,7 +88,7 @@ rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
 codex-sandboxing-api = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state-api = { workspace = true }
 state = { workspace = true }
 thread-service-api = { workspace = true }

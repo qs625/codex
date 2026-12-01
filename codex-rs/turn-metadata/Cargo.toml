@@ -16,7 +16,7 @@ git-info = { workspace = true }
 protocol = { workspace = true }
 codex-sandboxing-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "process", "rt"] }

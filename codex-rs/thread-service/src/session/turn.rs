@@ -71,7 +71,7 @@ use turn_items::ParsedAssistantTextDelta;
 use turn_items::PlanModeStreamAction;
 use turn_items::PlanModeStreamState;
 use turn_items::raw_assistant_output_text_from_item;
-use codex_utils_output_truncation::approx_token_count;
+use utils_output_truncation::approx_token_count;
 use compact_service_api::AutoCompactPolicy;
 use compact_service_api::AutoCompactTrigger;
 use futures::prelude::*;
@@ -2183,7 +2183,7 @@ mod recovery_snapshot_tests {
                     call_id: "recovery-poison".into(),
                     output: protocol::models::FunctionCallOutputPayload::from_text("fixture output".into()),
                 }],
-                codex_utils_output_truncation::TruncationPolicy::Bytes(4096),
+                utils_output_truncation::TruncationPolicy::Bytes(4096),
             );
         }
         let target = Arc::as_ptr(&session) as usize;

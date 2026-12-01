@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 base64 = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 image = { workspace = true, features = ["jpeg", "png", "gif", "webp"] }
 lru = { workspace = true }
 mime_guess = { workspace = true }

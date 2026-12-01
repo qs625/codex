@@ -225,7 +225,7 @@ codex-config-types = { path = "config-types" }
 context-manager = { path = "context-manager" }
 context-usage = { path = "context-usage" }
 connectors = { path = "connectors" }
-codex-connectors-api = { path = "connectors-api" }
+connectors-api = { path = "connectors-api" }
 plugin-service = { path = "plugin-service" }
 plugin-service-api = { path = "plugin-service-api" }
 skill-service-api = { path = "skill-service-api" }
@@ -287,7 +287,7 @@ rollout-api = { path = "rollout-api" }
 rollout-trace-api = { path = "rollout-trace-api" }
 rollout-trace = { path = "rollout-trace" }
 codex-sandboxing-api = { path = "sandboxing-api" }
-codex-sandboxing = { path = "sandboxing" }
+sandboxing = { path = "sandboxing" }
 secrets = { path = "secrets" }
 shell-utils = { path = "shell-utils" }
 state-api = { path = "state-api" }
@@ -322,14 +322,14 @@ codex-utils-home-dir = { path = "utils/home-dir" }
 utils-image = { path = "utils/image" }
 utils-json-to-toml = { path = "utils/json-to-toml" }
 utils-oss = { path = "utils/oss" }
-codex-utils-output-truncation = { path = "utils/output-truncation" }
+utils-output-truncation = { path = "utils/output-truncation" }
 utils-path = { path = "utils/path-utils" }
 utils-pty = { path = "utils/pty" }
 utils-rustls-provider = { path = "utils/rustls-provider" }
 utils-sandbox-summary = { path = "utils/sandbox-summary" }
 utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 utils-stream-parser = { path = "utils/stream-parser" }
-codex-utils-string = { path = "utils/string" }
+utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }
 codex-windows-sandbox = { path = "windows-sandbox-rs" }
 workflow = { path = "workflow" }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::JsonSchema;
 use crate::ResponsesApiTool;
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 

@@ -36,7 +36,7 @@ metrics-api = { workspace = true }
 codex-sandboxing-api = { workspace = true }
 utils-pty = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 otel = { workspace = true, optional = true }
 dunce = "1.0"
 glob = { workspace = true }

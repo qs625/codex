@@ -17,7 +17,7 @@ use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
 use protocol::protocol::TruncationPolicy;
 use codex_sandboxing_api::SandboxType;
-use codex_utils_output_truncation::formatted_truncate_text;
+use utils_output_truncation::formatted_truncate_text;
 use utils_pty::ExecCommandSession;
 use utils_pty::SpawnedPty;
 use utils_pty::TerminalSize;

@@ -1,4 +1,4 @@
-use codex_connectors_api::AppInfo;
+use connectors_api::AppInfo;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use protocol::protocol::APPS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::APPS_INSTRUCTIONS_OPEN_TAG;

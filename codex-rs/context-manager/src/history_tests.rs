@@ -197,8 +197,8 @@ fn reasoning_projection_basis_is_ephemeral_and_false_is_known() {
 }
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use codex_utils_output_truncation::TruncationPolicy;
-use codex_utils_output_truncation::truncate_text;
+use utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::truncate_text;
 use image::ImageBuffer;
 use image::ImageFormat;
 use image::Luma;
@@ -3036,7 +3036,7 @@ fn original_detail_images_are_capped_at_max_patch_count() {
     let raw_len = serde_json::to_string(&item).unwrap().len() as i64;
     let estimated = estimate_response_item_model_visible_bytes(&item);
     let capped_original_detail_image_bytes =
-        i64::try_from(codex_utils_output_truncation::approx_bytes_for_tokens(
+        i64::try_from(utils_output_truncation::approx_bytes_for_tokens(
             utils_image::ORIGINAL_IMAGE_MAX_PATCHES,
         ))
         .unwrap();

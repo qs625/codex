@@ -28,7 +28,7 @@ feedback = { workspace = true }
 mcp-service = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 uds = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-rustls-provider = { workspace = true }

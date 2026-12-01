@@ -122,7 +122,7 @@ impl ToolEventHost for SessionToolEventHost<'_> {
         self.turn.runtime_turn_id_str()
     }
 
-    fn truncation_policy(&self) -> codex_utils_output_truncation::TruncationPolicy {
+    fn truncation_policy(&self) -> utils_output_truncation::TruncationPolicy {
         ThreadTurnCapability::truncation_policy(self.turn)
     }
 

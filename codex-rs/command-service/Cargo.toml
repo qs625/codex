@@ -37,7 +37,7 @@ tool-config = { workspace = true }
 codex-tool-service-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 utils-path = { workspace = true }
 utils-pty = { workspace = true }
 futures = { workspace = true }
