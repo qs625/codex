@@ -2,7 +2,7 @@ import { configT } from "../i18n/catalogs/config";
 import type { Account, GetAccountResponse, LoginAccountResponse } from "../types";
 
 type OpenAiAuthState = {
-  status: "authenticated" | "required" | "notRequired" | "unknown";
+  status: "authenticated" | "expired" | "required" | "notRequired" | "unknown";
   label: string;
   detail: string;
 };
@@ -27,6 +27,22 @@ export function resolveOpenAiAuthState(
   }
 
   const account = accountResponse.account;
+
+  // A permanent credential failure (expired / exhausted / revoked refresh
+  // token) means the cached credential can no longer be refreshed, even though
+  // the account still reports as a ChatGPT or API-key login. Surface that ahead
+  // of the "authenticated" branch so the user is not told they are signed in
+  // when every authenticated request will fail.
+  const authFailure = accountResponse.authFailure ?? null;
+  if (authFailure) {
+    const message = authFailure.message.trim();
+    return {
+      status: "expired",
+      label: configT("signInExpired"),
+      detail: message.length > 0 ? message : configT("signInAgain"),
+    };
+  }
+
   if (account?.type === "apiKey" || account?.type === "chatgpt") {
     return {
       status: "authenticated",

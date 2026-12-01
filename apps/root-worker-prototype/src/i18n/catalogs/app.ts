@@ -19,6 +19,10 @@ export const en = {
   alreadySending: "Another message is already being sent.",
   browserUnavailable: "A safe browser preview is unavailable for this HTML file.",
   runtimeFailed: "Runtime Capsule restart failed.",
+  authExpiredTitle: "Sign-in expired",
+  authExpiredDetail: "Your credentials can no longer be refreshed: {{detail}} Sign in again to keep using connected apps and plugins.",
+  authExpiredSignIn: "Sign in again",
+  authExpiredDismiss: "Dismiss",
 } as const;
 export const zhCN = {
   resizeSidebar: "调整侧栏大小", workspace: "工作区", workspaceTabs: "工作区对象标签页",
@@ -39,6 +43,10 @@ export const zhCN = {
   alreadySending: "已有另一条消息正在发送。",
   browserUnavailable: "此 HTML 文件的安全浏览器预览不可用。",
   runtimeFailed: "Runtime Capsule 重启失败。",
+  authExpiredTitle: "登录已失效",
+  authExpiredDetail: "凭据已无法刷新：{{detail}} 请重新登录，以继续使用已连接的 apps 与插件。",
+  authExpiredSignIn: "重新登录",
+  authExpiredDismiss: "关闭提示",
 } satisfies Record<keyof typeof en, string>;
 declare module "../index" { interface MessageNamespaces { app: typeof en } }
 registerCatalog("app", en, zhCN);
