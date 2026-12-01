@@ -564,7 +564,7 @@ mod tests {
                 .iter()
                 .map(|provider| provider.id.as_str())
                 .collect::<Vec<_>>(),
-            vec!["native", "claude_cli", "opencode", "codex_cli"]
+            vec!["native"]
         );
 
         let native = providers

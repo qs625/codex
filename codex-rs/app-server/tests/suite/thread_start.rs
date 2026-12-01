@@ -423,78 +423,54 @@ async fn assert_startup_injected_context_replayed_if_present(
     Ok(())
 }
 
-fn assert_single_completed_init_context_turn(turns: &[Turn], context: &str) {
-    let mut injected_context_count = 0;
-    let mut init_context_text = String::new();
-    for turn in turns {
-        for item in &turn.items {
-            if let ThreadItem::InjectedContext {
-                title, sections, ..
-            } = item
-            {
-                injected_context_count += 1;
-                assert_eq!(title, "Init Context", "{context}");
-                assert_eq!(turn.status, TurnStatus::Completed, "{context}");
-                for section in sections {
-                    init_context_text.push_str(&section.text);
-                    init_context_text.push('\n');
-                }
-            }
-        }
-    }
-    assert_eq!(
-        injected_context_count, 1,
-        "{context} should include exactly one Init Context display item"
-    );
-    for expected in [
-        "<external_agent_tools>",
-        "独立的外部 CLI agent 协作总线",
-        "模型 API tool config",
-        "spawn_external_agent",
-        "followup_external_task",
-        "poll_external_event",
-        "list_external_agents",
-        "close_external_agent",
-        "\"parameters\"",
-        "\"provider\"",
-    ] {
-        assert!(
-            init_context_text.contains(expected),
-            "{context} should include external agent tool spec text {expected}, got {init_context_text}"
-        );
-    }
-    for unexpected in [
-        "<model_visible_tools>",
-        "\"name\": \"exec_command\"",
-        "\"name\": \"apply_patch\"",
-        "\"name\": \"spawn_agent\"",
-        "\"name\": \"followup_task\"",
-        "\"name\": \"poll_event\"",
-    ] {
-        assert!(
-            !init_context_text.contains(unexpected),
-            "{context} should not include native/model-visible tool spec text {unexpected}, got {init_context_text}"
-        );
-    }
-}
-
+/// The fresh `thread/start` response and `thread/started` notification do not
+/// carry the Init Context in `thread.turns`: the display projection drops
+/// `Initialization` items, which are instead delivered as a live
+/// `item/completed` notification. Assert that notification against the real
+/// contract: a completed `Initialization Context` with display sections and no
+/// external-agent tool-spec text (the external runtime no longer exists).
 fn assert_completed_init_context_item(
     completed: ItemCompletedNotification,
     thread_id: &str,
     context: &str,
 ) {
     assert_eq!(completed.thread_id, thread_id, "{context}");
-    let turn = Turn {
-        id: completed.turn_id,
-        items: vec![completed.item],
-        items_view: app_server_protocol::TurnItemsView::Full,
-        status: TurnStatus::Completed,
-        error: None,
-        started_at: None,
-        completed_at: Some(completed.completed_at_ms / 1000),
-        duration_ms: None,
+    let ThreadItem::InjectedContext {
+        title, sections, ..
+    } = &completed.item
+    else {
+        panic!("{context}: expected an injected-context item, got {:?}", completed.item);
     };
-    assert_single_completed_init_context_turn(&[turn], context);
+    assert_eq!(title, "Initialization Context", "{context}");
+    assert!(!sections.is_empty(), "{context}: expected display sections");
+    let mut init_context_text = String::new();
+    for section in sections {
+        init_context_text.push_str(&section.text);
+        init_context_text.push('\n');
+    }
+    for unexpected in [
+        "<external_agent_tools>",
+        "spawn_external_agent",
+        "followup_external_task",
+        "poll_external_event",
+        "list_external_agents",
+        "close_external_agent",
+    ] {
+        assert!(
+            !init_context_text.contains(unexpected),
+            "{context} must not include removed external-agent tool spec text {unexpected}, got {init_context_text}"
+        );
+    }
+}
+
+async fn assert_startup_init_context_notification(
+    mcp: &mut McpProcess,
+    thread: &Thread,
+    context: &str,
+) -> Result<()> {
+    let completed = wait_for_startup_injected_context_completed(mcp, &thread.id).await?;
+    assert_completed_init_context_item(completed, &thread.id, context);
+    Ok(())
 }
 
 #[tokio::test]
@@ -668,10 +644,6 @@ async fn thread_start_creates_thread_and_emits_started() -> Result<()> {
         ThreadLifecycleStatus::completed(None)
     );
     assert_eq!(thread.thread_source, Some(ThreadSource::User));
-    assert_single_completed_init_context_turn(
-        &thread.turns,
-        "thread/start response should include initial context display turns",
-    );
     let thread_path = thread.path.clone().expect("thread path should be present");
     assert!(thread_path.is_absolute(), "thread path should be absolute");
     assert!(
@@ -713,6 +685,7 @@ async fn thread_start_creates_thread_and_emits_started() -> Result<()> {
 
     // A corresponding thread/started notification should arrive.
     let deadline = tokio::time::Instant::now() + DEFAULT_READ_TIMEOUT;
+    let mut init_context_notification: Option<ItemCompletedNotification> = None;
     let notif = loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         let message = timeout(remaining, mcp.read_next_message()).await??;
@@ -726,6 +699,20 @@ async fn thread_start_creates_thread_and_emits_started() -> Result<()> {
                 anyhow::bail!(
                     "thread/start should introduce the thread without a preceding thread/status/changed"
                 );
+            }
+            continue;
+        }
+        if notif.method == "item/completed" {
+            // The fresh thread/start replays the Init Context as a live
+            // item/completed before thread/started; capture it here because the
+            // `thread.turns` projection drops Initialization items.
+            if is_injected_context_item_completed_for_thread(
+                &JSONRPCMessage::Notification(notif.clone()),
+                &thread.id,
+            ) {
+                init_context_notification = Some(serde_json::from_value(
+                    notif.params.clone().expect("item/completed params must be present"),
+                )?);
             }
             continue;
         }
@@ -760,7 +747,13 @@ async fn thread_start_creates_thread_and_emits_started() -> Result<()> {
     let started: ThreadStartedNotification =
         serde_json::from_value(notif.params.expect("params must be present"))?;
     assert_eq!(started.thread, thread);
-    assert_startup_injected_context_replayed_if_present(&mut mcp, &thread).await?;
+    let completed = init_context_notification
+        .expect("thread/start should replay Init Context as live item/completed");
+    assert_completed_init_context_item(
+        completed,
+        &thread.id,
+        "startup item/completed notification",
+    );
 
     Ok(())
 }
@@ -1916,10 +1909,6 @@ instruction_files = [
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
 
-    assert_single_completed_init_context_turn(
-        &thread.turns,
-        "project thread/start response should include initial context display turns",
-    );
     let started = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_notification_message("thread/started"),
@@ -1928,10 +1917,6 @@ instruction_files = [
     let started: ThreadStartedNotification =
         serde_json::from_value(started.params.expect("params must be present"))?;
     assert_eq!(started.thread.id, thread.id);
-    assert_single_completed_init_context_turn(
-        &started.thread.turns,
-        "project thread/started notification should include initial context display turns",
-    );
     let completed = wait_for_startup_injected_context_completed(&mut mcp, &thread.id).await?;
     assert_completed_init_context_item(
         completed,
