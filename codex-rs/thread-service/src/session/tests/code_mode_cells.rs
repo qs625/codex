@@ -294,6 +294,7 @@ async fn shutdown_notification_drain_cancel_preserves_current_tail_and_order() {
 }
 
 #[test]
+#[serial_test::serial(code_mode_exec_yield_override)]
 fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() {
     super::run_with_runtime_stack(|| async {
         if let Err(err) =
@@ -307,7 +308,10 @@ fn normal_done_cell_output_automatically_starts_a_fresh_model_turn() {
 async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
 -> anyhow::Result<()> {
     let server = start_mock_server().await;
-    let script = "yield_control(); await new Promise(r => setTimeout(r, 2000)); text('after-normal-done');";
+    // The foreground exec yield is a fixed 10s default; shrink it for this test
+    // so the cell hands off to the background quickly, then emits its terminal.
+    let _restore_yield = codex_code_mode::set_exec_yield_time_ms_for_test(200);
+    let script = "await new Promise(r => setTimeout(r, 500)); text('after-normal-done');";
     mount_sse_sequence(&server, vec![
         sse(vec![
             ev_response_created("cell-call"),
@@ -838,8 +842,12 @@ async fn continuation_cannot_borrow_approval_authority_from_another_owner() {
 }
 
 #[tokio::test]
+#[serial_test::serial(code_mode_exec_yield_override)]
 async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
     use codex_code_mode_api::CodeModeRuntimeFactory;
+    // Shrink the foreground exec yield so the initial handoff is fast; the
+    // production default is a fixed 10s.
+    let _restore_yield = codex_code_mode::set_exec_yield_time_ms_for_test(200);
     let (mut session, mut origin) = make_session_and_context().await;
     session.services.code_mode_service =
         codex_code_mode::V8CodeModeRuntimeFactory::default().create_service();
@@ -859,10 +867,9 @@ async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
             tool_call_id: "origin-exec".into(),
             enabled_tools: Vec::new(),
             source: format!(
-                "text('initial'); yield_control(); text('before-image'); image({image:?}); notify('after-image');"
+                "text('initial'); await new Promise(r => setTimeout(r, 500)); text('before-image'); image({image:?}); notify('after-image');"
             ),
             stored_values: HashMap::new(),
-            yield_time_ms: Some(60_000),
             max_output_tokens: None,
         },
         Box::pin(std::future::pending()),
@@ -955,7 +962,6 @@ async fn aborted_initial_commit_waiter_keeps_real_writer_and_resolves_ready_or_a
                 enabled_tools: Vec::new(),
                 source: "text('initial');".into(),
                 stored_values: HashMap::new(),
-                yield_time_ms: Some(60_000),
                 max_output_tokens: None,
             },
             Box::pin(external.clone().cancelled_owned()),

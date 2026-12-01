@@ -36,8 +36,6 @@ pub struct ExecCommandArgs {
     pub login: Option<bool>,
     #[serde(default = "default_tty")]
     pub tty: bool,
-    #[serde(default = "default_exec_yield_time_ms")]
-    pub yield_time_ms: u64,
     #[serde(default)]
     pub initial_wait_ms: Option<u64>,
     #[serde(default)]
@@ -57,6 +55,19 @@ pub struct ExecCommandArgs {
     pub justification: Option<String>,
     #[serde(default)]
     pub prefix_rule: Option<Vec<String>>,
+    /// Deprecated: `yield_time_ms` is no longer a model-settable parameter.
+    /// Present only to reject it with a clear error; a missing field is fine.
+    #[serde(default, deserialize_with = "reject_yield_time_ms")]
+    pub yield_time_ms: (),
+}
+
+fn reject_yield_time_ms<'de, D>(_: D) -> Result<(), D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Err(serde::de::Error::custom(
+        "`yield_time_ms` is no longer supported; use `initial_wait_ms` to wait before returning",
+    ))
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -110,10 +121,6 @@ pub struct ExecCommandRunOutput {
     pub exit_code: Option<i32>,
     pub original_token_count: Option<usize>,
     pub hook_command: Option<String>,
-}
-
-fn default_exec_yield_time_ms() -> u64 {
-    10_000
 }
 
 fn default_tty() -> bool {

@@ -256,19 +256,6 @@ pub(super) fn clear_timeout_callback(
     retval.set(v8::undefined(scope).into());
 }
 
-pub(super) fn yield_control_callback(
-    scope: &mut v8::PinScope<'_, '_>,
-    _args: v8::FunctionCallbackArguments,
-    _retval: v8::ReturnValue<v8::Value>,
-) {
-    if let Some(state) = scope.get_slot::<RuntimeState>() {
-        if state.background && state.yield_sent.replace(true) {
-            return;
-        }
-        let _ = state.event_tx.send(RuntimeEvent::YieldRequested);
-    }
-}
-
 pub(super) fn exit_callback(
     scope: &mut v8::PinScope<'_, '_>,
     _args: v8::FunctionCallbackArguments,

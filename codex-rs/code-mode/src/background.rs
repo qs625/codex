@@ -9,7 +9,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use crate::{CodeModeBoxFuture, CodeModeNestedToolCall, CodeModeTurnHost, ExecuteRequest,
-    RuntimeResponse, DEFAULT_EXEC_YIELD_TIME_MS};
+    RuntimeResponse};
 #[cfg(test)]
 use crate::FunctionCallOutputContentItem;
 use crate::CodeModeExecutionError;
@@ -140,10 +140,7 @@ pub(crate) async fn execute(
     if cells.closed { return Err(CodeModeExecutionError::Admission("exec admission is closed".to_string())) }
     let id = request.cell_id.clone();
     if cells.cells.contains_key(&id) { return Err(CodeModeExecutionError::Admission(format!("exec cell {id} already exists"))) }
-    let yield_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
-    if std::time::Instant::now().checked_add(Duration::from_millis(yield_ms)).is_none() {
-        return Err(CodeModeExecutionError::Admission("exec yield_time_ms is outside the runtime timer range".to_string()));
-    }
+    let yield_ms = crate::effective_exec_yield_time_ms();
     let (events, receiver) = mpsc::unbounded_channel();
     let (runtime, _, isolate, runtime_join) =
         spawn_runtime_joinable(request, events, PendingRuntimeMode::Continue)
@@ -244,7 +241,6 @@ mod tests {
 
     fn nested_request(source: &str) -> ExecuteRequest {
         let mut request = request(source);
-        request.yield_time_ms = Some(20);
         request.enabled_tools.push(ToolDefinition {
             name: "echo".to_string(), tool_name: protocol::ToolName::plain("echo"),
             description: String::new(), kind: CodeModeToolKind::Function,
@@ -322,15 +318,18 @@ mod tests {
         ExecuteRequest {
             cell_id: uuid::Uuid::new_v4().to_string(), tool_call_id: "origin".to_string(),
             enabled_tools: Vec::new(), source: source.to_string(), stored_values: HashMap::new(),
-            yield_time_ms: Some(60_000), max_output_tokens: None,
+            max_output_tokens: None,
         }
     }
 
     #[tokio::test]
     async fn terminal_waits_for_ready_and_commits_without_wait() {
+        // Short foreground yield so the timer hands off quickly; production
+        // uses the fixed 10s default.
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let request = request("text('before'); yield_control(); notify('after'); store('key', 42);");
+        let request = request("text('before'); await new Promise(r => setTimeout(r, 200)); notify('after'); store('key', 42);");
         let id = request.cell_id.clone();
         let initial = service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
         assert!(matches!(initial, RuntimeResponse::Yielded { .. }));
@@ -357,9 +356,10 @@ mod tests {
 
     #[tokio::test]
     async fn terminal_delivery_failure_blocks_repeated_shutdown() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let request = request("yield_control(); text('done');");
+        let request = request("await new Promise(r => setTimeout(r, 200)); text('done');");
         let id = request.cell_id.clone();
         service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx, true))).await.unwrap();
         service.publish_ready(&id).await.unwrap();
@@ -395,12 +395,15 @@ mod tests {
 
     #[tokio::test]
     async fn pending_publication_keeps_cancellation_live_and_shutdown_can_resume() {
+        // Short foreground yield so the timer hands off quickly; production
+        // uses the fixed 10s default.
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (host, mut updates, mut calls, mut cancellations) = blocking_host();
         let cancellation = CancellationToken::new();
         let _cancel_on_drop = cancellation.clone().drop_guard();
         let _release_on_drop = ReleaseHostOnDrop(host.clone());
-        let request = nested_request("tools.echo({}); yield_control(); await new Promise(r => setTimeout(r, 100)); text('later'); await new Promise(() => {});");
+        let request = nested_request("tools.echo({}); await new Promise(r => setTimeout(r, 200)); text('later'); await new Promise(() => {});");
         let id = request.cell_id.clone();
         let body: Result<(), String> = async {
             tokio::time::timeout(Duration::from_secs(5),
@@ -446,6 +449,9 @@ mod tests {
 
     #[tokio::test]
     async fn result_with_unawaited_effect_still_yields_at_deadline_and_polls_external_cancel() {
+        // Short foreground yield so the timer hands off quickly; production
+        // uses the fixed 10s default.
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (host, mut updates, mut calls, mut cancellations) = blocking_host();
         let cancellation = CancellationToken::new();
@@ -468,6 +474,7 @@ mod tests {
 
     #[tokio::test]
     async fn nested_flood_rejects_before_issuing_the_129th_effect() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (host, mut updates, mut calls, mut cancellations) = blocking_host();
         let request = nested_request("for (let i=0; i<129; i++) tools.echo({i});");
@@ -491,11 +498,11 @@ mod tests {
         reason = "test asserts registry state under the same lock the production path holds across reap"
     )]
     async fn oversized_nested_input_is_rejected_and_fast_cell_retains_handoff_until_ready() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let (host, _updates, mut calls, _cancellations) = blocking_host();
-        let mut request = nested_request("await tools.echo({value:'x'.repeat(65536)});");
-        request.yield_time_ms = Some(60_000);
+        let request = nested_request("await tools.echo({value:'x'.repeat(65536)});");
         let id = request.cell_id.clone();
         let response = execute(&registry, &values, request,
             Box::pin(std::future::pending()), host).await.unwrap();
@@ -508,21 +515,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn yield_flood_coalesces_without_losing_terminal() {
-        let service = CodeModeService::new();
-        let (tx, mut updates) = mpsc::unbounded_channel();
-        let request = request("for (let i=0;i<100000;i++) yield_control(); text('done');");
-        let id = request.cell_id.clone();
-        service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
-        service.publish_ready(&id).await.unwrap();
-        loop {
-            if matches!(tokio::time::timeout(Duration::from_secs(5), updates.recv()).await.unwrap(), Some(RuntimeResponse::Result { .. })) { break; }
-        }
-        service.shutdown().await.unwrap();
-    }
-
-    #[tokio::test]
     async fn text_image_notify_share_lifetime_byte_budget_without_splitting_image() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, _rx) = mpsc::unbounded_channel();
         let response = service.execute_background(
@@ -543,11 +537,12 @@ mod tests {
 
     #[tokio::test]
     async fn nested_panic_is_joined_and_failure_survives_shutdown() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (mut host, mut updates, mut calls, _cancellations) = blocking_host();
         Arc::get_mut(&mut host).unwrap().panic_nested = true;
         host.publish_release.add_permits(10);
-        let request = nested_request("yield_control(); await tools.echo({});");
+        let request = nested_request("await new Promise(r => setTimeout(r, 200)); await tools.echo({});");
         let id = request.cell_id.clone();
         service.execute_background(request, Box::pin(std::future::pending()), host).await.unwrap();
         service.publish_ready(&id).await.unwrap();
@@ -562,6 +557,9 @@ mod tests {
 
     #[tokio::test]
     async fn legacy_shutdown_joins_issued_effect_and_survives_timeout() {
+        // Short foreground yield so the timer hands off quickly; production
+        // uses the fixed 10s default.
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (host, _updates, mut calls, mut cancellations) = blocking_host();
         let _worker = service.start_turn_worker(host.clone());
@@ -580,10 +578,11 @@ mod tests {
         reason = "test drives shutdown/reap while observing registry state, matching the production lock discipline"
     )]
     async fn cancellation_before_durable_ready_retains_terminal_and_blocks_shutdown() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let (tx, mut updates) = mpsc::unbounded_channel();
-        let request = request("yield_control(); await new Promise(() => {});");
+        let request = request("await new Promise(r => setTimeout(r, 200)); await new Promise(() => {});");
         let id = request.cell_id.clone();
         execute(&registry, &values, request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
         assert!(registry.lock().await.cancel(&id));
@@ -621,10 +620,11 @@ mod tests {
 
     #[tokio::test]
     async fn origin_ready_uses_same_registry_and_never_matches_another_turn_or_call() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, mut updates) = mpsc::unbounded_channel();
         service.execute_background(
-            request("yield_control(); text('completed');"),
+            request("await new Promise(r => setTimeout(r, 200)); text('completed');"),
             Box::pin(std::future::pending()), Arc::new(OriginHost(Host(tx, false))),
         ).await.unwrap();
         service.publish_ready_for_origin("other-turn", "origin-call").await.unwrap();
@@ -640,10 +640,11 @@ mod tests {
 
     #[tokio::test]
     async fn failed_initial_commit_cancels_exact_origin_and_keeps_shutdown_failed() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, mut updates) = mpsc::unbounded_channel();
         service.execute_background(
-            request("yield_control(); await new Promise(() => {});"),
+            request("await new Promise(r => setTimeout(r, 200)); await new Promise(() => {});"),
             Box::pin(std::future::pending()), Arc::new(OriginHost(Host(tx, false))),
         ).await.unwrap();
         service.cancel_origin("other-turn", "origin-call").await.unwrap();
@@ -656,9 +657,10 @@ mod tests {
 
     #[tokio::test]
     async fn before_spawn_rejection_and_after_spawn_settle_failure_have_distinct_types() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, mut updates) = mpsc::unbounded_channel();
-        let request = request("yield_control(); await new Promise(() => {});");
+        let request = request("await new Promise(r => setTimeout(r, 200)); await new Promise(() => {});");
         let id = request.cell_id.clone();
         let duplicate = request.clone();
         service.execute_background(request, Box::pin(std::future::pending()), Arc::new(Host(tx.clone(), false))).await.unwrap();
@@ -672,8 +674,7 @@ mod tests {
         let service = CodeModeService::new();
         let (mut host, _updates, _calls, _cancellations) = blocking_host();
         Arc::get_mut(&mut host).unwrap().panic_nested = true;
-        let mut request = nested_request("await tools.echo({});");
-        request.yield_time_ms = Some(60_000);
+        let request = nested_request("await tools.echo({});");
         assert!(matches!(tokio::time::timeout(Duration::from_secs(5), service.execute_background(
             request, Box::pin(std::future::pending()), host,
         )).await.unwrap(), Err(CodeModeExecutionError::StartedAmbiguous(_))));
@@ -686,6 +687,7 @@ mod tests {
         reason = "test polls reap() under the registry lock, matching the production admission/shutdown discipline"
     )]
     async fn synchronous_initial_keeps_host_until_origin_ready_without_second_terminal() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let (tx, mut updates) = mpsc::unbounded_channel();
@@ -712,6 +714,7 @@ mod tests {
 
     #[tokio::test]
     async fn publication_failure_diagnostic_is_bounded_before_task_result_is_retained() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let retained = Arc::new(Mutex::new(Vec::new()));
         let task = publish(Arc::new(LargeFailureHost), RuntimeResponse::Terminated {
             cell_id: "failed-publication".to_string(), content_items: Vec::new(),
@@ -729,6 +732,7 @@ mod tests {
         reason = "test polls reap() under the registry lock to observe permit accounting, matching production"
     )]
     async fn eight_synchronous_initial_results_hold_all_host_permits_until_durable_ready() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let permits = Arc::new(tokio::sync::Semaphore::new(8));
@@ -852,19 +856,6 @@ async fn control(
             event = events.recv(), if terminal.is_none() && !terminal_publication && !initial_terminal_sent => {
                 match event {
                     Some(RuntimeEvent::ContentItem(item)) => content.push(item),
-                    Some(RuntimeEvent::YieldRequested) => {
-                        if let Some(initial) = initial.take() {
-                            let response = RuntimeResponse::Yielded {
-                                cell_id: id.clone(), content_items: std::mem::take(&mut content),
-                            };
-                            failed_delivery.lock().await.push(response.clone());
-                            initial_audit_pending = true;
-                            if initial.send(Ok(response)).is_err() {
-                                failure = Some("exec initial receiver disappeared".to_string());
-                                cancel.cancel();
-                            }
-                        }
-                    }
                     Some(RuntimeEvent::ToolCall { id: call, name, kind, input }) => {
                         if cancelled || nested.len() >= 128 {
                             let _ = runtime.send(RuntimeCommand::ToolError {

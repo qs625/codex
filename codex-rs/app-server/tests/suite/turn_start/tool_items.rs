@@ -137,12 +137,6 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
             true,
             "domain-runtime-failure",
         ),
-        (
-            "exec-yield",
-            "// @exec: {\"yield_time_ms\": 1}\nawait new Promise(resolve => setTimeout(resolve, 1000)); text(\"domain-after-wait\");",
-            false,
-            "Script running with cell ID 3",
-        ),
     ];
     let mut model_responses = Vec::new();
     for (call_id, source, _, _) in cases {
@@ -151,17 +145,6 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
             responses::ev_custom_tool_call(call_id, "exec", source),
             responses::ev_completed(&format!("response-{call_id}")),
         ]));
-        if call_id == "exec-yield" {
-            model_responses.push(responses::sse(vec![
-                responses::ev_response_created("response-wait"),
-                responses::ev_function_call(
-                    "exec-wait",
-                    "wait",
-                    r#"{"cell_id":"3","yield_time_ms":10000}"#,
-                ),
-                responses::ev_completed("response-wait"),
-            ]));
-        }
         model_responses.push(create_final_assistant_message_sse_response("Done")?);
     }
     let server = create_mock_responses_server_sequence(model_responses).await;
@@ -206,13 +189,11 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
             mcp.read_stream_until_response_message(RequestId::Integer(request)),
         )
         .await??;
-        let (started, completed, nested, waited) = timeout(DEFAULT_READ_TIMEOUT, async {
+        let (started, completed, nested) = timeout(DEFAULT_READ_TIMEOUT, async {
             let mut started = None;
             let mut completed = None;
             let mut nested_started = None;
             let mut nested_completed = None;
-            let mut wait_started = None;
-            let mut wait_completed = None;
             loop {
                 let JSONRPCMessage::Notification(notification) = mcp.read_next_message().await? else {
                     continue;
@@ -227,9 +208,6 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
                         } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "list_commands") {
                             assert!(started.is_some(), "outer exec starts before nested dispatch");
                             assert!(nested_started.replace(event.item).is_none(), "one started nested card");
-                        } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "wait") {
-                            assert!(completed.is_some(), "exec yields before wait starts");
-                            assert!(wait_started.replace(event.item).is_none(), "one started wait");
                         }
                     }
                     "item/completed" => {
@@ -242,9 +220,6 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
                         } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "list_commands") {
                             assert!(nested_started.is_some(), "nested card starts before completion");
                             assert!(nested_completed.replace(event.item).is_none(), "one completed nested card");
-                        } else if matches!(&event.item, ThreadItem::BuiltinToolCall { tool, .. } if tool == "wait") {
-                            assert!(wait_started.is_some(), "wait starts before completion");
-                            assert!(wait_completed.replace(event.item).is_none(), "one completed wait");
                         }
                     }
                     "turn/completed" => break,
@@ -255,7 +230,6 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
                 started.expect("typed exec start"),
                 completed.expect("typed exec completion"),
                 (nested_started, nested_completed),
-                (wait_started, wait_completed),
             ))
         })
         .await??;
@@ -303,10 +277,9 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
             "exec output must contain {expected_output}: {output:?}"
         );
         live_items.push(completed);
-        for (tool, expected, (started, completed)) in [
-            ("list_commands", call_id == "exec-success", nested),
-            ("wait", call_id == "exec-yield", waited),
-        ] {
+        for (tool, expected, (started, completed)) in
+            [("list_commands", call_id == "exec-success", nested)]
+        {
             if !expected {
                 assert!(
                     started.is_none() && completed.is_none(),
@@ -336,17 +309,8 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
             assert_eq!(id, &started_id, "{tool} preserves item identity");
             assert_eq!(*status, DynamicToolCallStatus::Completed);
             let output = output.as_ref().expect("completed tool output");
-            if tool == "list_commands" {
-                assert_eq!(arguments, serde_json::json!({}));
-                assert_eq!(output, &serde_json::json!({ "commands": [] }));
-            } else {
-                assert_eq!(
-                    arguments,
-                    serde_json::json!({ "cell_id": "3", "yield_time_ms": 10000 })
-                );
-                assert!(output.to_string().contains("domain-after-wait"));
-                assert!(output.to_string().contains("Script completed"));
-            }
+            assert_eq!(arguments, serde_json::json!({}));
+            assert_eq!(output, &serde_json::json!({ "commands": [] }));
             live_items.push(completed);
         }
     }
@@ -367,7 +331,7 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
         .turns
         .iter()
         .flat_map(|turn| &turn.items)
-        .filter(|item| matches!(item, ThreadItem::BuiltinToolCall { tool, .. } if matches!(tool.as_str(), "exec" | "list_commands" | "wait")))
+        .filter(|item| matches!(item, ThreadItem::BuiltinToolCall { tool, .. } if matches!(tool.as_str(), "exec" | "list_commands")))
         .cloned()
         .collect();
     assert_eq!(loaded_items, live_items);
@@ -392,7 +356,7 @@ async fn exec_domain_items_live_and_replay_without_code_mode_feature() -> Result
         .turns
         .iter()
         .flat_map(|turn| &turn.items)
-        .filter(|item| matches!(item, ThreadItem::BuiltinToolCall { tool, .. } if matches!(tool.as_str(), "exec" | "list_commands" | "wait")))
+        .filter(|item| matches!(item, ThreadItem::BuiltinToolCall { tool, .. } if matches!(tool.as_str(), "exec" | "list_commands")))
         .cloned()
         .collect();
     assert_eq!(cold_items, live_items);

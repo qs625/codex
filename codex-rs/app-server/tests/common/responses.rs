@@ -52,7 +52,7 @@ pub fn create_exec_command_sse_response(call_id: &str) -> anyhow::Result<String>
         .collect::<Vec<_>>();
     let tool_call_arguments = serde_json::to_string(&json!({
         "cmd": command.join(" "),
-        "yield_time_ms": 500
+        "initial_wait_ms": 500
     }))?;
     Ok(responses::sse(vec![
         responses::ev_response_created("resp-1"),

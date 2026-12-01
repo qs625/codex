@@ -86,7 +86,6 @@ pub(crate) enum RuntimeEvent {
     Started,
     Pending,
     ContentItem(FunctionCallOutputContentItem),
-    YieldRequested,
     ToolCall {
         id: String,
         name: ToolName,
@@ -191,7 +190,6 @@ struct RuntimeConfig {
 
 pub(super) struct RuntimeState {
     background: bool,
-    yield_sent: std::cell::Cell<bool>,
     output_bytes: std::cell::Cell<usize>,
     output_items: std::cell::Cell<usize>,
     output_truncated: std::cell::Cell<bool>,
@@ -278,7 +276,6 @@ fn run_runtime(
 
     scope.set_slot(RuntimeState {
         background: config.background,
-        yield_sent: std::cell::Cell::new(false),
         output_bytes: std::cell::Cell::new(0),
         output_items: std::cell::Cell::new(0),
         output_truncated: std::cell::Cell::new(false),
@@ -470,7 +467,6 @@ mod tests {
             enabled_tools: Vec::new(),
             source: source.to_string(),
             stored_values: HashMap::new(),
-            yield_time_ms: Some(1),
             max_output_tokens: None,
         }
     }

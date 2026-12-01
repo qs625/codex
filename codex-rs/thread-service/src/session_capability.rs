@@ -20,8 +20,6 @@ use codex_approval_service_api::ReviewRuntimeResult;
 use codex_approval_service_api::ToolPermissionGrants;
 use codex_code_mode_api::ExecuteRequest;
 use codex_code_mode_api::RuntimeResponse;
-use codex_code_mode_api::WaitOutcome;
-use codex_code_mode_api::WaitRequest;
 use codex_guardian::GuardianApprovalRequest;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
 use codex_sandboxing_api::SharedSandboxRuntime;
@@ -1440,13 +1438,6 @@ impl ThreadContextCapability for Session {
         cell_id: String,
     ) -> SessionCapabilityFuture<'_, Result<bool, String>> {
         Box::pin(async move { Session::code_mode_cancel(self, &cell_id).await })
-    }
-
-    fn code_mode_wait(
-        &self,
-        request: WaitRequest,
-    ) -> SessionCapabilityFuture<'_, Result<WaitOutcome, String>> {
-        Box::pin(async move { Session::code_mode_wait(self, request).await })
     }
 
     fn record_code_mode_cell_started(

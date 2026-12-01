@@ -59,8 +59,6 @@ use codex_code_mode_api::CodeModeRuntimeFactory;
 use codex_code_mode_api::CodeModeRuntimeService;
 use codex_code_mode_api::ExecuteRequest;
 use codex_code_mode_api::RuntimeResponse;
-use codex_code_mode_api::WaitOutcome;
-use codex_code_mode_api::WaitRequest;
 use codex_extension_api::PromptSlot;
 use codex_features::FEATURES;
 use codex_features::Feature;
@@ -802,10 +800,6 @@ impl Session {
 
     pub(crate) async fn code_mode_cancel(&self, cell_id: &str) -> Result<bool, String> {
         self.services.code_mode_service.cancel(cell_id).await
-    }
-
-    pub(crate) async fn code_mode_wait(&self, request: WaitRequest) -> Result<WaitOutcome, String> {
-        self.services.code_mode_service.wait(request).await
     }
 
     pub(crate) fn record_code_mode_cell_started(
