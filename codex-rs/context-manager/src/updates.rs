@@ -24,7 +24,7 @@ use crate::RealtimeStartWithInstructions;
 
 /// Previous turn settings needed to decide whether to emit model-visible
 /// context updates. This mirrors persisted rollout state without making
-/// `codex-context-manager` depend on rollout/session crates.
+/// `context-manager` depend on rollout/session crates.
 #[derive(Clone, Copy, Debug)]
 pub struct PreviousTurnSettingsView<'a> {
     pub model: &'a str,

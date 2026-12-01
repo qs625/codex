@@ -1,7 +1,7 @@
 //! Thread-owned goal runtime state integration.
 //!
 //! Goal domain mutation semantics live in owner crates such as `goal-service`,
-//! `codex-agent-runtime`, and `state-api`. This module only owns the
+//! `agent-runtime`, and `state-api`. This module only owns the
 //! thread-side runtime responsibilities: accounting, continuation scheduling,
 //! typed event emission after external mutations, and post-turn state
 //! selection.
