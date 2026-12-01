@@ -10,7 +10,7 @@ all JSON-RPC lines from the server and lets you send new turns as you type.
 Start the app-server client (it will spawn `codex app-server` itself):
 
 ```
-cargo run -p codex-debug-client -- \
+cargo run -p debug-client -- \
   --codex-bin codex \
   --approval-policy on-request \
   --output-file /tmp/app-server-server-json.jsonl
@@ -19,7 +19,7 @@ cargo run -p codex-debug-client -- \
 You can resume a specific thread:
 
 ```
-cargo run -p codex-debug-client -- --thread-id thr_123
+cargo run -p debug-client -- --thread-id thr_123
 ```
 
 ### CLI flags

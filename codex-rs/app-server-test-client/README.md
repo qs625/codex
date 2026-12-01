@@ -7,7 +7,7 @@ Run from `<reporoot>/codex-rs`.
 
 ```bash
 # 1) Build debug codex binary
-cargo build -p codex-cli --bin codex
+cargo build -p cli --bin codex
 
 # 2) Start websocket app-server in background
 cargo run -p app-server-test-client -- \

@@ -101,7 +101,7 @@ remote_repo_root="$HOME/code/codex-sync"
 remote_codex_rs="$remote_repo_root/codex-rs"
 
 cd "${remote_codex_rs}"
-cargo build -p codex-cli --bin codex
+cargo build -p cli --bin codex
 
 rm -f "${remote_exec_server_log_path}" "${remote_exec_server_pid_path}"
 nohup ./target/debug/codex exec-server --listen ws://127.0.0.1:0 \
