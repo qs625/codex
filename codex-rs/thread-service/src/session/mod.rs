@@ -246,9 +246,7 @@ mod display_history;
 /// onto a revision an earlier one already published and serve that stale
 /// projection.
 ///
-/// Both display owners draw from this one counter:
-/// - `DisplayRolloutItems` (the in-Session mirror), and
-/// - `ExternalLiveThreadRecord` (externally registered live threads).
+/// The display owner draws from this one counter.
 ///
 /// Because every bump consumes a fresh value, a rebuilt owner can never collide
 /// with a retired one, while an unchanged owner keeps returning the same value
@@ -928,20 +926,6 @@ impl Session {
 
     pub(crate) async fn agent_status(&self, thread_id: ThreadId) -> AgentStatus {
         self.services.agent_control.get_status(thread_id).await
-    }
-
-    pub(crate) async fn spawn_external_agent_with_metadata(
-        &self,
-        config: config_service::Config,
-        provider: codex_agent_runtime::SpawnAgentProvider,
-        message: String,
-        session_source: SessionSource,
-        options: codex_agent_runtime::SpawnAgentOptions,
-    ) -> CodexResult<codex_agent_runtime::LiveAgent> {
-        self.services
-            .agent_control
-            .spawn_external_agent_with_metadata(config, provider, message, session_source, options)
-            .await
     }
 
     pub(crate) fn subscribe_own_agent_status(&self) -> watch::Receiver<AgentStatus> {

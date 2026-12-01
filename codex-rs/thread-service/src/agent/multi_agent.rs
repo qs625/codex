@@ -3,7 +3,6 @@
 use crate::agent::SpawnAgentOptions;
 use crate::agent::agent_resolver::resolve_agent_target;
 use crate::agent::exceeds_thread_spawn_depth_limit;
-use crate::agent::external::provider_is_external;
 use crate::agent::role::apply_role_to_config;
 use crate::agent::spawn_support::*;
 use crate::session::session::Session;
@@ -14,7 +13,6 @@ use codex_agent_runtime::ListAgentsToolResult;
 use codex_agent_runtime::ReadAgentToolResult;
 use codex_agent_runtime::SpawnAgentToolRequest;
 use codex_agent_runtime::SpawnAgentToolResult;
-use codex_agent_runtime::SpawnExternalAgentToolRequest;
 use codex_agent_runtime::render_input_preview;
 use codex_utils_image::base64_image_data_url_payload;
 use codex_utils_image::decode_base64_image_bytes;
@@ -70,71 +68,6 @@ pub(crate) async fn spawn_agent_tool(
         )
         .await;
     handle_spawn_agent_request(session, execution, call_id, request).await
-}
-
-pub(crate) async fn spawn_external_agent_tool(
-    session: Arc<Session>,
-    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
-    call_id: String,
-    request: SpawnExternalAgentToolRequest,
-) -> Result<SpawnAgentToolResult, FunctionCallError> {
-    if matches!(
-        request.provider,
-        codex_agent_runtime::SpawnAgentProvider::Native
-    ) {
-        return Err(FunctionCallError::RespondToModel(
-            "spawn_external_agent requires an external provider".to_string(),
-        ));
-    }
-    let spawn_request = SpawnAgentToolRequest {
-        message: request.message,
-        task_name: request.task_name,
-        provider: Some(request.provider),
-        agent_type: None,
-        cwd: Some(request.cwd),
-        model: None,
-        reasoning_effort: None,
-        service_tier: None,
-    };
-    spawn_external_agent_request(session, turn, call_id, spawn_request).await
-}
-
-pub(crate) async fn followup_external_task_tool(
-    session: Arc<Session>,
-    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
-    call_id: String,
-    target: String,
-    message: String,
-    content_parts: Vec<InterAgentContentPart>,
-) -> Result<(), FunctionCallError> {
-    followup_task_tool(session, turn, call_id, target, message, content_parts).await
-}
-
-pub(crate) async fn close_external_agent_tool(
-    session: Arc<Session>,
-    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
-    call_id: String,
-    target: String,
-) -> Result<CloseAgentToolResult, FunctionCallError> {
-    close_agent_tool(session, turn, call_id, target).await
-}
-
-pub(crate) async fn list_external_agents_tool(
-    session: Arc<Session>,
-    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
-    call_id: String,
-    path_prefix: Option<String>,
-) -> Result<ListAgentsToolResult, FunctionCallError> {
-    list_agents_tool(session, turn, call_id, path_prefix).await
-}
-
-pub(crate) async fn read_external_agent_tool(
-    session: Arc<Session>,
-    turn: Arc<TurnContext>,
-    call_id: String,
-    target: String,
-) -> Result<ReadAgentToolResult, FunctionCallError> {
-    read_agent_tool(session, turn, call_id, target).await
 }
 
 pub(crate) async fn followup_task_tool(
@@ -699,11 +632,6 @@ async fn handle_spawn_agent_request(
         request.cwd.clone(),
     )
     .await?;
-    if provider_is_external(request.provider) {
-        return Err(FunctionCallError::RespondToModel(
-            "spawn_agent is only for Morpheus native agents; use spawn_external_agent for external code agents".to_string(),
-        ));
-    }
     apply_requested_spawn_agent_model_overrides(
         &session,
         turn.as_ref(),
@@ -838,125 +766,6 @@ async fn handle_spawn_agent_request(
             nickname,
         })
     }
-}
-
-async fn spawn_external_agent_request(
-    session: Arc<Session>,
-    turn: impl Into<crate::bound_tool_execution::BoundTurnCapabilities>,
-    call_id: String,
-    request: SpawnAgentToolRequest,
-) -> Result<SpawnAgentToolResult, FunctionCallError> {
-    let execution = turn.into();
-    let turn = Arc::clone(&execution.authority);
-    let prompt = message_content(request.message.clone())?;
-    session
-        .send_event(
-            execution.owner.as_ref(),
-            CollabAgentSpawnBeginEvent {
-                call_id: call_id.clone(),
-                started_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
-                sender_thread_id: session.thread_id(),
-                sender_agent_path: session
-                    .current_agent_path_for_turn(turn.as_ref())
-                    .to_string(),
-                prompt: prompt.clone(),
-                model: String::new(),
-                reasoning_effort: Default::default(),
-            }
-            .into(),
-        )
-        .await;
-    let child_depth = turn.next_child_spawn_depth();
-    let agent_max_depth = turn.agent_max_depth();
-    if exceeds_thread_spawn_depth_limit(child_depth, agent_max_depth) {
-        return Err(FunctionCallError::RespondToModel(format!(
-            "agent depth limit reached: cannot spawn depth {child_depth}; configured agents.max_depth is {agent_max_depth}"
-        )));
-    }
-    let current_agent_path = session.current_agent_path_for_turn(turn.as_ref());
-    let mut config = build_agent_spawn_config(
-        &session.get_base_instructions().await,
-        turn.as_ref(),
-        request.cwd.clone(),
-    )
-    .await?;
-    refresh_spawn_cwd_agent_roles(&mut config).await?;
-    let provider = request.provider.ok_or_else(|| {
-        FunctionCallError::RespondToModel("spawn_external_agent requires provider".to_string())
-    })?;
-    let spawn_source = thread_spawn_source(
-        session.thread_id(),
-        &SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: session.thread_id(),
-            depth: child_depth.saturating_sub(1),
-            agent_path: Some(current_agent_path.clone()),
-            agent_nickname: None,
-            agent_role: None,
-        }),
-        child_depth,
-        None,
-        Some(request.task_name.clone()),
-    )?;
-    let result = session
-        .spawn_external_agent_with_metadata(
-            config,
-            provider,
-            request.message.clone(),
-            spawn_source,
-            SpawnAgentOptions {
-                environments: None,
-                agent_mode: Default::default(),
-            },
-        )
-        .await
-        .map_err(collab_spawn_error);
-    let (new_thread_id, new_agent_metadata, status) = match &result {
-        Ok(spawned_agent) => (
-            Some(spawned_agent.thread_id),
-            Some(spawned_agent.metadata.clone()),
-            spawned_agent.status.clone(),
-        ),
-        Err(_) => (None, None, crate::agent::AgentStatus::NotFound),
-    };
-    let (new_agent_path, new_agent_nickname, new_agent_role) = match new_agent_metadata {
-        Some(metadata) => (
-            metadata.agent_path.map(String::from),
-            metadata.agent_nickname,
-            metadata.agent_role,
-        ),
-        None => (None, None, None),
-    };
-    let nickname = new_agent_nickname.clone();
-    session
-        .send_event(
-            &execution.owner,
-            CollabAgentSpawnEndEvent {
-                call_id,
-                completed_at_ms: crate::turn_timing::now_unix_timestamp_ms(),
-                sender_thread_id: session.thread_id(),
-                sender_agent_path: current_agent_path.to_string(),
-                new_thread_id,
-                new_agent_path: new_agent_path.clone(),
-                new_agent_nickname,
-                new_agent_role,
-                prompt,
-                model: String::new(),
-                reasoning_effort: Default::default(),
-                status,
-            }
-            .into(),
-        )
-        .await;
-    let _ = result?;
-    let task_name = new_agent_path.ok_or_else(|| {
-        FunctionCallError::RespondToModel(
-            "spawned external agent is missing a canonical task name".to_string(),
-        )
-    })?;
-    Ok(SpawnAgentToolResult::WithNickname {
-        task_name,
-        nickname,
-    })
 }
 
 #[cfg(test)]

@@ -1,8 +1,6 @@
 use crate::StateDbHandle;
 use crate::agent::AgentControl;
 use crate::agent::control::root_agent_path_from_cwd;
-use crate::agent::external::ExternalSpawnConfig;
-use crate::agent::external::SharedExternalAgentRegistry;
 use crate::environment_selection::default_thread_environment_selections;
 use crate::environment_selection::resolve_environment_selections;
 use crate::runtime_shell_snapshot::ShellSnapshot;
@@ -13,11 +11,9 @@ use crate::session::INITIAL_SUBMIT_ID;
 use crate::session::SteerInputError;
 use crate::tasks::interrupted_turn_history_marker_from_config;
 use crate::thread::CodexThread;
-use chrono::Utc;
 use codex_agent_runtime::AgentMetadata;
 use codex_agent_runtime::AgentRegistry;
 use codex_agent_runtime::LiveAgentShutdownAction;
-use codex_agent_runtime::SpawnAgentProvider;
 use codex_agent_runtime::live_agent_shutdown_action;
 use codex_analytics_api::AnalyticsEventsClient;
 use codex_approval_service_api::ApprovalServiceApi;
@@ -81,7 +77,6 @@ use protocol::config_types::CollaborationModeMask;
 use protocol::error::CodexErr;
 use protocol::error::Result as CodexResult;
 use protocol::mcp::CallToolResult;
-use protocol::models::BaseInstructions;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ModelPreset;
 use protocol::openai_models::ModelsResponse;
@@ -95,7 +90,6 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
-use protocol::protocol::ThreadMemoryMode;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnEnvironmentSelection;
 use protocol::protocol::W3cTraceContext;
@@ -118,11 +112,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 use thread_service_api::ActiveEventSubscriptionTracker;
-use thread_service_api::ExternalThreadInputRoute;
-use thread_service_api::ExternalThreadRuntime;
-use thread_service_api::LiveThreadSnapshot;
-use thread_service_api::PersistedExternalThreadFacts;
-use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadShutdownReport;
 #[cfg(any(test, feature = "test-support"))]
@@ -130,22 +119,14 @@ use thread_store::LocalThreadStore;
 #[cfg(any(test, feature = "test-support"))]
 use thread_store::LocalThreadStoreConfig;
 use thread_store_api::ArchiveThreadParams;
-use thread_store_api::CreateThreadParams;
 use thread_store_api::LiveThreadFactory;
 use thread_store_api::ReadThreadByRolloutPathParams;
-use thread_store_api::ReadThreadProviderFactsParams;
 use thread_store_api::ReadThreadParams;
-use thread_store_api::ResumeThreadParams;
-use thread_store_api::SharedLiveThread;
 use thread_store_api::StoredThread;
-use thread_store_api::ThreadEventPersistenceMode;
 use thread_store_api::ThreadMetadataPatch;
-use thread_store_api::ThreadPersistenceMetadata;
 use thread_store_api::ThreadStore;
 use thread_store_api::ThreadStoreError;
 use thread_store_api::UpdateThreadMetadataParams;
-use thread_store_api::external_live_restore_eligibility;
-use thread_store_api::persisted_external_provider_id;
 use tokio::sync::Mutex;
 use tokio::sync::OwnedRwLockReadGuard;
 use tokio::sync::OwnedRwLockWriteGuard;
@@ -178,36 +159,6 @@ static FORCE_TEST_THREAD_SERVICE_BEHAVIOR: AtomicBool = AtomicBool::new(false);
 type CapturedOps = Vec<(ThreadId, Op)>;
 type SharedCapturedOps = Arc<std::sync::Mutex<CapturedOps>>;
 
-#[derive(Clone)]
-struct ExternalLiveThreadRecord {
-    snapshot: LiveThreadSnapshot,
-    session_layers: Vec<config_service::ConfigLayerEntry>,
-    _live_thread: Option<SharedLiveThread>,
-    display_items: Vec<Arc<RolloutItem>>,
-    /// Monotonic revision of `display_items`, bumped on every append so a
-    /// reader can cache its projection against it.
-    display_items_revision: u64,
-    presentation: thread_service_api::LiveThreadPresentationSnapshot,
-    features: codex_features::Features,
-    status: AgentStatus,
-    status_tx: tokio::sync::watch::Sender<AgentStatus>,
-}
-
-fn external_agent_status_to_thread_runtime_status(
-    status: &AgentStatus,
-) -> thread_service_api::ThreadRuntimeStatus {
-    match status {
-        AgentStatus::PendingInit | AgentStatus::Running => {
-            thread_service_api::ThreadRuntimeStatus::Active
-        }
-        AgentStatus::Interrupted
-        | AgentStatus::Completed(_)
-        | AgentStatus::Errored(_)
-        | AgentStatus::Shutdown
-        | AgentStatus::NotFound => thread_service_api::ThreadRuntimeStatus::Complete,
-    }
-}
-
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) fn set_thread_service_test_mode_for_tests(enabled: bool) {
     FORCE_TEST_THREAD_SERVICE_BEHAVIOR.store(enabled, Ordering::Relaxed);
@@ -225,24 +176,10 @@ pub struct NewThread {
     pub session_configured: SessionConfiguredEvent,
 }
 
-pub struct NewExternalRootThread {
-    pub thread_id: ThreadId,
-    pub session_configured: SessionConfiguredEvent,
-}
-
 enum ShutdownOutcome {
     Complete,
     SubmitFailed,
     TimedOut,
-}
-
-fn merge_thread_shutdown_report(
-    report: &mut ThreadShutdownReport,
-    mut other: ThreadShutdownReport,
-) {
-    report.completed.append(&mut other.completed);
-    report.submit_failed.append(&mut other.submit_failed);
-    report.timed_out.append(&mut other.timed_out);
 }
 
 fn sort_thread_shutdown_report(report: &mut ThreadShutdownReport) {
@@ -348,8 +285,6 @@ pub(crate) struct ThreadServiceState {
     resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
     #[cfg(test)]
     spawn_permit_hook: std::sync::Mutex<Option<Arc<SpawnPermitHook>>>,
-    external_live_threads: Arc<RwLock<HashMap<ThreadId, ExternalLiveThreadRecord>>>,
-    external_agents: SharedExternalAgentRegistry,
     thread_created_tx: broadcast::Sender<ThreadCreatedEvent>,
     auth_runtime: SharedAuthRuntime,
     provider_auth_manager: Option<SharedModelProviderAuthManager>,
@@ -796,8 +731,6 @@ impl ThreadService {
                 resume_before_claim_hook: std::sync::Mutex::new(None),
                 #[cfg(test)]
                 spawn_permit_hook: std::sync::Mutex::new(None),
-                external_live_threads: Arc::new(RwLock::new(HashMap::new())),
-                external_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -952,8 +885,6 @@ impl ThreadService {
                 resume_before_claim_hook: std::sync::Mutex::new(None),
                 #[cfg(test)]
                 spawn_permit_hook: std::sync::Mutex::new(None),
-                external_live_threads: Arc::new(RwLock::new(HashMap::new())),
-                external_agents: SharedExternalAgentRegistry::default(),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -1265,13 +1196,6 @@ impl ThreadService {
             })
     }
 
-    pub async fn persisted_external_thread_facts(
-        &self,
-        selector: PersistedThreadProviderFactsSelector,
-    ) -> CodexResult<Option<PersistedExternalThreadFacts>> {
-        self.state.persisted_external_thread_facts(selector).await
-    }
-
     /// Updates metadata for loaded and cold threads through one entrypoint.
     ///
     /// Loaded threads route through `CodexThread`/`LiveThread`, so metadata changes stay ordered
@@ -1309,16 +1233,6 @@ impl ThreadService {
                 }
                 err => thread_store_metadata_update_error(thread_id, err),
             })?;
-        if let Some(record) = self
-            .state
-            .external_live_threads
-            .write()
-            .await
-            .get_mut(&thread_id)
-        {
-            record.presentation =
-                crate::live_thread_presentation::presentation_from_stored_thread(&stored_thread);
-        }
         Ok(stored_thread)
     }
 
@@ -1350,16 +1264,6 @@ impl ThreadService {
                 }
                 err => thread_store_metadata_update_error(thread_id, err),
             })?;
-        if let Some(record) = self
-            .state
-            .external_live_threads
-            .write()
-            .await
-            .get_mut(&thread_id)
-        {
-            record.presentation =
-                crate::live_thread_presentation::presentation_from_stored_thread(&update.thread);
-        }
         Ok(update)
     }
 
@@ -1901,92 +1805,7 @@ impl ThreadService {
     }
 
     pub async fn shutdown_live_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
-        if self.live_external_thread_facts(thread_id).is_some() {
-            return ExternalThreadRuntime::close_external_thread(self, thread_id).await;
-        }
         self.state.shutdown_live_thread(thread_id).await
-    }
-
-    pub async fn start_external_root_thread(
-        &self,
-        config: Config,
-        provider: SpawnAgentProvider,
-    ) -> CodexResult<NewExternalRootThread> {
-        let config = ExternalSpawnConfig::from_config(&config);
-        self.start_external_root_thread_with_spawn_config(config, provider, None, None)
-            .await
-    }
-
-    pub(crate) async fn start_external_root_thread_with_spawn_config(
-        &self,
-        config: ExternalSpawnConfig,
-        provider: SpawnAgentProvider,
-        agent_metadata: Option<AgentMetadata>,
-        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    ) -> CodexResult<NewExternalRootThread> {
-        self.root_external_agent_control()
-            .start_external_root_thread(
-                config,
-                provider,
-                self.state.session_source.clone(),
-                agent_metadata,
-                root_thread_mode,
-            )
-            .await
-    }
-
-    pub async fn submit_external_input(
-        &self,
-        thread_id: ThreadId,
-        input: thread_service_api::ExternalThreadInput,
-    ) -> CodexResult<String> {
-        self.agent_control()
-            .send_external_input(thread_id, input)
-            .await
-    }
-
-    pub fn has_external_root_thread(&self, thread_id: ThreadId) -> bool {
-        self.root_external_agent_control()
-            .has_external_root_thread(thread_id)
-    }
-
-    pub fn live_external_thread_facts(
-        &self,
-        thread_id: ThreadId,
-    ) -> Option<thread_service_api::LiveExternalThreadFacts> {
-        self.agent_control().live_external_thread_facts(thread_id)
-    }
-
-    pub async fn external_thread_input_route(
-        &self,
-        thread_id: ThreadId,
-    ) -> CodexResult<ExternalThreadInputRoute> {
-        if let Some(facts) = self.live_external_thread_facts(thread_id) {
-            return Ok(ExternalThreadInputRoute::LiveExternal {
-                thread_id: facts.thread_id,
-                provider: facts.provider,
-            });
-        }
-        if thread_service_api::LiveThreadInspectionRuntime::is_live_thread_loaded(self, thread_id)
-            .await
-        {
-            return Ok(ExternalThreadInputRoute::NativeRequired);
-        }
-        if let Some((thread_id, provider_id)) = self
-            .state
-            .persisted_external_thread_route_facts(thread_id)
-            .await?
-        {
-            return Ok(ExternalThreadInputRoute::PersistedExternal {
-                thread_id,
-                provider_id,
-            });
-        }
-        Ok(ExternalThreadInputRoute::NativeRequired)
-    }
-
-    pub async fn close_external_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
-        self.agent_control().close_external_thread(thread_id).await
     }
 
     pub async fn live_thread_agent_status(&self, thread_id: ThreadId) -> CodexResult<AgentStatus> {
@@ -2012,11 +1831,6 @@ impl ThreadService {
     /// remain tracked so callers can retry or inspect them later.
     pub async fn shutdown_all_threads_bounded(&self, timeout: Duration) -> ThreadShutdownReport {
         let mut report = self.state.shutdown_native_threads_bounded(timeout).await;
-        let external_report = self
-            .root_external_agent_control()
-            .shutdown_all_live_external_threads_bounded(timeout)
-            .await;
-        merge_thread_shutdown_report(&mut report, external_report);
         sort_thread_shutdown_report(&mut report);
         report
     }
@@ -2131,11 +1945,6 @@ impl ThreadService {
         timeout: Duration,
     ) -> ThreadShutdownReport {
         let mut report = self.state.shutdown_native_threads_bounded(timeout).await;
-        let external_report = self
-            .root_external_agent_control()
-            .shutdown_all_live_external_threads_for_runtime_teardown_bounded(timeout)
-            .await;
-        merge_thread_shutdown_report(&mut report, external_report);
         sort_thread_shutdown_report(&mut report);
         report
     }
@@ -2255,20 +2064,10 @@ impl ThreadService {
     }
 
     pub(crate) fn agent_control(&self) -> AgentControl {
-        AgentControl::new_with_external_registry(
+        AgentControl::new(
             Arc::downgrade(&self.state),
             Arc::clone(&self.state.root_agent_registry),
-            self.state.external_agents.clone(),
         )
-    }
-
-    fn root_external_agent_control(&self) -> AgentControl {
-        self.agent_control()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn root_external_agent_control_for_tests(&self) -> AgentControl {
-        self.root_external_agent_control()
     }
 
     #[cfg(test)]
@@ -2298,7 +2097,6 @@ impl ThreadServiceState {
         }
     }
 
-    #[expect(clippy::await_holding_invalid_type, reason = "the external live-thread read guard is held while scanning for active external threads to decide restart readiness")]
     async fn prepare_runtime_restart(
         &self,
         _request: thread_service_api::RuntimeRestartPrepareRequest,
@@ -2353,8 +2151,7 @@ impl ThreadServiceState {
 
         if !fresh && !retrying_persistence {
             let has_live_native = !self.threads.read().await.is_empty();
-            let has_live_external = !self.external_live_threads.read().await.is_empty();
-            if !has_live_native && !has_live_external {
+            if !has_live_native {
                 return (
                     thread_service_api::RuntimeRestartPrepareReport {
                         status: RuntimeRestartPrepareStatus::Blocked,
@@ -2363,29 +2160,6 @@ impl ThreadServiceState {
                     Some(restart_shutdown_permit),
                 );
             }
-        }
-
-        let external = self.external_live_threads.read().await;
-        let has_active_external = external.iter().any(|(_, record)| {
-            matches!(
-                record.status,
-                AgentStatus::PendingInit | AgentStatus::Running
-            )
-        });
-        drop(external);
-        if has_active_external {
-            if fresh {
-                self.restart_prepare_gate
-                    .closed
-                    .store(false, Ordering::Release);
-            }
-            return (
-                thread_service_api::RuntimeRestartPrepareReport {
-                    status: RuntimeRestartPrepareStatus::Blocked,
-                    reason: Some("snapshot stage: an external agent is still active".into()),
-                },
-                None,
-            );
         }
 
         if !retrying_persistence {
@@ -2878,53 +2652,22 @@ impl ThreadServiceState {
             })
     }
 
-    /// Returns whether a thread is a persisted external provider thread and its
-    /// rollout path, for choosing the status-read strategy.
+    /// Resolve the rollout path for a thread from the cheapest source available.
     ///
     /// This runs once per turn end inside the child-status probe, so the fast
-    /// path reads only the SQLite metadata row: the classification fields
-    /// (`source` / `thread_source` / `model_provider` / `agent_role` /
-    /// `agent_nickname`) and `rollout_path` all live there. It deliberately
-    /// skips the rollout head read that `read_thread(include_history: false)`
-    /// performs.
-    ///
-    /// Intentional behavior change: `read_thread(include_history: false)` has
-    /// two branches. When `head_window_may_contain_preview` proves the head
-    /// carries no preview marker it returns the pure SQLite projection (what
-    /// this fast path now always does). Otherwise it reads the rollout head and
-    /// takes `source` / `thread_source` from that head's `session_meta`, using
-    /// SQLite only to fill gaps. A corrupted head can therefore disagree with
-    /// SQLite (for example a compaction segment that carried the parent's
-    /// `session_meta` into a child's head). This fast path classifies from
-    /// SQLite only, so such a thread is classified by its durable identity
-    /// instead of a possibly foreign head. That is the intended convergence.
-    ///
-    /// The convergence cannot change the returned status: the caller tail-scans
-    /// first and returns early on a decisive status, so a classification
-    /// difference only matters for a non-decisive external thread, which then
-    /// reads the full history either way.
-    ///
-    /// Falls back to the full read when the metadata row is missing, belongs to
-    /// another thread, or cannot be projected (for example an unknown
-    /// `thread_source` string, which makes `get_thread` fail).
-    pub(crate) async fn thread_external_and_rollout_path(
+    /// path reads only the SQLite metadata row. Falls back to the full read when
+    /// the metadata row is missing, belongs to another thread, or cannot be
+    /// projected (for example an unknown `thread_source` string).
+    pub(crate) async fn thread_rollout_path(
         &self,
         thread_id: ThreadId,
-    ) -> Option<(bool, Option<std::path::PathBuf>)> {
-        // Fast path: both facts come straight from the SQLite metadata row
-        // (`source` / `thread_source` / `model_provider` / `agent_role` /
-        // `agent_nickname` / `rollout_path`), so the lifecycle probe does not
-        // pay for a rollout head scan just to classify the thread. This runs on
-        // every turn end, so the per-child file read matters.
+    ) -> Option<std::path::PathBuf> {
         if let Some(state_db) = self.state_db.as_ref()
             && let Ok(Some(metadata)) = state_db.get_thread(thread_id).await
-            && let Some(is_external) = metadata_external_thread(thread_id, &metadata)
+            && metadata.id == thread_id
         {
-            return Some((is_external, Some(metadata.rollout_path)));
+            return Some(metadata.rollout_path);
         }
-        // Slow path: the metadata row was missing or held values the typed
-        // projection rejects (e.g. an unknown `thread_source` string). Fall back
-        // to the full read, which is the authority on these fields.
         let stored_thread = self
             .thread_store
             .read_thread(ReadThreadParams {
@@ -2934,10 +2677,7 @@ impl ThreadServiceState {
             })
             .await
             .ok()?;
-        Some((
-            thread_store_api::is_persisted_external_thread(&stored_thread),
-            stored_thread.rollout_path,
-        ))
+        stored_thread.rollout_path
     }
 
     /// Reads only the last status-bearing rollout event at a known path,
@@ -2982,295 +2722,6 @@ impl ThreadServiceState {
         }
     }
 
-    pub(crate) async fn persisted_external_thread_facts(
-        &self,
-        selector: PersistedThreadProviderFactsSelector,
-    ) -> CodexResult<Option<PersistedExternalThreadFacts>> {
-        let stored_thread = match selector {
-            PersistedThreadProviderFactsSelector::ThreadId(thread_id) => match self
-                .thread_store
-                .read_thread(ReadThreadParams {
-                    thread_id,
-                    include_archived: true,
-                    include_history: true,
-                })
-                .await
-            {
-                Ok(stored_thread) => stored_thread,
-                Err(ThreadStoreError::ThreadNotFound { .. }) => return Ok(None),
-                Err(ThreadStoreError::InvalidRequest { message })
-                    if message == format!("no rollout found for thread id {thread_id}") =>
-                {
-                    return Ok(None);
-                }
-                Err(err) => return Err(persisted_provider_facts_read_error(thread_id, err)),
-            },
-            PersistedThreadProviderFactsSelector::RolloutPath(rollout_path) => match self
-                .thread_store
-                .read_thread_by_rollout_path(ReadThreadByRolloutPathParams {
-                    rollout_path,
-                    include_archived: true,
-                    include_history: true,
-                })
-                .await
-            {
-                Ok(stored_thread) => stored_thread,
-                Err(ThreadStoreError::ThreadNotFound { .. }) => return Ok(None),
-                Err(err) => return Err(persisted_provider_facts_rollout_read_error(err)),
-            },
-        };
-
-        let Some(provider_id) = persisted_external_provider_id(&stored_thread) else {
-            return Ok(None);
-        };
-        Ok(Some(PersistedExternalThreadFacts {
-            thread_id: stored_thread.thread_id,
-            provider_id: provider_id.to_string(),
-            restore_eligibility: external_live_restore_eligibility(&stored_thread),
-        }))
-    }
-
-    /// Resolves the persisted external provider facts that turn routing consumes.
-    ///
-    /// Routing only consumes the provider id, so it reads provider-facts metadata instead of the
-    /// full stored thread. Classification still goes through the shared
-    /// `persisted_external_provider_id` predicate, so the rule cannot drift from
-    /// [`Self::persisted_external_thread_facts`].
-    async fn persisted_external_thread_route_facts(
-        &self,
-        thread_id: ThreadId,
-    ) -> CodexResult<Option<(ThreadId, String)>> {
-        let stored_thread = match self
-            .thread_store
-            .read_thread_provider_facts(ReadThreadProviderFactsParams {
-                thread_id,
-                include_archived: true,
-            })
-            .await
-        {
-            Ok(stored_thread) => stored_thread,
-            Err(ThreadStoreError::ThreadNotFound { .. }) => return Ok(None),
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message == format!("no rollout found for thread id {thread_id}") =>
-            {
-                return Ok(None);
-            }
-            Err(err) => return Err(persisted_provider_facts_read_error(thread_id, err)),
-        };
-        Ok(persisted_external_provider_id(&stored_thread)
-            .map(|provider_id| (stored_thread.thread_id, provider_id.to_string())))
-    }
-
-    pub(crate) async fn create_external_thread_persistence(
-        &self,
-        cwd: &AbsolutePathBuf,
-        model_provider_id: String,
-        generate_memories: bool,
-        thread_id: ThreadId,
-        session_source: SessionSource,
-        thread_source: ThreadSource,
-        agent_metadata: AgentMetadata,
-        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    ) -> CodexResult<SharedLiveThread> {
-        self.live_thread_factory
-            .create(
-                Arc::clone(&self.thread_store),
-                CreateThreadParams {
-                    thread_id,
-                    forked_from_id: None,
-                    source: session_source,
-                    thread_source: Some(thread_source),
-                    base_instructions: BaseInstructions {
-                        text: String::new(),
-                    },
-                    dynamic_tools: Vec::new(),
-                    metadata: ThreadPersistenceMetadata {
-                        cwd: Some(cwd.to_path_buf()),
-                        model_provider: model_provider_id,
-                        memory_mode: if generate_memories {
-                            ThreadMemoryMode::Enabled
-                        } else {
-                            ThreadMemoryMode::Disabled
-                        },
-                        root_agent_role: agent_metadata.agent_role,
-                        root_agent_path: agent_metadata
-                            .agent_path
-                            .as_ref()
-                            .map(ToString::to_string),
-                        root_thread_mode,
-                    },
-                    event_persistence_mode: ThreadEventPersistenceMode::Limited,
-                },
-            )
-            .await
-            .map_err(|err| {
-                CodexErr::Fatal(format!(
-                    "failed to create persisted external thread {thread_id}: {err}"
-                ))
-            })
-    }
-
-    pub(crate) async fn resume_external_thread_persistence(
-        &self,
-        config: &crate::agent::external::ExternalSpawnConfig,
-        stored_thread: &StoredThread,
-    ) -> CodexResult<SharedLiveThread> {
-        if stored_thread.history.is_none() {
-            return Err(
-                CodexErr::Fatal(format!(
-                    "persisted external thread {} did not include history",
-                    stored_thread.thread_id
-                ))
-            );
-        }
-        self.live_thread_factory
-            .resume(
-                Arc::clone(&self.thread_store),
-                ResumeThreadParams {
-                    thread_id: stored_thread.thread_id,
-                    rollout_path: stored_thread.rollout_path.clone(),
-                    // The local writer only consults whether history was already
-                    // loaded; it resumes from rollout_path and must not clone the
-                    // complete stored history just to mark it present.
-                    history: Some(Vec::new()),
-                    include_archived: false,
-                    metadata: ThreadPersistenceMetadata {
-                        cwd: Some(config.cwd.to_path_buf()),
-                        model_provider: stored_thread.model_provider.clone(),
-                        memory_mode: if config.generate_memories {
-                            ThreadMemoryMode::Enabled
-                        } else {
-                            ThreadMemoryMode::Disabled
-                        },
-                        root_agent_role: stored_thread.agent_role.clone(),
-                        root_agent_path: stored_thread.agent_path.clone(),
-                        root_thread_mode: stored_thread.root_thread_mode,
-                    },
-                    event_persistence_mode: ThreadEventPersistenceMode::Limited,
-                },
-            )
-            .await
-            .map_err(|err| {
-                CodexErr::Fatal(format!(
-                    "failed to reopen persisted external thread {}: {err}",
-                    stored_thread.thread_id
-                ))
-            })
-    }
-
-    pub(crate) async fn register_external_live_thread_snapshot_with_features(
-        &self,
-        thread_id: ThreadId,
-        snapshot: LiveThreadSnapshot,
-        session_layers: Vec<config_service::ConfigLayerEntry>,
-        live_thread: Option<SharedLiveThread>,
-        features: codex_features::Features,
-        status: AgentStatus,
-        initial_display_items: Vec<RolloutItem>,
-    ) {
-        let (status_tx, _status_rx) = tokio::sync::watch::channel(status.clone());
-        let now = Utc::now().timestamp();
-        let stored_presentation = self
-            .thread_store
-            .read_thread(ReadThreadParams {
-                thread_id,
-                include_archived: false,
-                include_history: false,
-            })
-            .await
-            .ok()
-            .map(|stored_thread| {
-                crate::live_thread_presentation::presentation_from_stored_thread(&stored_thread)
-            });
-        let has_stored_presentation = stored_presentation.is_some();
-        let mut presentation = match stored_presentation {
-            Some(presentation) => presentation,
-            None => {
-                let mut presentation = thread_service_api::LiveThreadPresentationSnapshot {
-                    forked_from_id: None,
-                    preview: String::new(),
-                    name: None,
-                    created_at: 0,
-                    updated_at: now,
-                    cli_version: String::new(),
-                    git_info: None,
-                    skills: Vec::new(),
-                };
-                crate::live_thread_presentation::hydrate_presentation_from_rollout_items(
-                    &mut presentation,
-                    &initial_display_items,
-                );
-                if presentation.created_at == 0 {
-                    presentation.created_at = now;
-                }
-                if presentation.cli_version.is_empty() {
-                    presentation.cli_version = env!("CARGO_PKG_VERSION").to_string();
-                }
-                presentation
-            }
-        };
-        if !has_stored_presentation {
-            crate::live_thread_presentation::replace_live_fields_from_rollout_items(
-                &mut presentation,
-                &initial_display_items,
-            );
-        }
-        self.external_live_threads.write().await.insert(
-            thread_id,
-            ExternalLiveThreadRecord {
-                snapshot,
-                session_layers,
-                _live_thread: live_thread,
-                display_items: initial_display_items.into_iter().map(Arc::new).collect(),
-                // A fresh record must not reuse a retired instance's revision,
-                // or the projection cache would serve its stale turns.
-                display_items_revision: crate::session::next_display_revision(),
-                presentation,
-                features,
-                status,
-                status_tx,
-            },
-        );
-    }
-
-    pub(crate) async fn update_external_live_thread_status(
-        &self,
-        thread_id: ThreadId,
-        status: AgentStatus,
-    ) {
-        if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
-            record.status = status.clone();
-            record.status_tx.send_replace(status);
-        }
-    }
-
-    pub(crate) async fn append_external_live_thread_display_items(
-        &self,
-        thread_id: ThreadId,
-        items: &[RolloutItem],
-        stored_thread: Option<&StoredThread>,
-    ) {
-        if let Some(record) = self.external_live_threads.write().await.get_mut(&thread_id) {
-            record
-                .display_items
-                .extend(items.iter().cloned().map(Arc::new));
-            // Draw from the shared monotonic source so this owner can never
-            // collide with a rebuilt one (see `next_display_revision`).
-            record.display_items_revision = crate::session::next_display_revision();
-            crate::live_thread_presentation::apply_live_rollout_items_to_presentation(
-                &mut record.presentation,
-                items,
-            );
-            if record.presentation.name.is_none()
-                && let Some(stored_thread) = stored_thread
-                && stored_thread.name.is_some()
-            {
-                record.presentation.name.clone_from(&stored_thread.name);
-            }
-            record.presentation.updated_at = Utc::now().timestamp();
-        }
-    }
-
     /// Send an operation to a thread by ID.
     pub(crate) async fn send_op(&self, thread_id: ThreadId, op: Op) -> CodexResult<String> {
         let thread = self.get_thread(thread_id).await?;
@@ -3303,17 +2754,7 @@ impl ThreadServiceState {
             self.root_agent_registry
                 .release_uncounted_thread_metadata(thread_id);
         }
-        let external_removed = self
-            .external_live_threads
-            .write()
-            .await
-            .remove(&thread_id)
-            .is_some();
-        if external_removed {
-            self.root_agent_registry
-                .release_uncounted_thread_metadata(thread_id);
-        }
-        native_removed || external_removed
+        native_removed
     }
 
     pub(crate) async fn shutdown_native_threads_bounded(
@@ -3331,24 +2772,19 @@ impl ThreadServiceState {
         let mut shutdowns = threads
             .into_iter()
             .map(|(thread_id, thread)| async move {
-                let agent_control = thread.codex.session.services.agent_control.clone();
-                let native_shutdown = tokio::time::timeout(timeout, thread.shutdown_and_wait());
-                let external_shutdown =
-                    agent_control.shutdown_all_live_external_threads_bounded(timeout);
-                let (native_shutdown, external_report) =
-                    tokio::join!(native_shutdown, external_shutdown);
+                let native_shutdown =
+                    tokio::time::timeout(timeout, thread.shutdown_and_wait()).await;
                 let outcome = match native_shutdown {
                     Ok(Ok(())) => ShutdownOutcome::Complete,
                     Ok(Err(_)) => ShutdownOutcome::SubmitFailed,
                     Err(_) => ShutdownOutcome::TimedOut,
                 };
-                (thread_id, outcome, external_report)
+                (thread_id, outcome)
             })
             .collect::<FuturesUnordered<_>>();
         let mut report = ThreadShutdownReport::default();
 
-        while let Some((thread_id, outcome, external_report)) = shutdowns.next().await {
-            merge_thread_shutdown_report(&mut report, external_report);
+        while let Some((thread_id, outcome)) = shutdowns.next().await {
             match outcome {
                 ShutdownOutcome::Complete => report.completed.push(thread_id),
                 ShutdownOutcome::SubmitFailed => report.submit_failed.push(thread_id),
@@ -3531,9 +2967,6 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
     ) -> CodexResult<AgentStatus> {
-        if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-            return Ok(record.status.clone());
-        }
         let thread = self.get_thread(thread_id).await?;
         Ok(thread.agent_status().await)
     }
@@ -3542,34 +2975,16 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
     ) -> CodexResult<thread_service_api::ThreadRuntimeStatus> {
-        match self.get_thread(thread_id).await {
-            Ok(thread) => Ok(thread.runtime_thread_status().await),
-            Err(CodexErr::ThreadNotFound(_)) => self
-                .external_live_threads
-                .read()
-                .await
-                .get(&thread_id)
-                .map(|record| external_agent_status_to_thread_runtime_status(&record.status))
-                .ok_or(CodexErr::ThreadNotFound(thread_id)),
-            Err(err) => Err(err),
-        }
+        let thread = self.get_thread(thread_id).await?;
+        Ok(thread.runtime_thread_status().await)
     }
 
     pub(crate) async fn subscribe_live_thread_status(
         &self,
         thread_id: ThreadId,
     ) -> CodexResult<tokio::sync::watch::Receiver<AgentStatus>> {
-        match self.get_thread(thread_id).await {
-            Ok(thread) => Ok(thread.subscribe_status()),
-            Err(CodexErr::ThreadNotFound(_)) => self
-                .external_live_threads
-                .read()
-                .await
-                .get(&thread_id)
-                .map(|record| record.status_tx.subscribe())
-                .ok_or(CodexErr::ThreadNotFound(thread_id)),
-            Err(err) => Err(err),
-        }
+        let thread = self.get_thread(thread_id).await?;
+        Ok(thread.subscribe_status())
     }
 
     /// Spawn a new thread with no history using a provided config.
@@ -3885,32 +3300,6 @@ impl ThreadServiceState {
             .send(ThreadCreatedEvent::Resumed(thread_id));
     }
 
-    pub(crate) fn notify_thread_live_event(
-        &self,
-        thread_id: ThreadId,
-        turn_id: String,
-        event: protocol::protocol::EventMsg,
-    ) {
-        let _ = self.thread_created_tx.send(ThreadCreatedEvent::LiveEvent {
-            thread_id,
-            turn_id,
-            event,
-        });
-    }
-
-    pub(crate) fn notify_thread_status_changed_with_status(
-        &self,
-        thread_id: ThreadId,
-        agent_status: Option<AgentStatus>,
-    ) {
-        let _ = self
-            .thread_created_tx
-            .send(ThreadCreatedEvent::StatusChanged {
-                thread_id,
-                agent_status,
-            });
-    }
-
     async fn parent_rollout_thread_trace_for_source(
         &self,
         session_source: &SessionSource,
@@ -4125,32 +3514,6 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
         CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
     > {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                let active_subscription_events_start = record
-                    .display_items
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .find_map(|(index, item)| match item.as_ref() {
-                        RolloutItem::SessionMeta(meta) if meta.meta.subscriptions.is_some() => {
-                            Some(index + 1)
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or_default();
-                return Ok(thread_service_api::LiveThreadDisplaySnapshot {
-                    cache_usage: Some(crate::cache_usage::cache_usage_from_rollout_refs(
-                        &thread_id.to_string(),
-                        record.display_items.iter().map(Arc::as_ref),
-                    )),
-                    items: record.display_items.clone(),
-                    items_revision: record.display_items_revision,
-                    token_usage: None,
-                    context_usage: None,
-                    active_subscription_events_start,
-                    presentation: record.presentation.clone(),
-                });
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.live_display_snapshot().await)
         })
@@ -4166,12 +3529,6 @@ impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
         CodexResult<thread_service_api::LiveThreadPresentationIdentity>,
     > {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(thread_service_api::LiveThreadPresentationIdentity {
-                    name: record.presentation.name.clone(),
-                    forked_from_id: record.presentation.forked_from_id,
-                });
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.presentation_identity().await)
         })
@@ -4182,9 +3539,6 @@ impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<String>>> {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(record.presentation.name.clone());
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.presentation_name().await)
         })
@@ -4200,14 +3554,6 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadServiceState {
         CodexResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
     > {
         Box::pin(async move {
-            if self
-                .external_live_threads
-                .read()
-                .await
-                .contains_key(&thread_id)
-            {
-                return Ok(None);
-            }
             let thread = self.get_thread(thread_id).await?;
             let listener: Arc<dyn thread_service_api::LiveThreadListenerHandle> = thread;
             Ok(Some(listener))
@@ -4346,14 +3692,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         &'a self,
     ) -> thread_service_api::ThreadServiceFuture<'a, Vec<ThreadId>> {
         Box::pin(async move {
-            let mut thread_ids = self.list_thread_ids().await;
-            let mut seen: HashSet<ThreadId> = thread_ids.iter().copied().collect();
-            for thread_id in self.external_live_threads.read().await.keys().copied() {
-                if seen.insert(thread_id) {
-                    thread_ids.push(thread_id);
-                }
-            }
-            thread_ids
+            self.list_thread_ids().await
         })
     }
 
@@ -4363,11 +3702,6 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
     ) -> thread_service_api::ThreadServiceFuture<'a, bool> {
         Box::pin(async move {
             self.get_thread(thread_id).await.is_ok()
-                || self
-                    .external_live_threads
-                    .read()
-                    .await
-                    .contains_key(&thread_id)
         })
     }
 
@@ -4377,20 +3711,11 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<thread_service_api::LiveThreadInfo>>
     {
         Box::pin(async move {
-            match self.get_thread(thread_id).await {
-                Ok(thread) => Ok(thread_service_api::LiveThreadInfo {
-                    session_id: thread.session_configured().session_id,
-                    rollout_path: thread.rollout_path(),
-                }),
-                Err(CodexErr::ThreadNotFound(_)) => self
-                    .external_live_threads
-                    .read()
-                    .await
-                    .get(&thread_id)
-                    .map(|record| record.snapshot.info.clone())
-                    .ok_or(CodexErr::ThreadNotFound(thread_id)),
-                Err(err) => Err(err),
-            }
+            let thread = self.get_thread(thread_id).await?;
+            Ok(thread_service_api::LiveThreadInfo {
+                session_id: thread.session_configured().session_id,
+                rollout_path: thread.rollout_path(),
+            })
         })
     }
 
@@ -4402,9 +3727,6 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         CodexResult<thread_service_api::LiveThreadSnapshot>,
     > {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(record.snapshot.clone());
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread_service_api::LiveThreadSnapshot {
                 info: thread_service_api::LiveThreadInfo {
@@ -4424,9 +3746,6 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         CodexResult<thread_service_api::ThreadConfigSnapshot>,
     > {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(record.snapshot.config_snapshot.clone());
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.config_snapshot().await)
         })
@@ -4440,12 +3759,6 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
     > {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(thread_service_api::LiveThreadConfigRefreshSnapshot {
-                    cwd: record.snapshot.config_snapshot.cwd.clone(),
-                    session_layers: record.session_layers.clone(),
-                });
-            }
             let thread = self.get_thread(thread_id).await?;
             let config = thread.config().await;
             let session_layers = config
@@ -4476,9 +3789,6 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         feature: Feature,
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<bool>> {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(record.features.enabled(feature));
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.enabled(feature))
         })
@@ -4500,9 +3810,6 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
         Box::pin(async move {
-            if let Some(record) = self.external_live_threads.read().await.get(&thread_id) {
-                return Ok(record.snapshot.info.rollout_path.clone());
-            }
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.rollout_path())
         })
@@ -4965,66 +4272,12 @@ async fn wait_for_agent_delete_termination(
     }
 }
 
-/// Extracts the identity fields that classify an external provider thread from
-/// a SQLite metadata row.
-///
-/// Returns `None` when the row cannot be projected faithfully, so the caller
-/// falls back to the full read. The strictness is deliberate:
-/// - `source` is a serialized `SessionSource`; an unparseable value falls back
-///   to `SessionSource::Unknown`, matching the store's projection.
-/// - `thread_source` is already a typed `Option<ThreadSource>` here (the store
-///   projection rejects unknown strings before we see them), so a blank/unknown
-///   stored string never reaches this function as `Some(User)`.
-fn metadata_external_thread(
-    thread_id: ThreadId,
-    metadata: &state_api::ThreadMetadata,
-) -> Option<bool> {
-    if metadata.id != thread_id {
-        return None;
-    }
-    let source = thread_store_api::parse_session_source(&metadata.source);
-    Some(thread_store_api::is_external_thread_facts(
-        thread_store_api::PersistedExternalThreadFacts {
-            model_provider: metadata.model_provider.as_str(),
-            source: &source,
-            thread_source: metadata.thread_source,
-            agent_role: metadata.agent_role.as_deref(),
-            agent_nickname: metadata.agent_nickname.as_deref(),
-        },
-    ))
-}
-
 #[allow(clippy::manual_async_fn)]
 fn thread_store_rollout_read_error(err: ThreadStoreError) -> CodexErr {
     match err {
         ThreadStoreError::ThreadNotFound { thread_id } => CodexErr::ThreadNotFound(thread_id),
         ThreadStoreError::InvalidRequest { message } => CodexErr::InvalidRequest(message),
         err => CodexErr::Fatal(format!("failed to read thread by rollout path: {err}")),
-    }
-}
-
-fn persisted_provider_facts_read_error(thread_id: ThreadId, err: ThreadStoreError) -> CodexErr {
-    match err {
-        ThreadStoreError::ThreadNotFound { thread_id } => CodexErr::ThreadNotFound(thread_id),
-        ThreadStoreError::InvalidRequest { message }
-            if message == format!("no rollout found for thread id {thread_id}") =>
-        {
-            CodexErr::ThreadNotFound(thread_id)
-        }
-        ThreadStoreError::InvalidRequest { message } => CodexErr::InvalidRequest(message),
-        err => CodexErr::Fatal(format!(
-            "failed to read persisted provider facts for thread {thread_id}: {err}"
-        )),
-    }
-}
-
-fn persisted_provider_facts_rollout_read_error(err: ThreadStoreError) -> CodexErr {
-    match err {
-        ThreadStoreError::ThreadNotFound { thread_id } => CodexErr::ThreadNotFound(thread_id),
-        ThreadStoreError::InvalidRequest { message } => CodexErr::InvalidRequest(message),
-        err => CodexErr::Fatal(format!(
-            "failed to read persisted provider facts by rollout path: {err}"
-        )),
     }
 }
 
@@ -5038,27 +4291,6 @@ fn thread_store_metadata_update_error(thread_id: ThreadId, err: ThreadStoreError
         err => CodexErr::Fatal(format!(
             "failed to update thread metadata {thread_id}: {err}"
         )),
-    }
-}
-
-#[cfg(test)]
-impl ThreadServiceState {
-    pub(crate) async fn register_external_live_thread_snapshot(
-        &self,
-        thread_id: ThreadId,
-        snapshot: LiveThreadSnapshot,
-        status: AgentStatus,
-    ) {
-        self.register_external_live_thread_snapshot_with_features(
-            thread_id,
-            snapshot,
-            Vec::new(),
-            None,
-            codex_features::Features::with_defaults(),
-            status,
-            Vec::new(),
-        )
-        .await;
     }
 }
 

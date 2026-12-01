@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::agent::external::ExternalSpawnConfig;
 use crate::agent::multi_agent;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
@@ -13,21 +12,9 @@ use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentDirectoryListResult;
 use thread_service_api::AgentReferenceResolution;
 use thread_service_api::AgentReferenceResolutionRequest;
-use thread_service_api::ExternalRootThreadProvider;
-use thread_service_api::ExternalRootThreadStartRequest;
-use thread_service_api::ExternalRootThreadStartResult;
-use thread_service_api::ExternalRootThreadStartupConfig;
-use thread_service_api::ExternalThreadInput;
-use thread_service_api::ExternalThreadInputRoute;
-use thread_service_api::ExternalThreadReactivateRequest;
-use thread_service_api::ExternalThreadRuntime;
-use thread_service_api::LiveExternalThreadFacts;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
-use thread_service_api::PersistedExternalThreadFacts;
 use thread_service_api::PersistedThreadMetadataRuntime;
-use thread_service_api::PersistedThreadProviderFactsRuntime;
-use thread_service_api::PersistedThreadProviderFactsSelector;
 use thread_service_api::RootThreadProviderResolutionError;
 use thread_service_api::RootThreadProviderRoute;
 use thread_service_api::ThreadAgentDeletionRuntime;
@@ -35,7 +22,6 @@ use thread_service_api::ThreadAgentDetails;
 use thread_service_api::ThreadAgentDirectoryRuntime;
 use thread_service_api::ThreadAgentRoleLoadResult;
 use thread_service_api::ThreadCloseAgentResult;
-use thread_service_api::ThreadCollaborationRuntime;
 use thread_service_api::ThreadCreatedEvent;
 use thread_service_api::ThreadLifecycleRuntime;
 use thread_service_api::ThreadListAgentsResult;
@@ -53,7 +39,6 @@ use thread_service_api::ThreadServiceFuture;
 use thread_service_api::ThreadShutdownReport;
 use thread_service_api::ThreadSpawnAgentRequest;
 use thread_service_api::ThreadSpawnAgentResult;
-use thread_service_api::ThreadSpawnExternalAgentRequest;
 use thread_service_api::ThreadTurnCapability;
 use tokio::sync::broadcast;
 use tool_service_api::FunctionCallError;
@@ -89,11 +74,6 @@ fn to_runtime_spawn_request(
         task_name: request.task_name,
         provider: request.provider.map(|provider| match provider {
             thread_service_api::ThreadSpawnAgentProvider::Native => SpawnAgentProvider::Native,
-            thread_service_api::ThreadSpawnAgentProvider::CodexCli => SpawnAgentProvider::CodexCli,
-            thread_service_api::ThreadSpawnAgentProvider::ClaudeCli => {
-                SpawnAgentProvider::ClaudeCli
-            }
-            thread_service_api::ThreadSpawnAgentProvider::Opencode => SpawnAgentProvider::Opencode,
         }),
         agent_type: request.agent_type,
         cwd: request.cwd,
@@ -103,42 +83,6 @@ fn to_runtime_spawn_request(
     }
 }
 
-fn to_runtime_spawn_external_request(
-    request: ThreadSpawnExternalAgentRequest,
-) -> codex_agent_runtime::SpawnExternalAgentToolRequest {
-    codex_agent_runtime::SpawnExternalAgentToolRequest {
-        message: request.message,
-        task_name: request.task_name,
-        provider: match request.provider {
-            thread_service_api::ThreadSpawnAgentProvider::Native => SpawnAgentProvider::Native,
-            thread_service_api::ThreadSpawnAgentProvider::CodexCli => SpawnAgentProvider::CodexCli,
-            thread_service_api::ThreadSpawnAgentProvider::ClaudeCli => {
-                SpawnAgentProvider::ClaudeCli
-            }
-            thread_service_api::ThreadSpawnAgentProvider::Opencode => SpawnAgentProvider::Opencode,
-        },
-        cwd: request.cwd,
-    }
-}
-
-fn to_runtime_external_root_provider(provider: ExternalRootThreadProvider) -> SpawnAgentProvider {
-    match provider {
-        ExternalRootThreadProvider::CodexCli => SpawnAgentProvider::CodexCli,
-        ExternalRootThreadProvider::ClaudeCli => SpawnAgentProvider::ClaudeCli,
-        ExternalRootThreadProvider::Opencode => SpawnAgentProvider::Opencode,
-    }
-}
-
-fn to_runtime_external_root_agent_metadata(
-    metadata: thread_service_api::ExternalRootAgentMetadata,
-) -> codex_agent_runtime::AgentMetadata {
-    codex_agent_runtime::AgentMetadata {
-        agent_path: Some(metadata.agent_path),
-        agent_nickname: metadata.agent_nickname,
-        agent_role: metadata.agent_role,
-        ..Default::default()
-    }
-}
 
 const NATIVE_THREAD_PROVIDER_CAPABILITIES: ThreadProviderRuntimeCapabilities =
     ThreadProviderRuntimeCapabilities {
@@ -159,40 +103,6 @@ const NATIVE_THREAD_PROVIDER_CAPABILITIES: ThreadProviderRuntimeCapabilities =
         fork_thread: true,
     };
 
-const EXTERNAL_CLI_THREAD_PROVIDER_CAPABILITIES: ThreadProviderRuntimeCapabilities =
-    ThreadProviderRuntimeCapabilities {
-        start_thread: true,
-        send_input: true,
-        close_thread: true,
-        list_children: true,
-        restore_thread: false,
-        restore_snapshot: true,
-        event_stream: true,
-        spawn_child: true,
-        compact: false,
-        workflow: false,
-        poll_event: true,
-        command_session: false,
-        permissions: false,
-        dynamic_tools: false,
-        fork_thread: false,
-    };
-
-fn external_thread_provider_descriptor(
-    provider: ExternalRootThreadProvider,
-    display_name: &'static str,
-    description: &'static str,
-) -> ThreadProviderRuntimeDescriptor {
-    ThreadProviderRuntimeDescriptor {
-        id: provider.provider_id().to_string(),
-        display_name: display_name.to_string(),
-        description: description.to_string(),
-        kind: ThreadProviderRuntimeKind::ExternalCli,
-        external_root_provider: Some(provider),
-        capabilities: EXTERNAL_CLI_THREAD_PROVIDER_CAPABILITIES,
-    }
-}
-
 fn runtime_thread_provider_descriptors() -> Vec<ThreadProviderRuntimeDescriptor> {
     vec![
         ThreadProviderRuntimeDescriptor {
@@ -200,24 +110,8 @@ fn runtime_thread_provider_descriptors() -> Vec<ThreadProviderRuntimeDescriptor>
             display_name: "Morpheus".to_string(),
             description: "Native Morpheus runtime with agent roles, model catalog, tools, compact, workflow, and unified EventMsg replay.".to_string(),
             kind: ThreadProviderRuntimeKind::Native,
-            external_root_provider: None,
             capabilities: NATIVE_THREAD_PROVIDER_CAPABILITIES,
         },
-        external_thread_provider_descriptor(
-            ExternalRootThreadProvider::ClaudeCli,
-            "Claude Code",
-            "External Claude CLI session normalized by the external-agent adapter.",
-        ),
-        external_thread_provider_descriptor(
-            ExternalRootThreadProvider::Opencode,
-            "OpenCode",
-            "External OpenCode session normalized by the external-agent adapter.",
-        ),
-        external_thread_provider_descriptor(
-            ExternalRootThreadProvider::CodexCli,
-            "Codex CLI",
-            "External official Codex CLI app-server session normalized by the external-agent adapter.",
-        ),
     ]
 }
 
@@ -245,36 +139,9 @@ fn resolve_runtime_root_thread_provider(
     }
     match descriptor.kind {
         ThreadProviderRuntimeKind::Native => Ok(RootThreadProviderRoute::Native),
-        ThreadProviderRuntimeKind::ExternalCli => Ok(RootThreadProviderRoute::External(
-            descriptor
-                .external_root_provider
-                .expect("external CLI descriptor must include root provider"),
-        )),
     }
 }
 
-fn to_external_spawn_config(config: ExternalRootThreadStartupConfig) -> ExternalSpawnConfig {
-    ExternalSpawnConfig {
-        cwd: config.cwd,
-        workspace_roots: config.workspace_roots,
-        session_layers: config.session_layers,
-        agent_max_threads: config.agent_max_threads,
-        agent_roles: config.agent_roles,
-        model: config.model,
-        model_provider_id: config.model_provider_id,
-        service_tier: config.service_tier,
-        approval_policy: config.approval_policy,
-        approvals_reviewer: config.approvals_reviewer,
-        permission_profile: config.permission_profile,
-        active_permission_profile: config.active_permission_profile,
-        reasoning_effort: config.reasoning_effort,
-        personality: config.personality,
-        features: config.features,
-        generate_memories: config.generate_memories,
-        default_wait_timeout_ms: config.default_wait_timeout_ms,
-        max_wait_timeout_ms: config.max_wait_timeout_ms,
-    }
-}
 
 fn from_runtime_spawn_result(
     result: codex_agent_runtime::SpawnAgentToolResult,
@@ -518,109 +385,6 @@ impl NativeAgentRuntime for ThreadService {
     }
 }
 
-impl ThreadCollaborationRuntime for ThreadService {
-    fn spawn_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnExternalAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::spawn_external_agent_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                to_runtime_spawn_external_request(request),
-            )
-            .await
-            .map(from_runtime_spawn_result)
-        })
-    }
-
-    fn followup_external_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: thread_service_api::ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::followup_external_task_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                target,
-                input.message,
-                input.content_parts,
-            )
-            .await
-        })
-    }
-
-    fn close_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::close_external_agent_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                target,
-            )
-            .await
-            .map(from_runtime_close_result)
-        })
-    }
-
-    fn list_external_agents<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        path_prefix: Option<String>,
-    ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>> {
-        Box::pin(async move {
-            let execution = bound_turn_context(turn.as_ref())?;
-            let turn = turn_context(turn)?;
-            multi_agent::list_external_agents_tool(
-                session(turn.as_ref()),
-                execution,
-                call_id,
-                path_prefix,
-            )
-            .await
-            .map(from_runtime_list_result)
-        })
-    }
-
-    fn read_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>> {
-        Box::pin(async move {
-            let turn = turn_context(turn)?;
-            multi_agent::read_external_agent_tool(
-                session(turn.as_ref()),
-                Arc::clone(&turn),
-                call_id,
-                target,
-            )
-            .await
-            .map(from_runtime_read_agent_result)
-        })
-    }
-}
-
 impl ThreadProviderCatalogRuntime for ThreadService {
     fn list_thread_providers(&self) -> Vec<ThreadProviderRuntimeDescriptor> {
         runtime_thread_provider_descriptors()
@@ -687,16 +451,6 @@ impl ThreadAgentDeletionRuntime for ThreadService {
     }
 }
 
-impl PersistedThreadProviderFactsRuntime for ThreadService {
-    fn persisted_external_thread_facts<'a>(
-        &'a self,
-        selector: PersistedThreadProviderFactsSelector,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalThreadFacts>>> {
-        Box::pin(
-            async move { ThreadService::persisted_external_thread_facts(self, selector).await },
-        )
-    }
-}
 
 impl PersistedThreadMetadataRuntime for ThreadService {
     fn update_persisted_thread_metadata<'a>(
@@ -714,73 +468,6 @@ impl PersistedThreadMetadataRuntime for ThreadService {
     }
 }
 
-impl ExternalThreadRuntime for ThreadService {
-    fn start_external_root_thread<'a>(
-        &'a self,
-        request: ExternalRootThreadStartRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<ExternalRootThreadStartResult>> {
-        Box::pin(async move {
-            let new_thread = ThreadService::start_external_root_thread_with_spawn_config(
-                self,
-                to_external_spawn_config(request.startup_config),
-                to_runtime_external_root_provider(request.provider),
-                request
-                    .agent_metadata
-                    .map(to_runtime_external_root_agent_metadata),
-                request.root_thread_mode,
-            )
-            .await?;
-            Ok(ExternalRootThreadStartResult {
-                thread_id: new_thread.thread_id,
-                session_configured: new_thread.session_configured,
-            })
-        })
-    }
-
-    fn reactivate_external_thread<'a>(
-        &'a self,
-        request: ExternalThreadReactivateRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>> {
-        Box::pin(async move {
-            self.agent_control()
-                .reactivate_external_thread(
-                    to_external_spawn_config(request.startup_config),
-                    request.thread_id,
-                    to_runtime_external_root_provider(request.provider),
-                )
-                .await
-        })
-    }
-
-    fn live_external_thread_facts(
-        &self,
-        thread_id: protocol::ThreadId,
-    ) -> Option<LiveExternalThreadFacts> {
-        ThreadService::live_external_thread_facts(self, thread_id)
-    }
-
-    fn external_thread_input_route<'a>(
-        &'a self,
-        thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ExternalThreadInputRoute>> {
-        Box::pin(async move { ThreadService::external_thread_input_route(self, thread_id).await })
-    }
-
-    fn submit_external_input<'a>(
-        &'a self,
-        thread_id: protocol::ThreadId,
-        input: ExternalThreadInput,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>> {
-        Box::pin(ThreadService::submit_external_input(self, thread_id, input))
-    }
-
-    fn close_external_thread<'a>(
-        &'a self,
-        thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>> {
-        Box::pin(ThreadService::close_external_thread(self, thread_id))
-    }
-}
 
 impl NativeTurnEventRuntime for ThreadService {
     fn poll_event<'a>(
@@ -858,10 +545,8 @@ mod tests {
     where
         T: ThreadLifecycleRuntime
             + NativeAgentRuntime
-            + ThreadCollaborationRuntime
             + ThreadProviderCatalogRuntime
             + ThreadAgentDirectoryRuntime
-            + ExternalThreadRuntime
             + NativeTurnEventRuntime,
     {
     }
@@ -891,33 +576,16 @@ mod tests {
         assert!(native.capabilities.restore_snapshot);
         assert!(native.capabilities.fork_thread);
 
-        for id in ["claude_cli", "opencode", "codex_cli"] {
-            let provider = providers
-                .iter()
-                .find(|provider| provider.id == id)
-                .unwrap_or_else(|| panic!("{id} provider"));
-            assert_eq!(provider.kind, ThreadProviderRuntimeKind::ExternalCli);
-            assert!(provider.capabilities.start_thread);
-            assert!(!provider.capabilities.restore_thread);
-            assert!(provider.capabilities.restore_snapshot);
-            assert!(!provider.capabilities.fork_thread);
-        }
-
         assert_eq!(
             resolve_runtime_root_thread_provider(
                 Some("opencode"),
                 ThreadProviderRootCapability::StartThread,
             )
-            .unwrap(),
-            RootThreadProviderRoute::External(ExternalRootThreadProvider::Opencode)
-        );
-        assert_eq!(
-            resolve_runtime_root_thread_provider(
-                Some("opencode"),
-                ThreadProviderRootCapability::RestoreSnapshot,
-            )
-            .unwrap(),
-            RootThreadProviderRoute::External(ExternalRootThreadProvider::Opencode)
+            .unwrap_err(),
+            RootThreadProviderResolutionError::UnknownProvider {
+                provider_id: "opencode".to_string(),
+                capability: ThreadProviderRootCapability::StartThread,
+            }
         );
         assert_eq!(
             resolve_runtime_root_thread_provider(
@@ -926,17 +594,6 @@ mod tests {
             )
             .unwrap(),
             RootThreadProviderRoute::Native
-        );
-        assert_eq!(
-            resolve_runtime_root_thread_provider(
-                Some("opencode"),
-                ThreadProviderRootCapability::RestoreThread,
-            )
-            .unwrap_err(),
-            RootThreadProviderResolutionError::UnsupportedCapability {
-                provider_id: "opencode".to_string(),
-                capability: ThreadProviderRootCapability::RestoreThread,
-            }
         );
         assert_eq!(
             resolve_runtime_root_thread_provider(
