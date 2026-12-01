@@ -1462,6 +1462,7 @@ mod tests {
                     result: serde_json::to_value(GetAccountResponse {
                         account: None,
                         requires_openai_auth: false,
+                        auth_failure: None,
                     })
                     .expect("response should serialize"),
                 }),
@@ -1514,6 +1515,7 @@ mod tests {
                     result: serde_json::to_value(GetAccountResponse {
                         account: None,
                         requires_openai_auth: false,
+                        auth_failure: None,
                     })
                     .expect("response should serialize"),
                 }),
@@ -1589,6 +1591,7 @@ mod tests {
             GetAccountResponse {
                 account: None,
                 requires_openai_auth: false,
+                auth_failure: None,
             }
         );
 
@@ -1690,6 +1693,7 @@ mod tests {
                     result: serde_json::to_value(GetAccountResponse {
                         account: None,
                         requires_openai_auth: false,
+                        auth_failure: None,
                     })
                     .expect("response should serialize"),
                 }),
@@ -1743,6 +1747,7 @@ mod tests {
             GetAccountResponse {
                 account: None,
                 requires_openai_auth: false,
+                auth_failure: None,
             }
         );
 
