@@ -331,7 +331,7 @@ utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 utils-stream-parser = { path = "utils/stream-parser" }
 utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }
-codex-windows-sandbox = { path = "windows-sandbox-rs" }
+windows-sandbox = { path = "windows-sandbox-rs" }
 workflow = { path = "workflow" }
 core_test_support = { path = "core-test-support" }
 mcp_test_support = { path = "mcp-server/tests/common" }

@@ -344,8 +344,8 @@ async fn exec_windows_sandbox(
     windows_sandbox_filesystem_overrides: Option<&WindowsSandboxFilesystemOverrides>,
 ) -> Result<RawExecToolCallOutput> {
     use utils_home_dir::find_codex_home;
-    use codex_windows_sandbox::run_windows_sandbox_capture_elevated;
-    use codex_windows_sandbox::run_windows_sandbox_capture_with_filesystem_overrides;
+    use windows_sandbox::run_windows_sandbox_capture_elevated;
+    use windows_sandbox::run_windows_sandbox_capture_with_filesystem_overrides;
 
     let ExecParams {
         command,
@@ -398,7 +398,7 @@ async fn exec_windows_sandbox(
     let spawn_res = tokio::task::spawn_blocking(move || {
         if use_elevated {
             run_windows_sandbox_capture_elevated(
-                codex_windows_sandbox::ElevatedSandboxCaptureRequest {
+                windows_sandbox::ElevatedSandboxCaptureRequest {
                     policy_json_or_preset: policy_str.as_str(),
                     sandbox_policy_cwd: &sandbox_cwd,
                     codex_home: codex_home.as_ref(),

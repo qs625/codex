@@ -16,7 +16,7 @@ impl ChatWidget {
         let cwd = self.config.cwd.clone();
         let env_map: std::collections::HashMap<String, String> = std::env::vars().collect();
         let policy = self.config.legacy_sandbox_policy();
-        match codex_windows_sandbox::apply_world_writable_scan_and_denies(
+        match windows_sandbox::apply_world_writable_scan_and_denies(
             self.config.codex_home.as_path(),
             cwd.as_path(),
             &env_map,

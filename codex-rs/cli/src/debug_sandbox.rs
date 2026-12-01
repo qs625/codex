@@ -344,8 +344,8 @@ async fn run_command_under_windows_session(
     env: std::collections::HashMap<String, String>,
 ) -> ! {
     use sandboxing::WindowsSandboxLevelExt;
-    use codex_windows_sandbox::spawn_windows_sandbox_session_elevated;
-    use codex_windows_sandbox::spawn_windows_sandbox_session_legacy;
+    use windows_sandbox::spawn_windows_sandbox_session_elevated;
+    use windows_sandbox::spawn_windows_sandbox_session_legacy;
     use protocol::config_types::WindowsSandboxLevel;
 
     let sandbox_policy = config

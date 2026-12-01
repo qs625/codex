@@ -2,7 +2,7 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "windows-sandbox-rs",
-    crate_name = "codex_windows_sandbox",
+    crate_name = "windows_sandbox",
     build_script_data = [
         "Cargo.toml",
         "codex-windows-sandbox-setup.manifest",

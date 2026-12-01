@@ -2415,7 +2415,6 @@ dependencies = [
  "codex-responses-api-proxy",
  "codex-stdio-to-uds",
  "codex-tui",
- "codex-windows-sandbox",
  "command-service",
  "config-service",
  "config-types",
@@ -2471,6 +2470,7 @@ dependencies = [
  "utils-cargo-bin",
  "utils-cli",
  "utils-path",
+ "windows-sandbox",
  "workflow",
 ]
 
@@ -2684,7 +2684,6 @@ dependencies = [
  "clap",
  "cloud-requirements",
  "codex-cli",
- "codex-windows-sandbox",
  "color-eyre",
  "config-service",
  "config-types",
@@ -2776,37 +2775,10 @@ dependencies = [
  "vt100",
  "webbrowser",
  "which 8.0.0",
+ "windows-sandbox",
  "windows-sys 0.52.0",
  "winsplit",
  "wiremock",
-]
-
-[[package]]
-name = "codex-windows-sandbox"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "dirs-next",
- "dunce",
- "glob",
- "metrics-api",
- "otel",
- "pretty_assertions",
- "protocol",
- "rand 0.8.5",
- "sandboxing-api",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "utils-absolute-path",
- "utils-pty",
- "utils-string",
- "windows 0.58.0",
- "windows-sys 0.52.0",
- "winres",
 ]
 
 [[package]]
@@ -2869,7 +2841,6 @@ dependencies = [
  "anyhow",
  "approval-service-api",
  "async-channel",
- "codex-windows-sandbox",
  "command-service-api",
  "exec-server-api",
  "exec-server-protocol",
@@ -2904,6 +2875,7 @@ dependencies = [
  "utils-path",
  "utils-pty",
  "uuid",
+ "windows-sandbox",
 ]
 
 [[package]]
@@ -11232,7 +11204,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "codex-windows-sandbox",
  "config-service",
  "config-toml",
  "config-types",
@@ -11255,6 +11226,7 @@ dependencies = [
  "utils-absolute-path",
  "utils-string",
  "which 8.0.0",
+ "windows-sandbox",
 ]
 
 [[package]]
@@ -13058,7 +13030,6 @@ dependencies = [
  "clap",
  "code-mode",
  "code-mode-api",
- "codex-windows-sandbox",
  "command-service",
  "command-service-api",
  "compact-service-api",
@@ -13176,6 +13147,7 @@ dependencies = [
  "uuid",
  "walkdir",
  "which 8.0.0",
+ "windows-sandbox",
  "wiremock",
  "workflow",
  "workflow-api",
@@ -15164,6 +15136,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
 dependencies = [
  "windows-link",
+]
+
+[[package]]
+name = "windows-sandbox"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs-next",
+ "dunce",
+ "glob",
+ "metrics-api",
+ "otel",
+ "pretty_assertions",
+ "protocol",
+ "rand 0.8.5",
+ "sandboxing-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "utils-absolute-path",
+ "utils-pty",
+ "utils-string",
+ "windows 0.58.0",
+ "windows-sys 0.52.0",
+ "winres",
 ]
 
 [[package]]
