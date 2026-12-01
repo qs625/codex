@@ -3431,9 +3431,26 @@ body.macos-window-chrome
   justify-content: flex-end;
 }
 
+.input-fact-body {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  flex: 0 1 76%;
+  min-width: 0;
+  max-width: 76%;
+}
+
+.input-fact-output {
+  min-width: 0;
+  padding: 0 10px;
+  color: #44403c;
+}
+
 .input-fact-content {
   display: flex;
-  flex: 0 1 76%;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 9px;
   min-height: 34px;
@@ -3500,7 +3517,7 @@ button.input-fact-content {
 }
 
 @media (max-width: 640px) {
-  .input-fact-content {
+  .input-fact-body {
     flex-basis: calc(100% - 12px);
     max-width: calc(100% - 12px);
   }
