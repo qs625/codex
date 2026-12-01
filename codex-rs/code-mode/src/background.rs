@@ -222,9 +222,17 @@ pub(crate) async fn execute_persistent(
         .map_err(|_| {
             CodeModeExecutionError::Admission("v8 session thread is not running".to_string())
         })?;
-    let runtime = command_rx.recv().map_err(|_| {
-        CodeModeExecutionError::Admission("v8 session did not start the exec unit".to_string())
-    })?;
+    // The persistent thread only hands back its command sender once it starts
+    // this unit (it may still be finishing a previous one), so wait off the
+    // async runtime rather than blocking a worker thread.
+    let runtime = tokio::task::spawn_blocking(move || command_rx.recv())
+        .await
+        .map_err(|error| {
+            CodeModeExecutionError::Admission(format!("v8 session start task failed: {error}"))
+        })?
+        .map_err(|_| {
+            CodeModeExecutionError::Admission("v8 session did not start the exec unit".to_string())
+        })?;
 
     let cell_host = Arc::clone(&host);
     let isolate_handle = session.isolate_handle.clone();
