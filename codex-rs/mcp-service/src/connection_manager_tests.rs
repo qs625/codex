@@ -2510,6 +2510,154 @@ impl ServerStarter for ScriptedStarter {
     }
 }
 
+/// A starter with a persisted catalog that must never be launched by the turn
+/// tool path. It records launches so a test can prove the child was not forked.
+struct CachedCatalogStarter {
+    catalog: Vec<ToolInfo>,
+    started: std::sync::atomic::AtomicUsize,
+}
+
+impl CachedCatalogStarter {
+    fn new(catalog: Vec<ToolInfo>) -> Arc<Self> {
+        Arc::new(Self {
+            catalog,
+            started: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+
+    fn start_count(&self) -> usize {
+        self.started.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+impl ServerStarter for CachedCatalogStarter {
+    fn start(&self, _cancel_token: CancellationToken) -> AsyncManagedClient {
+        self.started
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        scripted_client(self.catalog.clone())
+    }
+
+    fn cached_catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
+        Some(Arc::new(self.catalog.clone()))
+    }
+}
+
+/// A server with a persisted catalog must contribute its tools to the turn
+/// directory without forking the child. This is the regression guard for the
+/// on-demand start: a first turn that never calls the tool must not pay the
+/// cold start of an expensive server (the ~290MB `rea` child).
+#[tokio::test]
+async fn cached_catalog_serves_tools_without_starting_the_child() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = CachedCatalogStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let tools = manager.list_all_tools().await;
+    assert_eq!(
+        starter.start_count(),
+        0,
+        "a cached catalog must not fork the child for a tool listing"
+    );
+    assert!(
+        tools.iter().any(|tool| tool.server_name == "rea"
+            && tool.callable_name == "search"),
+        "the cached catalog's tools must still be visible to the model"
+    );
+    assert!(
+        manager.servers["rea"].live_client().is_none(),
+        "no child may be live after a snapshot-only listing"
+    );
+}
+
+/// The snapshot shortcut must not swallow a real launch for a server without a
+/// catalog: an uncached server is still started so its tools are discovered.
+#[tokio::test]
+async fn uncached_server_still_starts_on_the_tool_path() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = ScriptedStarter::new(vec![create_test_tool("docs", "lookup")]);
+    manager.insert_unstarted("docs", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let tools = manager.list_all_tools().await;
+    assert_eq!(
+        starter.start_count(),
+        1,
+        "an uncached server must still be launched to learn its tools"
+    );
+    assert!(tools.iter().any(|tool| tool.server_name == "docs"));
+}
+
+/// The first real tool call must still start a server that the turn directory
+/// served from its snapshot. Otherwise the on-demand start would make the tool
+/// visible but unusable.
+#[tokio::test]
+async fn snapshot_skipped_server_still_starts_on_first_tool_call() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = CachedCatalogStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, _rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    // The turn directory must not fork it.
+    let _ = manager.list_all_tools().await;
+    assert_eq!(starter.start_count(), 0);
+
+    // A real call must start it and reach the client.
+    let client = manager.servers["rea"]
+        .ensure_client()
+        .await
+        .expect("the first tool call must start the skipped server");
+    assert_eq!(starter.start_count(), 1);
+    assert!(client.tools.iter().any(|tool| tool.tool.name == "search"));
+}
+
+/// A snapshot-served server must still report a terminal startup status. The
+/// TUI settles its startup round only once every expected server is present and
+/// none is `Starting`; staying silent would leave the round (and queued input)
+/// stuck forever for a server that is deliberately not launched.
+#[tokio::test]
+async fn snapshot_skipped_server_reports_ready_so_the_startup_round_settles() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let starter = CachedCatalogStarter::new(vec![create_test_tool("rea", "search")]);
+    manager.insert_unstarted("rea", starter.clone());
+    let (tx_event, rx_event) = async_channel::unbounded();
+    manager.install_startup_plan(tx_event);
+
+    let _ = manager.list_all_tools().await;
+    assert_eq!(starter.start_count(), 0, "no child may be forked");
+
+    // The update stream must carry a terminal status for `rea`, not silence.
+    let mut saw_ready = false;
+    while let Ok(event) = rx_event.try_recv() {
+        if let EventMsg::McpStartupUpdate(update) = event.msg
+            && update.server == "rea"
+            && matches!(update.status, protocol::protocol::McpStartupStatus::Ready)
+        {
+            saw_ready = true;
+        }
+    }
+    assert!(
+        saw_ready,
+        "a snapshot-served server must report a terminal status so the client's \
+         startup round can settle"
+    );
+}
+
 /// A starter whose every child fails to reach a ready state, recording how many
 /// launches it was asked to perform.
 struct FailingStarter {

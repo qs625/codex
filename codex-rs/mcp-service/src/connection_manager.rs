@@ -228,11 +228,44 @@ pub(crate) struct ServerEntry {
 /// starter so release/restart can be exercised without spawning processes.
 pub(crate) trait ServerStarter: Send + Sync {
     fn start(&self, cancel_token: CancellationToken) -> AsyncManagedClient;
+
+    /// The persisted tool catalog for this server, if it has one.
+    ///
+    /// A turn's tool directory can be assembled from this snapshot without
+    /// forking the child; only a server with no snapshot must be launched to
+    /// learn its tools. Default `None` keeps test starters and uncached servers
+    /// on the existing launch path.
+    fn cached_catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
+        None
+    }
 }
 
 impl ServerStarter for McpServerLaunchSpec {
     fn start(&self, cancel_token: CancellationToken) -> AsyncManagedClient {
         McpServerLaunchSpec::start(self, cancel_token)
+    }
+
+    fn cached_catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
+        // Only a plain catalog is byte-equivalent to the live listing. The
+        // codex_apps snapshot still needs the live annotation pass (plugin
+        // provenance + `openai/fileParams` schema masking), so it keeps its
+        // launch path rather than being served raw here.
+        let cache = self.tools_cache.as_ref()?;
+        if cache.kind != crate::mcp_tools_cache::ToolsCacheKind::Plain {
+            return None;
+        }
+        let tools = cache.startup_snapshot()?;
+        // Mirror `AsyncManagedClient::new`: the seeded snapshot is filtered by
+        // the server's configured tool filter, so a snapshot-served turn must
+        // apply the same `enabled_tools`/`disabled_tools` selection the live
+        // path would. Without this, a skipped server could expose tools the
+        // config disabled.
+        let filter = self
+            .server
+            .configured_config()
+            .map(crate::tools::ToolFilter::from_config)
+            .unwrap_or_default();
+        Some(crate::tools::filter_tools_shared(tools, &filter))
     }
 }
 
@@ -1231,8 +1264,44 @@ impl McpConnectionManager {
     )]
     async fn launch_all_servers(&self, plan: &McpStartupPlan) {
         let mut join_set = JoinSet::new();
+        // Servers served from a persisted snapshot are not forked, but they are
+        // still part of this startup round: report them as ready in the
+        // completion summary so a consumer that keys off it sees a settled
+        // round rather than a server that silently never finished.
+        let mut snapshot_ready = Vec::new();
         for (server_name, entry) in &self.servers {
             let cancel_token = entry.cancel_root.clone();
+            // A server whose catalog is persisted can serve this turn's tool
+            // directory without a child. Skipping the fork here is what keeps
+            // an unused, expensive server (e.g. `rea` at ~290MB RSS) off the
+            // first-turn critical path; it still starts lazily on `call_tool`.
+            if let Some(catalog) = entry.starter.cached_catalog() {
+                {
+                    let mut state = entry.state.lock().await;
+                    if state.client.is_none() && state.catalog.is_none() {
+                        state.catalog = Some(catalog);
+                    }
+                }
+                // Report `Ready` even though no child was forked: `Ready` is
+                // the client-visible "this server's tools are usable" state,
+                // and they are — the snapshot is what the turn will send.
+                // Clients settle their startup round only when every expected
+                // server reports a non-`Starting` status, so staying silent
+                // would hang the round (and queued input) for a cached server
+                // that is deliberately not launched. The real child still
+                // starts on first use.
+                let _ = emit_update(
+                    plan.submit_id.as_str(),
+                    &plan.tx_event,
+                    McpStartupUpdateEvent {
+                        server: server_name.clone(),
+                        status: McpStartupStatus::Ready,
+                    },
+                )
+                .await;
+                snapshot_ready.push(server_name.clone());
+                continue;
+            }
             let _ = emit_update(
                 plan.submit_id.as_str(),
                 &plan.tx_event,
@@ -1327,6 +1396,7 @@ impl McpConnectionManager {
         tokio::spawn(async move {
             let outcomes = join_set.join_all().await;
             let mut summary = McpStartupCompleteEvent::default();
+            summary.ready.extend(snapshot_ready);
             for (server_name, outcome) in outcomes {
                 match outcome {
                     Ok(_) => summary.ready.push(server_name),

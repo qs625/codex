@@ -1665,6 +1665,48 @@ mod tests {
         }
     }
 
+    /// A snapshot-served turn must honour the server's configured tool filter,
+    /// exactly like a live listing. Otherwise skipping the fork would expose
+    /// tools the user disabled.
+    #[cfg(unix)]
+    #[tokio::test]
+    #[serial_test::serial(mcp_tools_cache_memo)]
+    async fn cached_catalog_applies_the_configured_tool_filter() {
+        use crate::connection_manager::ServerStarter;
+
+        crate::mcp_tools_cache::reset_cache_memo();
+        let home = tempfile::tempdir().unwrap();
+        let cache = ServerToolsCache {
+            context: crate::mcp_tools_cache::McpToolsCacheContext {
+                codex_home: home.path().to_path_buf(),
+                cache_dir: "cache/mcp_server_tools",
+                key_material: "filter-key".to_string(),
+            },
+            schema_version: 1,
+            kind: ToolsCacheKind::Plain,
+        };
+        cache.write(&[
+            cached_tool("wiring-read", "kept"),
+            cached_tool("wiring-read", "blocked"),
+        ]);
+        let (tx_event, _rx_event) = async_channel::unbounded();
+        let mut spec = launch_spec(cache, tx_event);
+        let mut config = spec.server.configured_config().cloned().expect("configured");
+        config.disabled_tools = Some(vec!["blocked".to_string()]);
+        spec.server = mcp_types::EffectiveMcpServer::configured(config);
+
+        let filtered = spec.cached_catalog().expect("snapshot after write");
+        let names: Vec<&str> = filtered
+            .iter()
+            .map(|tool| tool.callable_name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["kept"],
+            "disabled_tools must be applied to the snapshot"
+        );
+    }
+
     /// The read-path wiring: `AsyncManagedClient::new` must seed
     /// `startup_snapshot` from disk, so `listed_tools` answers before the child
     /// ever finishes `initialize`.
