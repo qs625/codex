@@ -452,6 +452,49 @@ async fn test_load_config_rejects_legacy_ollama_chat_provider_with_helpful_error
 }
 
 #[tokio::test]
+async fn test_load_config_retired_external_agent_provider_falls_back_to_default()
+-> std::io::Result<()> {
+    for retired in ["claude_cli", "codex_cli", "opencode"] {
+        let codex_home = TempDir::new()?;
+        let cfg = ConfigToml {
+            model_provider: Some(retired.to_string()),
+            ..Default::default()
+        };
+
+        let config = Config::load_from_base_config_with_overrides(
+            cfg,
+            ConfigOverrides::default(),
+            codex_home.abs(),
+        )
+        .await?;
+        assert_eq!(config.model_provider_id, "openai");
+    }
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_load_config_unknown_provider_still_fails_with_not_found() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+    let cfg = ConfigToml {
+        model_provider: Some("not_a_real_provider".to_string()),
+        ..Default::default()
+    };
+
+    let result = Config::load_from_base_config_with_overrides(
+        cfg,
+        ConfigOverrides::default(),
+        codex_home.abs(),
+    )
+    .await;
+    let error = result.expect_err("unknown provider must still fail");
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(error.to_string().contains("not_a_real_provider"));
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn test_untrusted_project_gets_workspace_write_sandbox() -> anyhow::Result<()> {
     let config_with_untrusted = r#"
 [projects."/tmp/test"]

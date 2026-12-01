@@ -1,5 +1,42 @@
 use super::*;
 
+/// Provider ids that belonged to the deleted external-agent runtime.
+///
+/// These were never real `[model_providers.*]` entries: the external runtime
+/// wrote them into `model_provider_id` when it launched Claude CLI / Codex CLI /
+/// OpenCode sessions. That runtime is gone, so a config still naming one would
+/// fail `Config::load` with `NotFound` and brick startup. Treat such a value as
+/// unset and fall through to the normal provider default instead.
+const RETIRED_EXTERNAL_AGENT_PROVIDER_IDS: [&str; 3] = ["claude_cli", "codex_cli", "opencode"];
+
+fn is_retired_external_agent_provider_id(provider_id: &str) -> bool {
+    RETIRED_EXTERNAL_AGENT_PROVIDER_IDS.contains(&provider_id)
+}
+
+/// Resolve the effective provider id, skipping ids that only the deleted
+/// external-agent runtime used to produce.
+fn resolve_model_provider_id(
+    override_provider: Option<String>,
+    profile_provider: Option<String>,
+    config_provider: Option<String>,
+) -> String {
+    for candidate in [override_provider, profile_provider, config_provider]
+        .into_iter()
+        .flatten()
+    {
+        if is_retired_external_agent_provider_id(&candidate) {
+            tracing::warn!(
+                provider = %candidate,
+                "model provider `{candidate}` belonged to the removed external-agent runtime; \
+                 ignoring it and falling back to the default provider"
+            );
+            continue;
+        }
+        return candidate;
+    }
+    "openai".to_string()
+}
+
 /// Source selected by a fresh disk resolution, never evidence of what a thread
 /// loaded previously. File paths belong to the filesystem passed to the loader.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -697,10 +734,11 @@ impl Config {
         )
         .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidData, message))?;
 
-        let model_provider_id = model_provider
-            .or(config_profile.model_provider)
-            .or(cfg.model_provider)
-            .unwrap_or_else(|| "openai".to_string());
+        let model_provider_id = resolve_model_provider_id(
+            model_provider,
+            config_profile.model_provider,
+            cfg.model_provider,
+        );
         let model_provider = model_providers
             .get(&model_provider_id)
             .ok_or_else(|| {
