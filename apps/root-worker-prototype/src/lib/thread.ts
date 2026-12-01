@@ -3044,6 +3044,74 @@ function isTerminalThreadLifecycle(status: ThreadLifecycleStatus) {
   return status.type === "final" || status.type === "systemError";
 }
 
+/**
+ * Whether an idle thread's in-memory `turns` may be reclaimed.
+ *
+ * The renderer keeps every opened thread's full `turns` array resident until the
+ * thread is deleted (`upsertThreadMetadataPreservingTurns` deliberately keeps
+ * `turns`). After the idle unsubscribe fires, a thread that is not selected, has
+ * no in-flight turn, no pending approval, and no queued update no longer has any
+ * consumer for its turns, so they can be dropped and re-hydrated on demand.
+ *
+ * Selection is the hard invariant: the selected thread's turns are never
+ * reclaimed here (the caller also guards on the current selection, but this
+ * predicate is self-contained for tests).
+ *
+ * Reclaim runs only after the idle subscription has been released, so the
+ * server can no longer push notifications that would mutate this thread's local
+ * turns. Reclaim drops only `turns`; `activeCommandItems`,
+ * `activeSubscriptionItems`, stats and metadata are deliberately preserved, so
+ * a running command's aggregated output stays live while turn history is freed.
+ */
+export function canReclaimIdleThreadTurns({
+  thread,
+  selectedThreadId,
+  hasPendingApproval,
+  hasQueuedUpdate,
+}: {
+  thread: Thread | null;
+  selectedThreadId: string | null;
+  hasPendingApproval: boolean;
+  hasQueuedUpdate: boolean;
+}): boolean {
+  if (!thread) {
+    return false;
+  }
+  if (thread.id === selectedThreadId) {
+    return false;
+  }
+  // An `active` lifecycle means the server still considers this thread running.
+  // Keep it resident even if the local `turns` snapshot has not caught up yet.
+  if (thread.lifecycleStatus.type === "active") {
+    return false;
+  }
+  if (hasPendingApproval || hasQueuedUpdate) {
+    return false;
+  }
+  // Reclaim only when no turn is in flight. Check the raw turns rather than
+  // `getInterruptibleTurn`, which intentionally ignores stale in-flight turns on
+  // terminal-lifecycle threads; a reclaimed thread must have no live work at all.
+  if (thread.turns.some((turn) => isTurnInFlight(turn) && turn.completedAt == null)) {
+    return false;
+  }
+  // Nothing to reclaim if the turns are already empty.
+  if (thread.turns.length === 0) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Return `thread` with its in-memory `turns` dropped, preserving every other
+ * field (metadata, stats, active command/subscription items, effective init
+ * context). Pure so the "only `turns` changes" contract is unit-testable; the
+ * caller is responsible for clearing the loaded/live markers and marking the
+ * thread stale so a later selection re-hydrates it.
+ */
+export function reclaimThreadTurns(thread: Thread): Thread {
+  return { ...thread, turns: [] };
+}
+
 function pickLatestStartedTurn(turns: Turn[]) {
   return [...turns].sort(compareTurnRecency)[0] ?? null;
 }

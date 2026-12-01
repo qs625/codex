@@ -179,6 +179,7 @@ import {
   buildProjectAgentSidebar,
   buildSidebarNavigationIndex,
   buildSidebarStructureKey,
+  canReclaimIdleThreadTurns,
   findProjectByRootIdentity,
   getAgentRoleLabel,
   getThreadItemNotificationSyntheticTurnStatus,
@@ -202,6 +203,7 @@ import {
   pickBootstrapInitialProjectThread,
   pickInitialProjectThread,
   queuePendingThreadUpdate,
+  reclaimThreadTurns,
   retractThreadItems,
   rootAgentPathFromTaskName,
   resolveSelectedThread,
@@ -1535,6 +1537,61 @@ function App() {
     unsubscribeThreadTimersRef.current.clear();
   }
 
+  // Drop a non-selected, idle thread's in-memory turns after its subscription is
+  // released, so a long-lived renderer does not retain every opened thread's full
+  // history. The thread stays in the sidebar (metadata untouched); re-selecting
+  // it clears `loadedThreadIdsRef` membership and the live-cache marker, so
+  // `decideThreadSelectionAction` returns `readAndSubscribe` and the existing
+  // cold-load path re-hydrates turns.
+  //
+  // Only `turns` are dropped. `activeCommandItems` / `activeSubscriptionItems` /
+  // stats / metadata are preserved, so a running command's aggregated output
+  // stays live while finished turn history is freed.
+  function reclaimIdleThreadTurns(threadId: string) {
+    if (threadId === selectedThreadIdRef.current) {
+      return;
+    }
+    const thread = threadsRef.current.find((candidate) => candidate.id === threadId) ?? null;
+    const reclaimable = canReclaimIdleThreadTurns({
+      thread,
+      selectedThreadId: selectedThreadIdRef.current,
+      hasPendingApproval: hasPendingApprovalRequestForThread(threadId),
+      hasQueuedUpdate: (pendingThreadUpdatesRef.current.get(threadId)?.length ?? 0) > 0,
+    });
+    if (!reclaimable) {
+      return;
+    }
+    // Removing the loaded/live markers is what makes re-selection re-read; the
+    // stale marker makes the read path treat the (now empty) local snapshot as
+    // needing hydration rather than showing an empty conversation.
+    loadedThreadIdsRef.current.delete(threadId);
+    liveThreadIdsRef.current.delete(threadId);
+    staleThreadHydrationIdsRef.current.add(threadId);
+    hydratedCompactionIdsByThreadIdRef.current.delete(threadId);
+    // Re-check in-flight inside the updater: an `applyTurn` that lands between
+    // the guard above and this commit would otherwise have its in-flight turn
+    // wiped by `turns: []`. If that happens, leave the turns in place (the
+    // markers are already cleared, so the next selection still re-hydrates).
+    setThreads((current) =>
+      current.map((candidate) => {
+        if (candidate.id !== threadId) {
+          return candidate;
+        }
+        if (
+          candidate.lifecycleStatus.type === "active" ||
+          candidate.turns.some(
+            (turn) =>
+              (turn.status === "running" || turn.status === "inProgress") &&
+              turn.completedAt == null,
+          )
+        ) {
+          return candidate;
+        }
+        return reclaimThreadTurns(candidate);
+      }),
+    );
+  }
+
   function scheduleThreadIdleUnsubscribe(threadId: string) {
     if (
       threadId === selectedThreadIdRef.current ||
@@ -1560,7 +1617,9 @@ function App() {
           subscribedThreadIdsRef.current.delete(threadId);
           if (selectedThreadIdRef.current === threadId) {
             prepareThreadSelectionHydration(threadId);
+            return;
           }
+          reclaimIdleThreadTurns(threadId);
         })
         .catch((unsubscribeError) => {
           setError(toErrorMessage(unsubscribeError));
