@@ -122,7 +122,7 @@ use app_server_protocol::ThreadStartSource;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnError as AppServerTurnError;
 use app_server_protocol::TurnStatus;
-use codex_ansi_escape::ansi_escape_line;
+use ansi_escape::ansi_escape_line;
 use config_service::LoaderOverrides;
 use config_service::ConfigLayerStackOrdering;
 use codex_config_types::ModelAvailabilityNuxConfig;

@@ -1,4 +1,4 @@
-use codex_experimental_api_macros::ExperimentalApi;
+use experimental_api_macros::ExperimentalApi;
 use protocol::config_types::ApprovalsReviewer as CoreApprovalsReviewer;
 use protocol::config_types::SandboxMode as CoreSandboxMode;
 use protocol::protocol::AskForApproval as CoreAskForApproval;

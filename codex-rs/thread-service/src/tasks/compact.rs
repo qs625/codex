@@ -117,7 +117,7 @@ impl SessionTask for CompactTask {
         let tool_input = (!input.is_empty())
             .then(|| {
                 let item: ResponseInputItem =
-                    codex_model_input::response_input_item_from_user_input(input.clone());
+                    model_input::response_input_item_from_user_input(input.clone());
                 ResponseItem::from(item)
             })
             .into_iter()

@@ -1,11 +1,11 @@
 [package]
-name = "codex-model-input"
+name = "model-input"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_model_input"
+name = "model_input"
 path = "src/lib.rs"
 doctest = false
 

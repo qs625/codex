@@ -6,7 +6,7 @@ use crate::registry::FsSubscriptionRegistry;
 use crate::runtime::UnavailableFileSubscriptionThreadRuntime;
 use codex_extension_api::ExtensionData;
 use codex_extension_api::ToolContributor;
-use codex_file_watcher::FileWatcher;
+use file_watcher::FileWatcher;
 
 fn make_thread_store(registry: Arc<FsSubscriptionRegistry>) -> ExtensionData {
     let thread_store = ExtensionData::new("thread");

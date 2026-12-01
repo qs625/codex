@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use crate::AuthProvider;
 use crate::SharedAuthProvider;
-use codex_agent_identity_api::AgentIdentityKey;
-use codex_agent_identity_api::AgentTaskAuthorizationTarget;
-use codex_agent_identity_api::authorization_header_for_agent_task;
+use agent_identity_api::AgentIdentityKey;
+use agent_identity_api::AgentTaskAuthorizationTarget;
+use agent_identity_api::authorization_header_for_agent_task;
 use codex_auth_types::RequestAuthSnapshot;
 use http::HeaderMap;
 use http::HeaderValue;

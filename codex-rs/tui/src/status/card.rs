@@ -11,7 +11,7 @@ use app_server_protocol::AskForApproval;
 use chrono::DateTime;
 use chrono::Local;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_sandbox_summary::summarize_permission_profile;
+use utils_sandbox_summary::summarize_permission_profile;
 use model_service_api::WireApi;
 use protocol::ThreadId;
 use protocol::account::PlanType;

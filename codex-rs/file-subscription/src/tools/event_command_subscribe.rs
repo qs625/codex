@@ -159,7 +159,7 @@ mod tests {
 
     use codex_extension_api::ResponsesApiTool;
     use codex_extension_api::ToolSpec;
-    use codex_file_watcher::FileWatcher;
+    use file_watcher::FileWatcher;
     use pretty_assertions::assert_eq;
 
     use super::*;

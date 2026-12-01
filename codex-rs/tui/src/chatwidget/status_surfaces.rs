@@ -12,7 +12,7 @@ use ::protocol::config_types::ApprovalsReviewer;
 use ::protocol::config_types::ServiceTier;
 use ::protocol::models::PermissionProfile;
 use app_server_protocol::AskForApproval;
-use codex_utils_sandbox_summary::summarize_permission_profile;
+use utils_sandbox_summary::summarize_permission_profile;
 
 use super::status_state::TerminalTitleStatusKind;
 

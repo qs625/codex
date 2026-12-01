@@ -7,9 +7,9 @@ use app_server_protocol::ThreadRealtimeOutputAudioDeltaNotification;
 use app_server_protocol::ThreadRealtimeStartTransport;
 use app_server_protocol::ThreadRealtimeStartedNotification;
 use codex_config_types::RealtimeTransport;
-use codex_realtime_webrtc::RealtimeWebrtcEvent;
-use codex_realtime_webrtc::RealtimeWebrtcSession;
-use codex_realtime_webrtc::RealtimeWebrtcSessionHandle;
+use realtime_webrtc::RealtimeWebrtcEvent;
+use realtime_webrtc::RealtimeWebrtcSession;
+use realtime_webrtc::RealtimeWebrtcSessionHandle;
 #[cfg(not(target_os = "linux"))]
 use std::sync::atomic::AtomicU16;
 #[cfg(not(target_os = "linux"))]

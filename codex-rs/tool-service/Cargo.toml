@@ -53,7 +53,7 @@ uuid = { workspace = true }
 futures = { workspace = true }
 codex-context-manager = { workspace = true }
 codex-utils-string = { workspace = true }
-codex-secrets = { workspace = true }
+secrets = { workspace = true }
 
 [dev-dependencies]
 approval-service = { workspace = true }

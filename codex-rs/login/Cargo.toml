@@ -15,7 +15,7 @@ model-provider-auth = []
 async-trait = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-codex-agent-identity = { workspace = true }
+agent-identity = { workspace = true }
 codex-auth-types = { workspace = true }
 transport-client = { workspace = true }
 transport-client-identity = { workspace = true }

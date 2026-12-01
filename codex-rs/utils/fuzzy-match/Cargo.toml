@@ -1,5 +1,5 @@
 [package]
-name = "codex-utils-fuzzy-match"
+name = "utils-fuzzy-match"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

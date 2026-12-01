@@ -23,7 +23,7 @@ hooks-api = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 thread-service-api = { workspace = true }
-codex-turn-items = { workspace = true }
+turn-items = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
 futures = { workspace = true, features = ["alloc"] }

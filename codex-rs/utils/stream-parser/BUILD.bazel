@@ -2,5 +2,5 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "stream-parser",
-    crate_name = "codex_utils_stream_parser",
+    crate_name = "utils_stream_parser",
 )

@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
-use codex_utils_stream_parser::AssistantTextStreamParser;
-use codex_utils_stream_parser::extract_proposed_plan_text;
-use codex_utils_stream_parser::strip_citations;
-use codex_utils_stream_parser::strip_proposed_plan_blocks;
+use utils_stream_parser::AssistantTextStreamParser;
+use utils_stream_parser::extract_proposed_plan_text;
+use utils_stream_parser::strip_citations;
+use utils_stream_parser::strip_proposed_plan_blocks;
 use protocol::items::AgentMessageContent;
 use protocol::items::AgentMessageItem;
 use protocol::items::TurnItem;
@@ -11,8 +11,8 @@ use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::EventMsg;
 
-pub use codex_utils_stream_parser::AssistantTextChunk as ParsedAssistantTextDelta;
-pub use codex_utils_stream_parser::ProposedPlanSegment;
+pub use utils_stream_parser::AssistantTextChunk as ParsedAssistantTextDelta;
+pub use utils_stream_parser::ProposedPlanSegment;
 
 #[derive(Debug, Default)]
 pub struct AssistantMessageStreamParsers {

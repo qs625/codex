@@ -1,12 +1,12 @@
 [package]
-name = "codex-external-agent-sessions"
+name = "external-agent-sessions"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
 doctest = false
-name = "codex_external_agent_sessions"
+name = "external_agent_sessions"
 path = "src/lib.rs"
 
 [lints]

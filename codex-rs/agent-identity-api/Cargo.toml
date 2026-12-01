@@ -1,12 +1,12 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-agent-identity-api"
+name = "agent-identity-api"
 version.workspace = true
 
 [lib]
 doctest = false
-name = "codex_agent_identity_api"
+name = "agent_identity_api"
 path = "src/lib.rs"
 
 [lints]

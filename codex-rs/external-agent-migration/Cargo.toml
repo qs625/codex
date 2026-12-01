@@ -1,12 +1,12 @@
 [package]
-name = "codex-external-agent-migration"
+name = "external-agent-migration"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
 doctest = false
-name = "codex_external_agent_migration"
+name = "external_agent_migration"
 path = "src/lib.rs"
 
 [lints]

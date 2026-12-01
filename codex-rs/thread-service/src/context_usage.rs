@@ -1,6 +1,6 @@
 use crate::TurnContext;
 use codex_context_manager::ContextManager;
-use codex_context_usage::ContextUsageSkillDetection;
+use context_usage::ContextUsageSkillDetection;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadSkill;
@@ -94,7 +94,7 @@ pub(crate) fn build_thread_context_usage_with_byte_costs(
         .skills_with_enabled()
         .filter(|(_, enabled)| *enabled)
         .count();
-    codex_context_usage::build_thread_context_usage_with_byte_costs(
+    context_usage::build_thread_context_usage_with_byte_costs(
         history,
         thread_skills,
         Some(ContextUsageSkillDetection {
@@ -113,7 +113,7 @@ pub(crate) fn build_thread_context_usage_from_history(
     thread_skills: &[ThreadSkill],
     compact_replacement_history_len: Option<usize>,
 ) -> ThreadContextUsage {
-    codex_context_usage::build_thread_context_usage_with_compact_replacement_history(
+    context_usage::build_thread_context_usage_with_compact_replacement_history(
         history,
         thread_skills,
         None,
@@ -128,7 +128,7 @@ pub(crate) fn build_thread_context_usage_from_history_with_byte_costs(
     thread_skills: &[ThreadSkill],
     compact_replacement_history_len: Option<usize>,
 ) -> ThreadContextUsage {
-    codex_context_usage::build_thread_context_usage_with_byte_costs(
+    context_usage::build_thread_context_usage_with_byte_costs(
         history,
         thread_skills,
         None,

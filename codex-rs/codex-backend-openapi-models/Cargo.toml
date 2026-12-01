@@ -1,11 +1,11 @@
 [package]
-name = "codex-backend-openapi-models"
+name = "backend-openapi-models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_backend_openapi_models"
+name = "backend_openapi_models"
 path = "src/lib.rs"
 test = false
 doctest = false

@@ -8,7 +8,7 @@ use crate::export::GeneratedSchema;
 #[cfg(feature = "schema-export")]
 use crate::export::write_json_schema;
 pub use codex_auth_types::AuthMode;
-use codex_experimental_api_macros::ExperimentalApi;
+use experimental_api_macros::ExperimentalApi;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;

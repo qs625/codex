@@ -1,8 +1,8 @@
 use anyhow::Context;
-use codex_git_baseline::GitBaselineDiff;
-use codex_git_baseline::diff_since_latest_init;
-use codex_git_baseline::ensure_git_baseline_repository;
-use codex_git_baseline::reset_git_repository;
+use git_baseline::GitBaselineDiff;
+use git_baseline::diff_since_latest_init;
+use git_baseline::ensure_git_baseline_repository;
+use git_baseline::reset_git_repository;
 use std::path::Path;
 
 /// Prepares the memory directory for git-baseline diffing.

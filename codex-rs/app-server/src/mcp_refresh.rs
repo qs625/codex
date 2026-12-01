@@ -303,7 +303,7 @@ pub(crate) mod tests {
     use crate::extensions::thread_extensions;
     use codex_arg0::Arg0DispatchPaths;
     use codex_exec_server::EnvironmentManager;
-    use codex_file_watcher::FileWatcher;
+    use file_watcher::FileWatcher;
     use codex_login::AuthManager;
     use codex_login::CodexAuth;
     use codex_utils_absolute_path::AbsolutePathBuf;

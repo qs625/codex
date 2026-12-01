@@ -3,7 +3,7 @@ use std::sync::Weak;
 
 use codex_extension_api::ExtensionRegistry;
 use codex_extension_api::ExtensionRegistryBuilder;
-use codex_file_watcher::FileWatcher;
+use file_watcher::FileWatcher;
 use futures::future::BoxFuture;
 use protocol::ThreadId;
 use protocol::event_command::EventCommandEvent;
@@ -22,7 +22,7 @@ struct ThreadSubscriptionActivityObserver {
     thread_watch_manager: ThreadWatchManager,
 }
 
-impl codex_file_subscription::SubscriptionActivityObserver for ThreadSubscriptionActivityObserver {
+impl file_subscription::SubscriptionActivityObserver for ThreadSubscriptionActivityObserver {
     fn active_subscription_count_changed(&self, thread_id: ThreadId, _active_count: usize) {
         let file_subscription_host = self.file_subscription_host.clone();
         let thread_watch_manager = self.thread_watch_manager.clone();
@@ -152,12 +152,12 @@ impl CoreFileSubscriptionThreadRuntime {
     }
 }
 
-impl codex_file_subscription::FileSubscriptionThreadRuntime for CoreFileSubscriptionThreadRuntime {
+impl file_subscription::FileSubscriptionThreadRuntime for CoreFileSubscriptionThreadRuntime {
     fn update_active_subscription_count<'a>(
         &'a self,
         thread_id: ThreadId,
         active_count: usize,
-    ) -> codex_file_subscription::SubscriptionRuntimeFuture<'a, ()> {
+    ) -> file_subscription::SubscriptionRuntimeFuture<'a, ()> {
         Box::pin(async move {
             let Some(host) = self.host.upgrade() else {
                 return;
@@ -171,7 +171,7 @@ impl codex_file_subscription::FileSubscriptionThreadRuntime for CoreFileSubscrip
         &'a self,
         thread_id: ThreadId,
         trigger: EventDrivenToolTrigger,
-    ) -> codex_file_subscription::SubscriptionRuntimeFuture<'a, Result<(), String>> {
+    ) -> file_subscription::SubscriptionRuntimeFuture<'a, Result<(), String>> {
         Box::pin(async move {
             self.upgrade_host()?
                 .append_subscription_item(
@@ -186,7 +186,7 @@ impl codex_file_subscription::FileSubscriptionThreadRuntime for CoreFileSubscrip
         &'a self,
         thread_id: ThreadId,
         event: EventCommandEvent,
-    ) -> codex_file_subscription::SubscriptionRuntimeFuture<'a, Result<(), String>> {
+    ) -> file_subscription::SubscriptionRuntimeFuture<'a, Result<(), String>> {
         Box::pin(async move {
             self.upgrade_host()?
                 .append_subscription_item(
@@ -201,7 +201,7 @@ impl codex_file_subscription::FileSubscriptionThreadRuntime for CoreFileSubscrip
         &'a self,
         thread_id: ThreadId,
         subscriptions: Vec<PersistedSubscription>,
-    ) -> codex_file_subscription::SubscriptionRuntimeFuture<'a, Result<(), String>> {
+    ) -> file_subscription::SubscriptionRuntimeFuture<'a, Result<(), String>> {
         Box::pin(async move {
             self.upgrade_host()?
                 .persist_subscriptions(thread_id, subscriptions)
@@ -212,7 +212,7 @@ impl codex_file_subscription::FileSubscriptionThreadRuntime for CoreFileSubscrip
     fn load_persisted_subscriptions<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> codex_file_subscription::SubscriptionRuntimeFuture<
+    ) -> file_subscription::SubscriptionRuntimeFuture<
         'a,
         Result<Vec<PersistedSubscription>, String>,
     > {
@@ -231,7 +231,7 @@ pub(crate) fn thread_extensions(
 ) -> Arc<ExtensionRegistry<Config>> {
     let mut builder = ExtensionRegistryBuilder::<Config>::new();
     let observer_file_subscription_host = file_subscription_host.clone();
-    codex_file_subscription::install(
+    file_subscription::install(
         &mut builder,
         file_watcher,
         Arc::new(CoreFileSubscriptionThreadRuntime::new(

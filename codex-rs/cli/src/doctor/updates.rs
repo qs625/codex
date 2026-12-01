@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use codex_install_context::InstallContext;
+use install_context::InstallContext;
 use serde::Deserialize;
 use thread_service::config::Config;
 

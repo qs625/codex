@@ -8,12 +8,12 @@ use app_server_protocol::FsWatchParams;
 use app_server_protocol::FsWatchResponse;
 use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::ServerNotification;
-use codex_file_watcher::FileWatcher;
-use codex_file_watcher::FileWatcherEvent;
-use codex_file_watcher::FileWatcherSubscriber;
-use codex_file_watcher::Receiver;
-use codex_file_watcher::WatchPath;
-use codex_file_watcher::WatchRegistration;
+use file_watcher::FileWatcher;
+use file_watcher::FileWatcherEvent;
+use file_watcher::FileWatcherSubscriber;
+use file_watcher::Receiver;
+use file_watcher::WatchPath;
+use file_watcher::WatchRegistration;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -398,7 +398,7 @@ mod tests {
         FsWatchManager::new_with_file_watcher(
             Arc::new(OutgoingMessageSender::new(
                 tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Arc::new(FileWatcher::noop()),
         )

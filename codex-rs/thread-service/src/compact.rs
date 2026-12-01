@@ -19,10 +19,10 @@ use codex_analytics_api::CompactionStrategy;
 use codex_analytics_api::CompactionTrigger;
 use codex_analytics_api::now_unix_seconds;
 use codex_features::Feature;
-use codex_turn_items::last_assistant_message_from_turn;
+use turn_items::last_assistant_message_from_turn;
 #[cfg(test)]
-use codex_turn_items::process_remote_compacted_history;
-use codex_turn_items::raw_assistant_output_text_from_item;
+use turn_items::process_remote_compacted_history;
+use turn_items::raw_assistant_output_text_from_item;
 use futures::StreamExt;
 use hooks::PostCompactHookOutcome;
 use hooks::PreCompactHookOutcome;
@@ -1368,15 +1368,15 @@ impl CompactSummaryStreamGuard {
 
     pub(crate) fn filter_parsed(
         &mut self,
-        mut parsed: codex_turn_items::ParsedAssistantTextDelta,
-    ) -> codex_turn_items::ParsedAssistantTextDelta {
+        mut parsed: turn_items::ParsedAssistantTextDelta,
+    ) -> turn_items::ParsedAssistantTextDelta {
         if self.suppressed {
-            return codex_turn_items::ParsedAssistantTextDelta::default();
+            return turn_items::ParsedAssistantTextDelta::default();
         }
         self.pending.push_str(&parsed.visible_text);
         if self.pending.contains("<｜｜") || contains_ascii_special_token(&self.pending) {
             self.suppress();
-            return codex_turn_items::ParsedAssistantTextDelta::default();
+            return turn_items::ParsedAssistantTextDelta::default();
         }
         let split = summary_stream_safe_prefix_len(&self.pending);
         let held = self.pending.split_off(split);

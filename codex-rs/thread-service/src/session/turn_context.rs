@@ -922,7 +922,7 @@ impl thread_service_api::ThreadCapability for TurnContext {
 }
 
 fn local_time_context() -> (String, String) {
-    match codex_user_info::current_timezone() {
+    match user_info::current_timezone() {
         Some(timezone) => (Local::now().format("%Y-%m-%d").to_string(), timezone),
         None => (
             Utc::now().format("%Y-%m-%d").to_string(),

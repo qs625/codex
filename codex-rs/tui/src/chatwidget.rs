@@ -443,8 +443,8 @@ use ::protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use app_server_protocol::AskForApproval;
 use chrono::Local;
 use codex_file_search::FileMatch;
-use codex_utils_approval_presets::ApprovalPreset;
-use codex_utils_approval_presets::builtin_approval_presets;
+use utils_approval_presets::ApprovalPreset;
+use utils_approval_presets::builtin_approval_presets;
 use strum::IntoEnumIterator;
 use unicode_segmentation::UnicodeSegmentation;
 

@@ -20,7 +20,7 @@ pub fn prepare_realtime_backend_prompt(
 
     DEFAULT_REALTIME_BACKEND_PROMPT.trim_end().replace(
         USER_FIRST_NAME_PLACEHOLDER,
-        &codex_user_info::current_user_first_name(),
+        &user_info::current_user_first_name(),
     )
 }
 

@@ -1,5 +1,5 @@
 use crate::protocol::common::AuthMode;
-use codex_experimental_api_macros::ExperimentalApi;
+use experimental_api_macros::ExperimentalApi;
 use protocol::account::PlanType;
 use protocol::account::ProviderAccount;
 use protocol::auth::RefreshTokenFailedReason;

@@ -183,7 +183,7 @@ async fn goal_display_invalid_carrier_keeps_raw_and_ordinary_wrapper_is_not_a_so
         text: "<goal_context>\nordinary user data\n</goal_context>".into(),
         text_elements: Vec::new(),
     }];
-    let projected = codex_model_input::project_user_input(content.clone());
+    let projected = model_input::project_user_input(content.clone());
     let ordinary = PendingInputItem::user_message(
         content, projected.response_input_item.into(), projected.model_input_provenance,
     );
@@ -1390,7 +1390,7 @@ instruction_files = [
     assert!(user_instructions.contains("Project compact understanding body."));
 
     let TurnItem::InjectedContext(injected_context) =
-        codex_turn_items::injected_context_item_from_response_items(&snapshot.response_items)
+        turn_items::injected_context_item_from_response_items(&snapshot.response_items)
             .expect("expected injected context")
     else {
         panic!("expected injected context display item");
@@ -1414,7 +1414,7 @@ instruction_files = [
 
     let replacement_history = snapshot.response_items.clone();
     let TurnItem::InjectedContext(replacement_injected_context) =
-        codex_turn_items::injected_context_item_from_response_items(&replacement_history)
+        turn_items::injected_context_item_from_response_items(&replacement_history)
             .expect("expected replacement history injected context")
     else {
         panic!("expected replacement history injected context");
@@ -6726,7 +6726,7 @@ async fn pending_command_output_and_exit_record_bounded_model_visible_facts() {
             item,
             ResponseItem::Message { content, .. }
                 if codex_context_manager::is_contextual_user_message_content(content)
-                    && codex_turn_items::parse_turn_item(item).is_none()
+                    && turn_items::parse_turn_item(item).is_none()
         )),
         "command async facts should be model-visible contextual input, not user-visible conversation rows"
     );
@@ -6866,7 +6866,7 @@ async fn poll_event_user_input_and_command_event_drain_once_without_visible_asyn
         .iter()
         .filter(|item| {
             matches!(
-                codex_turn_items::parse_turn_item(item),
+                turn_items::parse_turn_item(item),
                 Some(TurnItem::UserMessage(UserMessageItem { content, .. }))
                     if content == vec![UserInput::Text {
                         text: "late user input".to_string(),
@@ -6890,7 +6890,7 @@ async fn poll_event_user_input_and_command_event_drain_once_without_visible_asyn
             item,
             ResponseItem::Message { content, .. }
                 if codex_context_manager::is_contextual_user_message_content(content)
-                    && codex_turn_items::parse_turn_item(item).is_none()
+                    && turn_items::parse_turn_item(item).is_none()
         )),
         "async event fact should be context-only for display projection, even when it carries output"
     );

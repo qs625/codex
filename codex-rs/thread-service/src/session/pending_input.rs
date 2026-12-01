@@ -66,7 +66,7 @@ impl Session {
         }
 
         let mut turn_state = active_turn.turn_state.lock().await;
-        let projected = codex_model_input::project_user_input(validated.input.clone());
+        let projected = model_input::project_user_input(validated.input.clone());
         let response_item = projected.response_input_item.into();
         turn_state.push_pending_input(PendingInputItem::user_message(
             validated.input,
@@ -102,7 +102,7 @@ impl Session {
         {
             return Err(input);
         }
-        let projected = codex_model_input::project_user_input(input.clone());
+        let projected = model_input::project_user_input(input.clone());
         self.idle_pending_input
             .lock()
             .await

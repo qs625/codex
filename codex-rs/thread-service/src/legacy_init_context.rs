@@ -43,7 +43,7 @@ pub(crate) fn ensure_legacy_init_context_snapshot(
             channel: Some(channel.to_string()),
             placement: Some("initialContext".to_string()),
             order: Some(order as u32),
-            label: codex_turn_items::injected_context_section_label(channel, text).to_string(),
+            label: turn_items::injected_context_section_label(channel, text).to_string(),
             text: text.clone(),
             structured: None,
         })

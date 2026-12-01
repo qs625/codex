@@ -549,7 +549,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<OutgoingEnvelope>(8);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         (WorkflowRunNotifications::new(outgoing), rx)
     }

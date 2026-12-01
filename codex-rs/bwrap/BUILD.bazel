@@ -3,7 +3,7 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "bwrap",
-    crate_name = "codex_bwrap",
+    crate_name = "bwrap",
     # Bazel wires vendored bubblewrap + libcap via :bwrap-ffi below and sets
     # bwrap_available explicitly, so we skip Cargo's build.rs in Bazel builds.
     build_script_enabled = False,

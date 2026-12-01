@@ -2,5 +2,5 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "git-baseline",
-    crate_name = "codex_git_baseline",
+    crate_name = "git_baseline",
 )

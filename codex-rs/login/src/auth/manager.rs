@@ -16,8 +16,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use tokio::sync::Semaphore;
 
-use codex_agent_identity::decode_agent_identity_jwt;
-use codex_agent_identity::fetch_agent_identity_jwks;
+use agent_identity::decode_agent_identity_jwt;
+use agent_identity::fetch_agent_identity_jwks;
 use codex_auth_types::AgentIdentityRequestAuthSnapshot;
 use codex_auth_types::AuthManagerConfig;
 use codex_auth_types::AuthMode;

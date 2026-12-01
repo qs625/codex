@@ -1,11 +1,11 @@
 [package]
-name = "codex-message-history"
+name = "message-history"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_message_history"
+name = "message_history"
 path = "src/lib.rs"
 doctest = false
 

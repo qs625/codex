@@ -1533,8 +1533,8 @@ async fn thread_session_state_from_thread_response(
         .transpose()
         .map_err(|err| format!("forked_from_id is invalid: {err}"))?;
     let history_config =
-        codex_message_history::HistoryConfig::new(config.codex_home.clone(), &config.history);
-    let (log_id, entry_count) = codex_message_history::history_metadata(&history_config).await;
+        message_history::HistoryConfig::new(config.codex_home.clone(), &config.history);
+    let (log_id, entry_count) = message_history::history_metadata(&history_config).await;
     Ok(ThreadSessionState {
         thread_id,
         forked_from_id,
@@ -2205,12 +2205,12 @@ mod tests {
         let thread_id = ThreadId::new();
 
         let history_config =
-            codex_message_history::HistoryConfig::new(config.codex_home.clone(), &config.history);
+            message_history::HistoryConfig::new(config.codex_home.clone(), &config.history);
 
-        codex_message_history::append_entry("older", &thread_id, &history_config)
+        message_history::append_entry("older", &thread_id, &history_config)
             .await
             .expect("history append should succeed");
-        codex_message_history::append_entry("newer", &thread_id, &history_config)
+        message_history::append_entry("newer", &thread_id, &history_config)
             .await
             .expect("history append should succeed");
 

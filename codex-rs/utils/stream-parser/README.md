@@ -1,4 +1,4 @@
-# codex-utils-stream-parser
+# utils-stream-parser
 
 Small, dependency-free utilities for parsing streamed text incrementally.
 
@@ -26,8 +26,8 @@ immediately, and extracts hidden payloads separately.
 ## Example: citation streaming
 
 ```rust
-use codex_utils_stream_parser::CitationStreamParser;
-use codex_utils_stream_parser::StreamTextParser;
+use utils_stream_parser::CitationStreamParser;
+use utils_stream_parser::StreamTextParser;
 
 let mut parser = CitationStreamParser::new();
 
@@ -47,10 +47,10 @@ assert!(tail.extracted.is_empty());
 ## Example: raw byte streaming with split UTF-8 code points
 
 ```rust
-use codex_utils_stream_parser::CitationStreamParser;
-use codex_utils_stream_parser::Utf8StreamParser;
+use utils_stream_parser::CitationStreamParser;
+use utils_stream_parser::Utf8StreamParser;
 
-# fn demo() -> Result<(), codex_utils_stream_parser::Utf8StreamParserError> {
+# fn demo() -> Result<(), utils_stream_parser::Utf8StreamParserError> {
 let mut parser = Utf8StreamParser::new(CitationStreamParser::new());
 
 // "é" split across chunks: 0xC3 + 0xA9
@@ -69,9 +69,9 @@ assert!(tail.visible_text.is_empty());
 ## Example: custom hidden tags
 
 ```rust
-use codex_utils_stream_parser::InlineHiddenTagParser;
-use codex_utils_stream_parser::InlineTagSpec;
-use codex_utils_stream_parser::StreamTextParser;
+use utils_stream_parser::InlineHiddenTagParser;
+use utils_stream_parser::InlineTagSpec;
+use utils_stream_parser::StreamTextParser;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Tag {

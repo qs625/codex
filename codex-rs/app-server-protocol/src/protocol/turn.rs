@@ -3,7 +3,7 @@ use super::AskForApproval;
 use super::PermissionProfileSelectionParams;
 use super::SandboxPolicy;
 use super::Turn;
-use codex_experimental_api_macros::ExperimentalApi;
+use experimental_api_macros::ExperimentalApi;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;

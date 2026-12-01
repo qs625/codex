@@ -4334,7 +4334,7 @@ impl Session {
                 .running_processes_for_thread(self.conversation_id)
                 .await;
             let active_subscriptions =
-                codex_file_subscription::active_subscriptions_from_thread_store(
+                file_subscription::active_subscriptions_from_thread_store(
                     &self.services.thread_extension_data,
                 )
                 .await
@@ -4457,7 +4457,7 @@ impl Session {
                 channel: Some(draft.role.to_string()),
                 placement: Some("initialContext".to_string()),
                 order: Some(order as u32),
-                label: codex_turn_items::injected_context_section_label(draft.role, &draft.text)
+                label: turn_items::injected_context_section_label(draft.role, &draft.text)
                     .to_string(),
                 text: draft.text,
                 structured: draft.structured,

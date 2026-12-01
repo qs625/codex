@@ -1,12 +1,12 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-analytics"
+name = "analytics"
 version.workspace = true
 
 [lib]
 doctest = false
-name = "codex_analytics"
+name = "analytics"
 path = "src/lib.rs"
 
 [lints]

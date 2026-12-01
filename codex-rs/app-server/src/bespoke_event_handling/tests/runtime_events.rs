@@ -70,7 +70,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let thread_watch_manager = ThreadWatchManager::new_with_outgoing(outgoing.clone());
         let outgoing = ThreadScopedOutgoingMessageSender::new(
@@ -150,7 +150,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let thread_watch_manager = ThreadWatchManager::new_with_outgoing(outgoing.clone());
         let outgoing = ThreadScopedOutgoingMessageSender::new(
@@ -634,7 +634,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -688,7 +688,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -757,7 +757,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -811,7 +811,7 @@ use super::*;
         };
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = ThreadScopedOutgoingMessageSender::new(
-            Arc::new(OutgoingMessageSender::new(tx, codex_analytics::AnalyticsEventsClient::disabled())),
+            Arc::new(OutgoingMessageSender::new(tx, analytics::AnalyticsEventsClient::disabled())),
             vec![ConnectionId(1)], conversation_id,
         );
         emit_interrupted_tool_items(conversation_id, projected, &outgoing).await;
@@ -846,7 +846,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -892,7 +892,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -985,7 +985,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -1018,7 +1018,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -1070,7 +1070,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -1187,7 +1187,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let outgoing = ThreadScopedOutgoingMessageSender::new(
             outgoing,
@@ -1227,7 +1227,7 @@ use super::*;
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let conversation_id = ThreadId::new();
         let outgoing = ThreadScopedOutgoingMessageSender::new(

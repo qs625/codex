@@ -1,5 +1,5 @@
-use codex_agent_identity::AgentIdentityKey;
-use codex_agent_identity::register_agent_task;
+use agent_identity::AgentIdentityKey;
+use agent_identity::register_agent_task;
 use protocol::account::PlanType as AccountPlanType;
 use std::env;
 

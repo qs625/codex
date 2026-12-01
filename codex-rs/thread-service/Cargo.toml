@@ -57,7 +57,7 @@ codex-config-permissions = { workspace = true }
 codex-config-toml = { workspace = true }
 codex-config-types = { workspace = true }
 codex-context-manager = { workspace = true }
-codex-context-usage = { workspace = true }
+context-usage = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 skill-service = { workspace = true, optional = true }
@@ -67,14 +67,14 @@ codex-exec-server = { workspace = true, optional = true }
 codex-extension-api = { workspace = true }
 codex-features = { workspace = true }
 codex-feedback-api = { workspace = true }
-codex-file-subscription = { workspace = true }
+file-subscription = { workspace = true }
 codex-login = { workspace = true, optional = true, features = ["model-provider-auth"] }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
 mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }
 metrics-api = { workspace = true }
-codex-model-input = { workspace = true }
+model-input = { workspace = true }
 model-service = { workspace = true }
 model-service-api = { workspace = true }
 codex-shell-utils = { workspace = true }
@@ -94,7 +94,7 @@ codex-otel = { workspace = true }
 permissions-service = { workspace = true }
 session-telemetry-api = { workspace = true }
 protocol = { workspace = true }
-codex-realtime = { workspace = true }
+realtime = { workspace = true }
 rollout = { workspace = true }
 rollout-trace-api = { workspace = true }
 rollout-api = { workspace = true }
@@ -107,9 +107,9 @@ thread-store-api = { workspace = true }
 thread-store = { workspace = true, optional = true }
 tool-config = { workspace = true }
 codex-tool-service-api = { workspace = true }
-codex-turn-items = { workspace = true }
+turn-items = { workspace = true }
 codex-turn-metadata = { workspace = true }
-codex-user-info = { workspace = true }
+user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-backoff = { workspace = true }
 codex-utils-image = { workspace = true }
@@ -118,7 +118,7 @@ codex-utils-output-truncation = { workspace = true }
 codex-utils-path = { workspace = true }
 codex-utils-pty = { workspace = true }
 codex-utils-string = { workspace = true }
-codex-utils-stream-parser = { workspace = true }
+utils-stream-parser = { workspace = true }
 codex-utils-template = { workspace = true }
 codex-workflow-api = { workspace = true }
 codex-workflow = { workspace = true, optional = true }

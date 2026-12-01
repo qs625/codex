@@ -1,4 +1,4 @@
-use codex_ansi_escape::ansi_escape_line;
+use ansi_escape::ansi_escape_line;
 use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;

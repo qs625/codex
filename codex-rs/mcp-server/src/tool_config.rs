@@ -1,7 +1,7 @@
 //! Configuration object accepted by the `codex` MCP tool-call.
 
 use codex_arg0::Arg0DispatchPaths;
-use codex_utils_json_to_toml::json_to_toml;
+use utils_json_to_toml::json_to_toml;
 use protocol::ThreadId;
 use protocol::config_types::SandboxMode;
 use protocol::protocol::AskForApproval;

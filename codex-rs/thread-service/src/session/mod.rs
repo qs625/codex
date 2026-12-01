@@ -368,7 +368,7 @@ use codex_otel::current_span_w3c_trace_context;
 use codex_otel::set_parent_from_w3c_trace_context;
 use codex_sandboxing::WindowsSandboxLevelExt;
 use codex_sandboxing_api::SharedSandboxRuntime;
-use codex_turn_items::realtime_text_for_event;
+use turn_items::realtime_text_for_event;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecCommandRunOutput;
 use command_service_api::ExecCommandRunRequest;

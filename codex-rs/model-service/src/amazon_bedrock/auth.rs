@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use codex_aws_auth::AwsAuthContext;
-use codex_aws_auth::AwsAuthError;
-use codex_aws_auth::AwsRequestToSign;
+use aws_auth::AwsAuthContext;
+use aws_auth::AwsAuthError;
+use aws_auth::AwsRequestToSign;
 use transport_client::Request;
 use transport_client::RequestBody;
 use transport_client::RequestCompression;

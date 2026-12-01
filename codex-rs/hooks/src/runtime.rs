@@ -460,7 +460,7 @@ where
             model_input_provenance,
         } => {
             let user_prompt_submit_outcome = if let Some(TurnItem::UserMessage(user_message)) =
-                codex_turn_items::parse_turn_item(&response_item)
+                turn_items::parse_turn_item(&response_item)
             {
                 run_user_prompt_submit_hooks(host, turn, user_message.message()).await
             } else {
@@ -505,7 +505,7 @@ where
         }
     };
     if let Some(TurnItem::UserMessage(user_message)) =
-        codex_turn_items::parse_turn_item(&response_item)
+        turn_items::parse_turn_item(&response_item)
     {
         let user_prompt_submit_outcome =
             run_user_prompt_submit_hooks(host, turn, user_message.message()).await;

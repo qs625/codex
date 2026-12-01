@@ -1,11 +1,11 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-memories-extension"
+name = "memories-extension"
 version.workspace = true
 
 [lib]
-name = "codex_memories_extension"
+name = "memories_extension"
 path = "src/lib.rs"
 doctest = false
 

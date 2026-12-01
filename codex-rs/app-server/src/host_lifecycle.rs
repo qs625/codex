@@ -246,7 +246,7 @@ mod tests {
     use crate::outgoing_message::OutgoingEnvelope;
     use crate::outgoing_message::OutgoingMessage;
     use crate::thread_state::ConnectionCapabilities;
-    use codex_analytics::AnalyticsEventsClient;
+    use analytics::AnalyticsEventsClient;
     use tokio::sync::mpsc;
 
     #[tokio::test]

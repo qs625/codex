@@ -5,8 +5,8 @@ use thread_store_api::StoredThread;
 use thread_store_api::ThreadSortKey;
 use tracing::warn;
 
-pub(crate) use codex_realtime::REALTIME_TURN_TOKEN_BUDGET;
-pub(crate) use codex_realtime::truncate_realtime_text_to_token_budget;
+pub(crate) use realtime::REALTIME_TURN_TOKEN_BUDGET;
+pub(crate) use realtime::truncate_realtime_text_to_token_budget;
 
 const MAX_RECENT_THREADS: usize = 40;
 
@@ -19,7 +19,7 @@ pub(crate) async fn build_realtime_startup_context(
     let history = sess.clone_history().await;
     let recent_threads = load_recent_threads(sess).await;
 
-    codex_realtime::build_realtime_startup_context(
+    realtime::build_realtime_startup_context(
         &cwd,
         history.raw_items(),
         &recent_threads,

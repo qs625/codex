@@ -1,11 +1,11 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-cloud-tasks"
+name = "cloud-tasks"
 version.workspace = true
 
 [lib]
-name = "codex_cloud_tasks"
+name = "cloud_tasks"
 path = "src/lib.rs"
 doctest = false
 
@@ -18,9 +18,9 @@ chrono = { workspace = true, features = ["serde"] }
 clap = { workspace = true, features = ["derive"] }
 transport-client = { workspace = true }
 transport-client-types = { workspace = true }
-codex-cloud-tasks-client = { workspace = true }
+cloud-tasks-client = { workspace = true }
 # TODO: codex-cloud-tasks-mock-client should be in dev-dependencies.
-codex-cloud-tasks-mock-client = { workspace = true }
+cloud-tasks-mock-client = { workspace = true }
 thread-service = { workspace = true }
 codex-git-info = { workspace = true }
 codex-login = { path = "../login" }

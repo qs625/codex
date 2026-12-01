@@ -8,8 +8,8 @@ use std::collections::HashMap;
 /// Returns the default model for a given OSS provider.
 pub fn get_default_model_for_oss_provider(provider_id: &str) -> Option<&'static str> {
     match provider_id {
-        LMSTUDIO_OSS_PROVIDER_ID => Some(codex_lmstudio::DEFAULT_OSS_MODEL),
-        OLLAMA_OSS_PROVIDER_ID => Some(codex_ollama::DEFAULT_OSS_MODEL),
+        LMSTUDIO_OSS_PROVIDER_ID => Some(lmstudio::DEFAULT_OSS_MODEL),
+        OLLAMA_OSS_PROVIDER_ID => Some(ollama::DEFAULT_OSS_MODEL),
         _ => None,
     }
 }
@@ -29,13 +29,13 @@ pub async fn ensure_oss_provider_ready(
 
     match provider_id {
         LMSTUDIO_OSS_PROVIDER_ID => {
-            codex_lmstudio::ensure_oss_ready(model, provider)
+            lmstudio::ensure_oss_ready(model, provider)
                 .await
                 .map_err(|e| std::io::Error::other(format!("OSS setup failed: {e}")))?;
         }
         OLLAMA_OSS_PROVIDER_ID => {
-            codex_ollama::ensure_responses_supported(provider).await?;
-            codex_ollama::ensure_oss_ready(model, provider)
+            ollama::ensure_responses_supported(provider).await?;
+            ollama::ensure_oss_ready(model, provider)
                 .await
                 .map_err(|e| std::io::Error::other(format!("OSS setup failed: {e}")))?;
         }
@@ -53,13 +53,13 @@ mod tests {
     #[test]
     fn test_get_default_model_for_provider_lmstudio() {
         let result = get_default_model_for_oss_provider(LMSTUDIO_OSS_PROVIDER_ID);
-        assert_eq!(result, Some(codex_lmstudio::DEFAULT_OSS_MODEL));
+        assert_eq!(result, Some(lmstudio::DEFAULT_OSS_MODEL));
     }
 
     #[test]
     fn test_get_default_model_for_provider_ollama() {
         let result = get_default_model_for_oss_provider(OLLAMA_OSS_PROVIDER_ID);
-        assert_eq!(result, Some(codex_ollama::DEFAULT_OSS_MODEL));
+        assert_eq!(result, Some(ollama::DEFAULT_OSS_MODEL));
     }
 
     #[test]

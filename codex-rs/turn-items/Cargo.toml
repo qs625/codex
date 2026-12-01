@@ -1,5 +1,5 @@
 [package]
-name = "codex-turn-items"
+name = "turn-items"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [lib]
-name = "codex_turn_items"
+name = "turn_items"
 path = "src/lib.rs"
 doctest = false
 
@@ -16,7 +16,7 @@ doctest = false
 codex-context-manager = { workspace = true }
 memory-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-utils-stream-parser = { workspace = true }
+utils-stream-parser = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true, features = ["log"] }
 uuid = { workspace = true, features = ["v4"] }

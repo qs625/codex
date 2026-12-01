@@ -1,13 +1,13 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-skills"
+name = "skills"
 version.workspace = true
 build = "build.rs"
 
 [lib]
 doctest = false
-name = "codex_skills"
+name = "skills"
 path = "src/lib.rs"
 
 [lints]

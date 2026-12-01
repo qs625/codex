@@ -36,7 +36,7 @@ http = { workspace = true, optional = true }
 model-service-api = { workspace = true, optional = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-skills = { workspace = true }
+skills = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 # `StreamExt::buffered` lives behind the `alloc` feature, and the workspace

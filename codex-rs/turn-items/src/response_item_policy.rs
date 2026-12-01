@@ -1,5 +1,5 @@
-use codex_utils_stream_parser::strip_citations;
-use codex_utils_stream_parser::strip_proposed_plan_blocks;
+use utils_stream_parser::strip_citations;
+use utils_stream_parser::strip_proposed_plan_blocks;
 use memory_service_api::citations::parse_memory_citation;
 use protocol::items::AgentMessageContent;
 use protocol::items::AgentMessageItem;

@@ -1916,7 +1916,7 @@ impl ThreadService {
 
         let text = format!("Runtime restart request {call_id} failed: {message}. The original process is still running; this is a new failure notification, not a replay of the previous input.");
         let items = vec![protocol::user_input::UserInput::Text { text, text_elements: Vec::new() }];
-        let projected = codex_model_input::project_user_input(items.clone());
+        let projected = model_input::project_user_input(items.clone());
         let should_start = origin.codex.session.enqueue_async_input(crate::PendingInputItem::user_message(
             items, projected.response_input_item.into(), projected.model_input_provenance,
         )).await;

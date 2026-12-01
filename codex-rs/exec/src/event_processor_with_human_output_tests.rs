@@ -4,7 +4,7 @@ use app_server_protocol::Turn;
 use app_server_protocol::TurnStatus;
 use codex_utils_absolute_path::test_support::PathBufExt;
 use codex_utils_absolute_path::test_support::test_path_buf;
-use codex_utils_sandbox_summary::summarize_permission_profile;
+use utils_sandbox_summary::summarize_permission_profile;
 use owo_colors::Style;
 use pretty_assertions::assert_eq;
 use protocol::SessionId;

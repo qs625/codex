@@ -89,7 +89,7 @@ pub(crate) async fn build_prompt_input_from_session(
         .await;
 
     if !input.is_empty() {
-        let input_item = codex_model_input::response_input_item_from_user_input(input);
+        let input_item = model_input::response_input_item_from_user_input(input);
         let response_item = ResponseItem::from(input_item);
         sess.record_conversation_items(turn_context.as_ref(), std::slice::from_ref(&response_item))
             .await;
