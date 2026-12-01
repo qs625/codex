@@ -1,21 +1,21 @@
 use crate::client::AnalyticsEventsQueue;
 use crate::events::AppServerRpcTransport;
-use crate::events::CodexAcceptedLineFingerprintsEventParams;
-use crate::events::CodexAcceptedLineFingerprintsEventRequest;
-use crate::events::CodexAppMentionedEventRequest;
-use crate::events::CodexAppServerClientMetadata;
-use crate::events::CodexAppUsedEventRequest;
-use crate::events::CodexCommandExecutionEventParams;
-use crate::events::CodexCommandExecutionEventRequest;
-use crate::events::CodexCompactionEventRequest;
-use crate::events::CodexHookRunEventRequest;
-use crate::events::CodexPluginEventRequest;
-use crate::events::CodexPluginUsedEventRequest;
-use crate::events::CodexReviewEventParams;
-use crate::events::CodexReviewEventRequest;
-use crate::events::CodexRuntimeMetadata;
-use crate::events::CodexToolItemEventBase;
-use crate::events::CodexTurnEventRequest;
+use crate::events::AcceptedLineFingerprintsEventParams;
+use crate::events::AcceptedLineFingerprintsEventRequest;
+use crate::events::AppMentionedEventRequest;
+use crate::events::AnalyticsAppServerClientMetadata;
+use crate::events::AppUsedEventRequest;
+use crate::events::CommandExecutionEventParams;
+use crate::events::CommandExecutionEventRequest;
+use crate::events::CompactionEventRequest;
+use crate::events::HookRunEventRequest;
+use crate::events::PluginEventRequest;
+use crate::events::PluginUsedEventRequest;
+use crate::events::ReviewEventParams;
+use crate::events::ReviewEventRequest;
+use crate::events::RuntimeMetadata;
+use crate::events::ToolItemEventBase;
+use crate::events::TurnEventRequest;
 use crate::events::FinalApprovalOutcome;
 use crate::events::GuardianApprovalRequestSource;
 use crate::events::GuardianReviewDecision;
@@ -42,7 +42,7 @@ use crate::facts::AnalyticsJsonRpcError;
 use crate::facts::AppInvocation;
 use crate::facts::AppMentionedInput;
 use crate::facts::AppUsedInput;
-use crate::facts::CodexCompactionEvent;
+use crate::facts::CompactionEvent;
 use crate::facts::CompactionImplementation;
 use crate::facts::CompactionPhase;
 use crate::facts::CompactionReason;
@@ -221,8 +221,8 @@ fn sample_thread_start_response(
     })
 }
 
-fn sample_app_server_client_metadata() -> CodexAppServerClientMetadata {
-    CodexAppServerClientMetadata {
+fn sample_app_server_client_metadata() -> AnalyticsAppServerClientMetadata {
+    AnalyticsAppServerClientMetadata {
         product_client_id: DEFAULT_ORIGINATOR.to_string(),
         client_name: Some("codex-tui".to_string()),
         client_version: Some("1.0.0".to_string()),
@@ -231,8 +231,8 @@ fn sample_app_server_client_metadata() -> CodexAppServerClientMetadata {
     }
 }
 
-fn sample_runtime_metadata() -> CodexRuntimeMetadata {
-    CodexRuntimeMetadata {
+fn sample_runtime_metadata() -> RuntimeMetadata {
+    RuntimeMetadata {
         codex_rs_version: "0.1.0".to_string(),
         runtime_os: "macos".to_string(),
         runtime_os_version: "15.3.1".to_string(),
@@ -737,7 +737,7 @@ fn sample_initialize_fact(connection_id: u64) -> AnalyticsFact {
             }),
         },
         product_client_id: DEFAULT_ORIGINATOR.to_string(),
-        runtime: CodexRuntimeMetadata {
+        runtime: RuntimeMetadata {
             codex_rs_version: "0.99.0".to_string(),
             runtime_os: "linux".to_string(),
             runtime_os_version: "24.04".to_string(),

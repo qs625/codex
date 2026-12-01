@@ -181,7 +181,7 @@ pub enum CompactionStatus {
 }
 
 #[derive(Clone)]
-pub struct CodexCompactionEvent {
+pub struct CompactionEvent {
     pub thread_id: String,
     pub turn_id: String,
     pub trigger: CompactionTrigger,
@@ -479,7 +479,7 @@ pub trait AnalyticsEventsSink: Send + Sync {
 
     fn track_plugin_used(&self, _tracking: TrackEventsContext, _plugin: PluginTelemetryMetadata) {}
 
-    fn track_compaction(&self, _event: CodexCompactionEvent) {}
+    fn track_compaction(&self, _event: CompactionEvent) {}
 
     fn track_turn_resolved_config(&self, _fact: TurnResolvedConfigFact) {}
 
@@ -540,7 +540,7 @@ impl AnalyticsEventsClient {
         self.sink.track_plugin_used(tracking, plugin);
     }
 
-    pub fn track_compaction(&self, event: CodexCompactionEvent) {
+    pub fn track_compaction(&self, event: CompactionEvent) {
         self.sink.track_compaction(event);
     }
 

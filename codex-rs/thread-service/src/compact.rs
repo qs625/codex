@@ -10,7 +10,7 @@ use crate::session::turn::ModelContextQuarantineState;
 use crate::session::turn_context::TurnContext;
 use crate::util::backoff;
 use async_utils::OrCancelExt;
-use analytics_api::CodexCompactionEvent;
+use analytics_api::CompactionEvent;
 use analytics_api::CompactionImplementation;
 use analytics_api::CompactionPhase;
 use analytics_api::CompactionReason;
@@ -1616,7 +1616,7 @@ impl CompactionAnalyticsAttempt {
         let active_context_tokens_after = sess.get_total_token_usage().await;
         sess.services
             .analytics_events_client
-            .track_compaction(CodexCompactionEvent {
+            .track_compaction(CompactionEvent {
                 thread_id: self.thread_id,
                 turn_id: self.turn_id,
                 trigger: self.trigger,

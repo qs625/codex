@@ -65,7 +65,7 @@ fn app_mentioned_event_serializes_expected_shape() {
         thread_id: "thread-1".to_string(),
         turn_id: "turn-1".to_string(),
     };
-    let event = TrackEventRequest::AppMentioned(CodexAppMentionedEventRequest {
+    let event = TrackEventRequest::AppMentioned(AppMentionedEventRequest {
         event_type: "codex_app_mentioned",
         event_params: codex_app_metadata(
             &tracking,
@@ -103,7 +103,7 @@ fn app_used_event_serializes_expected_shape() {
         thread_id: "thread-2".to_string(),
         turn_id: "turn-2".to_string(),
     };
-    let event = TrackEventRequest::AppUsed(CodexAppUsedEventRequest {
+    let event = TrackEventRequest::AppUsed(AppUsedEventRequest {
         event_type: "codex_app_used",
         event_params: codex_app_metadata(
             &tracking,
@@ -137,9 +137,9 @@ fn app_used_event_serializes_expected_shape() {
 #[test]
 fn accepted_line_fingerprints_event_serializes_expected_shape() {
     let event = TrackEventRequest::AcceptedLineFingerprints(Box::new(
-        CodexAcceptedLineFingerprintsEventRequest {
+        AcceptedLineFingerprintsEventRequest {
             event_type: "codex_accepted_line_fingerprints",
-            event_params: CodexAcceptedLineFingerprintsEventParams {
+            event_params: AcceptedLineFingerprintsEventParams {
                 event_type: "codex.accepted_line_fingerprints",
                 turn_id: "turn-1".to_string(),
                 thread_id: "thread-1".to_string(),
@@ -316,10 +316,10 @@ index 1111111..2222222
 
 #[test]
 fn compaction_event_serializes_expected_shape() {
-    let event = TrackEventRequest::Compaction(Box::new(CodexCompactionEventRequest {
+    let event = TrackEventRequest::Compaction(Box::new(CompactionEventRequest {
         event_type: "codex_compaction_event",
         event_params: crate::events::codex_compaction_event_params(
-            CodexCompactionEvent {
+            CompactionEvent {
                 thread_id: "thread-1".to_string(),
                 turn_id: "turn-1".to_string(),
                 trigger: CompactionTrigger::Auto,
@@ -421,14 +421,14 @@ fn thread_initialized_event_serializes_expected_shape() {
         event_type: "codex_thread_initialized",
         event_params: ThreadInitializedEventParams {
             thread_id: "thread-0".to_string(),
-            app_server_client: CodexAppServerClientMetadata {
+            app_server_client: AnalyticsAppServerClientMetadata {
                 product_client_id: DEFAULT_ORIGINATOR.to_string(),
                 client_name: Some("codex-tui".to_string()),
                 client_version: Some("1.0.0".to_string()),
                 rpc_transport: AppServerRpcTransport::Stdio,
                 experimental_api_enabled: Some(true),
             },
-            runtime: CodexRuntimeMetadata {
+            runtime: RuntimeMetadata {
                 codex_rs_version: "0.1.0".to_string(),
                 runtime_os: "macos".to_string(),
                 runtime_os_version: "15.3.1".to_string(),
@@ -479,21 +479,21 @@ fn thread_initialized_event_serializes_expected_shape() {
 
 #[test]
 fn command_execution_event_serializes_expected_shape() {
-    let event = TrackEventRequest::CommandExecution(CodexCommandExecutionEventRequest {
+    let event = TrackEventRequest::CommandExecution(CommandExecutionEventRequest {
         event_type: "codex_command_execution_event",
-        event_params: CodexCommandExecutionEventParams {
-            base: CodexToolItemEventBase {
+        event_params: CommandExecutionEventParams {
+            base: ToolItemEventBase {
                 thread_id: "thread-1".to_string(),
                 turn_id: "turn-1".to_string(),
                 item_id: "item-1".to_string(),
-                app_server_client: CodexAppServerClientMetadata {
+                app_server_client: AnalyticsAppServerClientMetadata {
                     product_client_id: "codex_tui".to_string(),
                     client_name: Some("codex-tui".to_string()),
                     client_version: Some("1.2.3".to_string()),
                     rpc_transport: AppServerRpcTransport::Websocket,
                     experimental_api_enabled: Some(true),
                 },
-                runtime: CodexRuntimeMetadata {
+                runtime: RuntimeMetadata {
                     codex_rs_version: "0.99.0".to_string(),
                     runtime_os: "macos".to_string(),
                     runtime_os_version: "15.3.1".to_string(),
@@ -578,21 +578,21 @@ fn command_execution_event_serializes_expected_shape() {
 
 #[test]
 fn review_event_serializes_expected_shape() {
-    let event = TrackEventRequest::ReviewEvent(CodexReviewEventRequest {
+    let event = TrackEventRequest::ReviewEvent(ReviewEventRequest {
         event_type: "codex_review_event",
-        event_params: CodexReviewEventParams {
+        event_params: ReviewEventParams {
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
             item_id: None,
             review_id: "review-1".to_string(),
-            app_server_client: CodexAppServerClientMetadata {
+            app_server_client: AnalyticsAppServerClientMetadata {
                 product_client_id: "codex_tui".to_string(),
                 client_name: Some("codex-tui".to_string()),
                 client_version: Some("1.2.3".to_string()),
                 rpc_transport: AppServerRpcTransport::Websocket,
                 experimental_api_enabled: Some(true),
             },
-            runtime: CodexRuntimeMetadata {
+            runtime: RuntimeMetadata {
                 codex_rs_version: "0.99.0".to_string(),
                 runtime_os: "macos".to_string(),
                 runtime_os_version: "15.3.1".to_string(),
