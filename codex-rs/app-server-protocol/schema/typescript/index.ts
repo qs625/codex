@@ -56,7 +56,6 @@ export type { ClientRelaunchRequestParams } from "./ClientRelaunchRequestParams"
 export type { ClientRelaunchRequestResponse } from "./ClientRelaunchRequestResponse";
 export type { ClientRequest } from "./ClientRequest";
 export type { CodeModeCellStatus } from "./CodeModeCellStatus";
-export type { CodexErrorInfo } from "./CodexErrorInfo";
 export type { CollabAgentOperation } from "./CollabAgentOperation";
 export type { CollabAgentState } from "./CollabAgentState";
 export type { CollabAgentTool } from "./CollabAgentTool";
@@ -130,6 +129,7 @@ export type { DynamicToolCallResponse } from "./DynamicToolCallResponse";
 export type { DynamicToolCallStatus } from "./DynamicToolCallStatus";
 export type { DynamicToolSpec } from "./DynamicToolSpec";
 export type { EffectiveInitContext } from "./EffectiveInitContext";
+export type { ErrorInfo } from "./ErrorInfo";
 export type { ErrorNotification } from "./ErrorNotification";
 export type { EventCommandEvent } from "./EventCommandEvent";
 export type { EventCommandEventKind } from "./EventCommandEventKind";
