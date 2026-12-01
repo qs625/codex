@@ -3694,7 +3694,7 @@ test("shows typed list_agents collab tool calls", () => {
   assert.doesNotMatch(entries[0]?.toolDetails ?? "", /Agent States/);
 });
 
-test("labels external code agent providers in collab tool details", () => {
+test("collab tool details use plain agent paths without provider labels", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3725,14 +3725,14 @@ test("labels external code agent providers in collab tool details", () => {
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [["multiAgent", "spawn_agent", "/root -> Codex CLI /root/external"]],
+    [["multiAgent", "spawn_agent", "/root -> /root/external"]],
   );
   assert.match(entries[0]?.toolDetails ?? "", /message\nwork on this/);
   assert.match(entries[0]?.toolDetails ?? "", /model\ngpt-5\.5/);
   assert.match(entries[0]?.toolDetails ?? "", /reasoning_effort\nmedium/);
   assert.match(
     entries[0]?.toolDetails ?? "",
-    /Result\nCodex CLI \/root\/external • active • running/,
+    /Result\n\/root\/external • active • running/,
   );
   assert.doesNotMatch(entries[0]?.toolDetails ?? "", /Receivers/);
   assert.doesNotMatch(entries[0]?.toolDetails ?? "", /Prompt/);
@@ -3769,7 +3769,7 @@ test("does not invent missing spawn_agent parameters from result state", () => {
   assert.doesNotMatch(entries[0]?.toolDetails ?? "", /Result/);
 });
 
-test("summarizes mixed native and external list_agents provider states", () => {
+test("summarizes list_agents states with plain agent paths", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -3818,7 +3818,7 @@ test("summarizes mixed native and external list_agents provider states", () => {
 
   assert.deepEqual(
     entries.map((entry) => [entry.toolCategory, entry.toolName, entry.text]),
-    [["multiAgent", "list_agents", "listed 3 agents (Claude Code, OpenCode)"]],
+    [["multiAgent", "list_agents", "listed 3 agents"]],
   );
   assert.match(
     entries[0]?.toolDetails ?? "",
@@ -3826,15 +3826,15 @@ test("summarizes mixed native and external list_agents provider states", () => {
   );
   assert.match(
     entries[0]?.toolDetails ?? "",
-    /Claude Code \/root\/claude • completed • done/,
+    /\/root\/claude • completed • done/,
   );
   assert.match(
     entries[0]?.toolDetails ?? "",
-    /OpenCode \/root\/opencode • errored • provider unavailable/,
+    /\/root\/opencode • errored • provider unavailable/,
   );
 });
 
-test("projects external code agent completion from typed status", () => {
+test("projects code agent completion from typed status", () => {
   const entries = buildConversationEntries(
     makeThread([
       {

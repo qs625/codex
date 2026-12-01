@@ -180,23 +180,6 @@ test("buildCreateThreadStartParams declares only the artifact dynamic tool for n
   assert.equal(explicitNative.dynamicTools.length, 1);
 });
 
-// app-server rejects a non-empty `dynamicTools` list for external CLI root
-// threads, so sending one there would make thread/start fail outright.
-test("buildCreateThreadStartParams omits dynamic tools for external providers", () => {
-  for (const threadProvider of ["claude_cli", "opencode", "codex_cli"]) {
-    const params = buildCreateThreadStartParams({
-      threadMode: "project",
-      cwd: "/work/project",
-      threadProvider,
-    });
-    assert.equal(params.threadProvider, threadProvider);
-    assert.equal(
-      params.dynamicTools,
-      undefined,
-      `${threadProvider} must not receive dynamicTools`,
-    );
-  }
-});
 
 test("buildSelfCommandThreadStartParams always targets self workspace", () => {
   const params = buildSelfCommandThreadStartParams({

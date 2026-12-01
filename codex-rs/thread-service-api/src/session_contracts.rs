@@ -6,7 +6,6 @@
 //! internal state.
 
 use std::any::Any;
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::future::Future;
@@ -20,11 +19,9 @@ use crate::ActiveEventSubscriptionTracker;
 use crate::ThreadCreatedEvent;
 use crate::ThreadRuntimeStatus;
 use crate::ThreadShutdownReport;
-use codex_agent_roles::AgentRoleConfig;
 use codex_code_mode_api::ExecuteRequest;
 use codex_code_mode_api::RuntimeResponse;
 use codex_connectors_api::AppInfo;
-use codex_features::Features;
 use codex_file_system::FileSystemSandboxContext;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
 use codex_sandboxing_api::ResolvedExecCommandEnvironment;
@@ -42,7 +39,6 @@ use mcp_types::ToolInfo;
 use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::config_types::ApprovalsReviewer;
-use protocol::config_types::Personality;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::error::Result as CodexResult;
 use protocol::mcp::CallToolResult;
@@ -54,7 +50,6 @@ use protocol::mcp::ReadResourceResult;
 use protocol::mcp::RequestId;
 use protocol::mcp::Resource;
 use protocol::mcp::ResourceTemplate;
-use protocol::models::ActivePermissionProfile;
 use protocol::models::CommandExecutionNotificationKind;
 use protocol::models::PermissionProfile;
 use protocol::models::ResponseItem;
@@ -67,7 +62,6 @@ use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::InterAgentContentPart;
 use protocol::protocol::McpServerRefreshConfig;
 use protocol::protocol::Op;
-use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::Submission;
 use protocol::protocol::ThreadLifecycleStatus;
@@ -75,7 +69,6 @@ use protocol::protocol::TokenUsage;
 use protocol::protocol::TurnAbortReason;
 use protocol::protocol::W3cTraceContext;
 use protocol::subscriptions::PersistedSubscription;
-use protocol::user_input::UserInput;
 use serde::Deserialize;
 use serde::Serialize;
 use session_telemetry_api::SharedSessionTelemetry;
@@ -211,9 +204,6 @@ pub struct ThreadDiscoveryContext {
 #[serde(rename_all = "snake_case")]
 pub enum ThreadSpawnAgentProvider {
     Native,
-    CodexCli,
-    ClaudeCli,
-    Opencode,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -228,15 +218,6 @@ pub struct ThreadSpawnAgentRequest {
     pub model: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub service_tier: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadSpawnExternalAgentRequest {
-    pub message: String,
-    pub task_name: String,
-    pub provider: ThreadSpawnAgentProvider,
-    pub cwd: AbsolutePathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -874,11 +855,9 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
     fn active_event_subscriptions(&self) -> Arc<ActiveEventSubscriptionTracker>;
 }
 
-/// Morpheus-only native agent runtime operations.
+/// Morpheus native agent runtime operations.
 ///
-/// These methods carry native role/type/model semantics and are not required of
-/// external provider adapters. External provider support remains on
-/// `ThreadCollaborationRuntime` as a separate model-visible tool surface.
+/// These methods carry native role/type/model semantics.
 pub trait NativeAgentRuntime: Send + Sync + 'static {
     fn spawn_agent<'a>(
         &'a self,
@@ -924,52 +903,9 @@ pub trait NativeAgentRuntime: Send + Sync + 'static {
     ) -> ThreadServiceFuture<'a, Result<ThreadAgentRoleLoadResult, FunctionCallError>>;
 }
 
-/// External collaboration tool runtime.
-///
-/// This boundary carries the model-visible external provider tool surface
-/// without requiring native role/type/model semantics.
-pub trait ThreadCollaborationRuntime: Send + Sync + 'static {
-    fn spawn_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnExternalAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>>;
-
-    fn followup_external_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>>;
-
-    fn close_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>>;
-
-    fn list_external_agents<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        path_prefix: Option<String>,
-    ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>>;
-
-    fn read_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>>;
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentDirectoryEntrySource {
     NativeLive,
-    ExternalLive,
     Persisted,
 }
 
@@ -1023,10 +959,6 @@ pub enum AgentReferenceResolution {
         agent_path: String,
     },
     PersistedNativeRoot {
-        thread_id: ThreadId,
-        agent_path: String,
-    },
-    PersistedExternalReadOnly {
         thread_id: ThreadId,
         agent_path: String,
     },
@@ -1092,26 +1024,6 @@ pub trait ThreadAgentDeletionRuntime: Send + Sync + 'static {
     ) -> ThreadServiceFuture<'a, CodexResult<AgentSubtreeDeleteResult>>;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PersistedThreadProviderFactsSelector {
-    ThreadId(ThreadId),
-    RolloutPath(PathBuf),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersistedExternalThreadFacts {
-    pub thread_id: ThreadId,
-    pub provider_id: String,
-    pub restore_eligibility: thread_store_api::ExternalLiveRestoreEligibility,
-}
-
-pub trait PersistedThreadProviderFactsRuntime: Send + Sync + 'static {
-    fn persisted_external_thread_facts<'a>(
-        &'a self,
-        selector: PersistedThreadProviderFactsSelector,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<PersistedExternalThreadFacts>>>;
-}
-
 /// Persisted thread metadata write surface.
 ///
 /// Implementations own routing writes to loaded or cold threads while callers
@@ -1126,35 +1038,8 @@ pub trait PersistedThreadMetadataRuntime: Send + Sync + 'static {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExternalRootThreadProvider {
-    CodexCli,
-    ClaudeCli,
-    Opencode,
-}
-
-impl ExternalRootThreadProvider {
-    pub fn from_provider_id(provider_id: &str) -> Option<Self> {
-        match provider_id {
-            "codex_cli" => Some(Self::CodexCli),
-            "claude_cli" => Some(Self::ClaudeCli),
-            "opencode" => Some(Self::Opencode),
-            _ => None,
-        }
-    }
-
-    pub fn provider_id(self) -> &'static str {
-        match self {
-            Self::CodexCli => "codex_cli",
-            Self::ClaudeCli => "claude_cli",
-            Self::Opencode => "opencode",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadProviderRuntimeKind {
     Native,
-    ExternalCli,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1174,25 +1059,6 @@ impl ThreadProviderRootCapability {
             Self::ForkThread => "thread/fork",
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LiveExternalThreadFacts {
-    pub thread_id: ThreadId,
-    pub provider: ExternalRootThreadProvider,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExternalThreadInputRoute {
-    LiveExternal {
-        thread_id: ThreadId,
-        provider: ExternalRootThreadProvider,
-    },
-    PersistedExternal {
-        thread_id: ThreadId,
-        provider_id: String,
-    },
-    NativeRequired,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1231,14 +1097,12 @@ pub struct ThreadProviderRuntimeDescriptor {
     pub display_name: String,
     pub description: String,
     pub kind: ThreadProviderRuntimeKind,
-    pub external_root_provider: Option<ExternalRootThreadProvider>,
     pub capabilities: ThreadProviderRuntimeCapabilities,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootThreadProviderRoute {
     Native,
-    External(ExternalRootThreadProvider),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1261,38 +1125,6 @@ pub trait ThreadProviderCatalogRuntime: Send + Sync + 'static {
         provider_id: Option<&str>,
         capability: ThreadProviderRootCapability,
     ) -> Result<RootThreadProviderRoute, RootThreadProviderResolutionError>;
-}
-
-pub struct ExternalRootThreadStartResult {
-    pub thread_id: ThreadId,
-    pub session_configured: SessionConfiguredEvent,
-}
-
-/// Resolved startup configuration needed to seed an external root thread.
-///
-/// This is intentionally narrower than the native `Config`: it captures the
-/// already-resolved facts used by external provider startup and persistence,
-/// without native-only environment, dynamic tool, memory startup, or review
-/// runtime inputs.
-pub struct ExternalRootThreadStartupConfig {
-    pub cwd: AbsolutePathBuf,
-    pub workspace_roots: Vec<AbsolutePathBuf>,
-    pub session_layers: Vec<codex_config_state::ConfigLayerEntry>,
-    pub agent_max_threads: Option<usize>,
-    pub agent_roles: BTreeMap<String, AgentRoleConfig>,
-    pub model: String,
-    pub model_provider_id: String,
-    pub service_tier: Option<String>,
-    pub approval_policy: AskForApproval,
-    pub approvals_reviewer: ApprovalsReviewer,
-    pub permission_profile: PermissionProfile,
-    pub active_permission_profile: Option<ActivePermissionProfile>,
-    pub reasoning_effort: Option<ReasoningEffort>,
-    pub personality: Option<Personality>,
-    pub features: Features,
-    pub generate_memories: bool,
-    pub default_wait_timeout_ms: i64,
-    pub max_wait_timeout_ms: i64,
 }
 
 pub fn chat_root_agent_path(thread_id: ThreadId) -> AgentPath {
@@ -1339,67 +1171,6 @@ pub fn project_root_agent_path_from_cwd(cwd: &Path) -> AgentPath {
         segment
     };
     AgentPath::derive(None, segment).expect("sanitized cwd basenames form valid agent paths")
-}
-
-pub struct ExternalRootThreadStartRequest {
-    pub startup_config: ExternalRootThreadStartupConfig,
-    pub provider: ExternalRootThreadProvider,
-    pub agent_metadata: Option<ExternalRootAgentMetadata>,
-    pub root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-}
-
-pub struct ExternalThreadReactivateRequest {
-    pub thread_id: ThreadId,
-    pub startup_config: ExternalRootThreadStartupConfig,
-    pub provider: ExternalRootThreadProvider,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExternalRootAgentMetadata {
-    pub agent_path: AgentPath,
-    pub agent_nickname: Option<String>,
-    pub agent_role: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExternalThreadInput {
-    pub message: String,
-    pub user_inputs: Vec<UserInput>,
-}
-
-/// Provider-neutral external thread runtime.
-///
-/// This boundary owns external root start plus input delivery and cold
-/// reactivation for both external roots and external subagents. Model-visible
-/// external child collaboration remains on `ThreadCollaborationRuntime`.
-pub trait ExternalThreadRuntime: Send + Sync + 'static {
-    fn start_external_root_thread<'a>(
-        &'a self,
-        request: ExternalRootThreadStartRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<ExternalRootThreadStartResult>>;
-
-    fn reactivate_external_thread<'a>(
-        &'a self,
-        request: ExternalThreadReactivateRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
-
-    fn live_external_thread_facts(&self, thread_id: ThreadId) -> Option<LiveExternalThreadFacts>;
-
-    fn external_thread_input_route<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ExternalThreadInputRoute>>;
-
-    fn submit_external_input<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        input: ExternalThreadInput,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>>;
-
-    fn close_external_thread<'a>(
-        &'a self,
-        thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>>;
 }
 
 /// Native turn-bound event and workflow progress adapter.

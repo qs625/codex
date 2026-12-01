@@ -89,9 +89,8 @@ pub trait WorkflowNativeAgentRuntime: Send + Sync + 'static {
 
 /// Native turn-bound poll/progress adapter used by workflow runner scripts.
 ///
-/// `event.poll` and workflow progress still execute against the native turn
-/// capability. External provider `poll_external_event` uses a separate
-/// thread-id scoped path and does not implement this workflow adapter.
+/// `event.poll` and workflow progress execute against the native turn
+/// capability.
 pub trait WorkflowNativeTurnEventRuntime: Send + Sync + 'static {
     fn poll_event<'a>(
         &'a self,
@@ -769,7 +768,6 @@ impl WorkflowProgressSink for ThreadWorkflowProgressSink {
 struct WorkflowSpawnAgentArgs {
     message: String,
     task_name: String,
-    provider: Option<thread_service_api::ThreadSpawnAgentProvider>,
     agent_type: Option<String>,
     cwd: Option<codex_utils_absolute_path::AbsolutePathBuf>,
     model: Option<String>,
@@ -782,7 +780,7 @@ impl WorkflowSpawnAgentArgs {
         Ok(ThreadSpawnAgentRequest {
             message: self.message,
             task_name: self.task_name,
-            provider: self.provider,
+            provider: None,
             agent_type: self.agent_type,
             cwd: self.cwd,
             model: self.model,

@@ -15,9 +15,6 @@ use crate::ListedAgent;
 #[serde(rename_all = "snake_case")]
 pub enum SpawnAgentProvider {
     Native,
-    CodexCli,
-    ClaudeCli,
-    Opencode,
 }
 
 #[derive(Debug, Clone)]
@@ -30,14 +27,6 @@ pub struct SpawnAgentToolRequest {
     pub model: Option<String>,
     pub reasoning_effort: Option<ReasoningEffort>,
     pub service_tier: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct SpawnExternalAgentToolRequest {
-    pub message: String,
-    pub task_name: String,
-    pub provider: SpawnAgentProvider,
-    pub cwd: AbsolutePathBuf,
 }
 
 #[derive(Debug, serde::Serialize)]

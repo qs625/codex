@@ -2,10 +2,7 @@ use super::*;
 use crate::memory_service_wiring::MemoryServiceHost;
 use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_loaded_thread;
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
-use crate::request_processors::thread_processor::external_thread_startup_config;
-use crate::request_processors::thread_processor::load_resume_config_for_agent_role;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role_with_live_layers_timed;
-use crate::request_processors::thread_processor::merge_persisted_resume_metadata;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_live_config;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
@@ -17,7 +14,6 @@ use crate::request_processors::thread_processor::stored_thread_root_agent_metada
 use crate::request_processors::thread_processor::stored_thread_session_source_with_agent_metadata;
 use crate::request_processors::thread_processor::thread_processor_new_thread;
 use crate::request_processors::thread_processor::thread_store_resume_read_error;
-use crate::request_processors::thread_processor::unsupported_external_root_active_op;
 use model_service_api::SharedModelServiceApi;
 use thread_service::NativeDetachedReviewRuntime;
 use thread_service::NativeMemoryStartupConfigRuntime;
@@ -25,8 +21,6 @@ use thread_service::NativeThreadCreationRuntime;
 use thread_service::NativeThreadEnvironmentRuntime;
 use thread_service::NativeThreadSteerRuntime;
 use thread_service_api::AppServerClientInfo;
-use thread_service_api::ExternalThreadInputRoute;
-use thread_service_api::ExternalThreadRuntime;
 use thread_service_api::LiveThreadClientRecoveryRuntime;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
@@ -424,7 +418,6 @@ pub(crate) struct TurnRequestProcessor {
     live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
     live_thread_usage: Arc<dyn LiveThreadUsageRuntime>,
     live_thread_goal: Arc<dyn LiveThreadGoalRuntime>,
-    external_thread_runtime: Arc<dyn ExternalThreadRuntime>,
     memory_startup_host: Arc<dyn MemoryServiceHost>,
     model_service: SharedModelServiceApi,
     outgoing: Arc<OutgoingMessageSender>,
@@ -492,7 +485,6 @@ impl TurnRequestProcessor {
             live_thread_listener: thread_service.clone(),
             live_thread_usage: thread_service.clone(),
             live_thread_goal: thread_service.clone(),
-            external_thread_runtime: thread_service.clone(),
             memory_startup_host: thread_service,
             model_service,
             outgoing,
@@ -734,149 +726,6 @@ impl TurnRequestProcessor {
         Ok(())
     }
 
-    fn validate_external_root_turn_start_params(
-        params: &TurnStartParams,
-    ) -> Result<(), JSONRPCErrorError> {
-        let mut unsupported_params = Vec::new();
-        if params.responsesapi_client_metadata.is_some() {
-            unsupported_params.push("responsesapiClientMetadata");
-        }
-        if params.environments.is_some() {
-            unsupported_params.push("environments");
-        }
-        if params.cwd.is_some() {
-            unsupported_params.push("cwd");
-        }
-        if params.runtime_workspace_roots.is_some() {
-            unsupported_params.push("runtimeWorkspaceRoots");
-        }
-        if params.approval_policy.is_some() {
-            unsupported_params.push("approvalPolicy");
-        }
-        if params.approvals_reviewer.is_some() {
-            unsupported_params.push("approvalsReviewer");
-        }
-        if params.sandbox_policy.is_some() {
-            unsupported_params.push("sandboxPolicy");
-        }
-        if params.permissions.is_some() {
-            unsupported_params.push("permissions");
-        }
-        if params.service_tier.is_some() {
-            unsupported_params.push("serviceTier");
-        }
-        if params.summary.is_some() {
-            unsupported_params.push("summary");
-        }
-        if params.personality.is_some() {
-            unsupported_params.push("personality");
-        }
-        if params.output_schema.is_some() {
-            unsupported_params.push("outputSchema");
-        }
-        if params.collaboration_mode.is_some() {
-            unsupported_params.push("collaborationMode");
-        }
-
-        if unsupported_params.is_empty() {
-            Ok(())
-        } else {
-            Err(invalid_request(format!(
-                "external root turn/start does not support {}",
-                unsupported_params.join(", ")
-            )))
-        }
-    }
-
-    fn external_root_turn_start_message(
-        input: &[V2UserInput],
-    ) -> Result<String, JSONRPCErrorError> {
-        if input.is_empty() {
-            return Err(invalid_request(
-                "external root turn/start input must include text",
-            ));
-        }
-
-        let mut actual_chars = 0usize;
-        let mut has_non_empty_text = false;
-        let mut text_part_count = 0usize;
-        let mut message = String::new();
-        for item in input {
-            match item {
-                V2UserInput::Text {
-                    text,
-                    text_elements,
-                } => {
-                    if !text_elements.is_empty() {
-                        return Err(invalid_request(
-                            "external root turn/start only supports plain text input; text elements are not supported",
-                        ));
-                    }
-                    if text_part_count > 0 {
-                        actual_chars += 1;
-                    }
-                    text_part_count += 1;
-                    actual_chars += text.chars().count();
-                    if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
-                        return Err(Self::input_too_large_error(actual_chars));
-                    }
-                    if text_part_count > 1 {
-                        message.push('\n');
-                    }
-                    message.push_str(text);
-                    if !text.is_empty() {
-                        has_non_empty_text = true;
-                    }
-                }
-                V2UserInput::Image { .. } => {
-                    return Err(invalid_request(
-                        "external root turn/start only supports text input; image input is not supported",
-                    ));
-                }
-                V2UserInput::LocalImage { .. } => {
-                    return Err(invalid_request(
-                        "external root turn/start only supports text input; local image input is not supported",
-                    ));
-                }
-                V2UserInput::Skill { .. } => {
-                    return Err(invalid_request(
-                        "external root turn/start only supports text input; skill input is not supported",
-                    ));
-                }
-                V2UserInput::Mention { .. } => {
-                    return Err(invalid_request(
-                        "external root turn/start only supports text input; mention input is not supported",
-                    ));
-                }
-                V2UserInput::ConversationAnnotation { .. } => {
-                    let text = item
-                        .structured_annotation_prompt_text()
-                        .expect("matched ConversationAnnotation");
-                    if text_part_count > 0 {
-                        actual_chars += 1;
-                    }
-                    text_part_count += 1;
-                    actual_chars += text.chars().count();
-                    if actual_chars > MAX_USER_INPUT_TEXT_CHARS {
-                        return Err(Self::input_too_large_error(actual_chars));
-                    }
-                    if text_part_count > 1 {
-                        message.push('\n');
-                    }
-                    message.push_str(&text);
-                    has_non_empty_text = true;
-                }
-            }
-        }
-
-        if !has_non_empty_text {
-            return Err(invalid_request(
-                "external root turn/start input text must not be empty",
-            ));
-        }
-        Ok(message)
-    }
-
     fn build_in_progress_turn(turn_id: String) -> Turn {
         Turn {
             id: turn_id,
@@ -888,94 +737,6 @@ impl TurnRequestProcessor {
             completed_at: None,
             duration_ms: None,
         }
-    }
-
-    async fn external_root_turn_start_inner(
-        &self,
-        request_id: &ConnectionRequestId,
-        thread_id: ThreadId,
-        params: TurnStartParams,
-        // Some means both the external params and provider message were validated before load.
-        prevalidated_message: Option<String>,
-        observation: &mut TurnStartObservation,
-    ) -> Result<TurnStartResponse, JSONRPCErrorError> {
-        let message = match prevalidated_message {
-            Some(message) => message,
-            None => {
-                if let Err(error) = Self::validate_external_root_turn_start_params(&params) {
-                    self.track_error_response(request_id, &error, /*error_type*/ None);
-                    return Err(error);
-                }
-                match Self::external_root_turn_start_message(&params.input) {
-                    Ok(message) => message,
-                    Err(error) => {
-                        self.track_error_response(request_id, &error, /*error_type*/ None);
-                        return Err(error);
-                    }
-                }
-            }
-        };
-        let turn_id =
-            self.external_thread_runtime
-                .submit_external_input(
-                    thread_id,
-                    thread_service_api::ExternalThreadInput {
-                        message,
-                        user_inputs: params
-                            .input
-                            .into_iter()
-                            .map(V2UserInput::into_core)
-                            .collect(),
-                    },
-                )
-                .await
-                .map_err(|err| {
-                    let error = match err {
-                        CodexErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
-                        }
-                        CodexErr::InvalidRequest(message)
-                        | CodexErr::UnsupportedOperation(message) => invalid_request(message),
-                        err => internal_error(format!("failed to start external root turn: {err}")),
-                    };
-                    self.track_error_response(request_id, &error, /*error_type*/ None);
-                    error
-                })?;
-        observation.turn_id = Some(turn_id.clone());
-        self.outgoing
-            .record_request_turn_id(request_id, &turn_id)
-            .await;
-        Ok(TurnStartResponse {
-            turn: Self::build_in_progress_turn(turn_id),
-        })
-    }
-
-    async fn reject_external_root_native_only_op(
-        &self,
-        request_id: Option<&ConnectionRequestId>,
-        thread_id: ThreadId,
-        method: &'static str,
-    ) -> Result<(), JSONRPCErrorError> {
-        let route = self
-            .external_thread_runtime
-            .external_thread_input_route(thread_id)
-            .await
-            .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))?;
-        let provider = match route {
-            ExternalThreadInputRoute::LiveExternal { provider, .. } => {
-                Some(provider.provider_id().to_string())
-            }
-            ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => Some(provider_id),
-            ExternalThreadInputRoute::NativeRequired => None,
-        };
-        if let Some(provider) = provider {
-            let error = unsupported_external_root_active_op(method, provider.as_str());
-            if let Some(request_id) = request_id {
-                self.track_error_response(request_id, &error, /*error_type*/ None);
-            }
-            return Err(error);
-        }
-        Ok(())
     }
 
     #[expect(
@@ -1005,62 +766,6 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
         observation.thread_id = Some(thread_id.to_string());
-        let input_route = self
-            .external_thread_runtime
-            .external_thread_input_route(thread_id)
-            .await
-            .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))
-            .inspect_err(|error| {
-                self.track_error_response(&request_id, error, /*error_type*/ None);
-            })?;
-        mark(&mut phases.lap, &mut phases.route);
-        match input_route {
-            ExternalThreadInputRoute::LiveExternal { .. } => {
-                *turn_path = "live_external";
-                return self
-                    .external_root_turn_start_inner(
-                        &request_id,
-                        thread_id,
-                        params,
-                        /*prevalidated_message*/ None,
-                        observation,
-                    )
-                    .await;
-            }
-            ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => {
-                let prevalidated_message =
-                    match Self::validate_external_root_turn_start_params(&params)
-                        .and_then(|_| Self::external_root_turn_start_message(&params.input))
-                    {
-                        Ok(message) => message,
-                        Err(error) => {
-                            self.track_error_response(
-                                &request_id,
-                                &error,
-                                /*error_type*/ None,
-                            );
-                            return Err(error);
-                        }
-                    };
-                self.ensure_persisted_external_thread_loaded(thread_id, provider_id.as_str())
-                    .await
-                    .inspect_err(|error| {
-                        self.track_error_response(&request_id, error, /*error_type*/ None);
-                    })?;
-                *turn_path = "persisted_external";
-                return self
-                    .external_root_turn_start_inner(
-                        &request_id,
-                        thread_id,
-                        params,
-                        Some(prevalidated_message),
-                        observation,
-                    )
-                    .await;
-            }
-            ExternalThreadInputRoute::NativeRequired => {}
-        }
-
         let resume_lock = self.thread_state_manager.startup_resume_lock(thread_id).await;
         let (mut resume_guard, waited) = match resume_lock.try_lock() {
             Ok(guard) => (guard, false),
@@ -1803,110 +1508,6 @@ impl TurnRequestProcessor {
         Ok(false)
     }
 
-    async fn ensure_persisted_external_thread_loaded(
-        &self,
-        thread_id: ThreadId,
-        provider_id: &str,
-    ) -> Result<(), JSONRPCErrorError> {
-        if self
-            .pending_thread_unloads
-            .lock()
-            .await
-            .contains(&thread_id)
-        {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
-        }
-        let provider = thread_service_api::ExternalRootThreadProvider::from_provider_id(
-            provider_id,
-        )
-        .ok_or_else(|| {
-            invalid_request(format!(
-                "persisted external thread {thread_id} has unsupported provider '{provider_id}'"
-            ))
-        })?;
-        let stored_thread = self
-            .thread_store
-            .read_thread(StoreReadThreadParams {
-                thread_id,
-                include_archived: true,
-                include_history: true,
-            })
-            .await
-            .map_err(thread_store_resume_read_error)?;
-        if stored_thread.archived_at.is_some() {
-            return Err(invalid_request(format!("thread {thread_id} is archived")));
-        }
-        let persisted_metadata = match self.state_db.as_ref() {
-            Some(state_db) => state_db.get_thread(thread_id).await.ok().flatten(),
-            None => None,
-        };
-        let thread_history = InitialHistory::Resumed(ResumedHistory {
-            conversation_id: thread_id,
-            history: stored_thread
-                .history
-                .as_ref()
-                .map(|history| history.items.clone())
-                .ok_or_else(|| {
-                    internal_error(format!(
-                        "thread {thread_id} did not include persisted history"
-                    ))
-                })?,
-            rollout_path: stored_thread.rollout_path.clone(),
-        });
-        let mut request_overrides = None;
-        let mut typesafe_overrides = ConfigOverrides::default();
-        if let Some(persisted_metadata) = persisted_metadata.as_ref() {
-            merge_persisted_resume_metadata(
-                &mut request_overrides,
-                &mut typesafe_overrides,
-                persisted_metadata,
-            );
-        }
-        // The external CLI provider is selected by the runtime request below,
-        // not by the native model-provider registry used while loading config.
-        typesafe_overrides.model_provider = None;
-        let config = load_resume_config_for_agent_role(
-            &self.config_manager,
-            request_overrides,
-            typesafe_overrides,
-            &thread_history,
-            persisted_metadata.as_ref(),
-            Some(stored_thread.cwd.clone()),
-            /*resume_agent_role*/ None,
-            /*prefer_persisted_cwd*/ true,
-            /*persisted_model_provider_override*/ false,
-        )
-        .await?;
-        let mut startup_config = external_thread_startup_config(config);
-        startup_config.model_provider_id = provider.provider_id().to_string();
-        if let Some(model) = stored_thread.model {
-            startup_config.model = model;
-        }
-        startup_config.reasoning_effort = stored_thread.reasoning_effort;
-
-        self.external_thread_runtime
-            .reactivate_external_thread(thread_service_api::ExternalThreadReactivateRequest {
-                thread_id,
-                startup_config,
-                provider,
-            })
-            .await
-            .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
-                }
-                CodexErr::InvalidRequest(message) | CodexErr::UnsupportedOperation(message) => {
-                    invalid_request(message)
-                }
-                err => internal_error(format!(
-                    "failed to reactivate persisted external thread {thread_id}: {err}"
-                )),
-            })?;
-        Ok(())
-    }
-
     async fn thread_client_recovery_record_response_inner(
         &self,
         request_id: &ConnectionRequestId,
@@ -1964,8 +1565,6 @@ impl TurnRequestProcessor {
                 "thread/clientRecovery/record target does not match the registered system /self thread",
             ));
         }
-        self.reject_external_root_native_only_op(None, thread_id, "thread/clientRecovery/record")
-            .await?;
 
         let recorded = self
             .live_thread_client_recovery
@@ -2044,8 +1643,6 @@ impl TurnRequestProcessor {
             );
             return Err(error);
         }
-        self.reject_external_root_native_only_op(Some(request_id), thread_id, "turn/steer")
-            .await?;
 
         let mapped_items: Vec<CoreInputItem> = params
             .input
@@ -2334,12 +1931,6 @@ impl TurnRequestProcessor {
         review_request: ReviewRequest,
         display_text: &str,
     ) -> std::result::Result<(), JSONRPCErrorError> {
-        self.reject_external_root_native_only_op(
-            Some(request_id),
-            parent_thread_id,
-            "review/start",
-        )
-        .await?;
         let turn_id = self
             .live_thread_command
             .submit_live_thread_op_with_trace(
@@ -2367,12 +1958,6 @@ impl TurnRequestProcessor {
         review_request: ReviewRequest,
         display_text: &str,
     ) -> std::result::Result<(), JSONRPCErrorError> {
-        self.reject_external_root_native_only_op(
-            Some(request_id),
-            parent_thread_id,
-            "review/start",
-        )
-        .await?;
         let mut config = self.config.as_ref().clone();
         if let Some(review_model) = &config.review_model {
             config.model = Some(review_model.clone());
@@ -2505,8 +2090,6 @@ impl TurnRequestProcessor {
 
         let thread_uuid = ThreadId::from_string(&thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
-        self.reject_external_root_native_only_op(Some(request_id), thread_uuid, "turn/interrupt")
-            .await?;
 
         // Record turn interrupts so we can reply when TurnAborted arrives. Startup
         // interrupts do not have a turn and are acknowledged after submission.
@@ -2982,50 +2565,4 @@ mod tests {
         assert!(error.message.contains("failed to read live config"));
     }
 
-    #[test]
-    fn external_message_preserves_empty_text_part_separators() {
-        assert_eq!(
-            TurnRequestProcessor::external_root_turn_start_message(&[
-                text("first"),
-                text(""),
-                text("third"),
-            ])
-            .expect("external message"),
-            "first\n\nthird"
-        );
-    }
-
-    #[test]
-    fn external_browser_annotation_uses_canonical_provider_text() {
-        let annotation = UserInput::ConversationAnnotation {
-            id: "annotation-1".to_string(),
-            destination_thread_id: "thread-1".to_string(),
-            source: ConversationAnnotationSource::BrowserDom {
-                annotation_session_id: "tab-1:4".to_string(),
-                browser_tab_id: "tab-1".to_string(),
-                page_url: "https://example.com/settings".to_string(),
-                page_title: "Settings".to_string(),
-            },
-            comment: "Clarify this action.".to_string(),
-            selections: vec![ConversationAnnotationSelection::BrowserDom {
-                id: "tab-1:4:1".to_string(),
-                summary: "Save changes".to_string(),
-                selector_hint: "button#save".to_string(),
-                role: Some("button".to_string()),
-            }],
-        };
-        let expected = annotation
-            .structured_annotation_prompt_text()
-            .expect("browser annotation prompt text");
-
-        assert_eq!(
-            TurnRequestProcessor::external_root_turn_start_message(&[
-                text("before"),
-                annotation,
-                text("after"),
-            ])
-            .expect("external message"),
-            format!("before\n{expected}\nafter")
-        );
-    }
 }

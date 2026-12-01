@@ -746,7 +746,7 @@ type ThreadProviderModelSelectionMode = "catalog" | "providerDefault" | "none";
 export type ThreadProviderDescriptor = {
   id: string;
   displayName: string;
-  kind: "native" | "externalCli";
+  kind: "native";
   description: string;
   agentTypes: AgentTypeOption[];
   modelSelection: {

@@ -7,9 +7,6 @@ use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::models::BaseInstructions;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AskForApproval;
-use protocol::protocol::EventMsg;
-use protocol::protocol::ExternalReconnectDescriptor;
-use protocol::protocol::ExternalRestorePlan;
 use protocol::protocol::GitInfo;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::RootThreadMode;
@@ -433,102 +430,6 @@ pub struct StoredThread {
     pub history: Option<StoredThreadHistory>,
 }
 
-/// Internal classification for persisted external threads that may have been running when the
-/// server restarted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExternalLiveRestoreEligibility {
-    /// The stored thread is not an external provider thread.
-    NotExternal,
-    /// The external thread has already reached a persisted terminal status and is read-only.
-    TerminalReadOnly,
-    /// The external thread has no persisted provider-owned reconnect identity.
-    RunningNoDescriptor,
-    /// A reconnect identity exists, but this build does not support live external restore yet.
-    RunningDescriptorPresentRestoreDisabled {
-        provider: String,
-        plan: ExternalRestorePlan,
-    },
-    /// Reserved for the future provider reconnect path.
-    RunningReconnectable {
-        provider: String,
-        plan: ExternalRestorePlan,
-    },
-}
-
-impl ExternalLiveRestoreEligibility {
-    pub fn diagnostic(&self) -> &'static str {
-        match self {
-            Self::NotExternal => "not-external",
-            Self::TerminalReadOnly => "terminal-read-only",
-            Self::RunningNoDescriptor => "running-no-descriptor",
-            Self::RunningDescriptorPresentRestoreDisabled { .. } => {
-                "running-descriptor-present-restore-disabled"
-            }
-            Self::RunningReconnectable { .. } => "running-reconnectable",
-        }
-    }
-
-    pub fn is_external(&self) -> bool {
-        !matches!(self, Self::NotExternal)
-    }
-}
-
-/// Classifies whether a persisted external thread has enough typed facts for future live restore.
-///
-/// This helper only reads store/protocol facts. It does not imply that reconnect is currently
-/// enabled; descriptor-present running threads still remain read-only until provider restore is
-/// implemented.
-pub fn external_live_restore_eligibility(thread: &StoredThread) -> ExternalLiveRestoreEligibility {
-    if !is_persisted_external_thread(thread) {
-        return ExternalLiveRestoreEligibility::NotExternal;
-    }
-
-    let Some(history) = thread.history.as_ref() else {
-        return ExternalLiveRestoreEligibility::RunningNoDescriptor;
-    };
-    if history.items.iter().any(is_external_terminal_item) {
-        return ExternalLiveRestoreEligibility::TerminalReadOnly;
-    }
-    if let Some(descriptor) = latest_external_reconnect_descriptor(&history.items) {
-        return ExternalLiveRestoreEligibility::RunningDescriptorPresentRestoreDisabled {
-            provider: descriptor.provider.clone(),
-            plan: descriptor.restore_plan(),
-        };
-    }
-
-    ExternalLiveRestoreEligibility::RunningNoDescriptor
-}
-
-pub fn is_persisted_external_thread(thread: &StoredThread) -> bool {
-    is_persisted_external_root_thread(thread) || is_persisted_external_subagent_thread(thread)
-}
-
-/// The persisted fields that decide whether a thread is an external provider
-/// thread. `StoredThread` is one source of these; the SQLite metadata row is
-/// another. Both funnel through [`is_external_thread_facts`] so the rule cannot
-/// drift between the full read and the metadata-only fast path.
-pub struct PersistedExternalThreadFacts<'a> {
-    pub model_provider: &'a str,
-    pub source: &'a SessionSource,
-    pub thread_source: Option<ThreadSource>,
-    pub agent_role: Option<&'a str>,
-    pub agent_nickname: Option<&'a str>,
-}
-
-/// Classifies a persisted external thread from its identity fields alone.
-///
-/// This is the single source of truth for
-/// [`is_persisted_external_thread`]; callers that already hold these fields
-/// (for example the SQLite metadata row) can classify without reading a
-/// rollout.
-///
-/// A `source` that fails to parse is projected to [`SessionSource::Unknown`],
-/// which is neither a non-root agent nor a `SubAgent`. Such a thread can only
-/// classify as native, never as a false external.
-pub fn is_external_thread_facts(facts: PersistedExternalThreadFacts<'_>) -> bool {
-    is_external_root_thread_facts(&facts) || is_external_subagent_thread_facts(&facts)
-}
-
 /// Parses the stored `threads.source` column into a [`SessionSource`].
 ///
 /// The column holds `state::extract::enum_to_string(SessionSource)` output: a
@@ -542,80 +443,6 @@ pub fn parse_session_source(source: &str) -> SessionSource {
     serde_json::from_str(source)
         .or_else(|_| serde_json::from_value(serde_json::Value::String(source.to_string())))
         .unwrap_or(SessionSource::Unknown)
-}
-
-pub fn persisted_external_root_provider_id(thread: &StoredThread) -> Option<&str> {
-    if is_persisted_external_root_thread(thread) {
-        return Some(thread.model_provider.as_str());
-    }
-    None
-}
-
-pub fn persisted_external_provider_id(thread: &StoredThread) -> Option<&str> {
-    if is_persisted_external_root_thread(thread) {
-        return Some(thread.model_provider.as_str());
-    }
-    if is_persisted_external_subagent_thread(thread) {
-        return thread
-            .agent_role
-            .as_deref()
-            .or(thread.agent_nickname.as_deref());
-    }
-    None
-}
-
-pub fn latest_external_reconnect_descriptor(
-    items: &[RolloutItem],
-) -> Option<&ExternalReconnectDescriptor> {
-    items.iter().rev().find_map(|item| match item {
-        RolloutItem::SessionMeta(meta_line) => meta_line.meta.external_reconnect.as_ref(),
-        _ => None,
-    })
-}
-
-fn is_persisted_external_root_thread(thread: &StoredThread) -> bool {
-    is_external_root_thread_facts(&PersistedExternalThreadFacts {
-        model_provider: thread.model_provider.as_str(),
-        source: &thread.source,
-        thread_source: thread.thread_source,
-        agent_role: thread.agent_role.as_deref(),
-        agent_nickname: thread.agent_nickname.as_deref(),
-    })
-}
-
-fn is_persisted_external_subagent_thread(thread: &StoredThread) -> bool {
-    is_external_subagent_thread_facts(&PersistedExternalThreadFacts {
-        model_provider: thread.model_provider.as_str(),
-        source: &thread.source,
-        thread_source: thread.thread_source,
-        agent_role: thread.agent_role.as_deref(),
-        agent_nickname: thread.agent_nickname.as_deref(),
-    })
-}
-
-fn is_external_root_thread_facts(facts: &PersistedExternalThreadFacts<'_>) -> bool {
-    is_external_provider_id(facts.model_provider)
-        && !facts.source.is_non_root_agent()
-        && facts.thread_source == Some(ThreadSource::User)
-}
-
-fn is_external_subagent_thread_facts(facts: &PersistedExternalThreadFacts<'_>) -> bool {
-    matches!(facts.source, SessionSource::SubAgent(_))
-        && facts
-            .agent_role
-            .or(facts.agent_nickname)
-            .is_some_and(is_external_provider_id)
-}
-
-fn is_external_provider_id(label: &str) -> bool {
-    matches!(label, "codex_cli" | "claude_cli" | "opencode")
-}
-
-fn is_external_terminal_item(item: &RolloutItem) -> bool {
-    matches!(
-        item,
-        RolloutItem::EventMsg(EventMsg::TurnComplete(_) | EventMsg::ExternalTerminalStatus(_))
-    )
 }
 
 /// Optional field patch where omission leaves a value unchanged and `Some(None)` clears it.
@@ -810,8 +637,6 @@ pub struct ThreadMetadataPatch {
     pub dynamic_tools: Option<Vec<DynamicToolSpec>>,
     /// Persisted event subscriptions to restore when the thread runtime resumes.
     pub subscriptions: Option<Vec<PersistedSubscription>>,
-    /// Optional provider-owned external reconnect descriptor.
-    pub external_reconnect: Option<ExternalReconnectDescriptor>,
 }
 
 impl ThreadMetadataPatch {
@@ -906,9 +731,6 @@ impl ThreadMetadataPatch {
         if next.subscriptions.is_some() {
             self.subscriptions = next.subscriptions;
         }
-        if next.external_reconnect.is_some() {
-            self.external_reconnect = next.external_reconnect;
-        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -939,7 +761,6 @@ impl ThreadMetadataPatch {
             && self.memory_mode.is_none()
             && self.dynamic_tools.is_none()
             && self.subscriptions.is_none()
-            && self.external_reconnect.is_none()
     }
 }
 
@@ -965,11 +786,6 @@ pub struct ArchiveThreadParams {
 mod tests {
     use chrono::TimeZone;
     use pretty_assertions::assert_eq;
-    use protocol::protocol::ExternalProviderSessionIdentity;
-    use protocol::protocol::ExternalReconnectTransport;
-    use protocol::protocol::ExternalRestoreFactState;
-    use protocol::protocol::ExternalTerminalStatus;
-    use protocol::protocol::ExternalTerminalStatusEvent;
     use protocol::protocol::SessionMeta;
     use protocol::protocol::SessionMetaLine;
     use protocol::protocol::SubAgentSource;
@@ -1241,247 +1057,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn external_live_restore_eligibility_classifies_not_external() {
-        let thread = stored_thread(SessionSource::default(), "openai", None, None, None, vec![]);
-
-        assert_eq!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::NotExternal
-        );
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_classifies_terminal_read_only() {
-        let thread = stored_thread(
-            external_subagent_source(),
-            "openai",
-            Some("opencode"),
-            Some("/root/external"),
-            None,
-            vec![RolloutItem::EventMsg(EventMsg::TurnComplete(
-                TurnCompleteEvent {
-                    turn_id: "turn-1".to_string(),
-                    last_agent_message: Some("done".to_string()),
-                    completed_at: Some(1),
-                    duration_ms: None,
-                    time_to_first_token_ms: None,
-                },
-            ))],
-        );
-
-        assert_eq!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::TerminalReadOnly
-        );
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_classifies_external_terminal_status_read_only() {
-        let thread = stored_thread(
-            external_subagent_source(),
-            "openai",
-            Some("opencode"),
-            Some("/root/external"),
-            None,
-            vec![RolloutItem::EventMsg(EventMsg::ExternalTerminalStatus(
-                ExternalTerminalStatusEvent {
-                    thread_id: ThreadId::new(),
-                    turn_id: "turn-1".to_string(),
-                    status: ExternalTerminalStatus::Errored,
-                    message: Some("failed".to_string()),
-                    terminal_at_ms: 1,
-                },
-            ))],
-        );
-
-        assert_eq!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::TerminalReadOnly
-        );
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_classifies_running_no_descriptor() {
-        let thread = stored_thread(
-            external_subagent_source(),
-            "openai",
-            Some("claude_cli"),
-            Some("/root/external"),
-            None,
-            vec![],
-        );
-
-        assert_eq!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::RunningNoDescriptor
-        );
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_classifies_interrupted_as_non_reconnectable() {
-        let thread = stored_thread(
-            external_subagent_source(),
-            "openai",
-            Some("opencode"),
-            Some("/root/external"),
-            None,
-            vec![RolloutItem::EventMsg(EventMsg::TurnAborted(
-                TurnAbortedEvent {
-                    turn_id: Some("turn-1".to_string()),
-                    reason: TurnAbortReason::Interrupted,
-                    completed_at: Some(1),
-                    duration_ms: None,
-                },
-            ))],
-        );
-
-        assert_eq!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::RunningNoDescriptor
-        );
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_classifies_descriptor_present_restore_disabled() {
-        let thread = stored_thread(
-            external_subagent_source(),
-            "openai",
-            Some("opencode"),
-            Some("/root/external"),
-            None,
-            vec![session_meta_with_descriptor()],
-        );
-
-        assert!(matches!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::RunningDescriptorPresentRestoreDisabled { provider, plan }
-                if provider == "opencode"
-                    && plan.provider_session_identity == ExternalRestoreFactState::Present
-                    && plan.durable_endpoint == ExternalRestoreFactState::Missing
-                    && !plan.restore_enabled
-        ));
-        assert_eq!(persisted_external_root_provider_id(&thread), None);
-        assert_eq!(persisted_external_provider_id(&thread), Some("opencode"));
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_classifies_external_root_with_descriptor() {
-        let thread = stored_thread(
-            SessionSource::default(),
-            "opencode",
-            None,
-            None,
-            Some(ThreadSource::User),
-            vec![session_meta_with_descriptor()],
-        );
-
-        assert!(matches!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::RunningDescriptorPresentRestoreDisabled { provider, plan }
-                if provider == "opencode"
-                    && plan.provider_session_identity == ExternalRestoreFactState::Present
-                    && plan.wait_cursor == ExternalRestoreFactState::Missing
-                    && !plan.restore_enabled
-        ));
-        assert_eq!(
-            persisted_external_root_provider_id(&thread),
-            Some("opencode")
-        );
-        assert_eq!(persisted_external_provider_id(&thread), Some("opencode"));
-    }
-
-    #[test]
-    fn external_live_restore_eligibility_keeps_root_with_agent_metadata_external() {
-        let mut thread = stored_thread(
-            SessionSource::default(),
-            "codex_cli",
-            Some("codex_cli"),
-            Some("/foo_project"),
-            Some(ThreadSource::User),
-            vec![session_meta_with_descriptor()],
-        );
-        thread.agent_nickname = Some("codex_cli".to_string());
-
-        assert!(matches!(
-            external_live_restore_eligibility(&thread),
-            ExternalLiveRestoreEligibility::RunningDescriptorPresentRestoreDisabled { provider, plan }
-                if provider == "opencode"
-                    && plan.provider_session_identity == ExternalRestoreFactState::Present
-                    && !plan.restore_enabled
-        ));
-        assert_eq!(
-            persisted_external_root_provider_id(&thread),
-            Some("codex_cli")
-        );
-        assert_eq!(persisted_external_provider_id(&thread), Some("codex_cli"));
-    }
-
-    fn external_subagent_source() -> SessionSource {
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: ThreadId::new(),
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        })
-    }
-
-    fn session_meta_with_descriptor() -> RolloutItem {
-        RolloutItem::SessionMeta(SessionMetaLine {
-            meta: SessionMeta {
-                id: ThreadId::new(),
-                external_reconnect: Some(ExternalReconnectDescriptor {
-                    provider: "opencode".to_string(),
-                    transport: ExternalReconnectTransport::OpencodeHttp,
-                    session_identity: ExternalProviderSessionIdentity {
-                        session_id: "provider-session".to_string(),
-                    },
-                    restore_plan: Some(ExternalRestorePlan::opencode_restore_disabled(true)),
-                }),
-                ..SessionMeta::default()
-            },
-            git: None,
-        })
-    }
-
-    fn stored_thread(
-        source: SessionSource,
-        model_provider: &str,
-        agent_role: Option<&str>,
-        agent_path: Option<&str>,
-        thread_source: Option<ThreadSource>,
-        items: Vec<RolloutItem>,
-    ) -> StoredThread {
-        let thread_id = ThreadId::new();
-        StoredThread {
-            thread_id,
-            rollout_path: None,
-            forked_from_id: None,
-            preview: String::new(),
-            name: None,
-            model_provider: model_provider.to_string(),
-            model: None,
-            reasoning_effort: None,
-            created_at: Utc.timestamp_opt(0, 0).single().expect("valid timestamp"),
-            updated_at: Utc.timestamp_opt(0, 0).single().expect("valid timestamp"),
-            archived_at: None,
-            cwd: PathBuf::new(),
-            cli_version: "0.0.0".to_string(),
-            source,
-            thread_source,
-            root_thread_mode: None,
-            agent_nickname: None,
-            agent_role: agent_role.map(ToOwned::to_owned),
-            agent_path: agent_path.map(ToOwned::to_owned),
-            git_info: None,
-            approval_mode: AskForApproval::default(),
-            sandbox_policy: SandboxPolicy::new_read_only_policy(),
-            token_usage: None,
-            first_user_message: None,
-            thread_status: None,
-            skills: Vec::new(),
-            history: Some(StoredThreadHistory { thread_id, items }),
-        }
-    }
 }

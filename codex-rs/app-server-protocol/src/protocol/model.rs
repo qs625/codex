@@ -125,7 +125,6 @@ pub struct ThreadProviderDescriptor {
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub enum ThreadProviderKind {
     Native,
-    ExternalCli,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

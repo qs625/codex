@@ -58,79 +58,6 @@ pub fn create_spawn_agent_tool_v2(options: SpawnAgentToolOptions) -> ToolSpec {
     })
 }
 
-pub fn create_spawn_external_agent_tool() -> ToolSpec {
-    let properties = BTreeMap::from([
-        (
-            "task_name".to_string(),
-            JsonSchema::string(Some(
-                "Task name for the external agent. Use lowercase letters, digits, and underscores."
-                    .to_string(),
-            )),
-        ),
-        (
-            "provider".to_string(),
-            JsonSchema::string_enum(
-                vec![json!("claude_cli"), json!("opencode"), json!("codex_cli")],
-                Some(
-                    "External code agent provider to launch. Current external session transport support includes claude_cli stream-json, opencode HTTP sessions, and codex_cli app-server stdio sessions."
-                        .to_string(),
-                ),
-            ),
-        ),
-        (
-            "cwd".to_string(),
-            JsonSchema::string(Some(
-                "Working directory for the external CLI agent. Required.".to_string(),
-            )),
-        ),
-        (
-            "message".to_string(),
-            JsonSchema::string(Some(
-                "Initial plain-text task for the external code agent.".to_string(),
-            )),
-        ),
-    ]);
-
-    ToolSpec::Function(ResponsesApiTool {
-        name: "spawn_external_agent".to_string(),
-        description: "Spawn an external code-agent CLI as a child in the current agent tree. External agents use the external-agent JSON tool protocol for collaboration; use spawn_agent only for Morpheus native agents.".to_string(),
-        strict: false,
-        defer_loading: None,
-        parameters: JsonSchema::object(
-            properties,
-            Some(vec![
-                "task_name".to_string(),
-                "provider".to_string(),
-                "cwd".to_string(),
-                "message".to_string(),
-            ]),
-            Some(false.into()),
-        ),
-        output_schema: Some(spawn_agent_output_schema_v2(false)),
-    })
-}
-
-pub fn create_followup_external_task_tool() -> ToolSpec {
-    let properties = followup_task_properties(
-        "External or native agent id/canonical task name to receive follow-up.",
-    );
-
-    ToolSpec::Function(ResponsesApiTool {
-        name: "followup_external_task".to_string(),
-        description: format!(
-            "Send a follow-up message to an existing target agent from the external-agent collaboration surface. This uses the same backend agent bus as native followup_task while keeping the model-visible external protocol separate. External agents must use this external tool surface, not internal Morpheus followup_task. {FOLLOWUP_USAGE_GUIDANCE}"
-        ),
-        strict: false,
-        defer_loading: None,
-        parameters: JsonSchema::object(
-            properties,
-            Some(vec!["target".to_string(), "content".to_string()]),
-            Some(false.into()),
-        ),
-        output_schema: None,
-    })
-}
-
 fn followup_task_properties(target_description: &str) -> BTreeMap<String, JsonSchema> {
     BTreeMap::from([
         (
@@ -171,44 +98,6 @@ fn followup_task_properties(target_description: &str) -> BTreeMap<String, JsonSc
             ),
         ),
     ])
-}
-
-pub fn create_poll_external_event_tool() -> ToolSpec {
-    ToolSpec::Function(ResponsesApiTool {
-        name: "poll_external_event".to_string(),
-        description: "Wait for the next new thread input that reaches the external-agent bus, such as user input, child completion or other inter-agent updates, command output or exit notifications, or other queued model-consumable input. This returns wake or timeout metadata plus bounded source category and hint; full event content arrives through normal pending input/history paths.".to_string(),
-        strict: false,
-        defer_loading: None,
-        parameters: JsonSchema::object(BTreeMap::new(), Some(Vec::new()), Some(false.into())),
-        output_schema: Some(poll_event_output_schema()),
-    })
-}
-
-pub fn create_list_external_agents_tool() -> ToolSpec {
-    let ToolSpec::Function(mut tool) = create_list_agents_tool() else {
-        unreachable!("list_agents is a function tool");
-    };
-    tool.name = "list_external_agents".to_string();
-    tool.description = "List agents visible to the external-agent collaboration surface, including native and external agents with lifecycle/provider metadata.".to_string();
-    ToolSpec::Function(tool)
-}
-
-pub fn create_read_external_agent_tool() -> ToolSpec {
-    let ToolSpec::Function(mut tool) = create_read_agent_tool() else {
-        unreachable!("read_agent is a function tool");
-    };
-    tool.name = "read_external_agent".to_string();
-    tool.description = "Read details for one agent visible to the external-agent collaboration surface, including last task and final result text when available.".to_string();
-    ToolSpec::Function(tool)
-}
-
-pub fn create_close_external_agent_tool() -> ToolSpec {
-    let ToolSpec::Function(mut tool) = create_close_agent_tool_v2() else {
-        unreachable!("close_agent is a function tool");
-    };
-    tool.name = "close_external_agent".to_string();
-    tool.description = "Close an external-agent collaboration target and any open descendants when no longer needed.".to_string();
-    ToolSpec::Function(tool)
 }
 
 pub fn create_followup_task_tool() -> ToolSpec {

@@ -194,9 +194,6 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
         | EventMsg::CommandExecutionNotificationCompleted(_)
         | EventMsg::BuiltinToolCallStarted(_)
         | EventMsg::BuiltinToolCallCompleted(_)
-        | EventMsg::ExternalToolCallStarted(_)
-        | EventMsg::ExternalToolCallCompleted(_)
-        | EventMsg::ExternalTerminalStatus(_)
         | EventMsg::WorkflowRunProgressCompleted(_)
         | EventMsg::EventCommandEventCompleted(_)
         | EventMsg::EventDrivenToolCompleted(_)
@@ -331,10 +328,6 @@ mod tests {
     use protocol::protocol::CollabWaitingBeginEvent;
     use protocol::protocol::CollabWaitingEndEvent;
     use protocol::protocol::EventMsg;
-    use protocol::protocol::ExternalTerminalStatus;
-    use protocol::protocol::ExternalTerminalStatusEvent;
-    use protocol::protocol::ExternalToolCallDisplayEvent;
-    use protocol::protocol::ExternalToolCallStatus;
     use protocol::protocol::ItemCompletedEvent;
     use protocol::protocol::ItemRetractedEvent;
     use protocol::protocol::ItemStartedEvent;
@@ -944,73 +937,6 @@ mod tests {
                 true
             );
         }
-    }
-
-    #[test]
-    fn limited_mode_persists_external_tool_call_events() {
-        let thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread");
-        let events = [
-            EventMsg::ExternalToolCallStarted(ExternalToolCallDisplayEvent {
-                thread_id,
-                turn_id: "turn-1".into(),
-                id: "external-1".into(),
-                tool: "list_external_agents".into(),
-                arguments: serde_json::json!({ "path_prefix": "/root" }),
-                status: ExternalToolCallStatus::InProgress,
-                output: None,
-                lifecycle_at_ms: 1,
-            }),
-            EventMsg::ExternalToolCallCompleted(ExternalToolCallDisplayEvent {
-                thread_id,
-                turn_id: "turn-1".into(),
-                id: "external-1".into(),
-                tool: "list_external_agents".into(),
-                arguments: serde_json::json!({ "path_prefix": "/root" }),
-                status: ExternalToolCallStatus::Completed,
-                output: Some(serde_json::json!({ "agents": [] })),
-                lifecycle_at_ms: 2,
-            }),
-        ];
-
-        for event in events {
-            assert_eq!(
-                should_persist_event_msg(&event, EventPersistenceMode::Limited),
-                true
-            );
-        }
-    }
-
-    #[test]
-    fn limited_mode_persists_external_terminal_status_without_generic_terminal_events() {
-        let thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000001").expect("valid thread");
-        let external_terminal = EventMsg::ExternalTerminalStatus(ExternalTerminalStatusEvent {
-            thread_id,
-            turn_id: "turn-1".into(),
-            status: ExternalTerminalStatus::Errored,
-            message: Some("provider failed".into()),
-            terminal_at_ms: 1,
-        });
-
-        assert_eq!(
-            should_persist_event_msg(&external_terminal, EventPersistenceMode::Limited),
-            true
-        );
-        assert_eq!(
-            should_persist_event_msg(
-                &EventMsg::Error(protocol::protocol::ErrorEvent {
-                    message: "generic error".into(),
-                    codex_error_info: None,
-                }),
-                EventPersistenceMode::Limited,
-            ),
-            false
-        );
-        assert_eq!(
-            should_persist_event_msg(&EventMsg::ShutdownComplete, EventPersistenceMode::Limited),
-            false
-        );
     }
 
     #[test]

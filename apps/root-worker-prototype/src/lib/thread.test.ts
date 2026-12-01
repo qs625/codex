@@ -2474,7 +2474,7 @@ test("buildProjectAgentSidebar makes subagents inherit their project root", () =
   assert.equal(sidebar.projects.length, 1);
 });
 
-test("buildProjectAgentSidebar keeps live external codex cli subagents under their parent", () => {
+test("buildProjectAgentSidebar keeps live subagents under their parent", () => {
   const root = makeSidebarThread({ id: "project-root", cwd: "/work/project" });
   const external = makeSubagentThread(
     "external-codex",
@@ -4264,7 +4264,7 @@ test("command wait item notifications create visible conversation entries", (t) 
   );
 });
 
-test("codex cli project external root item notifications keep assistant messages visible", () => {
+test("project root item notifications keep assistant messages visible", () => {
   const externalProjectThread = makeSidebarThread({
     id: "external-project",
     sessionId: "session-external-project",

@@ -19,7 +19,6 @@ use codex_agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::EventMsg;
-use thread_service_api::ExternalThreadInputRoute;
 use thread_service_api::ThreadRuntimeStatus;
 
 pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
@@ -48,15 +47,6 @@ pub(super) async fn send_thread_snapshot_injected_context_item_notifications(
                 .await;
         }
     }
-}
-
-pub(in crate::request_processors) fn unsupported_external_root_active_op(
-    method: &str,
-    provider: &str,
-) -> JSONRPCErrorError {
-    invalid_request(format!(
-        "thread provider '{provider}' does not support {method}; external root threads do not support this native-only operation yet"
-    ))
 }
 
 #[derive(Debug, Clone)]
@@ -115,75 +105,6 @@ fn core_root_thread_mode(
         app_server_protocol::ThreadMode::Chat => protocol::protocol::RootThreadMode::Chat,
         app_server_protocol::ThreadMode::Project => protocol::protocol::RootThreadMode::Project,
     }
-}
-
-fn external_root_thread_start_request(
-    config: Config,
-    provider: thread_service_api::ExternalRootThreadProvider,
-    agent_metadata: Option<thread_service_api::ExternalRootAgentMetadata>,
-    root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-) -> thread_service_api::ExternalRootThreadStartRequest {
-    thread_service_api::ExternalRootThreadStartRequest {
-        startup_config: external_thread_startup_config(config),
-        provider,
-        agent_metadata,
-        root_thread_mode,
-    }
-}
-
-pub(in crate::request_processors) fn external_thread_startup_config(
-    config: Config,
-) -> thread_service_api::ExternalRootThreadStartupConfig {
-    let session_layers = config
-        .config_layer_stack
-        .get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ true,
-        )
-        .into_iter()
-        .filter(|layer| {
-            matches!(
-                layer.name,
-                codex_config_types::ConfigLayerSource::SessionFlags
-            )
-        })
-        .cloned()
-        .collect();
-    thread_service_api::ExternalRootThreadStartupConfig {
-        cwd: config.cwd,
-        workspace_roots: config.workspace_roots,
-        session_layers,
-        agent_max_threads: config.agent_max_threads,
-        agent_roles: config.agent_roles,
-        model: config.model.unwrap_or_default(),
-        model_provider_id: config.model_provider_id,
-        service_tier: config.service_tier,
-        approval_policy: config.permissions.approval_policy.value(),
-        approvals_reviewer: config.approvals_reviewer,
-        permission_profile: config.permissions.effective_permission_profile(),
-        active_permission_profile: config.permissions.active_permission_profile(),
-        reasoning_effort: config.model_reasoning_effort,
-        personality: config.personality,
-        features: config.features.get().clone(),
-        generate_memories: config.memories.generate_memories,
-        default_wait_timeout_ms: config.multi_agent_v2.default_wait_timeout_ms,
-        max_wait_timeout_ms: config.multi_agent_v2.max_wait_timeout_ms,
-    }
-}
-
-fn external_root_agent_metadata(
-    thread_start_agent: Option<ThreadStartAgent>,
-    provider: thread_service_api::ExternalRootThreadProvider,
-) -> Option<thread_service_api::ExternalRootAgentMetadata> {
-    thread_start_agent.and_then(|agent| {
-        agent
-            .agent_path
-            .map(|agent_path| thread_service_api::ExternalRootAgentMetadata {
-                agent_path,
-                agent_nickname: Some(provider.provider_id().to_string()),
-                agent_role: Some(provider.provider_id().to_string()),
-            })
-    })
 }
 
 pub(super) fn thread_lifecycle_status_from_agent_status(
@@ -349,34 +270,6 @@ impl ThreadRequestProcessor {
             .await
     }
 
-    pub(super) async fn instruction_sources_for_cwd(
-        &self,
-        cwd: &AbsolutePathBuf,
-    ) -> Vec<AbsolutePathBuf> {
-        let config = match self
-            .config_manager
-            .load_for_cwd(
-                /*request_overrides*/ None,
-                ConfigOverrides {
-                    cwd: Some(cwd.to_path_buf()),
-                    ..Default::default()
-                },
-                Some(cwd.to_path_buf()),
-            )
-            .await
-        {
-            Ok(config) => config,
-            Err(err) => {
-                tracing::warn!(
-                    cwd = %cwd.display(),
-                    error = %err,
-                    "failed to reload config for instruction source projection"
-                );
-                return Vec::new();
-            }
-        };
-        Self::instruction_sources_from_config(&config).await
-    }
 
     pub(super) async fn instruction_sources_for_live_thread(
         &self,
@@ -828,34 +721,6 @@ impl ThreadRequestProcessor {
                     },
                 })
             }
-            EventMsg::ExternalTerminalStatus(payload) => {
-                let (status, error) = match payload.status {
-                    protocol::protocol::ExternalTerminalStatus::Errored => (
-                        TurnStatus::Failed,
-                        Some(TurnError {
-                            message: payload.message.unwrap_or_default(),
-                            codex_error_info: None,
-                            additional_details: None,
-                        }),
-                    ),
-                    protocol::protocol::ExternalTerminalStatus::Shutdown => {
-                        (TurnStatus::Completed, None)
-                    }
-                };
-                ServerNotification::TurnCompleted(TurnCompletedNotification {
-                    thread_id: thread_id_string,
-                    turn: Turn {
-                        id: payload.turn_id,
-                        items: Vec::new(),
-                        items_view: TurnItemsView::NotLoaded,
-                        status,
-                        error,
-                        started_at: None,
-                        completed_at: Some(payload.terminal_at_ms / 1000),
-                        duration_ms: None,
-                    },
-                })
-            }
             EventMsg::UserMessage(payload) => {
                 let Some(item) = thread_item_from_legacy_user_message(&payload, || {
                     uuid::Uuid::new_v4().to_string()
@@ -963,7 +828,7 @@ impl ThreadRequestProcessor {
         if let Err(err) = result {
             tracing::warn!(
                 thread_id = %thread_id,
-                "failed to reconcile external thread name projection: {err}"
+                "failed to reconcile thread name projection: {err}"
             );
         }
     }
@@ -1051,31 +916,10 @@ impl ThreadRequestProcessor {
         &self,
         request_id: &ConnectionRequestId,
         thread_id: ThreadId,
-        method: &'static str,
+        _method: &'static str,
         op: Op,
         failure_message: &str,
     ) -> Result<String, JSONRPCErrorError> {
-        match self
-            .external_thread_runtime
-            .external_thread_input_route(thread_id)
-            .await
-            .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))?
-        {
-            ExternalThreadInputRoute::LiveExternal { provider, .. } => {
-                return Err(unsupported_external_root_active_op(
-                    method,
-                    provider.provider_id(),
-                ));
-            }
-            ExternalThreadInputRoute::PersistedExternal { provider_id, .. } => {
-                return Err(unsupported_external_root_active_op(
-                    method,
-                    provider_id.as_str(),
-                ));
-            }
-            ExternalThreadInputRoute::NativeRequired => {}
-        }
-
         self.live_thread_command
             .submit_live_thread_op_with_trace(
                 thread_id,
@@ -1094,9 +938,7 @@ impl ThreadRequestProcessor {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn thread_start_task(
         listener_task_context: ListenerTaskContext,
-        external_root_provider: Option<thread_service_api::ExternalRootThreadProvider>,
         native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
-        external_thread_runtime: Arc<dyn thread_service_api::ExternalThreadRuntime>,
         environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
         live_thread_command: Arc<dyn LiveThreadCommandRuntime>,
         thread_store: Arc<dyn ThreadStore>,
@@ -1195,21 +1037,6 @@ impl ThreadRequestProcessor {
                 .map_err(invalid_request)?;
         }
         let instruction_sources = Self::instruction_sources_from_config(&config).await;
-        if let Some(provider) = external_root_provider {
-            let agent_metadata = external_root_agent_metadata(thread_start_agent, provider);
-            return Self::external_root_thread_start_task(
-                listener_task_context,
-                external_thread_runtime,
-                thread_store,
-                request_id,
-                instruction_sources,
-                config,
-                provider,
-                agent_metadata,
-                thread_mode,
-            )
-            .await;
-        }
         let environments = environments
             .unwrap_or_else(|| environment_runtime.default_environment_selections(&config.cwd));
         let dynamic_tools = dynamic_tools.unwrap_or_default();
@@ -1438,202 +1265,6 @@ impl ThreadRequestProcessor {
             thread_start_started_at.elapsed(),
             Some("ready"),
         );
-        Ok(())
-    }
-
-    async fn external_root_thread_start_task(
-        listener_task_context: ListenerTaskContext,
-        external_thread_runtime: Arc<dyn thread_service_api::ExternalThreadRuntime>,
-        thread_store: Arc<dyn ThreadStore>,
-        request_id: ConnectionRequestId,
-        instruction_sources: Vec<AbsolutePathBuf>,
-        config: Config,
-        provider: thread_service_api::ExternalRootThreadProvider,
-        agent_metadata: Option<thread_service_api::ExternalRootAgentMetadata>,
-        thread_mode: Option<app_server_protocol::ThreadMode>,
-    ) -> Result<(), JSONRPCErrorError> {
-        let new_thread = external_thread_runtime
-            .start_external_root_thread(external_root_thread_start_request(
-                config,
-                provider,
-                agent_metadata,
-                thread_mode.map(core_root_thread_mode),
-            ))
-            .instrument(tracing::info_span!(
-                "app_server.thread_start.create_external_root_thread",
-                otel.name = "app_server.thread_start.create_external_root_thread",
-            ))
-            .await
-            .map_err(thread_start_create_error)?;
-        let thread_service_api::ExternalRootThreadStartResult {
-            thread_id,
-            session_configured,
-        } = new_thread;
-        let result = Self::send_external_root_thread_start_response(
-            listener_task_context.clone(),
-            thread_store,
-            request_id,
-            instruction_sources,
-            thread_id,
-            session_configured,
-            thread_mode.map(core_root_thread_mode),
-        )
-        .await;
-        if result.is_err() {
-            let _ = listener_task_context
-                .thread_lifecycle_runtime
-                .shutdown_live_thread(thread_id)
-                .await;
-        }
-        result
-    }
-
-    async fn send_external_root_thread_start_response(
-        listener_task_context: ListenerTaskContext,
-        thread_store: Arc<dyn ThreadStore>,
-        request_id: ConnectionRequestId,
-        instruction_sources: Vec<AbsolutePathBuf>,
-        thread_id: ThreadId,
-        session_configured: SessionConfiguredEvent,
-        root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    ) -> Result<(), JSONRPCErrorError> {
-        let config_snapshot = listener_task_context
-            .live_thread_inspection
-            .live_thread_config_snapshot(thread_id)
-            .instrument(tracing::info_span!(
-                "app_server.thread_start.external_config_snapshot",
-                otel.name = "app_server.thread_start.external_config_snapshot",
-            ))
-            .await
-            .map_err(thread_start_create_error)?;
-        let mut thread = build_thread_from_snapshot(
-            thread_id,
-            session_configured.session_id.to_string(),
-            &config_snapshot,
-            session_configured.rollout_path.clone(),
-        );
-        if thread.agent_path.is_none()
-            && matches!(
-                root_thread_mode,
-                Some(protocol::protocol::RootThreadMode::Project)
-            )
-        {
-            thread.agent_path = Some(
-                thread_service_api::project_root_agent_path_from_cwd(config_snapshot.cwd.as_path())
-                    .to_string(),
-            );
-        }
-        listener_task_context
-            .thread_watch_manager
-            .upsert_thread_silently(thread.clone())
-            .instrument(tracing::info_span!(
-                "app_server.thread_start.upsert_external_thread",
-                otel.name = "app_server.thread_start.upsert_external_thread",
-            ))
-            .await;
-
-        log_listener_attach_result(
-            super::thread_lifecycle::ensure_external_root_unload_watcher(
-                listener_task_context.clone(),
-                thread_id,
-                request_id.connection_id,
-            )
-            .instrument(tracing::info_span!(
-                "app_server.thread_start.attach_external_listener",
-                otel.name = "app_server.thread_start.attach_external_listener",
-            ))
-            .await,
-            thread_id,
-            request_id.connection_id,
-            "external root thread",
-        );
-
-        let watch_status = listener_task_context
-            .thread_watch_manager
-            .loaded_status_for_thread(&thread.id)
-            .await;
-        let agent_status = listener_task_context
-            .thread_lifecycle_runtime
-            .live_thread_agent_status(thread_id)
-            .await
-            .ok();
-        thread.lifecycle_status = thread_status_changed_lifecycle_status(
-            None,
-            agent_status.as_ref(),
-            watch_status,
-            matches!(agent_status, Some(AgentStatus::Running)),
-        );
-        if !config_snapshot.ephemeral {
-            let history_items = match read_thread_history_items(thread_store.as_ref(), thread_id)
-                .instrument(tracing::info_span!(
-                    "app_server.thread_start.read_external_initial_history",
-                    otel.name = "app_server.thread_start.read_external_initial_history",
-                ))
-                .await
-            {
-                Ok(history_items) => history_items,
-                Err(ThreadStoreError::ThreadNotFound { .. }) => Vec::new(),
-                Err(ThreadStoreError::InvalidRequest { message })
-                    if message.contains("no rollout found for thread id") =>
-                {
-                    Vec::new()
-                }
-                Err(err) => {
-                    return Err(internal_error(format!(
-                        "failed to read initial thread history for thread id {thread_id}: {err}"
-                    )));
-                }
-            };
-            populate_projected_display_turns_from_rollout_items(&mut thread, &history_items);
-        }
-
-        let sandbox = thread_response_sandbox_policy(
-            &config_snapshot.permission_profile,
-            config_snapshot.cwd.as_path(),
-        );
-        let active_permission_profile =
-            thread_response_active_permission_profile(config_snapshot.active_permission_profile);
-        let response = ThreadStartResponse {
-            thread: thread.clone(),
-            model: config_snapshot.model,
-            model_provider: config_snapshot.model_provider_id,
-            service_tier: config_snapshot.service_tier,
-            cwd: config_snapshot.cwd,
-            runtime_workspace_roots: config_snapshot.workspace_roots,
-            instruction_sources,
-            approval_policy: config_snapshot.approval_policy.into(),
-            approvals_reviewer: config_snapshot.approvals_reviewer.into(),
-            sandbox,
-            permission_profile: Some(config_snapshot.permission_profile.into()),
-            active_permission_profile,
-            reasoning_effort: config_snapshot.reasoning_effort,
-        };
-        let notif = thread_started_notification_with_turns(thread.clone());
-        listener_task_context
-            .outgoing
-            .send_response(request_id, response)
-            .instrument(tracing::info_span!(
-                "app_server.thread_start.send_external_response",
-                otel.name = "app_server.thread_start.send_external_response",
-            ))
-            .await;
-        listener_task_context
-            .outgoing
-            .send_server_notification(ServerNotification::ThreadStarted(notif))
-            .instrument(tracing::info_span!(
-                "app_server.thread_start.notify_external_started",
-                otel.name = "app_server.thread_start.notify_external_started",
-            ))
-            .await;
-        send_thread_snapshot_injected_context_item_notifications(
-            listener_task_context.outgoing.as_ref(),
-            &thread,
-        )
-        .instrument(tracing::info_span!(
-            "app_server.thread_start.notify_external_injected_context_items",
-            otel.name = "app_server.thread_start.notify_external_injected_context_items",
-        ))
-        .await;
         Ok(())
     }
 

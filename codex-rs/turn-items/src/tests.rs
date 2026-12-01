@@ -861,10 +861,6 @@ fn injected_context_labels_use_specific_source_categories() {
         ),
         context_message(
             "developer",
-            "<external_agent_tools>\n```json\n[]\n```\n</external_agent_tools>",
-        ),
-        context_message(
-            "developer",
             "<personality_spec>\n## Personality\nBe concise.\n</personality_spec>",
         ),
         context_message(
@@ -905,7 +901,6 @@ fn injected_context_labels_use_specific_source_categories() {
             "Agents",
             "Plugins",
             "Permissions",
-            "External Tool Specs",
             "Personality",
             "Collaboration Mode",
             "Agent Role",

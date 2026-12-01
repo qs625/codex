@@ -12,7 +12,6 @@ use tokio::sync::watch;
 pub(crate) struct ThreadWaitEventSnapshot {
     pub(crate) seq: u64,
     pub(crate) source: Option<ThreadWaitSource>,
-    pub(crate) events: Vec<ThreadPollEvent>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,19 +75,10 @@ impl ThreadWaitState {
     }
 
     pub(crate) fn note_event(&self, source: ThreadWaitSource) {
-        self.note_event_with_events(source, Vec::new());
-    }
-
-    pub(crate) fn note_event_with_events(
-        &self,
-        source: ThreadWaitSource,
-        events: Vec<ThreadPollEvent>,
-    ) {
         let current = self.events.borrow().clone();
         self.events.send_replace(ThreadWaitEventSnapshot {
             seq: current.seq + 1,
             source: Some(source),
-            events,
         });
     }
 
@@ -101,22 +91,6 @@ impl ThreadWaitState {
             duration_from_config_ms(initial_timeout_ms),
             duration_from_config_ms(hard_cap_timeout_ms),
         )
-    }
-
-    pub(crate) async fn timeout_metadata(
-        &self,
-        initial_timeout_ms: i64,
-        hard_cap_timeout_ms: i64,
-    ) -> ThreadPollEventTimeoutMetadata {
-        let current_timeout_ms = self
-            .current_window(initial_timeout_ms, hard_cap_timeout_ms)
-            .await
-            .as_millis() as i64;
-        ThreadPollEventTimeoutMetadata {
-            initial_timeout_ms,
-            current_timeout_ms,
-            hard_cap_timeout_ms,
-        }
     }
 
     pub(crate) async fn reset_after_event(&self) {

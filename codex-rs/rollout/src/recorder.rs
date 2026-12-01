@@ -754,7 +754,6 @@ impl RolloutRecorder {
                     },
                     memory_mode: (!config.generate_memories()).then_some("disabled".to_string()),
                     subscriptions: None,
-                    external_reconnect: None,
                 };
 
                 (
@@ -2119,7 +2118,6 @@ pub fn is_agent_status_item(item: &RolloutItem) -> bool {
                 | protocol::protocol::EventMsg::Error(_)
                 | protocol::protocol::EventMsg::ShutdownComplete
                 | protocol::protocol::EventMsg::RuntimeRestartShutdownComplete
-                | protocol::protocol::EventMsg::ExternalTerminalStatus(_)
         )
     )
 }

@@ -21605,8 +21605,7 @@
     },
     "ThreadProviderKind": {
       "enum": [
-        "native",
-        "externalCli"
+        "native"
       ],
       "type": "string"
     },

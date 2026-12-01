@@ -67,13 +67,6 @@ type ConversationBuildState = {
 const AGENT_STATUS_PREVIEW_MAX_CHARS = 120;
 const MAX_EAGER_TOOL_DETAIL_VALUE_UNITS = 32_000;
 
-type CollabAgentStateView = {
-  path?: string | null;
-  agentNickname?: string | null;
-  agentRole?: string | null;
-  lifecycleStatus: ThreadLifecycleStatus;
-  message?: string | null;
-};
 
 type ConversationCompactionBoundary = {
   id: string;
@@ -1778,13 +1771,9 @@ function buildPollEventProgress(
 function summarizeCollabAgentToolCall(
   item: Extract<ThreadItem, { type: "collabAgentToolCall" }>,
 ) {
-  const stateByPath = collabAgentStatesByPath(item);
   const receiverLabel =
     item.receiverPaths.length === 1
-      ? formatCollabAgentLabel(
-          item.receiverPaths[0],
-          stateByPath.get(item.receiverPaths[0]),
-        )
+      ? item.receiverPaths[0]
       : getTranslator("conversation")("workers", { count: item.receiverPaths.length });
   const senderLabel = resolveAgentPath(item.senderPath);
 
@@ -1813,7 +1802,7 @@ function summarizeCollabAgentToolCall(
         return "list_agents";
       }
       return getTranslator("conversation")("listedAgents", {
-        count: item.receiverPaths.length, providers: formatProviderSummary(item.agentsStates),
+        count: item.receiverPaths.length, providers: "",
       });
     case "closeAgent":
       return getTranslator("conversation")("closedAgent", { target: receiverLabel });
@@ -2194,10 +2183,7 @@ function formatCollabAgentToolResult(
   return agentStates
     .map(([threadId, state]) =>
       [
-        formatCollabAgentLabel(
-          stringOrNull(state.path) ?? trimThreadId(threadId),
-          state,
-        ),
+        stringOrNull(state.path) ?? trimThreadId(threadId),
         formatLifecycleStatus(state.lifecycleStatus),
         stringOrNull(state.message),
       ]
@@ -2470,52 +2456,6 @@ function formatCollabAgentMessageOperation(operation: string) {
     : operation;
 }
 
-function collabAgentStatesByPath(
-  item: Extract<ThreadItem, { type: "collabAgentToolCall" }>,
-) {
-  const states = new Map<string, CollabAgentStateView>();
-  for (const state of Object.values(item.agentsStates ?? {})) {
-    const path = stringOrNull(state.path);
-    if (path) {
-      states.set(path, state);
-    }
-  }
-  return states;
-}
-
-function formatCollabAgentLabel(
-  path: string,
-  state?: CollabAgentStateView | null,
-) {
-  const providerLabel = collabExternalProviderLabel(state);
-  return providerLabel ? `${providerLabel} ${path}` : path;
-}
-
-function formatProviderSummary(
-  states: Extract<ThreadItem, { type: "collabAgentToolCall" }>["agentsStates"],
-) {
-  const providers = [
-    ...new Set(
-      Object.values(states ?? {})
-        .map((state) => collabExternalProviderLabel(state))
-        .filter((value): value is string => Boolean(value)),
-    ),
-  ];
-  return providers.length > 0 ? ` (${providers.join(", ")})` : "";
-}
-
-function collabExternalProviderLabel(state?: CollabAgentStateView | null) {
-  const providerId = [state?.agentRole, state?.agentNickname]
-    .map((value) => value?.trim())
-    .find((value) => value && externalProviderLabels[value]);
-  return providerId ? externalProviderLabels[providerId] : null;
-}
-
-const externalProviderLabels: Record<string, string> = {
-  codex_cli: "Codex CLI",
-  claude_cli: "Claude Code",
-  opencode: "OpenCode",
-};
 
 function formatAgentMention(path: string) {
   const value = path.trim();

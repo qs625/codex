@@ -581,10 +581,6 @@ mod environment_selection_tests {
     }
 }
 
-fn is_external_cli_thread_provider_id(id: &str) -> bool {
-    thread_service_api::ExternalRootThreadProvider::from_provider_id(id).is_some()
-}
-
 pub(crate) use account_processor::AccountRequestProcessor;
 pub(crate) use apps_processor::AppsRequestProcessor;
 pub(crate) use catalog_processor::CatalogRequestProcessor;
