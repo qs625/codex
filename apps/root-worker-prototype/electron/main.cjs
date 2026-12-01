@@ -5011,6 +5011,16 @@ async function readThread(threadId, includeTurns, runtime = null) {
     includeTurns,
   });
   rememberThreadIdentity({ ...response?.thread, id: threadId });
+  // A hydration read can stand in for `subscribeThread` when the client merges
+  // the two, so it must leave the same run-config bookkeeping behind.
+  rememberThreadRuntime(
+    threadId,
+    resolveRuntimeForResume(
+      threadRuntimeById.get(threadId) ?? null,
+      applyPersistedRunConfig(response.thread ?? response, response.runConfig),
+      Boolean(response.runConfig),
+    ),
+  );
   return normalizeThreadReadResponse(
     response,
     normalizeThread,
