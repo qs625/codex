@@ -1273,7 +1273,7 @@ There are additional item-specific events:
 
 `error` event is emitted whenever the server hits an error mid-turn (for example, upstream model errors or quota limits). Carries the same `{ error: { message, codexErrorInfo?, additionalDetails? } }` payload as `turn.status: "failed"` and may precede that terminal notification.
 
-`codexErrorInfo` maps to the `CodexErrorInfo` enum. Common values:
+`codexErrorInfo` maps to the `ErrorInfo` enum. Common values:
 
 - `ContextWindowExceeded`
 - `UsageLimitExceeded`
