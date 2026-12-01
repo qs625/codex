@@ -212,7 +212,6 @@ async fn dispatch_execute(
                 source: args.code,
                 v8_session: args.v8_session,
                 destroy: args.destroy,
-                yield_time_ms: args.yield_time_ms,
                 max_output_tokens: args.max_output_tokens,
             },
             Box::pin(cancellation_token.clone().cancelled_owned()),
@@ -412,9 +411,6 @@ mod tests {
         }
         fn execute(&self, _: ExecuteRequest, _: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, RuntimeResponse> {
             panic!("domain must use background execution")
-        }
-        fn wait(&self, _: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome> {
-            panic!("cancel/retired wait must never pull output")
         }
         fn cancel<'a>(&'a self, cell_id: &'a str) -> CodeModeBoxResultFuture<'a, bool> {
             self.calls.lock().unwrap().push(format!("cancel:{cell_id}"));

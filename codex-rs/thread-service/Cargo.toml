@@ -152,7 +152,7 @@ codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-
 
 [dev-dependencies]
 codex-git-info = { workspace = true, features = ["collect-counter"] }
-codex-code-mode = { workspace = true }
+codex-code-mode = { workspace = true, features = ["test-support"] }
 approval-service = { workspace = true }
 assert_matches = { workspace = true }
 async-trait = { workspace = true }

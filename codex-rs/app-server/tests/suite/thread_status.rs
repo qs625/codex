@@ -334,7 +334,7 @@ async fn restart_waiting_thread_across_processes(
         "schedule": { "kind": "once_after", "delay_ms": 3_600_000u64 }
     }))?;
     let command_args = serde_json::to_string(&json!({
-        "cmd": "exec sleep 30", "yield_time_ms": 100,
+        "cmd": "exec sleep 30", "initial_wait_ms": 100,
     }))?;
     let (tool, args) = match reason {
         ThreadLifecycleWaitReason::EventSubscription => ("schedule_subscribe", schedule_args),

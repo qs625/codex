@@ -12,12 +12,9 @@ use crate::CodeModeNestedToolCall;
 use crate::CodeModeRuntimeService;
 use crate::CodeModeTurnHost;
 use crate::CodeModeTurnWorker as CodeModeTurnWorkerTrait;
-use crate::DEFAULT_EXEC_YIELD_TIME_MS;
 use crate::ExecuteRequest;
 use crate::FunctionCallOutputContentItem;
 use crate::RuntimeResponse;
-use crate::WaitOutcome;
-use crate::WaitRequest;
 use crate::runtime::ExecuteToPendingOutcome;
 use crate::runtime::PendingRuntimeMode;
 use crate::runtime::RuntimeCommand;
@@ -128,12 +125,11 @@ impl CodeModeService {
         request: ExecuteRequest,
         cancellation: CodeModeBoxFuture<'static, ()>,
     ) -> Result<RuntimeResponse, String> {
-        let initial_yield_time_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
         let (response_tx, response_rx) = oneshot::channel();
         self.start_session(
             request,
             SessionResponseSender::Runtime(response_tx),
-            Some(initial_yield_time_ms),
+            Some(crate::effective_exec_yield_time_ms()),
             PendingRuntimeMode::Continue,
             cancellation,
         )
@@ -241,38 +237,6 @@ impl CodeModeService {
         }
 
         Ok(())
-    }
-
-    pub async fn wait(&self, request: WaitRequest) -> Result<WaitOutcome, String> {
-        let cell_id = request.cell_id.clone();
-        let handle = self
-            .inner
-            .sessions
-            .lock()
-            .await
-            .get(&request.cell_id)
-            .cloned();
-        let Some(handle) = handle else {
-            return Ok(WaitOutcome::MissingCell(missing_cell_response(cell_id)));
-        };
-        let (response_tx, response_rx) = oneshot::channel();
-        let control_message = if request.terminate {
-            SessionControlCommand::Terminate { response_tx }
-        } else {
-            SessionControlCommand::Poll {
-                yield_time_ms: request.yield_time_ms,
-                response_tx,
-            }
-        };
-        if handle.control_tx.send(control_message).is_err() {
-            return Ok(WaitOutcome::MissingCell(missing_cell_response(cell_id)));
-        }
-        match response_rx.await {
-            Ok(response) => Ok(WaitOutcome::LiveCell(response)),
-            Err(_) => Ok(WaitOutcome::MissingCell(missing_cell_response(
-                request.cell_id,
-            ))),
-        }
     }
 
     pub async fn wait_to_pending(
@@ -534,10 +498,6 @@ impl CodeModeRuntimeService for CodeModeService {
         Box::pin(async move { self.execute_cancellable(request, cancellation).await })
     }
 
-    fn wait(&self, request: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome> {
-        Box::pin(async move { CodeModeService::wait(self, request).await })
-    }
-
     fn start_turn_worker(
         &self,
         host: Arc<dyn CodeModeTurnHost>,
@@ -570,13 +530,14 @@ impl Drop for V8CodeModeTurnWorker {
 }
 
 enum SessionControlCommand {
-    Poll {
-        yield_time_ms: u64,
-        response_tx: oneshot::Sender<RuntimeResponse>,
-    },
     PollToPending {
         response_tx: oneshot::Sender<ExecuteToPendingOutcome>,
     },
+    // Test-only: production terminates a live cell through the `cancellation`
+    // branch of `run_session_control`; the public cell-level `wait` that used to
+    // drive this command is gone. Kept under `cfg(test)` for fixtures that need
+    // to terminate and observe the `Terminated` response directly.
+    #[cfg(test)]
     Terminate {
         response_tx: oneshot::Sender<RuntimeResponse>,
     },
@@ -643,29 +604,6 @@ fn send_or_buffer_result(
 
     *pending_result = Some(result);
     false
-}
-
-fn send_yield_response(
-    cell_id: &str,
-    content_items: &mut Vec<FunctionCallOutputContentItem>,
-    response_tx: &mut Option<SessionResponseSender>,
-) {
-    let Some(current_response_tx) = response_tx.take() else {
-        return;
-    };
-    match current_response_tx {
-        SessionResponseSender::Runtime(response_tx) => {
-            let _ = response_tx.send(RuntimeResponse::Yielded {
-                cell_id: cell_id.to_string(),
-                content_items: std::mem::take(content_items),
-            });
-        }
-        SessionResponseSender::ExecuteToPending(execute_to_pending_tx) => {
-            *response_tx = Some(SessionResponseSender::ExecuteToPending(
-                execute_to_pending_tx,
-            ));
-        }
-    }
 }
 
 async fn run_session_control(
@@ -775,12 +713,6 @@ async fn run_session_control(
                     RuntimeEvent::ContentItem(item) => {
                         content_items.push(item);
                     }
-                    RuntimeEvent::YieldRequested => {
-                        yield_timer = None;
-                        if !termination_requested {
-                            send_yield_response(&cell_id, &mut content_items, &mut response_tx);
-                        }
-                    }
                     RuntimeEvent::ToolCall {
                         id,
                         name,
@@ -834,20 +766,6 @@ async fn run_session_control(
                     break;
                 };
                 match command {
-                    SessionControlCommand::Poll {
-                        yield_time_ms,
-                        response_tx: next_response_tx,
-                    } => {
-                        if let Some(result) = pending_result.take() {
-                            let _ = next_response_tx.send(pending_result_response(&cell_id, result));
-                            break;
-                        }
-                        response_tx = Some(SessionResponseSender::Runtime(next_response_tx));
-                        if !termination_requested {
-                            yield_timer = Some(Box::pin(tokio::time::sleep(Duration::from_millis(yield_time_ms))));
-                            resume_paused_runtime(&runtime_control_tx, pending_mode);
-                        }
-                    }
                     SessionControlCommand::PollToPending {
                         response_tx: next_response_tx,
                     } => {
@@ -864,6 +782,7 @@ async fn run_session_control(
                             resume_paused_runtime(&runtime_control_tx, pending_mode);
                         }
                     }
+                    #[cfg(test)]
                     SessionControlCommand::Terminate { response_tx: next_response_tx } => {
                         cell_cancellation.cancel();
                         if let Some(result) = pending_result.take() {
@@ -900,7 +819,24 @@ async fn run_session_control(
                 }
             } => {
                 yield_timer = None;
-                send_yield_response(&cell_id, &mut content_items, &mut response_tx);
+                // The foreground-yield timeout elapsed: hand the accumulated
+                // output back as a `Yielded` response and let the cell keep
+                // running in the background.
+                if let Some(current_response_tx) = response_tx.take() {
+                    match current_response_tx {
+                        SessionResponseSender::Runtime(runtime_tx) => {
+                            let _ = runtime_tx.send(RuntimeResponse::Yielded {
+                                cell_id: cell_id.clone(),
+                                content_items: std::mem::take(&mut content_items),
+                            });
+                        }
+                        SessionResponseSender::ExecuteToPending(execute_to_pending_tx) => {
+                            response_tx = Some(SessionResponseSender::ExecuteToPending(
+                                execute_to_pending_tx,
+                            ));
+                        }
+                    }
+                }
             }
         }
     }
@@ -958,8 +894,6 @@ mod tests {
     use crate::FunctionCallOutputContentItem;
     use crate::RuntimeResponse;
     use crate::ToolDefinition;
-    use crate::WaitOutcome;
-    use crate::WaitRequest;
     use crate::runtime::ExecuteToPendingOutcome;
     use crate::runtime::RuntimeEvent;
     use crate::runtime::spawn_runtime;
@@ -989,7 +923,6 @@ mod tests {
             source: source.to_string(),
             v8_session: None,
             destroy: false,
-            yield_time_ms: Some(1),
             max_output_tokens: None,
         }
     }
@@ -1060,8 +993,29 @@ mod tests {
         .expect("cancelled or completed cell must be removed without a wait call");
     }
 
+    /// Test-only termination path: drive the internal `Terminate` control
+    /// command directly, since the public cell-level `wait` was removed. This
+    /// exercises the same runtime shutdown the removed wait(terminate) used.
+    async fn terminate_cell(service: &CodeModeService, cell_id: &str) -> RuntimeResponse {
+        let handle = service
+            .inner
+            .sessions
+            .lock()
+            .await
+            .get(cell_id)
+            .cloned()
+            .expect("cell must be live to terminate");
+        let (response_tx, response_rx) = oneshot::channel();
+        handle
+            .control_tx
+            .send(SessionControlCommand::Terminate { response_tx })
+            .expect("control channel must be open");
+        response_rx.await.expect("terminate must respond")
+    }
+
     #[tokio::test]
     async fn cancellation_after_yield_removes_session_without_wait() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let cancellation = tokio_util::sync::CancellationToken::new();
         let response = service
@@ -1080,6 +1034,7 @@ mod tests {
 
     #[tokio::test]
     async fn output_event_backlog_does_not_starve_short_yield_or_termination() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         // Cap both time and event count so a failed fairness regression cannot
         // flood the test process indefinitely. The unresolved promise keeps
@@ -1107,24 +1062,17 @@ await new Promise(() => {});
 
         let response = tokio::time::timeout(
             Duration::from_secs(2),
-            service.wait(WaitRequest {
-                cell_id: "1".to_string(),
-                yield_time_ms: 1,
-                terminate: true,
-            }),
+            terminate_cell(&service, "1"),
         )
         .await
-        .expect("termination must not starve behind output events")
-        .expect("terminate output producer");
-        assert!(matches!(
-            response,
-            WaitOutcome::LiveCell(RuntimeResponse::Terminated { .. })
-        ));
+        .expect("termination must not starve behind output events");
+        assert!(matches!(response, RuntimeResponse::Terminated { .. }));
         await_no_sessions(&service).await;
     }
 
     #[tokio::test]
     async fn cancelled_queued_nested_call_does_not_reach_next_turn_host() {
+        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let cancellation = tokio_util::sync::CancellationToken::new();
         let response = service
@@ -1146,12 +1094,15 @@ await new Promise(() => {});
         cancellation.cancel();
         await_no_sessions(&service).await;
 
+        // The first half needed a fast handoff to observe `Yielded`; the second
+        // half asserts a synchronous `Result`, so drop the short yield and use
+        // the default before running it.
+        drop(_yield_guard);
         let (calls, mut received_calls) = mpsc::unbounded_channel();
         let _worker = service.start_turn_worker(Arc::new(RecordingHost { calls }));
         let response = tokio::time::timeout(
             Duration::from_secs(5),
             service.execute(ExecuteRequest {
-                yield_time_ms: Some(4_000),
                 ..echo_request("fresh")
             }),
         )
@@ -1185,7 +1136,6 @@ await new Promise(() => {});
         let response = service
             .execute_cancellable(
                 ExecuteRequest {
-                    yield_time_ms: Some(4_000),
                     ..execute_request(r#"text("done");"#)
                 },
                 Box::pin(cancellation.clone().cancelled_owned()),
@@ -1204,7 +1154,6 @@ await new Promise(() => {});
         let response = service
             .execute(ExecuteRequest {
                 cell_id: "fresh".to_string(),
-                yield_time_ms: Some(4_000),
                 ..execute_request(r#"text("still usable");"#)
             })
             .await
@@ -1227,7 +1176,6 @@ await new Promise(() => {});
         let _worker = service.start_turn_worker(Arc::new(RecordingHost { calls }));
         let execute = service.execute_cancellable(
             ExecuteRequest {
-                yield_time_ms: Some(4_000),
                 ..echo_request("racing")
             },
             Box::pin(cancellation.clone().cancelled_owned()),
@@ -1254,7 +1202,6 @@ await new Promise(() => {});
         let response = service
             .execute(ExecuteRequest {
                 cell_id: "after-race".to_string(),
-                yield_time_ms: Some(4_000),
                 ..execute_request(r#"text("alive");"#)
             })
             .await
@@ -1276,7 +1223,6 @@ await new Promise(() => {});
         let response = service
             .execute(ExecuteRequest {
                 source: r#"text("before"); exit(); text("after");"#.to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1301,7 +1247,6 @@ await new Promise(() => {});
         let response = service
             .execute_to_pending(ExecuteRequest {
                 source: r#"text("done");"#.to_string(),
-                yield_time_ms: Some(60_000),
                 ..execute_request("")
             })
             .await
@@ -1327,7 +1272,6 @@ await new Promise(() => {});
             Duration::from_secs(1),
             service.execute_to_pending(ExecuteRequest {
                 source: r#"text("before"); await new Promise(() => {});"#.to_string(),
-                yield_time_ms: Some(60_000),
                 ..execute_request("")
             }),
         )
@@ -1346,21 +1290,13 @@ await new Promise(() => {});
             }
         );
 
-        let termination = service
-            .wait(WaitRequest {
-                cell_id: "1".to_string(),
-                yield_time_ms: 1,
-                terminate: true,
-            })
-            .await
-            .unwrap();
-
+        let termination = terminate_cell(&service, "1").await;
         assert_eq!(
             termination,
-            WaitOutcome::LiveCell(RuntimeResponse::Terminated {
+            RuntimeResponse::Terminated {
                 cell_id: "1".to_string(),
                 content_items: Vec::new(),
-            })
+            }
         );
     }
 
@@ -1385,7 +1321,6 @@ await Promise.all([
 ]);
 "#
                 .to_string(),
-                yield_time_ms: Some(60_000),
                 ..execute_request("")
             })
             .await
@@ -1400,21 +1335,13 @@ await Promise.all([
             }
         );
 
-        let termination = service
-            .wait(WaitRequest {
-                cell_id: "1".to_string(),
-                yield_time_ms: 1,
-                terminate: true,
-            })
-            .await
-            .unwrap();
-
+        let termination = terminate_cell(&service, "1").await;
         assert_eq!(
             termination,
-            WaitOutcome::LiveCell(RuntimeResponse::Terminated {
+            RuntimeResponse::Terminated {
                 cell_id: "1".to_string(),
                 content_items: Vec::new(),
-            })
+            }
         );
     }
 
@@ -1442,7 +1369,6 @@ await Promise.all([
 ]);
 "#
                 .to_string(),
-                yield_time_ms: Some(60_000),
                 ..execute_request("")
             })
             .await
@@ -1489,21 +1415,13 @@ await Promise.all([
             })
         );
 
-        let termination = service
-            .wait(WaitRequest {
-                cell_id: "1".to_string(),
-                yield_time_ms: 1,
-                terminate: true,
-            })
-            .await
-            .unwrap();
-
+        let termination = terminate_cell(&service, "1").await;
         assert_eq!(
             termination,
-            WaitOutcome::LiveCell(RuntimeResponse::Terminated {
+            RuntimeResponse::Terminated {
                 cell_id: "1".to_string(),
                 content_items: Vec::new(),
-            })
+            }
         );
     }
 
@@ -1519,7 +1437,6 @@ text("after");
 await new Promise(() => {});
 "#
                 .to_string(),
-                yield_time_ms: Some(60_000),
                 ..execute_request("")
             })
             .await
@@ -1568,21 +1485,13 @@ await new Promise(() => {});
             })
         );
 
-        let termination = service
-            .wait(WaitRequest {
-                cell_id: "1".to_string(),
-                yield_time_ms: 1,
-                terminate: true,
-            })
-            .await
-            .unwrap();
-
+        let termination = terminate_cell(&service, "1").await;
         assert_eq!(
             termination,
-            WaitOutcome::LiveCell(RuntimeResponse::Terminated {
+            RuntimeResponse::Terminated {
                 cell_id: "1".to_string(),
                 content_items: Vec::new(),
-            })
+            }
         );
     }
 
@@ -1597,7 +1506,6 @@ await new Promise((resolve) => setTimeout(resolve, 60_000));
 text("done");
 "#
                 .to_string(),
-                yield_time_ms: Some(60_000),
                 ..execute_request("")
             })
             .await
@@ -1656,7 +1564,6 @@ text("done");
         let response = service
             .execute(ExecuteRequest {
                 source: r#"text(String(Object.hasOwn(globalThis, "console")));"#.to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1695,7 +1602,6 @@ const value = new Date("2025-01-02T03:04:05Z")
 text(value);
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1733,7 +1639,6 @@ const formatter = new Intl.DateTimeFormat("fr-FR", {
 text(formatter.format(new Date("2025-01-02T03:04:05Z")));
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1766,7 +1671,6 @@ const returnsUndefined = [
 text(JSON.stringify(returnsUndefined));
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1811,7 +1715,6 @@ image({
 });
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1846,7 +1749,6 @@ image(
 );
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1883,7 +1785,6 @@ image(
 );
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1922,7 +1823,6 @@ image({
 });
 "#
                 .to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             })
             .await
@@ -1941,29 +1841,6 @@ image({
     }
 
     #[tokio::test]
-    async fn wait_reports_missing_cell_separately_from_runtime_results() {
-        let service = CodeModeService::new();
-
-        let response = service
-            .wait(WaitRequest {
-                cell_id: "missing".to_string(),
-                yield_time_ms: 1,
-                terminate: false,
-            })
-            .await
-            .unwrap();
-
-        assert_eq!(
-            response,
-            WaitOutcome::MissingCell(RuntimeResponse::Result {
-                cell_id: "missing".to_string(),
-                content_items: Vec::new(),
-                error_text: Some("exec cell missing not found".to_string()),
-            })
-        );
-    }
-
-    #[tokio::test]
     async fn terminate_waits_for_runtime_shutdown_before_responding() {
         let inner = test_inner();
         let (event_tx, event_rx) = mpsc::unbounded_channel();
@@ -1973,7 +1850,6 @@ image({
         let (runtime_tx, runtime_control_tx, runtime_terminate_handle) = spawn_runtime(
             ExecuteRequest {
                 source: "await new Promise(() => {})".to_string(),
-                yield_time_ms: None,
                 ..execute_request("")
             },
             runtime_event_tx,
@@ -1995,11 +1871,12 @@ image({
             event_rx,
             control_rx,
             SessionResponseSender::Runtime(initial_response_tx),
-            Some(/*initial_yield_time_ms*/ 60_000),
+            // A short initial yield so the timer drives the first `Yielded`
+            // response.
+            Some(/*initial_yield_time_ms*/ 1),
         ));
 
         event_tx.send(RuntimeEvent::Started).unwrap();
-        event_tx.send(RuntimeEvent::YieldRequested).unwrap();
         assert_eq!(
             initial_response_rx.await.unwrap(),
             RuntimeResponse::Yielded {

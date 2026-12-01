@@ -18,6 +18,7 @@ pub use command_types::CommandWaitOutput;
 pub use command_types::CommandWaitRequest;
 pub use command_types::CommandWaitStatus;
 pub use command_types::DEFAULT_COMMAND_OUTPUT_MAX_BYTES;
+pub use command_types::DEFAULT_EXEC_INITIAL_WAIT_MS;
 pub use command_types::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 pub use command_types::DEFAULT_MAX_OUTPUT_TOKENS;
 pub use command_types::DEFAULT_OUTPUT_NOTIFICATION_INTERVAL_MS;

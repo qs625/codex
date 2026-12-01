@@ -12,7 +12,6 @@ pub const PUBLIC_TOOL_NAME: &str = "exec";
 pub const CANCEL_TOOL_NAME: &str = "cancel_exec";
 pub const CODE_MODE_PRAGMA_PREFIX: &str = "// @exec:";
 pub const DEFAULT_EXEC_YIELD_TIME_MS: u64 = 10_000;
-pub const DEFAULT_WAIT_YIELD_TIME_MS: u64 = 10_000;
 pub const DEFAULT_MAX_OUTPUT_TOKENS_PER_EXEC_CALL: usize = 10_000;
 const MAX_JS_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 const DEFERRED_NESTED_TOOLS_GUIDANCE: &str = r#"Some nested MCP/app tools may be omitted from this description. They are still available on the global `tools` object and listed in `ALL_TOOLS`.
@@ -24,8 +23,7 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - Nested tools return either an object or a string, based on the description.
 - Runs raw JavaScript -- no Node, no file system, no network access, no console.
 - Accepts raw JavaScript source text, not JSON, quoted strings, or markdown code fences.
-- You may optionally start the tool input with a first-line pragma like `// @exec: {"yield_time_ms": 10000, "max_output_tokens": 1000}`.
-- `yield_time_ms` asks `exec` to yield early after that many milliseconds if the script is still running.
+- You may optionally start the tool input with a first-line pragma like `// @exec: {"max_output_tokens": 1000}`.
 - `max_output_tokens` sets the token budget for direct `exec` results. By default the result is truncated to 10000 tokens.
 - If a cell keeps running after the initial response, later output and its terminal result arrive automatically as cell notifications. Use `poll_event` to wait for new events when needed.
 - Use `cancel_exec` with the returned `cell_id` to request cancellation. The cell's terminal notification reports its final status.
@@ -41,8 +39,7 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - `notify(value: string | number | boolean | undefined | null)`: appends text to the same ordered cell output stream. Values are stringified like `text(...)`.
 - `setTimeout(callback: () => void, delayMs?: number)`: schedules a callback to run later and returns a timeout id. Pending timeouts do not keep `exec` alive by themselves; await an explicit promise if you need to wait for one.
 - `clearTimeout(timeoutId?: number)`: cancels a timeout created by `setTimeout`.
-- `ALL_TOOLS`: metadata for the enabled nested tools as `{ name, description }` entries.
-- `yield_control()`: yields the accumulated output to the model immediately while the script keeps running."#;
+- `ALL_TOOLS`: metadata for the enabled nested tools as `{ name, description }` entries."#;
 // Based off of https://modelcontextprotocol.io/specification/draft/schema#calltoolresult
 const MCP_TYPESCRIPT_PREAMBLE: &str = r#"type Role = "user" | "assistant";
 type MetaObject = Record<string, unknown>;
@@ -189,8 +186,8 @@ pub struct ToolNamespaceDescription {
 pub struct ExecuteRequest {
     /// Runtime cell id for this execution.
     ///
-    /// Callers allocate this before execution so tracing, waits, and nested tool
-    /// calls can refer to the cell as soon as JavaScript starts.
+    /// Callers allocate this before execution so tracing and nested tool calls
+    /// can refer to the cell as soon as JavaScript starts.
     pub cell_id: String,
     pub tool_call_id: String,
     pub enabled_tools: Vec<ToolDefinition>,
@@ -200,38 +197,7 @@ pub struct ExecuteRequest {
     pub v8_session: Option<String>,
     /// Destroy the named `v8_session` instead of running `source`.
     pub destroy: bool,
-    pub yield_time_ms: Option<u64>,
     pub max_output_tokens: Option<usize>,
-}
-
-#[derive(Clone, Debug)]
-pub struct WaitRequest {
-    pub cell_id: String,
-    pub yield_time_ms: u64,
-    pub terminate: bool,
-}
-
-/// Result of waiting on a code-mode cell.
-///
-/// The wrapped `RuntimeResponse` is the model-facing wait result. The enum
-/// variant carries the extra lifecycle provenance that `RuntimeResponse` cannot:
-/// a failed real cell and a missing-cell wait both use
-/// `RuntimeResponse::Result { error_text: Some(..), .. }`, but only the former
-/// should be treated as a code-cell lifecycle event.
-#[derive(Debug, PartialEq)]
-pub enum WaitOutcome {
-    /// The requested code cell was live when the wait command was accepted.
-    LiveCell(RuntimeResponse),
-    /// The requested code cell was not live.
-    MissingCell(RuntimeResponse),
-}
-
-impl From<WaitOutcome> for RuntimeResponse {
-    fn from(outcome: WaitOutcome) -> Self {
-        match outcome {
-            WaitOutcome::LiveCell(response) | WaitOutcome::MissingCell(response) => response,
-        }
-    }
 }
 
 /// Nested tool request emitted by one code-mode cell.
@@ -351,8 +317,6 @@ pub trait CodeModeRuntimeService: Send + Sync {
         cancellation: CodeModeBoxFuture<'static, ()>,
     ) -> CodeModeBoxResultFuture<'_, RuntimeResponse>;
 
-    fn wait(&self, request: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome>;
-
     fn start_turn_worker(&self, host: Arc<dyn CodeModeTurnHost>) -> Box<dyn CodeModeTurnWorker>;
 }
 
@@ -405,16 +369,6 @@ impl CodeModeRuntimeService for DisabledCodeModeRuntimeService {
         Box::pin(async { Err("code-mode runtime is not available".to_string()) })
     }
 
-    fn wait(&self, request: WaitRequest) -> CodeModeBoxResultFuture<'_, WaitOutcome> {
-        Box::pin(async move {
-            Ok(WaitOutcome::MissingCell(RuntimeResponse::Result {
-                cell_id: request.cell_id,
-                content_items: Vec::new(),
-                error_text: Some("code-mode runtime is not available".to_string()),
-            }))
-        })
-    }
-
     fn start_turn_worker(&self, _host: Arc<dyn CodeModeTurnHost>) -> Box<dyn CodeModeTurnWorker> {
         Box::new(DisabledCodeModeTurnWorker)
     }
@@ -428,8 +382,6 @@ impl CodeModeTurnWorker for DisabledCodeModeTurnWorker {}
 #[serde(deny_unknown_fields)]
 struct CodeModeExecPragma {
     #[serde(default)]
-    yield_time_ms: Option<u64>,
-    #[serde(default)]
     max_output_tokens: Option<usize>,
     #[serde(default)]
     v8_session: Option<String>,
@@ -440,7 +392,6 @@ struct CodeModeExecPragma {
 #[derive(Debug, PartialEq, Eq)]
 pub struct ParsedExecSource {
     pub code: String,
-    pub yield_time_ms: Option<u64>,
     pub max_output_tokens: Option<usize>,
     pub v8_session: Option<String>,
     pub destroy: bool,
@@ -449,13 +400,12 @@ pub struct ParsedExecSource {
 pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
     if input.trim().is_empty() {
         return Err(
-            "exec expects raw JavaScript source text (non-empty). Provide JS only, optionally with first-line `// @exec: {\"yield_time_ms\": 10000, \"max_output_tokens\": 1000}`.".to_string(),
+            "exec expects raw JavaScript source text (non-empty). Provide JS only, optionally with first-line `// @exec: {\"max_output_tokens\": 1000}`.".to_string(),
         );
     }
 
     let mut args = ParsedExecSource {
         code: input.to_string(),
-        yield_time_ms: None,
         max_output_tokens: None,
         v8_session: None,
         destroy: false,
@@ -472,26 +422,26 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
     let directive = pragma.trim();
     if directive.is_empty() {
         return Err(
-            "exec pragma must be a JSON object with supported fields `yield_time_ms` and `max_output_tokens`"
+            "exec pragma must be a JSON object with supported field `max_output_tokens`"
                 .to_string(),
         );
     }
 
     let value: serde_json::Value = serde_json::from_str(directive).map_err(|err| {
         format!(
-            "exec pragma must be valid JSON with supported fields `yield_time_ms` and `max_output_tokens`: {err}"
+            "exec pragma must be valid JSON with supported field `max_output_tokens`: {err}"
         )
     })?;
     let object = value.as_object().ok_or_else(|| {
-        "exec pragma must be a JSON object with supported fields `yield_time_ms` and `max_output_tokens`"
+        "exec pragma must be a JSON object with supported field `max_output_tokens`"
             .to_string()
     })?;
     for key in object.keys() {
         match key.as_str() {
-            "yield_time_ms" | "max_output_tokens" | "v8_session" | "destroy" => {}
+            "max_output_tokens" | "v8_session" | "destroy" => {}
             _ => {
                 return Err(format!(
-                    "exec pragma only supports `yield_time_ms`, `max_output_tokens`, `v8_session` and `destroy`; got `{key}`"
+                    "exec pragma only supports `max_output_tokens`, `v8_session` and `destroy`; got `{key}`"
                 ));
             }
         }
@@ -499,17 +449,9 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
 
     let pragma: CodeModeExecPragma = serde_json::from_value(value).map_err(|err| {
         format!(
-            "exec pragma fields `yield_time_ms` and `max_output_tokens` must be non-negative safe integers: {err}"
+            "exec pragma field `max_output_tokens` must be a non-negative safe integer: {err}"
         )
     })?;
-    if pragma
-        .yield_time_ms
-        .is_some_and(|yield_time_ms| yield_time_ms > MAX_JS_SAFE_INTEGER)
-    {
-        return Err(
-            "exec pragma field `yield_time_ms` must be a non-negative safe integer".to_string(),
-        );
-    }
     if pragma.max_output_tokens.is_some_and(|max_output_tokens| {
         u64::try_from(max_output_tokens)
             .map(|max_output_tokens| max_output_tokens > MAX_JS_SAFE_INTEGER)
@@ -530,7 +472,6 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
     }
 
     args.code = rest.to_string();
-    args.yield_time_ms = pragma.yield_time_ms;
     args.max_output_tokens = pragma.max_output_tokens;
     args.v8_session = pragma.v8_session;
     args.destroy = pragma.destroy;
@@ -1041,7 +982,6 @@ mod tests {
             parse_exec_source("text('hi')").unwrap(),
             ParsedExecSource {
                 code: "text('hi')".to_string(),
-                yield_time_ms: None,
                 max_output_tokens: None,
                 v8_session: None,
                 destroy: false,
@@ -1052,14 +992,27 @@ mod tests {
     #[test]
     fn parse_exec_source_with_pragma() {
         assert_eq!(
-            parse_exec_source("// @exec: {\"yield_time_ms\": 10}\ntext('hi')").unwrap(),
+            parse_exec_source("// @exec: {\"max_output_tokens\": 1000}\ntext('hi')").unwrap(),
             ParsedExecSource {
                 code: "text('hi')".to_string(),
-                yield_time_ms: Some(10),
-                max_output_tokens: None,
+                max_output_tokens: Some(1000),
                 v8_session: None,
                 destroy: false,
             }
+        );
+    }
+
+    #[test]
+    fn parse_exec_source_rejects_yield_time_ms_pragma() {
+        let err = parse_exec_source("// @exec: {\"yield_time_ms\": 60000}\ntext('hi')")
+            .expect_err("yield_time_ms is no longer a supported pragma field");
+        assert!(
+            err.contains("yield_time_ms"),
+            "error should name the rejected field, got: {err}"
+        );
+        assert!(
+            err.contains("max_output_tokens"),
+            "error should name the supported field, got: {err}"
         );
     }
 

@@ -23,8 +23,6 @@ use crate::ThreadShutdownReport;
 use codex_agent_roles::AgentRoleConfig;
 use codex_code_mode_api::ExecuteRequest;
 use codex_code_mode_api::RuntimeResponse;
-use codex_code_mode_api::WaitOutcome;
-use codex_code_mode_api::WaitRequest;
 use codex_connectors_api::AppInfo;
 use codex_features::Features;
 use codex_file_system::FileSystemSandboxContext;
@@ -1900,12 +1898,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         &self,
         cell_id: String,
     ) -> SessionCapabilityFuture<'_, Result<bool, String>>;
-
-    /// Wait for one bounded code-mode runtime update.
-    fn code_mode_wait(
-        &self,
-        request: WaitRequest,
-    ) -> SessionCapabilityFuture<'_, Result<WaitOutcome, String>>;
 
     /// Record the start of one code cell trace.
     fn record_code_mode_cell_started(

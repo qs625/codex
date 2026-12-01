@@ -86,7 +86,6 @@ pub(crate) enum RuntimeEvent {
     Started,
     Pending,
     ContentItem(FunctionCallOutputContentItem),
-    YieldRequested,
     ToolCall {
         id: String,
         name: ToolName,
@@ -209,7 +208,6 @@ fn run_persistent_session(
     let (placeholder_commands, _placeholder_commands_rx) = std_mpsc::channel();
     scope.set_slot(RuntimeState {
         background: true,
-        yield_sent: std::cell::Cell::new(false),
         output_bytes: std::cell::Cell::new(0),
         output_items: std::cell::Cell::new(0),
         output_truncated: std::cell::Cell::new(false),
@@ -366,7 +364,6 @@ struct RuntimeConfig {
 
 pub(super) struct RuntimeState {
     background: bool,
-    yield_sent: std::cell::Cell<bool>,
     output_bytes: std::cell::Cell<usize>,
     output_items: std::cell::Cell<usize>,
     output_truncated: std::cell::Cell<bool>,
@@ -415,7 +412,6 @@ impl RuntimeState {
         runtime_command_tx: std_mpsc::Sender<RuntimeCommand>,
     ) {
         self.background = background;
-        self.yield_sent.set(false);
         self.output_bytes.set(0);
         self.output_items.set(0);
         self.output_truncated.set(false);
@@ -475,7 +471,6 @@ fn run_runtime(
 
     scope.set_slot(RuntimeState {
         background: config.background,
-        yield_sent: std::cell::Cell::new(false),
         output_bytes: std::cell::Cell::new(0),
         output_items: std::cell::Cell::new(0),
         output_truncated: std::cell::Cell::new(false),
@@ -678,7 +673,6 @@ mod tests {
             source: source.to_string(),
             v8_session: None,
             destroy: false,
-            yield_time_ms: Some(1),
             max_output_tokens: None,
         }
     }

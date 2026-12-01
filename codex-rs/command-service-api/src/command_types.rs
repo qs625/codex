@@ -5,6 +5,9 @@ use rand::rng;
 
 pub const MIN_YIELD_TIME_MS: u64 = 250;
 pub const MAX_YIELD_TIME_MS: u64 = 30_000;
+/// Default initial wait before returning a running `exec_command` session,
+/// used when the caller does not supply `initial_wait_ms`.
+pub const DEFAULT_EXEC_INITIAL_WAIT_MS: u64 = 10_000;
 pub const DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS: u64 = 300_000;
 pub const DEFAULT_MAX_OUTPUT_TOKENS: usize = 10_000;
 pub const DEFAULT_COMMAND_OUTPUT_MAX_BYTES: usize = 1024 * 1024; // 1 MiB
