@@ -16,7 +16,7 @@ pub(crate) struct QueuedSubmission {
 pub(crate) struct SubmissionAdmission(Arc<AtomicUsize>);
 
 /// Opt-in timing for the catalog lookups a new session performs before it can
-/// build a model client. Gated by the existing provider-phase marker, so a
+/// build a model client. Gated by the performance-timings marker, so a
 /// normal install only reads the clock when tracing is explicitly enabled.
 ///
 /// `resolve_default_model` resolves against the catalog internally, so its lap
@@ -99,7 +99,7 @@ pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
 /// `unaccounted_ms`. `total_ms` is the whole span, so `total_ms` minus the named
 /// laps stays visible instead of silently going missing.
 ///
-/// Gated by the same provider-phase marker as [`CatalogTiming`]: when tracing is
+/// Gated by the same performance-timings marker as [`CatalogTiming`]: when tracing is
 /// off, every field stays `None` and the clock is never read.
 #[derive(Clone, Copy)]
 enum SpawnPhase {

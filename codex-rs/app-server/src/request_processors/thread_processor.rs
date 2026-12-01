@@ -74,7 +74,7 @@ pub(crate) fn turn_projection_cache_test_counts(thread_id: protocol::ThreadId) -
 #[derive(Default)]
 struct ThreadReadTimings {
     /// Single predicate for this request: read once from the shared
-    /// provider-phase gate. Every `resume_full_*` bucket below is derived from
+    /// cheap performance-timings gate. Every `resume_full_*` bucket below is derived from
     /// it, so a normal install reads no clock for them.
     trace_enabled: bool,
     projected_resume_applied: bool,
@@ -195,7 +195,7 @@ struct ThreadReadTimings {
     resume_restore_agent_path: Option<std::time::Duration>,
     resume_restore_spawn_thread: Option<std::time::Duration>,
     /// Sub-laps of `resume_restore_spawn_thread`, filled by the thread service.
-    /// `None` unless the provider-phase gate is on; they tile the wrapper around
+    /// `None` unless the performance-timings gate is on; they tile the wrapper around
     /// `Codex::spawn`, whose inner event is `session_spawn_phases`.
     resume_restore_spawn_thread_permit: Option<std::time::Duration>,
     resume_restore_spawn_thread_live: Option<std::time::Duration>,

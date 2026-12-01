@@ -31,26 +31,35 @@ fn gate_enabled() -> bool {
 
 /// Whether the cheap clock-lap timings gate is on.
 ///
-/// Tests may enable it per-thread so a fixture does not race on the global flag.
+/// In production this is a single relaxed atomic load. Unit tests may
+/// additionally enable it per-thread so a fixture does not race on the global
+/// flag; that TLS read is compiled out of non-test builds.
 pub fn performance_timings_enabled() -> bool {
     let global = TIMINGS_ENABLED.load(Ordering::Relaxed);
-    if TEST_TIMINGS_OVERRIDE.with(std::cell::Cell::get) {
-        return true;
+    #[cfg(test)]
+    {
+        global || TEST_TIMINGS_OVERRIDE.with(std::cell::Cell::get)
     }
-    global
+    #[cfg(not(test))]
+    {
+        global
+    }
 }
 
+#[cfg(test)]
 thread_local! {
-    /// Per-thread override usable from downstream crates' unit tests (e.g.
-    /// app-server) so a fixture can enable the timings gate without racing on
-    /// the process-wide atomic. Set only through [`set_performance_timings_for_test`].
+    /// Per-thread override for this crate's own unit tests so a fixture can
+    /// enable the timings gate without racing on the process-wide atomic. Set
+    /// only through [`set_performance_timings_for_test`].
     static TEST_TIMINGS_OVERRIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Test-only per-thread override of the timings gate.
 ///
-/// Returns the previous value so a caller can restore it. Not for production use.
-#[doc(hidden)]
+/// Returns the previous value so a caller can restore it. Only available in
+/// `cfg(test)` builds of this crate; downstream crates' tests drive the gate
+/// through the marker file instead.
+#[cfg(test)]
 pub fn set_performance_timings_for_test(enabled: bool) -> bool {
     TEST_TIMINGS_OVERRIDE.with(|flag| flag.replace(enabled))
 }
@@ -1106,6 +1115,30 @@ mod gate_split_tests {
             .count()
     }
 
+    fn timing_events(targets: &[String]) -> usize {
+        targets
+            .iter()
+            .filter(|target| target.as_str() == "app_server.performance")
+            .count()
+    }
+
+    /// A representative cheap-timings emitter: every timing bucket in the
+    /// workspace reads its clock and emits its INFO event only when
+    /// [`performance_timings_enabled`] is true, under `app_server.performance`.
+    /// This mirrors the real `turn_start_phases` / `thread_read_completed` sites.
+    fn emit_cheap_timing_bucket() {
+        let enabled = performance_timings_enabled();
+        let lap = enabled.then(Instant::now);
+        if lap.is_some() {
+            tracing::info!(
+                target: "app_server.performance",
+                event = "cheap_timing_bucket",
+                elapsed_ms = lap.map(|l| l.elapsed().as_secs_f64() * 1_000.0),
+                "representative cheap timing bucket"
+            );
+        }
+    }
+
     #[test]
     fn provider_gate_controls_provider_events_independently_of_timings() {
         // provider off / timings off -> no provider events.
@@ -1162,6 +1195,44 @@ mod gate_split_tests {
                 provider_events(&targets) > 0,
                 "provider on must emit provider events"
             );
+        }
+    }
+
+    #[test]
+    fn timings_gate_emits_cheap_events_even_when_provider_gate_is_off() {
+        // This is the core value of the split: the cheap clock-lap event must
+        // fire while the expensive provider diagnostics stay silent.
+        // provider off / timings on -> cheap timing event emitted.
+        {
+            let _gates = Gates::set(false, true);
+            let targets = capture(emit_cheap_timing_bucket);
+            assert_eq!(
+                timing_events(&targets),
+                1,
+                "provider off + timings on must still emit the cheap timing event"
+            );
+            assert_eq!(
+                provider_events(&targets),
+                0,
+                "the provider gate must stay silent in this combination"
+            );
+        }
+        // provider on / timings off -> cheap timing event suppressed.
+        {
+            let _gates = Gates::set(true, false);
+            let targets = capture(emit_cheap_timing_bucket);
+            assert_eq!(
+                timing_events(&targets),
+                0,
+                "timings off must suppress the cheap timing event regardless of provider"
+            );
+        }
+        // provider off / timings off -> nothing at all.
+        {
+            let _gates = Gates::set(false, false);
+            let targets = capture(emit_cheap_timing_bucket);
+            assert_eq!(timing_events(&targets), 0);
+            assert_eq!(provider_events(&targets), 0);
         }
     }
 

@@ -1550,11 +1550,17 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
         "thread_read_cold_resume_buckets_are_absent_when_trace_is_off",
         async {
             let mut harness = TracingHarness::new().await?;
-            // The gate is a process-wide atomic; force it off so a previous
-            // test in this binary cannot leave it on.
+            // The gates are process-wide atomics; force both off so a previous
+            // test in this binary cannot leave either on. These buckets are now
+            // driven by the cheap performance-timings gate, so we must disable
+            // that one explicitly rather than relying on its default-off state.
             assert!(
                 !model_service::initialize_provider_phase_trace(harness._codex_home.path()),
                 "trace gate must be off for the cold-bucket absence assertions"
+            );
+            assert!(
+                !model_service::initialize_performance_timings(harness._codex_home.path()),
+                "timings gate must be off for the cold-bucket absence assertions"
             );
             let text = "cold resume bucket fixture ".repeat(512);
             let thread_id = create_fake_rollout_with_text_elements(
@@ -1691,12 +1697,12 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
             let flag = harness
                 ._codex_home
                 .path()
-                .join("diagnostics/provider-phase-trace.flag");
+                .join("diagnostics/performance-timings.flag");
             std::fs::create_dir_all(flag.parent().expect("flag parent"))?;
             std::fs::write(&flag, b"1")?;
             assert!(
-                model_service::initialize_provider_phase_trace(harness._codex_home.path()),
-                "trace gate must be on for the cold-bucket presence assertions"
+                model_service::initialize_performance_timings(harness._codex_home.path()),
+                "timings gate must be on for the cold-bucket presence assertions"
             );
 
             let text = "cold resume bucket fixture ".repeat(512);
@@ -1785,7 +1791,7 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
             // Reset the process-wide gate so later tests in this binary start
             // from the off state.
             let reset_home = TempDir::new()?;
-            model_service::initialize_provider_phase_trace(reset_home.path());
+            model_service::initialize_performance_timings(reset_home.path());
             harness.shutdown().await;
             Ok(())
         },
@@ -1806,12 +1812,12 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
             let flag = harness
                 ._codex_home
                 .path()
-                .join("diagnostics/provider-phase-trace.flag");
+                .join("diagnostics/performance-timings.flag");
             std::fs::create_dir_all(flag.parent().expect("flag parent"))?;
             std::fs::write(&flag, b"1")?;
             assert!(
-                model_service::initialize_provider_phase_trace(harness._codex_home.path()),
-                "trace gate must be on for the live inner-lap assertions"
+                model_service::initialize_performance_timings(harness._codex_home.path()),
+                "timings gate must be on for the live inner-lap assertions"
             );
 
             let started = harness
@@ -1965,7 +1971,7 @@ fn thread_read_live_projection_inner_laps_are_reported_when_trace_is_on() -> Res
             // Reset the process-wide gate so later tests in this binary start
             // from the off state.
             let reset_home = TempDir::new()?;
-            model_service::initialize_provider_phase_trace(reset_home.path());
+            model_service::initialize_performance_timings(reset_home.path());
             harness.shutdown().await;
             Ok(())
         },

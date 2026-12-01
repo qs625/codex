@@ -1,9 +1,9 @@
 //! Lightweight gate for opt-in skill-loading phase diagnostics.
 //!
 //! `skill-service` must not depend on `model-service` (that would be a cycle),
-//! so the host injects the existing provider-phase gate once at startup. Until
-//! then, and in every non-diagnostic run, this is a single relaxed atomic load
-//! returning `false`, so callers can guard clock reads behind it.
+//! so the host injects the cheap performance-timings gate once at startup.
+//! Until then, and in every non-diagnostic run, this is a single relaxed atomic
+//! load returning `false`, so callers can guard clock reads behind it.
 
 use std::sync::OnceLock;
 

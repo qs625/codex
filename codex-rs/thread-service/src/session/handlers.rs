@@ -584,8 +584,8 @@ async fn shutdown_session_runtime(
 ) -> protocol::error::Result<()> {
     // Opt-in phase timing for thread teardown. A real archive was observed
     // spending 5.4s somewhere between the last thread log line and the MCP
-    // child shutdowns, with no instrumentation in between. Gated by the same
-    // provider-phase marker as `session_spawn_phases`, so a normal install
+    // child shutdowns, with no instrumentation in between. Gated by the
+    // performance-timings marker as `session_spawn_phases`, so a normal install
     // never reads the clock.
     let trace_enabled = model_service::performance_timings_enabled();
     let total_started = trace_enabled.then(std::time::Instant::now);
@@ -762,7 +762,7 @@ const SHUTDOWN_PHASE_SLOW_THRESHOLD_MS: u64 = 200;
 
 /// Named laps of [`shutdown_session_runtime`], in execution order.
 ///
-/// Every field stays `None` when the provider-phase marker is off, so a normal
+/// Every field stays `None` when the performance-timings marker is off, so a normal
 /// install never reads the clock.
 #[derive(Default)]
 struct ShutdownPhaseTimings {

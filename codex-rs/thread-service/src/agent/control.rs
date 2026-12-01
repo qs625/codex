@@ -4071,7 +4071,7 @@ impl AgentControl {
         // The child-status probe is the expensive part of the post-turn state
         // check: it resolves each open child's lifecycle, which for a native
         // child reads that child's rollout. Measure only this segment, under
-        // the existing provider-phase gate so a normal install never reads the
+        // the performance-timings gate so a normal install never reads the
         // clock here. This covers this function alone (external check +
         // open-child enumeration + per-child lifecycle), not the other phases
         // of `view_lifecycle_overlay`.

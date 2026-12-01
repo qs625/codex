@@ -98,7 +98,7 @@ struct RestartRecoveryVerdict {
 }
 
 /// Phase timings for one `thread/list` handler. Each bucket is only filled when
-/// the shared provider-phase gate is enabled, so a normal install reads no
+/// the shared performance-timings gate is enabled, so a normal install reads no
 /// clock for them. `store_ms` is the store listing (filesystem scan + SQLite
 /// reconcile); `project_ms` is the live-overlay projection; `git_info_ms` is
 /// the git-info collection inside projection.

@@ -502,8 +502,8 @@ impl ThreadRequestProcessor {
     pub(super) async fn prepare_thread_for_archive(&self, thread_id: ThreadId) {
         // Opt-in phase timing for the archive path. A real archive spent 5.4s
         // here with no instrumentation; these laps split it into the live
-        // shutdown, the removal, and the teardown finalize. Gated by the same
-        // provider-phase marker as the rest of the performance events.
+        // shutdown, the removal, and the teardown finalize. Gated by the
+        // performance-timings marker as the rest of the cheap performance events.
         let trace_enabled = model_service::performance_timings_enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
         let mut live = false;
