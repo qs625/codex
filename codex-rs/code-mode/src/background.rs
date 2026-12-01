@@ -315,6 +315,7 @@ pub(crate) async fn execute_persistent(
         cancel.clone(),
         cancellation,
         Arc::clone(&host),
+        Some(Arc::clone(&session.destroyed)),
         Arc::clone(&failed_terminal),
     ));
     let completed_id = id.clone();
@@ -402,7 +403,7 @@ pub(crate) async fn execute(
     let cell_host = Arc::clone(&host);
     let controller = tokio::spawn(async move {
         control(task_id, receiver, runtime, isolate, Some(runtime_join), initial,
-            yield_ms, task_ready, task_cancel, cancellation, host, task_terminal).await
+            yield_ms, task_ready, task_cancel, cancellation, host, None, task_terminal).await
     });
     let registry_ref = Arc::downgrade(registry);
     let completed_id = id.clone();
@@ -848,7 +849,7 @@ mod tests {
         let task = tokio::spawn(control(
             "panic-cell".to_string(), receiver, runtime, isolate, Some(panicking_join), initial, 60_000,
             CancellationToken::new(), CancellationToken::new(), Box::pin(std::future::pending()),
-            Arc::new(Host(tx, false)), Arc::new(Mutex::new(Vec::new())),
+            Arc::new(Host(tx, false)), None, Arc::new(Mutex::new(Vec::new())),
         ));
         let initial = response.await.unwrap();
         assert!(matches!(initial, Err(CodeModeExecutionError::StartedAmbiguous(_))));
@@ -1261,11 +1262,17 @@ mod tests {
         // The parked unit must actually be interrupted, not left running: it was
         // awaiting a promise that never resolves, so the exec future can only
         // settle because the runtime thread stopped. The 60s yield timer would
-        // otherwise keep it pending.
-        tokio::time::timeout(Duration::from_secs(1), exec)
+        // otherwise keep it pending. It must report `Terminated`, not a spurious
+        // "runtime ended unexpectedly" failure.
+        let interrupted = tokio::time::timeout(Duration::from_secs(1), exec)
             .await
             .expect("in-flight unit must be interrupted by destroy, not run to the yield timer")
-            .expect("exec task must not panic");
+            .expect("exec task must not panic")
+            .expect("interrupted unit must not surface an admission error");
+        match interrupted {
+            RuntimeResponse::Terminated { .. } => {}
+            other => panic!("destroyed in-flight unit must be Terminated, got {other:?}"),
+        }
 
         // After destroy the registry must still be usable (no leaked lock).
         let read = run_unit(&service, "text('alive');", Some("busy")).await;
@@ -1394,6 +1401,7 @@ async fn control(
     cancel: CancellationToken,
     mut cancellation: CodeModeBoxFuture<'static, ()>,
     host: Arc<dyn CodeModeTurnHost>,
+    session_destroyed: Option<Arc<AtomicBool>>,
     failed_delivery: Arc<Mutex<Vec<RuntimeResponse>>>,
 ) -> Result<(), String> {
     let mut initial = Some(initial);
@@ -1515,7 +1523,13 @@ async fn control(
                         }
                     }
                     None => {
-                        terminal = Some(if cancelled {
+                        // A persistent session that was destroyed tears down the
+                        // runtime thread and closes the event channel; that is a
+                        // deliberate termination, not an unexpected crash.
+                        let destroyed = session_destroyed
+                            .as_ref()
+                            .is_some_and(|flag| flag.load(Ordering::Acquire));
+                        terminal = Some(if cancelled || destroyed {
                             RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() }
                         } else {
                             RuntimeResponse::Result { cell_id: id.clone(), content_items: Vec::new(), error_text: Some("exec runtime ended unexpectedly".to_string()) }

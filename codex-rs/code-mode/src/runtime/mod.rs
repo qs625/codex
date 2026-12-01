@@ -265,7 +265,11 @@ fn run_persistent_session(
             break;
         }
         if command_tx_out.send(runtime_command_tx.clone()).is_err() {
-            // The caller went away; skip this unit but keep the session alive.
+            // The caller went away; clear the published sender and skip this
+            // unit but keep the session alive.
+            if let Ok(mut slot) = current_command.lock() {
+                *slot = None;
+            }
             continue;
         }
         if let Some(state) = scope.get_slot_mut::<RuntimeState>() {
