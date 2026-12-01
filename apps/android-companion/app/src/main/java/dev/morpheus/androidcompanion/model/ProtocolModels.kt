@@ -574,23 +574,21 @@ private fun JsonObject.collabAgentMessagePresentation(): ToolPresentation {
 private fun JsonObject.collabAgentStatusUpdateTitle(): String {
     val status = this["lifecycleStatus"]?.jsonObjectOrNull()
     val path = status?.string("path") ?: string("senderPath") ?: "unknown"
-    val label = collabAgentLabel(path, status)
     val lifecycleStatus = status?.get("lifecycleStatus")?.jsonObjectOrNull()
     return if (lifecycleStatus?.string("type") == "final") {
-        "$label subagent completion"
+        "$path subagent completion"
     } else {
-        "status from $label"
+        "status from $path"
     }
 }
 
 private fun JsonObject.collabAgentStatusUpdatePresentation(): ToolPresentation {
     val status = this["lifecycleStatus"]?.jsonObjectOrNull()
     val path = status?.string("path") ?: string("senderPath") ?: "unknown"
-    val label = collabAgentLabel(path, status)
     val lifecycleLabel = lifecycleStatusLabel(status?.get("lifecycleStatus"))
     val message = status?.string("message")
     val summary = listOfNotNull(
-        label,
+        path,
         lifecycleLabel,
         message?.let { boundedInline(it, SummaryTextLimit) },
     ).joinToString(" • ")
@@ -599,8 +597,7 @@ private fun JsonObject.collabAgentStatusUpdatePresentation(): ToolPresentation {
         section("From", string("senderPath")),
         section("To", string("recipientPath")),
         section("Status", lifecycleLabel),
-        section("Agent", label),
-        section("Provider", collabExternalProviderLabel(status)),
+        section("Agent", path),
         section("Message", message),
     )
     return ToolPresentation(
@@ -611,24 +608,6 @@ private fun JsonObject.collabAgentStatusUpdatePresentation(): ToolPresentation {
         toolCategory = "subagentNotification",
     )
 }
-
-private fun collabAgentLabel(path: String, status: JsonObject?): String {
-    val provider = collabExternalProviderLabel(status)
-    return if (provider == null) path else "$provider $path"
-}
-
-private fun collabExternalProviderLabel(status: JsonObject?): String? {
-    val providerId = listOf(status?.string("agentRole"), status?.string("agentNickname"))
-        .mapNotNull { it?.trim()?.takeIf { value -> value.isNotEmpty() } }
-        .firstOrNull { it in externalProviderLabels }
-    return providerId?.let { externalProviderLabels[it] }
-}
-
-private val externalProviderLabels = mapOf(
-    "codex_cli" to "Codex CLI",
-    "claude_cli" to "Claude Code",
-    "opencode" to "OpenCode",
-)
 
 private fun toolCategoryForName(tool: String): String {
     return when (tool) {

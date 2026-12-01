@@ -1270,7 +1270,7 @@ test("buildNewThreadDraft trims thread start params", () => {
   );
 });
 
-test("new thread provider controls gate external model and role fields", () => {
+test("new thread provider controls gate provider-default model and role fields", () => {
   const nativeControls = resolveNewThreadProviderControls({
     fallbackAgentTypes: [{ name: "feature-owner", builtIn: false }],
     selectedThreadProvider: null,
@@ -1287,7 +1287,7 @@ test("new thread provider controls gate external model and role fields", () => {
     selectedThreadProvider: {
       id: "claude_cli",
       displayName: "Claude Code",
-      kind: "externalCli",
+      kind: "native",
       description: "External Claude CLI",
       agentTypes: [],
       modelSelection: {

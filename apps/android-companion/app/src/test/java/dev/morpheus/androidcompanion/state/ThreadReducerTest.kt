@@ -549,7 +549,7 @@ class ThreadReducerTest {
     }
 
     @Test
-    fun collabAgentStatusUpdateLabelsExternalProviderCompletion() {
+    fun collabAgentStatusUpdateUsesPlainAgentPath() {
         val item = json.parseToJsonElement(
             """
             {
@@ -575,10 +575,9 @@ class ThreadReducerTest {
 
         val presentation = item.toolPresentation
 
-        assertEquals("Claude Code /root/claude subagent completion", item.title)
+        assertEquals("/root/claude subagent completion", item.title)
         assertEquals("subagentNotification", presentation?.toolCategory)
-        assertTrueCompat(presentation?.summary?.contains("Claude Code /root/claude") == true)
-        assertTrueCompat(presentation?.details?.contains("Provider\nClaude Code") == true)
+        assertTrueCompat(presentation?.summary?.contains("/root/claude") == true)
     }
 
     @Test

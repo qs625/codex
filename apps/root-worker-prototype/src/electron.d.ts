@@ -195,7 +195,7 @@ declare global {
         data: Array<{
           id: string;
           displayName: string;
-          kind: "native" | "externalCli";
+          kind: "native";
           description: string;
           agentTypes: Array<{
             name: string;
