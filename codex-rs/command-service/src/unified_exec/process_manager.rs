@@ -1,5 +1,5 @@
-use codex_sandboxing_api::SandboxOverride;
-use codex_sandboxing_api::sandbox_override_for_first_attempt;
+use sandboxing_api::SandboxOverride;
+use sandboxing_api::sandbox_override_for_first_attempt;
 use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::AtomicBool;
@@ -571,7 +571,7 @@ async fn spawn_unified_exec_process(
             unified_exec_options(attempt.network_denial_cancellation_token.clone()),
             managed_network,
         )
-        .map_err(|err: codex_sandboxing_api::SandboxTransformError| ToolError::Codex(err.into()))?;
+        .map_err(|err: sandboxing_api::SandboxTransformError| ToolError::Codex(err.into()))?;
     exec_request.terminal_size = request.terminal_size;
 
     manager
@@ -1432,7 +1432,7 @@ impl UnifiedExecProcessManager {
         let inherited_fds = spawn_lifecycle.inherited_fds();
 
         #[cfg(target_os = "windows")]
-        if request.sandbox == codex_sandboxing_api::SandboxType::WindowsRestrictedToken {
+        if request.sandbox == sandboxing_api::SandboxType::WindowsRestrictedToken {
             let sandbox_policy = request.compatibility_sandbox_policy();
             let policy_json = serde_json::to_string(&sandbox_policy).map_err(|err| {
                 UnifiedExecError::create_process(format!(
@@ -1663,11 +1663,11 @@ impl UnifiedExecProcessManager {
         );
         let managed_network_active = sandbox_context.managed_network_active;
         let initial_sandbox = match sandbox_override {
-            SandboxOverride::BypassSandboxFirstAttempt => codex_sandboxing_api::SandboxType::None,
+            SandboxOverride::BypassSandboxFirstAttempt => sandboxing_api::SandboxType::None,
             SandboxOverride::NoOverride => sandbox_runtime.select_initial(
                 &sandbox_context.file_system_sandbox_policy,
                 sandbox_context.network_sandbox_policy,
-                codex_sandboxing_api::SandboxablePreference::Auto,
+                sandboxing_api::SandboxablePreference::Auto,
                 sandbox_context.windows_sandbox_level,
                 managed_network_active,
             ),
@@ -1759,7 +1759,7 @@ impl UnifiedExecProcessManager {
                 }
 
                 let retry_attempt = SandboxAttempt {
-                    sandbox: codex_sandboxing_api::SandboxType::None,
+                    sandbox: sandboxing_api::SandboxType::None,
                     permissions: &sandbox_context.permission_profile,
                     enforce_managed_network: managed_network_active,
                     sandbox_runtime: sandbox_runtime.as_ref(),

@@ -4,9 +4,9 @@ use crate::build_turn_context_item;
 use crate::environment_selection::ResolvedTurnEnvironments;
 use auth_types::AuthRuntime;
 use auth_types::SharedAuthRuntime;
-use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
-use codex_sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
-use codex_sandboxing_api::policy_transforms::effective_network_sandbox_policy;
+use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
+use sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
+use sandboxing_api::policy_transforms::effective_network_sandbox_policy;
 use config_service::EffectiveSessionConfigOverlay;
 use config_service::GhostSnapshotConfig;
 use config_service::SessionConfigOverlay;
@@ -210,7 +210,7 @@ impl TurnContext {
     pub(crate) fn resolve_apply_patch_environment(
         &self,
         environment_id: Option<&str>,
-    ) -> Result<Option<codex_sandboxing_api::ResolvedApplyPatchEnvironment>, FunctionCallError>
+    ) -> Result<Option<sandboxing_api::ResolvedApplyPatchEnvironment>, FunctionCallError>
     {
         let environment = environment_id.map_or_else(
             || Ok(self.environments.primary()),
@@ -229,7 +229,7 @@ impl TurnContext {
         )?;
 
         Ok(environment.map(|turn_environment| {
-            codex_sandboxing_api::ResolvedApplyPatchEnvironment {
+            sandboxing_api::ResolvedApplyPatchEnvironment {
                 cwd: turn_environment.cwd.clone(),
                 environment: crate::apply_patch_environment::CoreApplyPatchEnvironment::new(
                     turn_environment.clone(),
@@ -242,7 +242,7 @@ impl TurnContext {
         &self,
         environment_id: Option<&str>,
         workdir: Option<&str>,
-    ) -> Result<Option<codex_sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>
+    ) -> Result<Option<sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>
     {
         let environment = environment_id.map_or_else(
             || Ok(self.environments.primary()),
@@ -267,7 +267,7 @@ impl TurnContext {
             || turn_environment.cwd.clone(),
             |workdir| turn_environment.cwd.join(workdir),
         );
-        Ok(Some(codex_sandboxing_api::ResolvedExecCommandEnvironment {
+        Ok(Some(sandboxing_api::ResolvedExecCommandEnvironment {
             cwd,
             sandbox_cwd: turn_environment.cwd.clone(),
             environment: turn_environment.environment.clone(),
@@ -277,8 +277,8 @@ impl TurnContext {
         }))
     }
 
-    pub(crate) fn tool_sandbox_context(&self) -> codex_sandboxing_api::ToolSandboxContext {
-        codex_sandboxing_api::ToolSandboxContext {
+    pub(crate) fn tool_sandbox_context(&self) -> sandboxing_api::ToolSandboxContext {
+        sandboxing_api::ToolSandboxContext {
             turn_id: self.sub_id.clone(),
             telemetry: self.session_telemetry.clone(),
             file_system_sandbox_policy: self.file_system_sandbox_policy(),
@@ -305,7 +305,7 @@ impl TurnContext {
         vec![
             (
                 "sandbox",
-                codex_sandboxing_api::permission_profile_sandbox_tag(
+                sandboxing_api::permission_profile_sandbox_tag(
                     &self.permission_profile,
                     self.windows_sandbox_level,
                     self.network.is_some(),
@@ -314,7 +314,7 @@ impl TurnContext {
             ),
             (
                 "sandbox_policy",
-                codex_sandboxing_api::permission_profile_policy_tag(
+                sandboxing_api::permission_profile_policy_tag(
                     &self.permission_profile,
                     #[allow(deprecated)]
                     self.cwd.as_path(),

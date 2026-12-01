@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 git-info = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-string = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

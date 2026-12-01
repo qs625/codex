@@ -2182,7 +2182,7 @@ where
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),
         model_service,
-        sandbox_runtime: Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        sandbox_runtime: Arc::new(sandboxing_api::DisabledSandboxRuntime),
         session_telemetry: session_telemetry.clone(),
         tool_approvals: Mutex::new(ApprovalStore::default()),
         guardian_rejections: Mutex::new(std::collections::HashMap::new()),

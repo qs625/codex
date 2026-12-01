@@ -99,21 +99,21 @@ rollout = { workspace = true }
 rollout-trace-api = { workspace = true }
 rollout-api = { workspace = true }
 sandboxing = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 reqwest = { workspace = true, features = ["json", "stream"] }
 state = { workspace = true, optional = true }
 thread-service-api = { workspace = true }
 thread-store-api = { workspace = true }
 thread-store = { workspace = true, optional = true }
 tool-config = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 turn-items = { workspace = true }
 turn-metadata = { workspace = true }
 user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-output-truncation = { workspace = true }
 utils-path = { workspace = true }
 utils-pty = { workspace = true }

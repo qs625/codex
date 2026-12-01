@@ -20,10 +20,10 @@ pub use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
 use protocol::protocol::SandboxPolicy;
-use codex_sandboxing_api::SandboxExecRequest;
-use codex_sandboxing_api::SandboxType;
-use codex_sandboxing_api::WindowsSandboxFilesystemOverrides;
-use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
+use sandboxing_api::SandboxExecRequest;
+use sandboxing_api::SandboxType;
+use sandboxing_api::WindowsSandboxFilesystemOverrides;
+use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
 

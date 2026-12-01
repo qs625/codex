@@ -13,7 +13,7 @@ use protocol::error::Result;
 use protocol::error::SandboxErr;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
-use codex_sandboxing_api::SandboxType;
+use sandboxing_api::SandboxType;
 use utils_pty::process_group::kill_child_process_group;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;

@@ -5,11 +5,11 @@ use network_proxy_api::SharedNetworkProxyRuntime;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;
 use protocol::protocol::AskForApproval;
-use codex_sandboxing_api::SandboxCommand;
-use codex_sandboxing_api::SandboxRuntime;
-use codex_sandboxing_api::SandboxTransformError;
-use codex_sandboxing_api::SandboxTransformRequest;
-use codex_sandboxing_api::SandboxType;
+use sandboxing_api::SandboxCommand;
+use sandboxing_api::SandboxRuntime;
+use sandboxing_api::SandboxTransformError;
+use sandboxing_api::SandboxTransformRequest;
+use sandboxing_api::SandboxType;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug)]

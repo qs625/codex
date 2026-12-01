@@ -20,7 +20,7 @@ use crate::planning::normalize_request_user_input_args;
 use crate::planning::request_permissions_tool_description;
 use crate::planning::request_user_input_tool_description;
 use crate::planning::request_user_input_unavailable_message;
-use codex_sandboxing_api::policy_transforms::normalize_additional_permissions;
+use sandboxing_api::policy_transforms::normalize_additional_permissions;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
 use utils_image::PromptImageMode;
 use utils_image::load_for_prompt_bytes;

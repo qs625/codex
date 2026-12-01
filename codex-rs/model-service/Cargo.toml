@@ -28,7 +28,7 @@ login = { workspace = true, features = ["model-provider-auth"] }
 realtime = { workspace = true }
 collaboration-mode-templates = { workspace = true }
 otel = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 utils-image = { workspace = true }
 utils-output-truncation = { workspace = true }
 utils-template = { workspace = true }

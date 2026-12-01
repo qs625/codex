@@ -7,7 +7,7 @@ use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::JSONRPCNotification;
 use uds::UnixStream;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_home_dir::find_codex_home;
+use utils_home_dir::find_codex_home;
 use futures::SinkExt;
 use futures::StreamExt;
 use pretty_assertions::assert_eq;

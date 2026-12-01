@@ -17,7 +17,7 @@ file-system = { workspace = true }
 metrics-api = { workspace = true }
 protocol = { workspace = true }
 state-api = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-template = { workspace = true }
 rand = { workspace = true }

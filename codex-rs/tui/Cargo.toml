@@ -67,7 +67,7 @@ codex-utils-absolute-path = { workspace = true }
 utils-cli = { workspace = true }
 utils-elapsed = { workspace = true }
 utils-fuzzy-match = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-oss = { workspace = true }
 utils-path = { workspace = true }
 utils-sandbox-summary = { workspace = true }

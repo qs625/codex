@@ -35,7 +35,7 @@ model-service = { workspace = true }
 openai-files-api = { workspace = true }
 protocol = { workspace = true }
 tool-config = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 hooks-api = { workspace = true }
 metrics-api = { workspace = true }
 rmcp-client = { workspace = true }

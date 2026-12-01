@@ -22,7 +22,7 @@ use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::SharedOpenAiFileUploader;
 use permissions_service::ExecPolicyLoader;
 use permissions_service::ExecPolicyManager;
-use codex_sandboxing_api::SharedSandboxRuntime;
+use sandboxing_api::SharedSandboxRuntime;
 use command_service_api::CommandServiceApi;
 use command_service_api::CommandServiceSessionState;
 use exec_server_api::ExecEnvironmentProvider;

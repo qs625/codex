@@ -296,7 +296,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "codex-config-types",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
  "config-service",
  "config-toml",
@@ -311,6 +310,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 0.9.11+spec-1.1.0",
+ "tool-service-api",
  "tracing",
  "utils-template",
 ]
@@ -540,8 +540,6 @@ dependencies = [
  "cloud-requirements",
  "code-mode",
  "codex-config-types",
- "codex-sandboxing-api",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
  "command-service",
  "command-service-api",
@@ -591,6 +589,7 @@ dependencies = [
  "rollout",
  "rollout-trace",
  "sandboxing",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "serial_test",
@@ -619,6 +618,7 @@ dependencies = [
  "toml_edit 0.24.0+spec-1.1.0",
  "tool-config",
  "tool-service",
+ "tool-service-api",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -674,7 +674,6 @@ dependencies = [
  "anyhow",
  "app-server-protocol",
  "app-server-transport",
- "codex-utils-home-dir",
  "futures",
  "libc",
  "pretty_assertions",
@@ -686,6 +685,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "uds",
+ "utils-home-dir",
 ]
 
 [[package]]
@@ -755,7 +755,6 @@ dependencies = [
  "clap",
  "codex-config-types",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "constant_time_eq 0.3.1",
  "futures",
  "gethostname",
@@ -780,6 +779,7 @@ dependencies = [
  "uds",
  "url",
  "utils-backoff",
+ "utils-home-dir",
  "utils-rustls-provider",
  "uuid",
 ]
@@ -917,13 +917,13 @@ dependencies = [
  "apply-patch",
  "codex-linux-sandbox",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "command-service",
  "dotenvy",
  "exec-server",
  "sandboxing",
  "tempfile",
  "tokio",
+ "utils-home-dir",
 ]
 
 [[package]]
@@ -2672,29 +2672,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-sandboxing-api"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "codex-utils-absolute-path",
- "dunce",
- "exec-server-api",
- "file-system",
- "network-proxy-api",
- "permissions-service",
- "permissions-service-api",
- "pretty_assertions",
- "protocol",
- "serde",
- "session-telemetry-api",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "utils-path",
-]
-
-[[package]]
 name = "codex-stdio-to-uds"
 version = "0.0.0"
 dependencies = [
@@ -2704,24 +2681,6 @@ dependencies = [
  "tokio",
  "uds",
  "utils-cargo-bin",
-]
-
-[[package]]
-name = "codex-tool-service-api"
-version = "0.0.0"
-dependencies = [
- "approval-service-api",
- "code-mode-api",
- "command-service-api",
- "mcp-types",
- "model-service-api",
- "protocol",
- "serde_json",
- "thread-service-api",
- "tokio",
- "tokio-util",
- "tool-config",
- "tool-types",
 ]
 
 [[package]]
@@ -2744,7 +2703,6 @@ dependencies = [
  "codex-cli",
  "codex-config-types",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "codex-windows-sandbox",
  "color-eyre",
  "config-service",
@@ -2825,6 +2783,7 @@ dependencies = [
  "utils-cli",
  "utils-elapsed",
  "utils-fuzzy-match",
+ "utils-home-dir",
  "utils-oss",
  "utils-path",
  "utils-sandbox-summary",
@@ -2854,23 +2813,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-utils-home-dir"
-version = "0.0.0"
-dependencies = [
- "codex-utils-absolute-path",
- "dirs",
- "pretty_assertions",
- "tempfile",
-]
-
-[[package]]
 name = "codex-windows-sandbox"
 version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "dirs-next",
  "dunce",
@@ -2880,6 +2828,7 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "rand 0.8.5",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "tempfile",
@@ -2951,10 +2900,7 @@ dependencies = [
  "anyhow",
  "approval-service-api",
  "async-channel",
- "codex-sandboxing-api",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "codex-windows-sandbox",
  "command-service-api",
  "exec-server-api",
@@ -2971,6 +2917,7 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "rand 0.9.3",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "session-telemetry-api",
@@ -2981,7 +2928,9 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tool-config",
+ "tool-service-api",
  "tracing",
+ "utils-home-dir",
  "utils-output-truncation",
  "utils-path",
  "utils-pty",
@@ -2995,7 +2944,6 @@ dependencies = [
  "approval-service-api",
  "async-channel",
  "chardetng",
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "encoding_rs",
  "exec-server-api",
@@ -3003,6 +2951,7 @@ dependencies = [
  "permissions-service-api",
  "protocol",
  "rand 0.9.3",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "thread-service-api",
@@ -3075,9 +3024,7 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "codex-config-types",
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "command-service-api",
  "compact-service-api",
  "config-permissions",
@@ -3107,6 +3054,7 @@ dependencies = [
  "prost 0.14.3",
  "protocol",
  "rollout-api",
+ "sandboxing-api",
  "serde",
  "serde_ignored",
  "serde_json",
@@ -3124,6 +3072,7 @@ dependencies = [
  "tonic-prost",
  "tracing",
  "utils-cargo-bin",
+ "utils-home-dir",
  "utils-path",
  "winapi-util",
  "windows-sys 0.52.0",
@@ -4546,7 +4495,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "ctor 0.6.3",
  "exec-server-api",
@@ -4559,6 +4507,7 @@ dependencies = [
  "protocol",
  "reqwest",
  "sandboxing",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "serial_test",
@@ -4617,8 +4566,8 @@ dependencies = [
 name = "extension-api"
 version = "0.0.0"
 dependencies = [
- "codex-tool-service-api",
  "protocol",
+ "tool-service-api",
 ]
 
 [[package]]
@@ -7164,9 +7113,9 @@ dependencies = [
 name = "install-context"
 version = "0.0.0"
 dependencies = [
- "codex-utils-home-dir",
  "pretty_assertions",
  "tempfile",
+ "utils-home-dir",
 ]
 
 [[package]]
@@ -7926,7 +7875,6 @@ dependencies = [
  "async-utils",
  "auth-types",
  "codex-config-types",
- "codex-tool-service-api",
  "config-service",
  "connectors-api",
  "exec-server-api",
@@ -7962,6 +7910,7 @@ dependencies = [
  "tokio-util",
  "toml 0.9.11+spec-1.1.0",
  "tool-config",
+ "tool-service-api",
  "tracing",
  "tracing-subscriber",
  "tracing-test",
@@ -7981,7 +7930,6 @@ dependencies = [
  "async-channel",
  "auth-types",
  "codex-config-types",
- "codex-tool-service-api",
  "config-service",
  "connectors-api",
  "exec-server-api",
@@ -7995,6 +7943,7 @@ dependencies = [
  "thread-service-api",
  "tokio-util",
  "tool-config",
+ "tool-service-api",
 ]
 
 [[package]]
@@ -8107,7 +8056,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "codex-config-types",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
  "core_test_support",
  "extension-api",
@@ -8134,6 +8082,7 @@ dependencies = [
  "thiserror 2.0.18",
  "thread-service",
  "tokio",
+ "tool-service-api",
  "tracing",
  "turn-metadata",
  "utils-output-truncation",
@@ -8244,7 +8193,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
- "codex-tool-service-api",
  "collaboration-mode-templates",
  "eventsource-stream",
  "feedback-api",
@@ -8268,6 +8216,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
+ "tool-service-api",
  "tracing",
  "tracing-subscriber",
  "transport-client",
@@ -8398,7 +8347,6 @@ dependencies = [
  "async-trait",
  "chrono",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "globset",
  "network-proxy-api",
  "pretty_assertions",
@@ -8417,6 +8365,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "utils-home-dir",
  "utils-rustls-provider",
 ]
 
@@ -9647,7 +9596,6 @@ dependencies = [
  "auth-types",
  "chrono",
  "codex-config-types",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
  "config-service",
  "connectors-api",
@@ -9678,6 +9626,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "toml 0.9.11+spec-1.1.0",
+ "tool-service-api",
  "tracing",
  "tracing-subscriber",
  "tracing-test",
@@ -10667,7 +10616,6 @@ dependencies = [
  "auth-types",
  "chrono",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "context-manager",
  "core_test_support",
  "file-system",
@@ -10684,6 +10632,7 @@ dependencies = [
  "tracing",
  "transport-client-identity",
  "user-info",
+ "utils-home-dir",
  "utils-output-truncation",
 ]
 
@@ -10933,7 +10882,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "codex-config-types",
- "codex-utils-home-dir",
  "exec-server",
  "exec-server-api",
  "exec-server-protocol",
@@ -10961,6 +10909,7 @@ dependencies = [
  "transport-client",
  "urlencoding",
  "utils-cargo-bin",
+ "utils-home-dir",
  "utils-pty",
  "webbrowser",
  "which 8.0.0",
@@ -11298,7 +11247,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "codex-config-types",
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "codex-windows-sandbox",
  "config-service",
@@ -11312,6 +11260,7 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "regex-lite",
+ "sandboxing-api",
  "serde_json",
  "tempfile",
  "tokio",
@@ -11320,6 +11269,29 @@ dependencies = [
  "url",
  "utils-string",
  "which 8.0.0",
+]
+
+[[package]]
+name = "sandboxing-api"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "codex-utils-absolute-path",
+ "dunce",
+ "exec-server-api",
+ "file-system",
+ "network-proxy-api",
+ "permissions-service",
+ "permissions-service-api",
+ "pretty_assertions",
+ "protocol",
+ "serde",
+ "session-telemetry-api",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "utils-path",
 ]
 
 [[package]]
@@ -12117,7 +12089,6 @@ dependencies = [
  "auth-types",
  "codex-config-types",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "config-service",
  "dunce",
  "file-system",
@@ -12137,6 +12108,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "transport-client-types",
+ "utils-home-dir",
  "zip 2.4.2",
 ]
 
@@ -13101,10 +13073,7 @@ dependencies = [
  "code-mode",
  "code-mode-api",
  "codex-config-types",
- "codex-sandboxing-api",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
- "codex-utils-home-dir",
  "codex-windows-sandbox",
  "command-service",
  "command-service-api",
@@ -13171,6 +13140,7 @@ dependencies = [
  "rollout-trace",
  "rollout-trace-api",
  "sandboxing",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "serial_test",
@@ -13197,6 +13167,7 @@ dependencies = [
  "toml_edit 0.24.0+spec-1.1.0",
  "tool-config",
  "tool-service",
+ "tool-service-api",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -13208,6 +13179,7 @@ dependencies = [
  "turn-metadata",
  "user-info",
  "utils-backoff",
+ "utils-home-dir",
  "utils-image",
  "utils-output-truncation",
  "utils-path",
@@ -13234,7 +13206,6 @@ dependencies = [
  "auth-types",
  "code-mode-api",
  "codex-config-types",
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "config-state",
  "connectors-api",
@@ -13245,6 +13216,7 @@ dependencies = [
  "network-proxy-api",
  "permissions-service-api",
  "protocol",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "session-telemetry-api",
@@ -13661,8 +13633,6 @@ dependencies = [
  "chrono",
  "code-mode-api",
  "codex-config-types",
- "codex-sandboxing-api",
- "codex-tool-service-api",
  "codex-utils-absolute-path",
  "command-service",
  "command-service-api",
@@ -13685,6 +13655,7 @@ dependencies = [
  "permissions-service-api",
  "pretty_assertions",
  "protocol",
+ "sandboxing-api",
  "secrets",
  "serde",
  "serde_json",
@@ -13695,6 +13666,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tool-config",
+ "tool-service-api",
  "tracing",
  "url",
  "utils-image",
@@ -13703,6 +13675,24 @@ dependencies = [
  "uuid",
  "workflow",
  "workflow-api",
+]
+
+[[package]]
+name = "tool-service-api"
+version = "0.0.0"
+dependencies = [
+ "approval-service-api",
+ "code-mode-api",
+ "command-service-api",
+ "mcp-types",
+ "model-service-api",
+ "protocol",
+ "serde_json",
+ "thread-service-api",
+ "tokio",
+ "tokio-util",
+ "tool-config",
+ "tool-types",
 ]
 
 [[package]]
@@ -14067,12 +14057,12 @@ dependencies = [
 name = "turn-metadata"
 version = "0.0.0"
 dependencies = [
- "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "core_test_support",
  "git-info",
  "pretty_assertions",
  "protocol",
+ "sandboxing-api",
  "serde",
  "serde_json",
  "tempfile",
@@ -14388,6 +14378,16 @@ version = "0.0.0"
 [[package]]
 name = "utils-fuzzy-match"
 version = "0.0.0"
+
+[[package]]
+name = "utils-home-dir"
+version = "0.0.0"
+dependencies = [
+ "codex-utils-absolute-path",
+ "dirs",
+ "pretty_assertions",
+ "tempfile",
+]
 
 [[package]]
 name = "utils-image"

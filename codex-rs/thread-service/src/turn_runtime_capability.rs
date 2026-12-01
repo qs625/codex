@@ -16,7 +16,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         &self,
         environment_id: Option<&str>,
     ) -> Result<
-        Option<codex_sandboxing_api::ResolvedApplyPatchEnvironment>,
+        Option<sandboxing_api::ResolvedApplyPatchEnvironment>,
         tool_service_api::FunctionCallError,
     > {
         self.resolve_apply_patch_environment(environment_id)
@@ -202,7 +202,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         environment_id: Option<&str>,
         workdir: Option<&str>,
     ) -> Result<
-        Option<codex_sandboxing_api::ResolvedExecCommandEnvironment>,
+        Option<sandboxing_api::ResolvedExecCommandEnvironment>,
         tool_service_api::FunctionCallError,
     > {
         self.resolve_exec_command_environment(environment_id, workdir)

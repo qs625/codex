@@ -54,7 +54,7 @@ impl SessionConfiguration {
             .to_legacy_sandbox_policy(&self.cwd)
             .unwrap_or_else(|_| {
                 let file_system_sandbox_policy = self.file_system_sandbox_policy();
-                codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile(
+                sandboxing_api::compatibility_sandbox_policy_for_permission_profile(
                     self.permission_profile_state.permission_profile(),
                     &file_system_sandbox_policy,
                     self.network_sandbox_policy(),

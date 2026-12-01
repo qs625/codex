@@ -11,7 +11,7 @@ use tool_config::UnifiedExecShellMode;
 use network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
 #[cfg(target_os = "macos")]
 use network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
-use codex_sandboxing_api::SandboxType;
+use sandboxing_api::SandboxType;
 
 use crate::ExecRequest;
 use crate::StdoutStream;

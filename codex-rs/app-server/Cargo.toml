@@ -87,7 +87,7 @@ feedback = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 sandboxing = { workspace = true }
 state-api = { workspace = true }
 state = { workspace = true }
@@ -96,7 +96,7 @@ thread-store = { workspace = true }
 thread-store-api = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 turn-metadata = { workspace = true }
 terminal-detection = { workspace = true }
 codex-utils-absolute-path = { workspace = true }

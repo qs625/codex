@@ -21,7 +21,7 @@ use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::ServerNotification;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use codex_sandboxing_api::SandboxType;
+use sandboxing_api::SandboxType;
 use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
 use utils_pty::ProcessHandle;
 use utils_pty::SpawnedProcess;

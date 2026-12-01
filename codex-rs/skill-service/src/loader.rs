@@ -7,7 +7,7 @@ use file_system::ReadDirectoryEntry;
 use file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
-use codex_utils_home_dir::home_dir;
+use utils_home_dir::home_dir;
 use futures::StreamExt;
 use plugin_service_api::PluginSkillRoot;
 use plugin_service_api::plugin_namespace_for_skill_path;

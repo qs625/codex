@@ -38,7 +38,7 @@ model-service-api = { workspace = true }
 network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 rollout-api = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 serde_ignored = { workspace = true }
 serde_path_to_error = { workspace = true }
 state-api = { workspace = true }
@@ -47,7 +47,7 @@ toml_edit = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

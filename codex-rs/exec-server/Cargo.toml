@@ -22,7 +22,7 @@ exec-server-protocol = { workspace = true }
 file-system = { workspace = true }
 jsonrpc-types = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 sandboxing = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-pty = { workspace = true }

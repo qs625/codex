@@ -640,7 +640,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),
         hook_runtime_factory: Arc::new(hooks_api::DisabledHookRuntimeFactory),
-        sandbox_runtime: Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        sandbox_runtime: Arc::new(sandboxing_api::DisabledSandboxRuntime),
         environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
         skill_service,
         plugins_manager,

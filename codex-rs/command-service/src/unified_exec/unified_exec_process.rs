@@ -16,7 +16,7 @@ use exec_server_protocol::WriteStatus;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
 use protocol::protocol::TruncationPolicy;
-use codex_sandboxing_api::SandboxType;
+use sandboxing_api::SandboxType;
 use utils_output_truncation::formatted_truncate_text;
 use utils_pty::ExecCommandSession;
 use utils_pty::SpawnedPty;
@@ -475,7 +475,7 @@ mod tests {
     use exec_server_protocol::ReadResponse;
     use exec_server_protocol::WriteResponse;
     use exec_server_protocol::WriteStatus;
-    use codex_sandboxing_api::SandboxType;
+    use sandboxing_api::SandboxType;
     use exec_server_api::ExecProcess;
     use exec_server_api::ExecProcessEventReceiver;
     use exec_server_api::ExecRuntimeError;

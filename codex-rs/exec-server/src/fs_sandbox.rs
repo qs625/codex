@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
 use sandboxing::SandboxManager;
-use codex_sandboxing_api::SandboxCommand;
-use codex_sandboxing_api::SandboxExecRequest;
-use codex_sandboxing_api::SandboxTransformRequest;
-use codex_sandboxing_api::SandboxablePreference;
+use sandboxing_api::SandboxCommand;
+use sandboxing_api::SandboxExecRequest;
+use sandboxing_api::SandboxTransformRequest;
+use sandboxing_api::SandboxablePreference;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::canonicalize_preserving_symlinks;
 use jsonrpc_types::JSONRPCErrorError;

@@ -33,11 +33,11 @@ model-service-api = { workspace = true }
 network-proxy-api = { workspace = true }
 permissions-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 state-api = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 shell-utils = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-image = { workspace = true }

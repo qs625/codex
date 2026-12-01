@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use crate::session::turn_context::TurnContext;
-use codex_sandboxing_api::{ResolvedApplyPatchEnvironment, ToolSandboxContext};
+use sandboxing_api::{ResolvedApplyPatchEnvironment, ToolSandboxContext};
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use protocol::config_types::{ApprovalsReviewer, ModeKind, WindowsSandboxLevel};
@@ -178,7 +178,7 @@ impl ThreadRuntimeCapability for BoundTurnCapabilities {
         fn allow_login_shell(&self) -> bool;
         fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime>;
         fn emit_unified_exec_tty_metric(&self, tty: bool) -> ();
-        fn resolve_exec_command_environment(&self, id: Option<&str>, workdir: Option<&str>) -> Result<Option<codex_sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>;
+        fn resolve_exec_command_environment(&self, id: Option<&str>, workdir: Option<&str>) -> Result<Option<sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>;
     }
     fn maybe_emit_implicit_skill_invocation<'a>(&'a self, command: &'a str, workdir: &'a AbsolutePathBuf) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {

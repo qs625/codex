@@ -286,7 +286,7 @@ rollout = { path = "rollout" }
 rollout-api = { path = "rollout-api" }
 rollout-trace-api = { path = "rollout-trace-api" }
 rollout-trace = { path = "rollout-trace" }
-codex-sandboxing-api = { path = "sandboxing-api" }
+sandboxing-api = { path = "sandboxing-api" }
 sandboxing = { path = "sandboxing" }
 secrets = { path = "secrets" }
 shell-utils = { path = "shell-utils" }
@@ -302,7 +302,7 @@ thread-service-api = { path = "thread-service-api" }
 thread-store-api = { path = "thread-store-api" }
 thread-store = { path = "thread-store" }
 tool-config = { path = "tool-config" }
-codex-tool-service-api = { path = "tool-service-api" }
+tool-service-api = { path = "tool-service-api" }
 tool-service = { path = "tool-service" }
 tool-types = { path = "tool-types" }
 codex-tui = { path = "tui" }
@@ -318,7 +318,7 @@ utils-cargo-bin = { path = "utils/cargo-bin" }
 utils-cli = { path = "utils/cli" }
 utils-elapsed = { path = "utils/elapsed" }
 utils-fuzzy-match = { path = "utils/fuzzy-match" }
-codex-utils-home-dir = { path = "utils/home-dir" }
+utils-home-dir = { path = "utils/home-dir" }
 utils-image = { path = "utils/image" }
 utils-json-to-toml = { path = "utils/json-to-toml" }
 utils-oss = { path = "utils/oss" }

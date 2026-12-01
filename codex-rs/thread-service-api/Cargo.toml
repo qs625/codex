@@ -28,7 +28,7 @@ git-info = { workspace = true }
 mcp-types = { workspace = true }
 network-proxy-api = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 session-telemetry-api = { workspace = true }
 skill-service-api = { workspace = true }
 state-api = { workspace = true }

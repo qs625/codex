@@ -21,17 +21,17 @@ use approval_service_api::ApplyPatchApprovalRequest;
 use approval_service_api::ApprovalServiceApi;
 use approval_service_api::ApprovalSessionCapability;
 use approval_service_api::PermissionRequestPayload;
-use codex_sandboxing_api::ApplyPatchEnvironment;
-use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
-use codex_sandboxing_api::SandboxOverride;
-use codex_sandboxing_api::SandboxType;
-use codex_sandboxing_api::SandboxablePreference;
-use codex_sandboxing_api::ToolSandboxContext;
-use codex_sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
-use codex_sandboxing_api::policy_transforms::effective_permission_profile;
-use codex_sandboxing_api::policy_transforms::merge_permission_profiles;
-use codex_sandboxing_api::policy_transforms::normalize_additional_permissions;
-use codex_sandboxing_api::sandbox_override_for_first_attempt;
+use sandboxing_api::ApplyPatchEnvironment;
+use sandboxing_api::ResolvedApplyPatchEnvironment;
+use sandboxing_api::SandboxOverride;
+use sandboxing_api::SandboxType;
+use sandboxing_api::SandboxablePreference;
+use sandboxing_api::ToolSandboxContext;
+use sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
+use sandboxing_api::policy_transforms::effective_permission_profile;
+use sandboxing_api::policy_transforms::merge_permission_profiles;
+use sandboxing_api::policy_transforms::normalize_additional_permissions;
+use sandboxing_api::sandbox_override_for_first_attempt;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::is_likely_sandbox_denied;
 use protocol::error::CodexErr;
@@ -1007,12 +1007,12 @@ fn permissions_are_preapproved(
     cwd: &Path,
 ) -> bool {
     let materialized_effective_permissions =
-        codex_sandboxing_api::policy_transforms::intersect_permission_profiles(
+        sandboxing_api::policy_transforms::intersect_permission_profiles(
             effective_permissions.clone(),
             effective_permissions.clone(),
             cwd,
         );
-    codex_sandboxing_api::policy_transforms::intersect_permission_profiles(
+    sandboxing_api::policy_transforms::intersect_permission_profiles(
         effective_permissions.clone(),
         granted_permissions,
         cwd,

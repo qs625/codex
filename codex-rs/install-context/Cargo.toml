@@ -13,7 +13,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

@@ -72,7 +72,7 @@ use network_proxy_api::NetworkProxyRuntimeFactory;
 use network_proxy_api::SharedNetworkProxyRuntime;
 use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::SharedOpenAiFileUploader;
-use codex_sandboxing_api::normalize_request_permissions_response;
+use sandboxing_api::normalize_request_permissions_response;
 use shell_utils::parse_command::parse_command;
 use utils_output_truncation::TruncationPolicy;
 use command_service_api::CommandSessionError;
@@ -367,7 +367,7 @@ use otel::current_span_trace_id;
 use otel::current_span_w3c_trace_context;
 use otel::set_parent_from_w3c_trace_context;
 use sandboxing::WindowsSandboxLevelExt;
-use codex_sandboxing_api::SharedSandboxRuntime;
+use sandboxing_api::SharedSandboxRuntime;
 use turn_items::realtime_text_for_event;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecCommandRunOutput;
@@ -758,7 +758,7 @@ impl Session {
         self.user_shell().as_ref().to_runtime_shell()
     }
 
-    pub(crate) fn sandbox_runtime(&self) -> codex_sandboxing_api::SharedSandboxRuntime {
+    pub(crate) fn sandbox_runtime(&self) -> sandboxing_api::SharedSandboxRuntime {
         Arc::clone(&self.services.sandbox_runtime)
     }
 

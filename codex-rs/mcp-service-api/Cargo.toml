@@ -28,7 +28,7 @@ openai-files-api = { workspace = true }
 protocol = { workspace = true }
 plugin-service-api = { workspace = true }
 thread-service-api = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
 tokio-util = { workspace = true, features = ["rt"] }

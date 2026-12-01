@@ -24,7 +24,7 @@ protocol = { workspace = true }
 thread-store-api = { workspace = true }
 user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-output-truncation = { workspace = true }
 chrono = { workspace = true }
 http = { workspace = true }

@@ -99,7 +99,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use network_proxy_api::NetworkProxyConfig;
-use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
+use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use permissions::BUILT_IN_WORKSPACE_PROFILE;
 use permissions::apply_network_proxy_feature_config;
 use permissions::builtin_permission_profile;
@@ -520,7 +520,7 @@ fn normalize_guardian_policy_config(value: Option<&str>) -> Option<String> {
 /// - If `MORPHEUS_HOME` is not set, this function does not verify that the
 ///   directory exists.
 pub fn find_codex_home() -> std::io::Result<AbsolutePathBuf> {
-    codex_utils_home_dir::find_codex_home()
+    utils_home_dir::find_codex_home()
 }
 
 /// Returns the path to the folder where Codex logs are stored. Does not verify

@@ -82,7 +82,7 @@ use app_server_protocol::WarningNotification;
 use app_server_protocol::guardian_auto_approval_review_notification;
 use app_server_protocol::item_event_to_server_notification;
 use app_server_protocol::item_event_to_server_notification_at;
-use codex_sandboxing_api::policy_transforms::intersect_permission_profiles;
+use sandboxing_api::policy_transforms::intersect_permission_profiles;
 use shell_utils::shlex_join;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;

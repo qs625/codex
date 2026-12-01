@@ -1,6 +1,6 @@
 //! Session-wide mutable state.
 
-use codex_sandboxing_api::policy_transforms::merge_permission_profiles;
+use sandboxing_api::policy_transforms::merge_permission_profiles;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::ResponseItem;
 use std::collections::HashMap;

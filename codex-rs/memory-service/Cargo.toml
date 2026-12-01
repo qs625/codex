@@ -26,7 +26,7 @@ rollout = { workspace = true }
 secrets = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-output-truncation = { workspace = true }
 utils-template = { workspace = true }

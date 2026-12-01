@@ -15,7 +15,7 @@ use git_info::get_git_remote_urls_assume_git_repo;
 use git_info::get_git_repo_root;
 use git_info::get_has_changes;
 use git_info::get_head_commit_hash;
-use codex_sandboxing_api::permission_profile_sandbox_tag;
+use sandboxing_api::permission_profile_sandbox_tag;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;

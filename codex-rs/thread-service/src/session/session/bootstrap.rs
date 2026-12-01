@@ -72,7 +72,7 @@ impl Session {
         memory_tool_developer_instructions_provider: SharedMemoryToolDeveloperInstructionsProvider,
         model_service: SharedModelServiceApi,
         hook_runtime_factory: SharedHookRuntimeFactory,
-        sandbox_runtime: codex_sandboxing_api::SharedSandboxRuntime,
+        sandbox_runtime: sandboxing_api::SharedSandboxRuntime,
         network_proxy_runtime_factory: SharedNetworkProxyRuntimeFactory,
         command_service_api: Arc<dyn CommandServiceApi>,
         extensions: Arc<extension_api::ExtensionRegistry<config_service::Config>>,

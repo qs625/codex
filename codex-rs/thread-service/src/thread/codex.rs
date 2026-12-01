@@ -55,7 +55,7 @@ pub(crate) fn thread_config_snapshot_sandbox_policy(
     let file_system_sandbox_policy = config_snapshot
         .permission_profile
         .file_system_sandbox_policy();
-    codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile(
+    sandboxing_api::compatibility_sandbox_policy_for_permission_profile(
         &config_snapshot.permission_profile,
         &file_system_sandbox_policy,
         config_snapshot.permission_profile.network_sandbox_policy(),
