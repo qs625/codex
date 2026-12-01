@@ -592,81 +592,19 @@ fn api_error_from_response_error(error: Error) -> ApiError {
         })
     } else if is_server_overloaded_error(&error) {
         ApiError::ServerOverloaded
-    } else if let Some(message) = error.message.as_deref()
-        && is_deterministic_gateway_error(message)
-    {
-        // The traex proxy reports every upstream gateway failure as a generic
-        // `traex_error` whose only stable signal is the gateway code embedded
-        // in the message prefix (`trae gateway error (4001): ...`). Business
-        // rejections such as `ErrParamInvalid` fail identically on every
-        // replay, so they must terminate the turn instead of entering the
-        // transient retry loop.
-        ApiError::InvalidRequest {
-            message: message.to_string(),
-        }
     } else {
+        // Every remaining gateway error is treated as retryable. In particular
+        // the traex `4001` / `ErrParamInvalid` "app is not found" failure is a
+        // recoverable server-side registration state, not a bad request, so it
+        // must re-enter the normal retry loop rather than terminate the turn.
+        // Retries still back off between attempts; how many are allowed follows
+        // the provider's `stream_max_retries` (unset/0 means retry until the
+        // turn is cancelled), so absent a server-supplied zero delay this falls
+        // back to the exponential backoff schedule rather than spinning.
         let delay = try_parse_retry_after(&error);
         let message = error.message.unwrap_or_default();
         ApiError::Retryable { message, delay }
     }
-}
-
-/// Gateway codes that mean the request itself is permanently rejected.
-///
-/// Kept deliberately narrow: only codes observed to be deterministic business
-/// rejections are listed. Unknown codes keep the conservative retryable
-/// classification so a genuine transient gateway failure is never turned into
-/// a hard error.
-const DETERMINISTIC_GATEWAY_ERROR_CODES: &[&str] = &["4001"];
-
-/// Semantic rpc error codes that always fail the same request on replay.
-const DETERMINISTIC_GATEWAY_RPC_CODES: &[&str] = &["ErrParamInvalid"];
-
-/// Whether a gateway error message describes a deterministic, non-replayable
-/// failure.
-///
-/// Two narrow, structured signals are accepted: the numeric gateway code in the
-/// `trae gateway error (<code>)` prefix, or an explicit deterministic rpc code
-/// (`rpc error: code = <code>`). Message prose alone is never matched, and the
-/// transient `cannot reach trae gateway` network failure carries neither
-/// signal, so it stays retryable.
-fn is_deterministic_gateway_error(message: &str) -> bool {
-    if let Some(code) = trae_gateway_error_code(message)
-        && DETERMINISTIC_GATEWAY_ERROR_CODES.contains(&code)
-    {
-        return true;
-    }
-    DETERMINISTIC_GATEWAY_RPC_CODES
-        .iter()
-        .any(|code| contains_rpc_code(message, code))
-}
-
-/// Extract the numeric code from a `trae gateway error (<code>)` prefix.
-fn trae_gateway_error_code(message: &str) -> Option<&str> {
-    const PREFIX: &str = "trae gateway error (";
-    let start = message.find(PREFIX)? + PREFIX.len();
-    let rest = &message[start..];
-    let end = rest.find(')')?;
-    let code = &rest[..end];
-    (!code.is_empty() && code.bytes().all(|byte| byte.is_ascii_digit())).then_some(code)
-}
-
-/// Whether `message` contains an exact `rpc error: code = <code>` token.
-fn contains_rpc_code(message: &str, code: &str) -> bool {
-    let needle = format!("rpc error: code = {code}");
-    let mut from = 0;
-    while let Some(offset) = message[from..].find(&needle) {
-        let end = from + offset + needle.len();
-        let boundary = message[end..]
-            .chars()
-            .next()
-            .is_none_or(|next| !next.is_alphanumeric() && next != '_');
-        if boundary {
-            return true;
-        }
-        from = end;
-    }
-    false
 }
 
 async fn process_sse(
@@ -1185,7 +1123,7 @@ mod invalid_model_input_tests {
 }
 
 #[cfg(test)]
-mod deterministic_gateway_error_tests {
+mod gateway_error_retry_tests {
     use super::*;
 
     fn gateway_error(message: &str) -> ApiError {
@@ -1199,25 +1137,28 @@ mod deterministic_gateway_error_tests {
         })
     }
 
+    /// `4001` / `ErrParamInvalid` "app is not found" is a recoverable server-side
+    /// registration state, not a bad request, so it must re-enter the bounded
+    /// retry loop instead of terminating the turn.
     #[test]
-    fn param_invalid_gateway_error_is_not_retryable() {
+    fn param_invalid_gateway_error_is_retryable() {
         let error = gateway_error(
             "trae gateway error (4001): biz error: rpc error: code = ErrParamInvalid \
              desc = We're sorry, the param is invalid. Please try with a valid param., \
              origin err = app is not found",
         );
-        let ApiError::InvalidRequest { message } = error else {
-            panic!("expected deterministic gateway error to become InvalidRequest");
+        let ApiError::Retryable { message, .. } = error else {
+            panic!("expected gateway app-not-found error to be retryable");
         };
         assert!(message.contains("ErrParamInvalid"));
     }
 
     #[test]
-    fn deterministic_rpc_code_alone_is_not_retryable() {
+    fn rpc_code_gateway_error_is_retryable() {
         let error = gateway_error(
             "trae gateway error: biz error: rpc error: code = ErrParamInvalid desc = bad param",
         );
-        assert!(matches!(error, ApiError::InvalidRequest { .. }));
+        assert!(matches!(error, ApiError::Retryable { .. }));
     }
 
     #[test]
@@ -1236,23 +1177,45 @@ mod deterministic_gateway_error_tests {
         }
     }
 
+    /// The retryable `else` is now the fallback, so lock the specific classes
+    /// that must keep winning ahead of it. A future reordering that let them
+    /// fall into the retry path (or, worse, a new catch-all) would fail here.
     #[test]
-    fn rpc_code_must_match_a_whole_token() {
-        assert!(!is_deterministic_gateway_error(
-            "rpc error: code = ErrParamInvalidExtra desc = unrelated"
-        ));
-        assert!(is_deterministic_gateway_error(
-            "rpc error: code = ErrParamInvalid, desc = bad param"
-        ));
-    }
+    fn specific_error_classes_still_win_over_the_retryable_fallback() {
+        let classify = |code: Option<&str>, error_type: Option<&str>, message: &str| {
+            api_error_from_response_error(Error {
+                r#type: error_type.map(str::to_string),
+                code: code.map(str::to_string),
+                param: None,
+                message: Some(message.to_string()),
+                plan_type: None,
+                resets_at: None,
+            })
+        };
 
-    #[test]
-    fn numeric_gateway_code_must_be_the_documented_prefix() {
-        assert_eq!(trae_gateway_error_code("trae gateway error (4001): boom"), Some("4001"));
-        assert_eq!(trae_gateway_error_code("trae gateway error: boom"), None);
-        assert_eq!(trae_gateway_error_code("trae gateway error (abc): boom"), None);
-        assert!(!is_deterministic_gateway_error(
-            "trae gateway error (40010): rpc error: code = ErrOther"
+        assert!(matches!(
+            classify(Some("context_length_exceeded"), None, "too long"),
+            ApiError::ContextWindowExceeded
+        ));
+        assert!(matches!(
+            classify(Some("insufficient_quota"), None, "quota"),
+            ApiError::QuotaExceeded
+        ));
+        assert!(matches!(
+            classify(Some("usage_not_included"), None, "usage"),
+            ApiError::UsageNotIncluded
+        ));
+        assert!(matches!(
+            classify(Some("cyber_policy"), None, "policy"),
+            ApiError::CyberPolicy { .. }
+        ));
+        assert!(matches!(
+            classify(
+                Some("invalid_request_error"),
+                None,
+                "trae gateway error (4001): rpc error: code = ErrParamInvalid",
+            ),
+            ApiError::InvalidModelInput(_)
         ));
     }
 }
