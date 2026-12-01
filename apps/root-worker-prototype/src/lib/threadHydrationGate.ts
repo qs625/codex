@@ -5,87 +5,223 @@
 //      need the thread to be subscribed (browser-related threads, annotation
 //      sending, idle re-subscribe).
 //
-// When both fire for the same thread the client used to send two `thread/read`
-// RPCs. The gate lets a pending hydration announce itself synchronously (before
-// React runs the child panel effects), so the subscription path can wait for
-// that read instead of issuing a second one.
+// Opening a thread used to send both reads for the same id. The subscription
+// read then queued behind the hydration read on the server's per-thread
+// startup_resume_lock (measured p50 637ms, max 1683ms of queue wait).
 //
-// The gate is intentionally per-renderer, in-memory, and carries no durable
-// state: it only mirrors an in-flight `loadThread`.
+// The gate lets a pending hydration announce itself synchronously (before
+// React runs the child panel effects that request a subscription), so the
+// subscription path can wait for that read instead of issuing a second one.
+//
+// It is per-renderer, in-memory, and holds no durable state: it only mirrors
+// in-flight `loadThread` reads, and is reference counted because the same
+// thread can legitimately have overlapping reads (retry button, interrupt
+// mismatch).
 
 type PendingHydration = {
+  count: number;
+  // A selection can announce a hydration before `loadThread` runs. The next
+  // `begin` takes that reservation over instead of adding a second reference,
+  // otherwise the count never drains and waiters hang.
+  reserved: boolean;
   promise: Promise<void>;
   resolve: () => void;
 };
 
 export type ThreadHydrationGate = {
-  /** Announce that a hydration read for `threadId` is pending or in flight. */
+  /** Announce a hydration that has not reached `loadThread` yet. */
+  reserve(threadId: string): void;
+  /** Announce a hydration read for `threadId` (or add a concurrent one). */
   begin(threadId: string): void;
-  /** Mark the hydration read finished; waiters resume. Idempotent. */
+  /** Release one hydration read; waiters resume when the last one finishes. */
   release(threadId: string): void;
-  /** Release every pending hydration except `threadId` (selection moved on). */
+  /** Release every hydration read except `threadId` (selection moved on). */
   releaseAllExcept(threadId: string | null): void;
-  /** Release every pending hydration (unmount / thread removal). */
+  /** Release every hydration read (unmount / thread removal). */
   releaseAll(): void;
-  /** Resolves when the pending hydration finishes, or null if none is pending. */
+  /** Resolves when every hydration read for `threadId` finishes, or null. */
   waitFor(threadId: string): Promise<void> | null;
-  isPending(threadId: string): boolean;
 };
 
 export function createThreadHydrationGate(): ThreadHydrationGate {
   const pending = new Map<string, PendingHydration>();
+  const createEntry = (reserved: boolean): PendingHydration => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((settle) => {
+      resolve = settle;
+    });
+    return { count: 0, reserved, promise, resolve };
+  };
+  const settle = (threadId: string) => {
+    const entry = pending.get(threadId);
+    if (!entry) {
+      return;
+    }
+    pending.delete(threadId);
+    entry.resolve();
+  };
+  const release = (threadId: string) => {
+    const entry = pending.get(threadId);
+    if (!entry) {
+      return;
+    }
+    // A reservation that never became a read must still be able to settle, so
+    // a waiting subscriber falls back instead of hanging.
+    if (entry.reserved) {
+      settle(threadId);
+      return;
+    }
+    entry.count -= 1;
+    if (entry.count > 0) {
+      return;
+    }
+    settle(threadId);
+  };
+  const releaseAllExcept = (threadId: string | null) => {
+    for (const pendingThreadId of [...pending.keys()]) {
+      if (pendingThreadId !== threadId) {
+        settle(pendingThreadId);
+      }
+    }
+  };
   return {
+    reserve(threadId) {
+      if (!pending.has(threadId)) {
+        pending.set(threadId, createEntry(true));
+      }
+    },
     begin(threadId) {
-      if (pending.has(threadId)) {
-        return;
-      }
-      let resolve!: () => void;
-      const promise = new Promise<void>((settle) => {
-        resolve = settle;
-      });
-      pending.set(threadId, { promise, resolve });
-    },
-    release(threadId) {
       const entry = pending.get(threadId);
-      if (!entry) {
+      if (entry) {
+        if (entry.reserved) {
+          entry.reserved = false;
+          entry.count = 1;
+          return;
+        }
+        entry.count += 1;
         return;
       }
-      pending.delete(threadId);
-      entry.resolve();
+      pending.set(threadId, { ...createEntry(false), count: 1 });
     },
-    releaseAllExcept(threadId) {
-      for (const pendingThreadId of [...pending.keys()]) {
-        if (pendingThreadId !== threadId) {
-          this.release(pendingThreadId);
-        }
-      }
-    },
+    release,
+    releaseAllExcept,
     releaseAll() {
-      for (const pendingThreadId of [...pending.keys()]) {
-        this.release(pendingThreadId);
-      }
+      releaseAllExcept(null);
     },
     waitFor(threadId) {
       return pending.get(threadId)?.promise ?? null;
     },
-    isPending(threadId) {
-      return pending.has(threadId);
-    },
   };
 }
+export type ThreadSubscriptionDeps = {
+  isSubscribed(threadId: string): boolean;
+  subscribeThread(threadId: string): Promise<{ thread?: unknown }>;
+  onSubscribed(threadId: string, thread: unknown): void;
+  onError(error: unknown): void;
+};
+
+export type ThreadSubscriptionCoordinator = {
+  reserveHydration(threadId: string): void;
+  beginHydration(threadId: string): void;
+  finishHydration(threadId: string): void;
+  dropHydration(threadId: string): void;
+  dropOtherHydrations(threadId: string | null): void;
+  dropAllHydrations(): void;
+  ensureSubscribed(threadId: string): Promise<boolean>;
+  forget(threadId: string): void;
+};
 
 /**
- * The subscription path must wait for an in-flight hydration only when it is
- * not already subscribed and a hydration read for the same thread is pending.
- * Waiting on an unrelated thread's read, or skipping a real subscription when
- * no hydration exists, would both be wrong.
+ * The subscribe/hydration merge, injectable so the orchestration (one read on
+ * open, fallback to a real subscribe, no hanging waiters, removal safety) is
+ * covered by executing tests instead of only source-shape assertions.
  */
-export function shouldDeferSubscribeToHydration({
-  isSubscribed,
-  isHydrationPending,
-}: {
-  isSubscribed: boolean;
-  isHydrationPending: boolean;
-}) {
-  return !isSubscribed && isHydrationPending;
+export function createThreadSubscriptionCoordinator(
+  deps: ThreadSubscriptionDeps,
+): ThreadSubscriptionCoordinator {
+  const gate = createThreadHydrationGate();
+  const inFlight = new Map<string, Promise<boolean>>();
+  const removed = new Set<string>();
+
+  async function subscribeNow(threadId: string) {
+    if (removed.has(threadId)) {
+      return false;
+    }
+    if (deps.isSubscribed(threadId)) {
+      return true;
+    }
+    try {
+      const response = await deps.subscribeThread(threadId);
+      if (removed.has(threadId)) {
+        return false;
+      }
+      deps.onSubscribed(threadId, response?.thread ?? null);
+      return true;
+    } catch (error) {
+      if (!removed.has(threadId)) {
+        deps.onError(error);
+      }
+      return false;
+    }
+  }
+
+  return {
+    reserveHydration(threadId) {
+      removed.delete(threadId);
+      gate.reserve(threadId);
+    },
+    beginHydration(threadId) {
+      removed.delete(threadId);
+      gate.begin(threadId);
+    },
+    finishHydration(threadId) {
+      gate.release(threadId);
+    },
+    dropHydration(threadId) {
+      if (!gate.waitFor(threadId)) {
+        return;
+      }
+      gate.releaseAllExcept(threadId);
+      gate.release(threadId);
+    },
+    dropOtherHydrations(threadId) {
+      gate.releaseAllExcept(threadId);
+    },
+    dropAllHydrations() {
+      gate.releaseAll();
+    },
+    forget(threadId) {
+      removed.add(threadId);
+      gate.releaseAllExcept(null);
+      inFlight.delete(threadId);
+    },
+    ensureSubscribed(threadId) {
+      if (removed.has(threadId)) {
+        return Promise.resolve(false);
+      }
+      if (deps.isSubscribed(threadId)) {
+        return Promise.resolve(true);
+      }
+      const existing = inFlight.get(threadId);
+      if (existing) {
+        return existing;
+      }
+      const pendingHydration = gate.waitFor(threadId);
+      const promise = (
+        pendingHydration
+          ? pendingHydration.then(() => deps.isSubscribed(threadId))
+          : Promise.resolve(false)
+      )
+        .then((alreadySubscribed) =>
+          alreadySubscribed ? true : subscribeNow(threadId),
+        )
+        .finally(() => {
+          if (inFlight.get(threadId) === promise) {
+            inFlight.delete(threadId);
+          }
+        });
+      inFlight.set(threadId, promise);
+      return promise;
+    },
+  };
 }

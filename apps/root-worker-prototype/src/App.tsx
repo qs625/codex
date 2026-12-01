@@ -168,10 +168,7 @@ import {
   shouldStartScheduledThreadReadRetry,
   type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
-import {
-  createThreadHydrationGate,
-  shouldDeferSubscribeToHydration,
-} from "./lib/threadHydrationGate";
+import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
 import {
   appendAgentDelta,
   appendCommandExecutionDelta,
@@ -623,12 +620,35 @@ function App() {
     Map<string, Set<string>>
   >(new Map());
   const subscribedThreadIdsRef = useRef<Set<string>>(new Set());
-  const subscribeThreadPromisesRef = useRef<Map<string, Promise<boolean>>>(
-    new Map(),
-  );
   // Tracks in-flight `loadThread` hydrations so `ensureThreadSubscribed` can
   // reuse the same `thread/read` instead of issuing a second, serialized read.
-  const threadHydrationGateRef = useRef(createThreadHydrationGate());
+  const threadSubscriptionRef = useRef(
+    createThreadSubscriptionCoordinator({
+      isSubscribed: (threadId) =>
+        subscribedThreadIdsRef.current.has(threadId),
+      subscribeThread: (threadId) =>
+        window.codexDesktop.subscribeThread(threadId),
+      onSubscribed: (threadId, thread) => {
+        markThreadSubscribed(threadId);
+        if (!thread) {
+          return;
+        }
+        const metadata = thread as Thread;
+        const lifecycleStatusAtRequestStart = threadsRef.current.find(
+          (candidate) => candidate.id === threadId,
+        )?.lifecycleStatus;
+        setThreads((current) =>
+          upsertThreadMetadata(
+            current,
+            metadata,
+            lifecycleStatusAtRequestStart,
+          ),
+        );
+      },
+      onError: (subscribeError) =>
+        setError(toErrorMessage(subscribeError)),
+    }),
+  );
   const unsubscribeThreadTimersRef = useRef<
     Map<string, ReturnType<typeof setTimeout>>
   >(new Map());
@@ -949,7 +969,7 @@ function App() {
         clearTimeout(timer);
       }
       unsubscribeThreadTimersRef.current.clear();
-      threadHydrationGateRef.current.releaseAll();
+      threadSubscriptionRef.current.dropAllHydrations();
     };
   }, []);
 
@@ -988,7 +1008,7 @@ function App() {
       ) {
         // No read will run for this selection, so drop any pending-hydration
         // marker to keep `ensureThreadSubscribed` from waiting on it forever.
-        threadHydrationGateRef.current.release(selectedThreadId);
+        threadSubscriptionRef.current.dropHydration(selectedThreadId);
         syncSelectedThreadLoading();
         return;
       }
@@ -999,7 +1019,7 @@ function App() {
     // from `prepareThreadSelectionHydration` will never be consumed. Drop it so
     // a waiting subscription falls back to a real subscribe instead of hanging.
     if (!loadingThreadIdsRef.current.has(selectedThreadId)) {
-      threadHydrationGateRef.current.release(selectedThreadId);
+      threadSubscriptionRef.current.dropHydration(selectedThreadId);
     }
     syncSelectedThreadLoading();
   }, [selectedThreadId, threadSelectionActivation, threads]);
@@ -1561,72 +1581,14 @@ function App() {
   }
 
   async function ensureThreadSubscribed(threadId: string) {
-    if (subscribedThreadIdsRef.current.has(threadId)) {
-      return true;
-    }
-    const existingPromise = subscribeThreadPromisesRef.current.get(threadId);
-    if (existingPromise) {
-      return existingPromise;
-    }
-    const pendingHydration = threadHydrationGateRef.current.waitFor(threadId);
-    // A `loadThread` read for this thread is already pending. That read includes
-    // turns and, for a live thread, establishes the conversation listener, so it
-    // also satisfies the subscription need. Waiting on it avoids a second
-    // `thread/read` that would otherwise queue behind the first through the
-    // server's per-thread startup_resume_lock. If that read turns out not to
-    // subscribe (stale/superseded snapshot or failure), fall back to the real
-    // subscription RPC so we never report a subscription we do not have.
-    const subscribePromise = (
-      pendingHydration &&
-      shouldDeferSubscribeToHydration({
-        isSubscribed: subscribedThreadIdsRef.current.has(threadId),
-        isHydrationPending: true,
-      })
-        ? pendingHydration.then(() =>
-            subscribedThreadIdsRef.current.has(threadId),
-          )
-        : Promise.resolve(false)
-    )
-      .then((alreadySubscribed) =>
-        alreadySubscribed ? true : subscribeThreadNow(threadId),
-      )
-      .finally(() => {
-        if (subscribeThreadPromisesRef.current.get(threadId) === subscribePromise) {
-          subscribeThreadPromisesRef.current.delete(threadId);
-        }
-      });
-    subscribeThreadPromisesRef.current.set(threadId, subscribePromise);
-    return subscribePromise;
-  }
-
-  function subscribeThreadNow(threadId: string): Promise<boolean> {
-    if (subscribedThreadIdsRef.current.has(threadId)) {
-      return Promise.resolve(true);
-    }
-    const lifecycleStatusAtRequestStart = threadsRef.current.find(
-      (thread) => thread.id === threadId,
-    )?.lifecycleStatus;
-    return window.codexDesktop
-      .subscribeThread(threadId)
-      .then((payload) => {
-        const response = payload as { thread?: Thread | null };
-        markThreadSubscribed(threadId);
-        if (response.thread) {
-          const thread = response.thread;
-          setThreads((current) =>
-            upsertThreadMetadata(
-              current,
-              thread,
-              lifecycleStatusAtRequestStart,
-            ),
-          );
-        }
-        return true;
-      })
-      .catch((subscribeError) => {
-        setError(toErrorMessage(subscribeError));
-        return false;
-      });
+    // A `loadThread` read for this thread may already be pending. That read
+    // includes turns and, for a live thread, establishes the conversation
+    // listener, so it also satisfies the subscription need. Waiting on it
+    // avoids a second `thread/read` queued behind the first through the
+    // server's per-thread startup_resume_lock. If the hydration turns out not
+    // to subscribe (stale, superseded, failed, or removed), the coordinator
+    // falls back to the real subscription RPC.
+    return threadSubscriptionRef.current.ensureSubscribed(threadId);
   }
 
   function updateThreadLocally(
@@ -1870,7 +1832,7 @@ function App() {
   function removeThreadLocally(threadIds: Iterable<string>) {
     const threadIdSet = new Set(threadIds);
     for (const threadId of threadIdSet) {
-      threadHydrationGateRef.current.release(threadId);
+      threadSubscriptionRef.current.forget(threadId);
     }
     setThreadTreeExpansionPreferences((current) => {
       const next = removeThreadTreeExpansionPreferences(current, threadIdSet);
@@ -1894,7 +1856,6 @@ function App() {
       subscribedThreadIdsRef.current.delete(threadId);
       liveThreadIdsRef.current.delete(threadId);
       conversationEpochsByThreadIdRef.current.delete(threadId);
-      subscribeThreadPromisesRef.current.delete(threadId);
       clearThreadUnsubscribeTimer(threadId);
       loadingThreadIdsRef.current.delete(threadId);
       loadThreadRequestIdsByThreadIdRef.current.delete(threadId);
@@ -1982,9 +1943,6 @@ function App() {
     threadId: string,
     selectionGeneration = selectedThreadGenerationRef.current,
   ) {
-    // Announce this hydration synchronously so a subscription request that
-    // lands while it is in flight reuses it instead of issuing a second read.
-    threadHydrationGateRef.current.begin(threadId);
     const conversationEpochAtRequestStart =
       conversationEpochsByThreadIdRef.current.get(threadId) ?? 0;
     const requestId = nextThreadReadRequestId(
@@ -2005,6 +1963,11 @@ function App() {
     const measurement = beginClientOperation("snapshot", threadId, requestId);
     let rpcStarted: number | null = measurement ? performance.now() : null;
     try {
+      // Announce this hydration synchronously, before React runs the child
+      // panel effects that request a subscription, so they can reuse this read
+      // instead of issuing a second `thread/read`. Kept inside `try` so the
+      // marker is always released by `finally`.
+      threadSubscriptionRef.current.beginHydration(threadId);
       const payload = (await window.codexDesktop.readThread(threadId)) as {
         thread: Thread;
         effectiveInitContext?: Thread["effectiveInitContext"];
@@ -2090,7 +2053,7 @@ function App() {
       }
       setError(message);
     } finally {
-      threadHydrationGateRef.current.release(threadId);
+      threadSubscriptionRef.current.finishHydration(threadId);
       if (scheduledEpochRetryState) {
         await new Promise<void>((resolve) => {
           window.setTimeout(resolve, THREAD_READ_EPOCH_RETRY_DELAY_MS);
@@ -2806,7 +2769,7 @@ function App() {
     // Selections that moved on cannot have their hydration reused by the new
     // thread; release them so waiting subscriptions do not block on a read
     // whose snapshot will be discarded.
-    threadHydrationGateRef.current.releaseAllExcept(threadId);
+    threadSubscriptionRef.current.dropOtherHydrations(threadId);
     threadReadEpochRetryStateByThreadIdRef.current.delete(threadId);
     const requiresHydration =
       decideThreadSelectionAction({
@@ -2822,15 +2785,15 @@ function App() {
     if (requiresHydration) {
       staleThreadHydrationIdsRef.current.add(threadId);
       loadingThreadIdsRef.current.add(threadId);
-      // Announce the upcoming hydration synchronously, before React runs the
+      // Reserve the upcoming hydration synchronously, before React runs the
       // child panel effects that request a subscription. Without this the
       // browser panel's `onRelatedThreadChange` can fire first and issue a
-      // second `thread/read`.
-      threadHydrationGateRef.current.begin(threadId);
+      // second `thread/read`. `loadThread` takes the reservation over.
+      threadSubscriptionRef.current.reserveHydration(threadId);
     } else {
       staleThreadHydrationIdsRef.current.delete(threadId);
       loadingThreadIdsRef.current.delete(threadId);
-      threadHydrationGateRef.current.release(threadId);
+      threadSubscriptionRef.current.dropHydration(threadId);
     }
     setIsSelectedThreadHydrationStale(requiresHydration);
     setIsLoadingThread(requiresHydration);

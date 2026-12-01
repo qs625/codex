@@ -1,213 +1,240 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { readSource, sourceIndex, sourceSlice } from "../test/sourceAssertions";
+import { readSource, sourceSlice } from "../test/sourceAssertions";
 import {
   createThreadHydrationGate,
-  shouldDeferSubscribeToHydration,
+  createThreadSubscriptionCoordinator,
 } from "./threadHydrationGate";
 
 const appSource = readSource(new URL("../App.tsx", import.meta.url));
 const mainSource = readSource(new URL("../../electron/main.cjs", import.meta.url));
 
-test("opening an unloaded thread issues one thread/read instead of a hydration read plus a subscribe read", async () => {
-  const gate = createThreadHydrationGate();
-  const readCalls: string[] = [];
-  let subscribeCalls = 0;
-  const subscribed = new Set<string>();
-  let markHydrationSubscribed = true;
+function harness({
+  subscribeImpl,
+  subscribed = new Set<string>(),
+  readImpl,
+}: {
+  subscribeImpl?: (threadId: string) => Promise<{ thread?: unknown }>;
+  subscribed?: Set<string>;
+  readImpl?: (threadId: string) => Promise<{ thread?: unknown }>;
+}) {
+  const reads: string[] = [];
+  const subscribes: string[] = [];
+  const errors: unknown[] = [];
+  const coordinator = createThreadSubscriptionCoordinator({
+    isSubscribed: (threadId) => subscribed.has(threadId),
+    subscribeThread: (threadId) => {
+      subscribes.push(threadId);
+      return subscribeImpl
+        ? subscribeImpl(threadId)
+        : Promise.resolve({ thread: { id: threadId } });
+    },
+    onSubscribed: (threadId) => {
+      subscribed.add(threadId);
+    },
+    onError: (error) => {
+      errors.push(error);
+    },
+  });
 
-  // `loadThread` announces its read synchronously, then awaits the RPC.
+  // Stand-in for `loadThread`: announce, run the read, then finish.
   async function loadThread(threadId: string) {
-    gate.begin(threadId);
+    coordinator.beginHydration(threadId);
     try {
-      readCalls.push(`read:${threadId}`);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      if (markHydrationSubscribed) {
-        subscribed.add(threadId);
-      }
+      reads.push(threadId);
+      const response = readImpl
+        ? await readImpl(threadId)
+        : await Promise.resolve({ thread: { id: threadId } });
+      subscribed.add(threadId);
+      return response;
     } finally {
-      gate.release(threadId);
+      coordinator.finishHydration(threadId);
     }
   }
 
-  async function ensureThreadSubscribed(threadId: string) {
-    if (subscribed.has(threadId)) {
-      return true;
-    }
-    const pendingHydration = gate.waitFor(threadId);
-    const deferred =
-      pendingHydration &&
-      shouldDeferSubscribeToHydration({
-        isSubscribed: subscribed.has(threadId),
-        isHydrationPending: true,
-      })
-        ? pendingHydration.then(() => subscribed.has(threadId))
-        : Promise.resolve(false);
-    const alreadySubscribed = await deferred;
-    if (alreadySubscribed) {
-      return true;
-    }
-    subscribeCalls += 1;
-    readCalls.push(`subscribe:${threadId}`);
-    subscribed.add(threadId);
-    return true;
-  }
+  return { coordinator, reads, subscribes, errors, subscribed, loadThread };
+}
 
-  // `prepareThreadSelectionHydration` announces the hydration before React
-  // runs the browser-panel effect that requests a subscription.
-  gate.begin("thread-a");
-  const hydration = loadThread("thread-a");
-  const subscription = ensureThreadSubscribed("thread-a");
-  await Promise.all([hydration, subscription]);
+const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(readCalls, ["read:thread-a"]);
-  assert.equal(subscribeCalls, 0, "the subscribe path must reuse the hydration read");
-  assert.equal(subscribed.has("thread-a"), true);
+test("opening an unloaded thread issues one read and no subscribe", async () => {
+  const h = harness({});
+  h.coordinator.reserveHydration("thread-a");
+  const opening = h.loadThread("thread-a");
+  const subscription = h.coordinator.ensureSubscribed("thread-a");
+  await Promise.all([opening, subscription]);
+
+  assert.deepEqual(h.reads, ["thread-a"]);
+  assert.deepEqual(h.subscribes, []);
+  assert.equal(await subscription, true);
 });
 
 test("a browser-related thread with no hydration read still subscribes", async () => {
-  const gate = createThreadHydrationGate();
-  const readCalls: string[] = [];
-  const subscribed = new Set<string>();
-
-  async function ensureThreadSubscribed(threadId: string) {
-    if (subscribed.has(threadId)) {
-      return true;
-    }
-    const pendingHydration = gate.waitFor(threadId);
-    const deferred =
-      pendingHydration &&
-      shouldDeferSubscribeToHydration({
-        isSubscribed: subscribed.has(threadId),
-        isHydrationPending: true,
-      })
-        ? pendingHydration.then(() => subscribed.has(threadId))
-        : Promise.resolve(false);
-    const alreadySubscribed = await deferred;
-    if (alreadySubscribed) {
-      return true;
-    }
-    readCalls.push(`subscribe:${threadId}`);
-    subscribed.add(threadId);
-    return true;
-  }
-
-  await ensureThreadSubscribed("thread-b");
-
-  assert.deepEqual(readCalls, ["subscribe:thread-b"]);
-  assert.equal(subscribed.has("thread-b"), true);
+  const h = harness({});
+  assert.equal(await h.coordinator.ensureSubscribed("thread-b"), true);
+  assert.deepEqual(h.subscribes, ["thread-b"]);
+  assert.equal(h.subscribed.has("thread-b"), true);
 });
 
-test("a stale or superseded hydration that did not subscribe falls back to a real subscribe", async () => {
-  const gate = createThreadHydrationGate();
-  const readCalls: string[] = [];
-  const subscribed = new Set<string>();
-
-  async function loadThread(threadId: string, applySnapshot: boolean) {
-    gate.begin(threadId);
+test("a failed hydration that did not subscribe falls back to a real subscribe", async () => {
+  const h = harness({});
+  h.coordinator.reserveHydration("thread-c");
+  const hydration = (async () => {
+    h.coordinator.beginHydration("thread-c");
     try {
-      readCalls.push(`read:${threadId}`);
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      if (applySnapshot) {
-        subscribed.add(threadId);
-      }
+      throw new Error("thread read failed");
     } finally {
-      gate.release(threadId);
+      h.coordinator.finishHydration("thread-c");
     }
-  }
-
-  async function ensureThreadSubscribed(threadId: string) {
-    if (subscribed.has(threadId)) {
-      return true;
-    }
-    const pendingHydration = gate.waitFor(threadId);
-    const deferred =
-      pendingHydration &&
-      shouldDeferSubscribeToHydration({
-        isSubscribed: subscribed.has(threadId),
-        isHydrationPending: true,
-      })
-        ? pendingHydration.then(() => subscribed.has(threadId))
-        : Promise.resolve(false);
-    const alreadySubscribed = await deferred;
-    if (alreadySubscribed) {
-      return true;
-    }
-    readCalls.push(`subscribe:${threadId}`);
-    subscribed.add(threadId);
-    return true;
-  }
-
-  gate.begin("thread-c");
-  const hydration = loadThread("thread-c", false);
-  const subscription = ensureThreadSubscribed("thread-c");
+  })().catch(() => undefined);
+  const subscription = h.coordinator.ensureSubscribed("thread-c");
   await Promise.all([hydration, subscription]);
 
-  assert.deepEqual(readCalls, ["read:thread-c", "subscribe:thread-c"]);
-  assert.equal(subscribed.has("thread-c"), true);
+  assert.deepEqual(h.subscribes, ["thread-c"]);
+  assert.equal(await subscription, true);
 });
 
-test("App wires hydration announcement, deferred subscribe, and release on every exit", () => {
+test("a superseded hydration that never subscribed falls back", async () => {
+  const h = harness({});
+  h.coordinator.reserveHydration("thread-d");
+  // A stale snapshot discards the read without marking the thread subscribed.
+  const hydration = (async () => {
+    h.coordinator.beginHydration("thread-d");
+    await tick();
+    h.coordinator.finishHydration("thread-d");
+  })();
+  const subscription = h.coordinator.ensureSubscribed("thread-d");
+  await Promise.all([hydration, subscription]);
+
+  assert.deepEqual(h.subscribes, ["thread-d"]);
+});
+
+test("a hydration that never reaches loadThread does not hang subscribers", async () => {
+  const h = harness({});
+  h.coordinator.reserveHydration("thread-e");
+  const subscription = h.coordinator.ensureSubscribed("thread-e");
+  // The selection effect notices nothing is loading and drops the marker.
+  h.coordinator.dropHydration("thread-e");
+  assert.equal(await subscription, true);
+  assert.deepEqual(h.subscribes, ["thread-e"]);
+});
+
+test("concurrent reads keep the marker until the last one finishes", async () => {
+  const gate = createThreadHydrationGate();
+  gate.begin("thread-f");
+  gate.begin("thread-f");
+  let settled = false;
+  void gate.waitFor("thread-f")?.then(() => {
+    settled = true;
+  });
+
+  gate.release("thread-f");
+  await tick();
+  assert.equal(settled, false, "a concurrent read must keep the marker alive");
+
+  gate.release("thread-f");
+  await tick();
+  assert.equal(settled, true);
+});
+
+test("concurrent ensureSubscribed calls share one subscribe RPC", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const h = harness({
+    subscribeImpl: async (threadId) => {
+      await pending;
+      return { thread: { id: threadId } };
+    },
+  });
+  const first = h.coordinator.ensureSubscribed("thread-g");
+  const second = h.coordinator.ensureSubscribed("thread-g");
+  release();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.deepEqual(h.subscribes, ["thread-g"]);
+});
+
+test("a failed subscribe can be retried and surfaces the error", async () => {
+  let attempts = 0;
+  const h = harness({
+    subscribeImpl: async (threadId) => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error("subscribe failed");
+      }
+      return { thread: { id: threadId } };
+    },
+  });
+  assert.equal(await h.coordinator.ensureSubscribed("thread-h"), false);
+  assert.equal(h.errors.length, 1);
+  assert.equal(await h.coordinator.ensureSubscribed("thread-h"), true);
+  assert.deepEqual(h.subscribes, ["thread-h", "thread-h"]);
+});
+
+test("a removed thread never issues a subscribe and stays silent", async () => {
+  const h = harness({});
+  h.coordinator.reserveHydration("thread-i");
+  const subscription = h.coordinator.ensureSubscribed("thread-i");
+  h.coordinator.forget("thread-i");
+
+  assert.equal(await subscription, false);
+  assert.deepEqual(h.subscribes, []);
+  assert.deepEqual(h.errors, []);
+  assert.equal(await h.coordinator.ensureSubscribed("thread-i"), false);
+  assert.deepEqual(h.subscribes, []);
+});
+
+test("switching selection drops other hydrations but keeps the new one", async () => {
+  const h = harness({});
+  h.coordinator.reserveHydration("thread-old");
+  const stale = h.coordinator.ensureSubscribed("thread-old");
+  h.coordinator.dropOtherHydrations("thread-new");
+
+  assert.equal(await stale, true);
+  assert.deepEqual(h.subscribes, ["thread-old"]);
+});
+
+test("App wires reserve, begin, finish, and removal through the coordinator", () => {
   const loadThread = sourceSlice(
     appSource,
     "  async function loadThread(",
     "  async function openWorkspaceProject(",
   );
+  assert.match(loadThread, /threadSubscriptionRef\.current\.beginHydration\(threadId\)/);
   assert.match(
     loadThread,
-    /threadHydrationGateRef\.current\.begin\(threadId\)/,
+    /finally \{[\s\S]*threadSubscriptionRef\.current\.finishHydration\(threadId\)/,
   );
-  assert.match(
-    loadThread,
-    /finally \{[\s\S]*threadHydrationGateRef\.current\.release\(threadId\)/,
-  );
+  const beginIndex = loadThread.indexOf("threadSubscriptionRef.current.beginHydration");
+  const tryIndex = loadThread.indexOf("    try {");
+  assert.ok(tryIndex !== -1 && beginIndex > tryIndex, "begin must be inside try");
 
   const prepare = sourceSlice(
     appSource,
     "  function prepareThreadSelectionHydration(",
     "  function handleServerRequest(",
   );
+  assert.match(prepare, /threadSubscriptionRef\.current\.reserveHydration\(threadId\)/);
   assert.match(
     prepare,
-    /threadHydrationGateRef\.current\.releaseAllExcept\(threadId\)/,
+    /threadSubscriptionRef\.current\.dropOtherHydrations\(threadId\)/,
   );
-  assert.match(prepare, /threadHydrationGateRef\.current\.begin\(threadId\)/);
 
-  const ensureSubscribed = sourceSlice(
+  const remove = sourceSlice(
+    appSource,
+    "  function removeThreadLocally(",
+    "  function updateThreadLifecycleStatusLocally(",
+  );
+  assert.match(remove, /threadSubscriptionRef\.current\.forget\(threadId\)/);
+
+  const ensure = sourceSlice(
     appSource,
     "  async function ensureThreadSubscribed(",
-    "  function subscribeThreadNow(",
+    "  function updateThreadLocally(",
   );
-  const waitIndex = sourceIndex(
-    ensureSubscribed,
-    "threadHydrationGateRef.current.waitFor(threadId)",
-  );
-  const deferIndex = sourceIndex(
-    ensureSubscribed,
-    "shouldDeferSubscribeToHydration({",
-    waitIndex,
-  );
-  const fallbackIndex = sourceIndex(
-    ensureSubscribed,
-    "subscribeThreadNow(threadId)",
-    deferIndex,
-  );
-  assert.ok(
-    waitIndex < deferIndex && deferIndex < fallbackIndex,
-    "the subscribe path must wait on hydration, then fall back to a real subscribe",
-  );
-
-  const selectionEffect = sourceSlice(
-    appSource,
-    'if (action === "readAndSubscribe") {',
-    "  }, [selectedThreadId, threadSelectionActivation, threads]);",
-  );
-  assert.match(
-    selectionEffect,
-    /if \(!loadingThreadIdsRef\.current\.has\(selectedThreadId\)\) \{\s*threadHydrationGateRef\.current\.release\(selectedThreadId\);/,
-    "a hydration marker that no read will consume must be released so subscribers fall back",
-  );
+  assert.match(ensure, /threadSubscriptionRef\.current\.ensureSubscribed\(threadId\)/);
 });
 
 test("a hydration read that stands in for subscribe keeps run-config bookkeeping", () => {
@@ -216,11 +243,7 @@ test("a hydration read that stands in for subscribe keeps run-config bookkeeping
     "async function readThread(",
     "async function subscribeThread(",
   );
-  assert.match(
-    readThread,
-    /rememberThreadRuntime\(/,
-    "readThread must record the runtime like subscribeThread so threadRuntimeById is unchanged",
-  );
+  assert.match(readThread, /rememberThreadRuntime\(/);
   assert.match(
     readThread,
     /resolveRuntimeForResume\(\s*threadRuntimeById\.get\(threadId\)/,
