@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::Value as JsonValue;
 use tokio::sync::Mutex;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -83,7 +82,6 @@ struct Inner {
     legacy_shutdown: tokio_util::sync::CancellationToken,
     legacy_error: Mutex<Option<String>>,
     background: Arc<Mutex<crate::background::BackgroundCells>>,
-    stored_values: Arc<Mutex<HashMap<String, JsonValue>>>,
     sessions: Mutex<HashMap<String, SessionHandle>>,
     turn_message_tx: async_channel::Sender<TurnMessage>,
     turn_message_rx: async_channel::Receiver<TurnMessage>,
@@ -103,20 +101,11 @@ impl CodeModeService {
                 legacy_shutdown: tokio_util::sync::CancellationToken::new(),
                 legacy_error: Mutex::new(None),
                 background: Arc::new(Mutex::new(crate::background::BackgroundCells::default())),
-                stored_values: Arc::new(Mutex::new(HashMap::new())),
                 sessions: Mutex::new(HashMap::new()),
                 turn_message_tx,
                 turn_message_rx,
             }),
         }
-    }
-
-    pub async fn stored_values(&self) -> HashMap<String, JsonValue> {
-        self.inner.stored_values.lock().await.clone()
-    }
-
-    pub async fn replace_stored_values(&self, values: HashMap<String, JsonValue>) {
-        *self.inner.stored_values.lock().await = values;
     }
 
     /// Reserves the runtime cell id for a future `execute` request.
@@ -425,7 +414,49 @@ impl CodeModeRuntimeService for CodeModeService {
         host: Arc<dyn CodeModeTurnHost>,
     ) -> crate::CodeModeExecutionFuture<'_> {
         Box::pin(async move {
-            crate::background::execute(&self.inner.background, &self.inner.stored_values, request, cancellation, host).await
+            // Destroy short-circuits: tear the named session down and report a
+            // terminal result without running any source.
+            if request.destroy {
+                let Some(session_id) = request.v8_session.clone() else {
+                    return Err(crate::CodeModeExecutionError::Admission(
+                        "exec `destroy` requires a `v8_session` id".to_string(),
+                    ));
+                };
+                let cell_id = request.cell_id.clone();
+                let destroyed = self
+                    .inner
+                    .background
+                    .lock()
+                    .await
+                    .destroy_persistent_session(&session_id)
+                    .await;
+                let message = if destroyed {
+                    format!("v8 session `{session_id}` destroyed")
+                } else {
+                    format!("v8 session `{session_id}` not found")
+                };
+                return Ok(RuntimeResponse::Result {
+                    cell_id,
+                    content_items: Vec::new(),
+                    error_text: Some(message),
+                });
+            }
+            match request.v8_session.clone() {
+                Some(session_id) => {
+                    crate::background::execute_persistent(
+                        &self.inner.background,
+                        request,
+                        session_id,
+                        cancellation,
+                        host,
+                    )
+                    .await
+                }
+                None => {
+                    crate::background::execute(&self.inner.background, request, cancellation, host)
+                        .await
+                }
+            }
         })
     }
 
@@ -480,17 +511,6 @@ impl CodeModeRuntimeService for CodeModeService {
             }
         })
     }
-    fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, JsonValue>> {
-        Box::pin(async move { CodeModeService::stored_values(self).await })
-    }
-
-    fn replace_stored_values(
-        &self,
-        values: HashMap<String, JsonValue>,
-    ) -> CodeModeBoxFuture<'_, ()> {
-        Box::pin(async move { CodeModeService::replace_stored_values(self, values).await })
-    }
-
     fn allocate_cell_id(&self) -> String {
         CodeModeService::allocate_cell_id(self)
     }
@@ -558,7 +578,6 @@ enum SessionResponseSender {
 
 struct PendingResult {
     content_items: Vec<FunctionCallOutputContentItem>,
-    stored_values: HashMap<String, JsonValue>,
     error_text: Option<String>,
 }
 
@@ -577,7 +596,6 @@ fn missing_cell_response(cell_id: String) -> RuntimeResponse {
         error_text: Some(format!("exec cell {cell_id} not found")),
         cell_id,
         content_items: Vec::new(),
-        stored_values: HashMap::new(),
     }
 }
 
@@ -585,7 +603,6 @@ fn pending_result_response(cell_id: &str, result: PendingResult) -> RuntimeRespo
     RuntimeResponse::Result {
         cell_id: cell_id.to_string(),
         content_items: result.content_items,
-        stored_values: result.stored_values,
         error_text: result.error_text,
     }
 }
@@ -706,7 +723,6 @@ async fn run_session_control(
                     if pending_result.is_none() {
                         let result = PendingResult {
                             content_items: std::mem::take(&mut content_items),
-                            stored_values: HashMap::new(),
                             error_text: Some("exec runtime ended unexpectedly".to_string()),
                         };
                         if send_or_buffer_result(
@@ -775,10 +791,7 @@ async fn run_session_control(
                             .send(TurnMessage::ToolCall(tool_call, cell_cancellation.clone()))
                             .await;
                     }
-                    RuntimeEvent::Result {
-                        stored_values,
-                        error_text,
-                    } => {
+                    RuntimeEvent::Result { error_text } => {
                         yield_timer = None;
                         if termination_requested {
                             if let Some(response_tx) = response_tx.take() {
@@ -792,7 +805,6 @@ async fn run_session_control(
                         }
                         let result = PendingResult {
                             content_items: std::mem::take(&mut content_items),
-                            stored_values,
                             error_text,
                         };
                         if send_or_buffer_result(
@@ -964,7 +976,8 @@ mod tests {
             tool_call_id: "call_1".to_string(),
             enabled_tools: Vec::new(),
             source: source.to_string(),
-            stored_values: HashMap::new(),
+            v8_session: None,
+            destroy: false,
             yield_time_ms: Some(1),
             max_output_tokens: None,
         }
@@ -977,7 +990,6 @@ mod tests {
             legacy_shutdown: tokio_util::sync::CancellationToken::new(),
             legacy_error: Mutex::new(None),
             background: Arc::new(Mutex::new(crate::background::BackgroundCells::default())),
-            stored_values: Arc::new(Mutex::new(HashMap::new())),
             sessions: Mutex::new(HashMap::new()),
             turn_message_tx,
             turn_message_rx,
@@ -1142,7 +1154,6 @@ await new Promise(() => {});
                 content_items: vec![FunctionCallOutputContentItem::InputText {
                     text: "fresh result".to_string(),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1267,7 +1278,6 @@ await new Promise(() => {});
                 content_items: vec![FunctionCallOutputContentItem::InputText {
                     text: "before".to_string(),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1293,7 +1303,6 @@ await new Promise(() => {});
                 content_items: vec![FunctionCallOutputContentItem::InputText {
                     text: "done".to_string(),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             })
         );
@@ -1623,7 +1632,6 @@ text("done");
                     content_items: vec![FunctionCallOutputContentItem::InputText {
                         text: "done".to_string(),
                     }],
-                    stored_values: HashMap::new(),
                     error_text: None,
                 }
             ))
@@ -1650,7 +1658,6 @@ text("done");
                 content_items: vec![FunctionCallOutputContentItem::InputText {
                     text: "false".to_string(),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1690,7 +1697,6 @@ text(value);
                 content_items: vec![FunctionCallOutputContentItem::InputText {
                     text: "jeudi 2 janvier \u{e0} 03:04:05".to_string(),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1729,7 +1735,6 @@ text(formatter.format(new Date("2025-01-02T03:04:05Z")));
                 content_items: vec![FunctionCallOutputContentItem::InputText {
                     text: "jeudi 2 janvier \u{e0} 03:04:05".to_string(),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1775,7 +1780,6 @@ text(JSON.stringify(returnsUndefined));
                         text: "[true,true,true]".to_string(),
                     },
                 ],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1810,7 +1814,6 @@ image({
                     image_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==".to_string(),
                     detail: Some(crate::ImageDetail::Original),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1846,7 +1849,6 @@ image(
                     image_url: "https://example.com/image.jpg".to_string(),
                     detail: Some(crate::ImageDetail::Original),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1884,7 +1886,6 @@ image(
                     image_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==".to_string(),
                     detail: Some(crate::ImageDetail::Low),
                 }],
-                stored_values: HashMap::new(),
                 error_text: None,
             }
         );
@@ -1921,7 +1922,6 @@ image({
             RuntimeResponse::Result {
                 cell_id: "1".to_string(),
                 content_items: Vec::new(),
-                stored_values: HashMap::new(),
                 error_text: Some(
                     "image expects a non-empty image URL string, an object with image_url and optional detail, or a raw MCP image block".to_string(),
                 ),
@@ -1947,7 +1947,6 @@ image({
             WaitOutcome::MissingCell(RuntimeResponse::Result {
                 cell_id: "missing".to_string(),
                 content_items: Vec::new(),
-                stored_values: HashMap::new(),
                 error_text: Some("exec cell missing not found".to_string()),
             })
         );

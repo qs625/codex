@@ -4,7 +4,6 @@ use super::EXIT_SENTINEL;
 use super::RuntimeEvent;
 use super::RuntimeState;
 use super::timers;
-use super::value::json_to_v8;
 use super::value::normalize_output_image;
 use super::value::serialize_output_text;
 use super::value::throw_type_error;
@@ -139,65 +138,6 @@ pub(super) fn image_callback(
         state.emit_content(image_item);
     }
     retval.set(v8::undefined(scope).into());
-}
-
-pub(super) fn store_callback(
-    scope: &mut v8::PinScope<'_, '_>,
-    args: v8::FunctionCallbackArguments,
-    _retval: v8::ReturnValue<v8::Value>,
-) {
-    let key = match args.get(0).to_string(scope) {
-        Some(key) => key.to_rust_string_lossy(scope),
-        None => {
-            throw_type_error(scope, "store key must be a string");
-            return;
-        }
-    };
-    let value = args.get(1);
-    let serialized = match v8_value_to_json(scope, value) {
-        Ok(Some(value)) => value,
-        Ok(None) => {
-            throw_type_error(
-                scope,
-                &format!("Unable to store {key:?}. Only plain serializable objects can be stored."),
-            );
-            return;
-        }
-        Err(error_text) => {
-            throw_type_error(scope, &error_text);
-            return;
-        }
-    };
-    if let Some(state) = scope.get_slot_mut::<RuntimeState>() {
-        state.stored_values.insert(key, serialized);
-    }
-}
-
-pub(super) fn load_callback(
-    scope: &mut v8::PinScope<'_, '_>,
-    args: v8::FunctionCallbackArguments,
-    mut retval: v8::ReturnValue<v8::Value>,
-) {
-    let key = match args.get(0).to_string(scope) {
-        Some(key) => key.to_rust_string_lossy(scope),
-        None => {
-            throw_type_error(scope, "load key must be a string");
-            return;
-        }
-    };
-    let value = scope
-        .get_slot::<RuntimeState>()
-        .and_then(|state| state.stored_values.get(&key))
-        .cloned();
-    let Some(value) = value else {
-        retval.set(v8::undefined(scope).into());
-        return;
-    };
-    let Some(value) = json_to_v8(scope, &value) else {
-        throw_type_error(scope, "failed to load stored value");
-        return;
-    };
-    retval.set(value);
 }
 
 pub(super) fn notify_callback(
