@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use auth_types::AuthManagerConfig;
 use config_types::AuthCredentialsStoreMode;
-use login::CodexAuth;
+use login::AuthMethod;
 use plugin_service_api::PluginsConfigInput;
 
 /// Resolved ChatGPT backend settings required by this crate.
@@ -17,8 +17,8 @@ pub struct ChatGptConfig {
 }
 
 impl ChatGptConfig {
-    pub fn apps_enabled_for_auth(&self, auth: Option<&CodexAuth>) -> bool {
-        self.apps_feature_enabled && auth.is_some_and(CodexAuth::uses_codex_backend)
+    pub fn apps_enabled_for_auth(&self, auth: Option<&AuthMethod>) -> bool {
+        self.apps_feature_enabled && auth.is_some_and(AuthMethod::uses_codex_backend)
     }
 }
 

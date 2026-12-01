@@ -9,7 +9,7 @@ use super::*;
             conversation_id,
             TurnError {
                 message: "boom".to_string(),
-                codex_error_info: Some(V2CodexErrorInfo::InternalServerError),
+                codex_error_info: Some(V2ErrorInfo::InternalServerError),
                 additional_details: None,
             },
             &thread_state,
@@ -21,7 +21,7 @@ use super::*;
             turn_summary.last_error,
             Some(TurnError {
                 message: "boom".to_string(),
-                codex_error_info: Some(V2CodexErrorInfo::InternalServerError),
+                codex_error_info: Some(V2ErrorInfo::InternalServerError),
                 additional_details: None,
             })
         );
@@ -33,7 +33,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -135,7 +135,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -261,7 +261,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -399,7 +399,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -539,7 +539,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -618,7 +618,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -837,7 +837,7 @@ use super::*;
             conversation_id,
             TurnError {
                 message: "bad".to_string(),
-                codex_error_info: Some(V2CodexErrorInfo::Other),
+                codex_error_info: Some(V2ErrorInfo::Other),
                 additional_details: None,
             },
             &thread_state,
@@ -872,7 +872,7 @@ use super::*;
                     n.turn.error,
                     Some(TurnError {
                         message: "bad".to_string(),
-                        codex_error_info: Some(V2CodexErrorInfo::Other),
+                        codex_error_info: Some(V2ErrorInfo::Other),
                         additional_details: None,
                     })
                 );
@@ -1084,7 +1084,7 @@ use super::*;
             conversation_a,
             TurnError {
                 message: "a1".to_string(),
-                codex_error_info: Some(V2CodexErrorInfo::BadRequest),
+                codex_error_info: Some(V2ErrorInfo::BadRequest),
                 additional_details: None,
             },
             &thread_state,
@@ -1141,7 +1141,7 @@ use super::*;
                     n.turn.error,
                     Some(TurnError {
                         message: "a1".to_string(),
-                        codex_error_info: Some(V2CodexErrorInfo::BadRequest),
+                        codex_error_info: Some(V2ErrorInfo::BadRequest),
                         additional_details: None,
                     })
                 );

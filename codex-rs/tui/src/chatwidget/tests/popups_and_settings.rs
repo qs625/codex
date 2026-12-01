@@ -80,7 +80,7 @@ async fn experimental_mode_plan_is_ignored_on_startup() {
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
         model_catalog: test_model_catalog(&cfg),
-        feedback: feedback::CodexFeedback::new(),
+        feedback: feedback::Feedback::new(),
         is_first_run: true,
         status_account_display: None,
         runtime_model_provider_base_url: None,
@@ -2510,7 +2510,7 @@ async fn server_overloaded_error_does_not_switch_models() {
     handle_error(
         &mut chat,
         "server overloaded",
-        Some(CodexErrorInfo::ServerOverloaded),
+        Some(ErrorInfo::ServerOverloaded),
     );
 
     while let Ok(event) = rx.try_recv() {

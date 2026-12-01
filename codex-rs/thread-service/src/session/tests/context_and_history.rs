@@ -897,7 +897,7 @@ async fn record_context_updates_and_set_reference_context_item_missing_baseline_
     let absolute_instruction_path =
         AbsolutePathBuf::try_from(instruction_path.clone()).expect("absolute instruction path");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.instruction_files = vec![absolute_instruction_path];
@@ -947,7 +947,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
     )
     .expect("write agent role file");
     let (session, mut turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.agent_roles.insert(
@@ -1034,7 +1034,7 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
     )
     .expect("write agent role file");
     let (session, mut turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.agent_roles.insert(
@@ -1138,7 +1138,7 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
     )
     .expect("write loaded root agent role file");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.agent_roles.insert(
@@ -1240,7 +1240,7 @@ async fn fresh_compact_initial_context_uses_one_refreshed_instruction_snapshot()
     let absolute_instruction_path =
         AbsolutePathBuf::try_from(instruction_path.clone()).expect("absolute instruction path");
     let (session, mut turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.instruction_files = vec![absolute_instruction_path];
@@ -1342,7 +1342,7 @@ instruction_files = [
     let project_root = project_root.abs();
     let runtime_instruction = runtime_instruction.abs();
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.as_path(),
         None,
@@ -2805,7 +2805,7 @@ async fn ordinary_context_update_emits_instruction_file_diff_without_full_init_c
     let absolute_instruction_path =
         AbsolutePathBuf::try_from(instruction_path.clone()).expect("absolute instruction path");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.instruction_files = vec![absolute_instruction_path];
@@ -2847,7 +2847,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     )
     .expect("write initial role file");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.agent_roles.insert(
@@ -2910,7 +2910,7 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
     )
     .expect("write role file");
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.agent_roles.insert(
@@ -3244,7 +3244,7 @@ async fn initial_context_and_reference_baseline_follow_compact_session_instructi
     let absolute_instruction_path =
         AbsolutePathBuf::try_from(instruction_path).expect("absolute instruction path");
     let (session, mut turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config.instruction_files = vec![absolute_instruction_path];
@@ -4514,14 +4514,14 @@ async fn compact_task_continues_pending_input_with_regularized_metadata() {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let config = build_test_config(codex_home.path()).await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, tc, rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         Some(manager.agent_control()),
@@ -7204,14 +7204,14 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let config = build_test_config(codex_home.path()).await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, tc, rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         Some(manager.agent_control()),
@@ -7383,7 +7383,7 @@ async fn leftover_command_exit_display_does_not_enter_provider_request_history_i
     let mut manager_config = build_test_config(codex_home.path()).await;
     manager_config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         manager_config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),

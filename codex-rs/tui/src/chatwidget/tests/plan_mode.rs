@@ -1145,7 +1145,7 @@ async fn submit_user_message_queues_while_compaction_turn_is_running() {
     handle_error(
         &mut chat,
         "cannot steer a compact turn",
-        Some(CodexErrorInfo::ActiveTurnNotSteerable {
+        Some(ErrorInfo::ActiveTurnNotSteerable {
             turn_kind: NonSteerableTurnKind::Compact,
         }),
     );
@@ -1477,7 +1477,7 @@ async fn make_startup_chat_with_cli_overrides(
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
         model_catalog: test_model_catalog(&cfg),
-        feedback: feedback::CodexFeedback::new(),
+        feedback: feedback::Feedback::new(),
         is_first_run: true,
         status_account_display: None,
         runtime_model_provider_base_url: None,

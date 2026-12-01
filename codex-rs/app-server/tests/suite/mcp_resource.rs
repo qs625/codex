@@ -25,7 +25,7 @@ use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::types::AuthCredentialsStoreMode;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use core_test_support::responses;
 use pretty_assertions::assert_eq;
 use protocol::protocol::SessionSource;
@@ -205,7 +205,7 @@ fn mcp_resource_read_returns_error_for_unknown_thread() -> Result<()> {
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),

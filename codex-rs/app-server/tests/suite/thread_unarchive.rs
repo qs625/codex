@@ -24,7 +24,7 @@ use app_test_support::run_current_thread_test_with_stack_named;
 use app_test_support::to_response;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use pretty_assertions::assert_eq;
@@ -256,7 +256,7 @@ fn thread_unarchive_preserves_pathless_store_metadata() -> Result<()> {
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),

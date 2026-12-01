@@ -1,6 +1,6 @@
 use super::super::RemotePluginAuth;
 use super::*;
-use login::CodexAuth;
+use login::AuthMethod;
 use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginAuthPolicy;
 use plugin_service_api::PluginInstallPolicy;
@@ -32,7 +32,7 @@ fn test_config(server: &MockServer) -> RemotePluginServiceConfig {
 }
 
 fn test_auth() -> RemotePluginAuth {
-    let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
+    let auth = AuthMethod::create_dummy_chatgpt_auth_for_testing();
     RemotePluginAuth::new(
         auth.request_auth_snapshot(),
         auth.get_account_id(),
@@ -186,7 +186,7 @@ async fn save_remote_plugin_share_creates_workspace_plugin() {
     let model_service = build_test_model_service(
         codex_home.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
 
     Mock::given(method("POST"))
@@ -356,7 +356,7 @@ async fn save_remote_plugin_share_updates_existing_workspace_plugin() {
     let model_service = build_test_model_service(
         codex_home.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
 
     Mock::given(method("POST"))
@@ -424,7 +424,7 @@ async fn update_remote_plugin_share_targets_updates_targets() {
     let model_service = build_test_model_service(
         temp_dir.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
 
     Mock::given(method("PUT"))
@@ -528,7 +528,7 @@ async fn list_remote_plugin_shares_fetches_created_workspace_plugins() {
     let model_service = build_test_model_service(
         codex_home.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
 
     Mock::given(method("GET"))
@@ -710,7 +710,7 @@ async fn delete_remote_plugin_share_deletes_workspace_plugin() {
     let model_service = build_test_model_service(
         codex_home.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
 
     Mock::given(method("DELETE"))

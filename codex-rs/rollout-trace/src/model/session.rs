@@ -5,7 +5,7 @@ use crate::raw_event::RawEventSeq;
 
 use super::AgentPath;
 use super::AgentThreadId;
-use super::CodexTurnId;
+use super::TurnId;
 use super::ConversationItemId;
 use super::EdgeId;
 use super::ExecutionStatus;
@@ -73,7 +73,7 @@ pub struct ExecutionWindow {
 /// `ConversationItem`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CodexTurn {
-    pub codex_turn_id: CodexTurnId,
+    pub codex_turn_id: TurnId,
     pub thread_id: AgentThreadId,
     pub execution: ExecutionWindow,
     /// Conversation items that directly triggered this activation, when known.

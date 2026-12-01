@@ -1251,7 +1251,7 @@ mod tests {
     use auth_types::AuthMode;
     use config_types::AuthCredentialsStoreMode;
     use login::AuthDotJson;
-    use login::CodexAuth;
+    use login::AuthMethod;
     use login::save_auth;
     use login::token_data::TokenData;
     use login::token_data::parse_chatgpt_jwt_claims;
@@ -1298,7 +1298,7 @@ mod tests {
     }
 
     fn remote_control_auth_manager() -> Arc<AuthManager> {
-        auth_manager_from_auth(CodexAuth::create_dummy_chatgpt_auth_for_testing())
+        auth_manager_from_auth(AuthMethod::create_dummy_chatgpt_auth_for_testing())
     }
 
     fn remote_control_url_for_listener(listener: &TcpListener) -> String {

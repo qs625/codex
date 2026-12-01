@@ -81,7 +81,7 @@ struct AccountRateLimitSnapshots {
     by_limit_id: HashMap<String, CoreRateLimitSnapshot>,
 }
 
-fn remote_plugin_auth_from_codex_auth(auth: Option<CodexAuth>) -> Option<RemotePluginAuth> {
+fn remote_plugin_auth_from_codex_auth(auth: Option<AuthMethod>) -> Option<RemotePluginAuth> {
     auth.map(|auth| {
         RemotePluginAuth::new(
             auth.request_auth_snapshot(),
@@ -97,7 +97,7 @@ fn maybe_refresh_remote_installed_plugins_cache_for_current_config(
     model_service: SharedModelServiceApi,
     config_manager: ConfigManager,
     plugins_manager: Arc<PluginsManager>,
-    auth: Option<CodexAuth>,
+    auth: Option<AuthMethod>,
     skill_service: SharedSkillServiceApi,
 ) -> BoxFuture<'static, ()> {
     Box::pin(async move {
@@ -241,8 +241,8 @@ impl AccountRequestProcessor {
     fn current_account_updated_notification(&self) -> AccountUpdatedNotification {
         let auth = self.auth_manager.auth_cached();
         AccountUpdatedNotification {
-            auth_mode: auth.as_ref().map(CodexAuth::api_auth_mode),
-            plan_type: auth.as_ref().and_then(CodexAuth::account_plan_type),
+            auth_mode: auth.as_ref().map(AuthMethod::api_auth_mode),
+            plan_type: auth.as_ref().and_then(AuthMethod::account_plan_type),
         }
     }
 
@@ -744,8 +744,8 @@ impl AccountRequestProcessor {
             )
             .await;
             let payload_v2 = AccountUpdatedNotification {
-                auth_mode: auth.as_ref().map(CodexAuth::api_auth_mode),
-                plan_type: auth.as_ref().and_then(CodexAuth::account_plan_type),
+                auth_mode: auth.as_ref().map(AuthMethod::api_auth_mode),
+                plan_type: auth.as_ref().and_then(AuthMethod::account_plan_type),
             };
             outgoing
                 .send_server_notification(ServerNotification::AccountUpdated(payload_v2))
@@ -784,7 +784,7 @@ impl AccountRequestProcessor {
             .auth_manager
             .auth_cached()
             .as_ref()
-            .map(CodexAuth::api_auth_mode))
+            .map(AuthMethod::api_auth_mode))
     }
 
     async fn logout_v2(&self, request_id: ConnectionRequestId) -> Result<(), JSONRPCErrorError> {

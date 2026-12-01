@@ -14,7 +14,7 @@ pub(crate) struct FeedbackRequestProcessor {
     thread_runtime: Arc<dyn LiveThreadFeedbackRuntime>,
     session_source: SessionSource,
     config: Arc<Config>,
-    feedback: CodexFeedback,
+    feedback: Feedback,
     log_db: Option<LogDbLayer>,
     state_db: Option<StateDbHandle>,
 }
@@ -25,7 +25,7 @@ impl FeedbackRequestProcessor {
         thread_runtime: Arc<R>,
         session_source: SessionSource,
         config: Arc<Config>,
-        feedback: CodexFeedback,
+        feedback: Feedback,
         log_db: Option<LogDbLayer>,
         state_db: Option<StateDbHandle>,
     ) -> Self

@@ -2,7 +2,7 @@ use experimental_api_macros::ExperimentalApi;
 use protocol::config_types::ApprovalsReviewer as CoreApprovalsReviewer;
 use protocol::config_types::SandboxMode as CoreSandboxMode;
 use protocol::protocol::AskForApproval as CoreAskForApproval;
-use protocol::protocol::CodexErrorInfo as CoreCodexErrorInfo;
+use protocol::protocol::ErrorInfo as CoreErrorInfo;
 use protocol::protocol::GranularApprovalConfig as CoreGranularApprovalConfig;
 use protocol::protocol::NonSteerableTurnKind as CoreNonSteerableTurnKind;
 #[cfg(feature = "schema-export")]
@@ -79,7 +79,7 @@ pub enum NonSteerableTurnKind {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub enum CodexErrorInfo {
+pub enum ErrorInfo {
     ContextWindowExceeded,
     UsageLimitExceeded,
     ServerOverloaded,
@@ -122,36 +122,36 @@ pub enum CodexErrorInfo {
     Other,
 }
 
-impl From<CoreCodexErrorInfo> for CodexErrorInfo {
-    fn from(value: CoreCodexErrorInfo) -> Self {
+impl From<CoreErrorInfo> for ErrorInfo {
+    fn from(value: CoreErrorInfo) -> Self {
         match value {
-            CoreCodexErrorInfo::ContextWindowExceeded => CodexErrorInfo::ContextWindowExceeded,
-            CoreCodexErrorInfo::UsageLimitExceeded => CodexErrorInfo::UsageLimitExceeded,
-            CoreCodexErrorInfo::ServerOverloaded => CodexErrorInfo::ServerOverloaded,
-            CoreCodexErrorInfo::CyberPolicy => CodexErrorInfo::CyberPolicy,
-            CoreCodexErrorInfo::HttpConnectionFailed { http_status_code } => {
-                CodexErrorInfo::HttpConnectionFailed { http_status_code }
+            CoreErrorInfo::ContextWindowExceeded => ErrorInfo::ContextWindowExceeded,
+            CoreErrorInfo::UsageLimitExceeded => ErrorInfo::UsageLimitExceeded,
+            CoreErrorInfo::ServerOverloaded => ErrorInfo::ServerOverloaded,
+            CoreErrorInfo::CyberPolicy => ErrorInfo::CyberPolicy,
+            CoreErrorInfo::HttpConnectionFailed { http_status_code } => {
+                ErrorInfo::HttpConnectionFailed { http_status_code }
             }
-            CoreCodexErrorInfo::ResponseStreamConnectionFailed { http_status_code } => {
-                CodexErrorInfo::ResponseStreamConnectionFailed { http_status_code }
+            CoreErrorInfo::ResponseStreamConnectionFailed { http_status_code } => {
+                ErrorInfo::ResponseStreamConnectionFailed { http_status_code }
             }
-            CoreCodexErrorInfo::InternalServerError => CodexErrorInfo::InternalServerError,
-            CoreCodexErrorInfo::Unauthorized => CodexErrorInfo::Unauthorized,
-            CoreCodexErrorInfo::BadRequest => CodexErrorInfo::BadRequest,
-            CoreCodexErrorInfo::ThreadRollbackFailed => CodexErrorInfo::ThreadRollbackFailed,
-            CoreCodexErrorInfo::SandboxError => CodexErrorInfo::SandboxError,
-            CoreCodexErrorInfo::ResponseStreamDisconnected { http_status_code } => {
-                CodexErrorInfo::ResponseStreamDisconnected { http_status_code }
+            CoreErrorInfo::InternalServerError => ErrorInfo::InternalServerError,
+            CoreErrorInfo::Unauthorized => ErrorInfo::Unauthorized,
+            CoreErrorInfo::BadRequest => ErrorInfo::BadRequest,
+            CoreErrorInfo::ThreadRollbackFailed => ErrorInfo::ThreadRollbackFailed,
+            CoreErrorInfo::SandboxError => ErrorInfo::SandboxError,
+            CoreErrorInfo::ResponseStreamDisconnected { http_status_code } => {
+                ErrorInfo::ResponseStreamDisconnected { http_status_code }
             }
-            CoreCodexErrorInfo::ResponseTooManyFailedAttempts { http_status_code } => {
-                CodexErrorInfo::ResponseTooManyFailedAttempts { http_status_code }
+            CoreErrorInfo::ResponseTooManyFailedAttempts { http_status_code } => {
+                ErrorInfo::ResponseTooManyFailedAttempts { http_status_code }
             }
-            CoreCodexErrorInfo::ActiveTurnNotSteerable { turn_kind } => {
-                CodexErrorInfo::ActiveTurnNotSteerable {
+            CoreErrorInfo::ActiveTurnNotSteerable { turn_kind } => {
+                ErrorInfo::ActiveTurnNotSteerable {
                     turn_kind: turn_kind.into(),
                 }
             }
-            CoreCodexErrorInfo::Other => CodexErrorInfo::Other,
+            CoreErrorInfo::Other => ErrorInfo::Other,
         }
     }
 }

@@ -4,7 +4,7 @@ use protocol::config_types::WebSearchMode;
 use protocol::error::CodexErr;
 use protocol::items::TurnItem;
 use protocol::openai_models::ModelInfo;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
 use protocol::user_input::ConversationAnnotationSource;
@@ -3113,7 +3113,7 @@ pub(crate) fn test_tool_inputs(
 #[tokio::test]
 async fn current_user_input_exceeding_window_is_classified_locally() {
     let (_session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |config| {
             config.model_context_window = Some(32);
@@ -3135,7 +3135,7 @@ async fn current_user_input_exceeding_window_is_classified_locally() {
 #[tokio::test]
 async fn oversized_current_input_emits_controlled_error_without_compacting() {
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |config| {
             config.model_context_window = Some(32);
@@ -3939,7 +3939,7 @@ fn staged_compact_reuses_owning_client_and_streams_canonical_summary() {
 
 async fn staged_compact_reuses_owning_client_and_streams_canonical_summary_inner() -> anyhow::Result<()> {
     let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |_| {},
     )
@@ -4175,7 +4175,7 @@ async fn staged_compact_reuses_owning_client_and_streams_canonical_summary_inner
 #[tokio::test]
 async fn isolated_staged_compact_acknowledges_processed_response_when_enabled() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |config| {
             config
@@ -5276,7 +5276,7 @@ async fn sampling_request_preserves_context_window_error_from_stream_event() {
 async fn explicit_unsupported_hosted_web_search_fails_before_any_model_request() {
     for mode in [WebSearchMode::Live, WebSearchMode::Cached] {
         let (session, turn_context, rx) = make_session_and_context_with_auth_and_config_and_rx(
-            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             Vec::new(),
             |config| {
                 config
@@ -5317,7 +5317,7 @@ async fn explicit_unsupported_hosted_web_search_fails_before_any_model_request()
             error.message.contains(&mode.to_string()),
             "the local error should identify the rejected mode"
         );
-        assert_eq!(error.codex_error_info, Some(CodexErrorInfo::BadRequest));
+        assert_eq!(error.codex_error_info, Some(ErrorInfo::BadRequest));
         assert_eq!(
             request_count.load(AtomicOrdering::SeqCst),
             0,
@@ -5330,7 +5330,7 @@ async fn explicit_unsupported_hosted_web_search_fails_before_any_model_request()
 async fn startup_prewarm_rejects_explicit_unsupported_hosted_web_search_before_transport() {
     for mode in [WebSearchMode::Live, WebSearchMode::Cached] {
         let (session, _turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             Vec::new(),
             |config| {
                 config
@@ -5384,7 +5384,7 @@ async fn final_wire_tools_follow_hosted_web_search_provider_capability_inner() -
     )
     .await;
     let rustponses_test = test_codex()
-        .with_auth(CodexAuth::create_dummy_chatgpt_auth_for_testing())
+        .with_auth(AuthMethod::create_dummy_chatgpt_auth_for_testing())
         .with_config(|config| {
             config.model_provider.supports_websockets = false;
             config
@@ -5425,7 +5425,7 @@ async fn final_wire_tools_follow_hosted_web_search_provider_capability_inner() -
     )
     .await;
     let api_test = test_codex()
-        .with_auth(CodexAuth::from_api_key("test-api-key"))
+        .with_auth(AuthMethod::from_api_key("test-api-key"))
         .with_config(|config| {
             config.model_provider.supports_websockets = false;
             config
@@ -6084,7 +6084,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
 #[tokio::test]
 async fn built_tools_include_custom_agent_roles_in_default_agent_type_description() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |config| {
             config.agent_roles.insert(
@@ -6123,7 +6123,7 @@ async fn built_tools_include_custom_agent_roles_in_default_agent_type_descriptio
 #[tokio::test]
 async fn tool_service_request_carries_current_agent_path() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |_config| {},
     )
@@ -6154,7 +6154,7 @@ async fn tool_service_request_carries_current_agent_path() {
 #[tokio::test]
 async fn compact_turn_hides_model_visible_tools_without_affecting_regular_turns() {
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |_config| {},
     )

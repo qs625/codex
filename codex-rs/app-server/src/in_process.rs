@@ -78,7 +78,7 @@ use app_server_protocol::ServerRequest;
 use analytics::AppServerRpcTransport;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use login::AuthManager;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
@@ -127,7 +127,7 @@ pub struct InProcessStartArgs {
     /// Loader used to fetch typed thread config sources before a thread starts.
     pub thread_config_loader: Arc<dyn ThreadConfigLoader>,
     /// Feedback sink used by app-server/core telemetry and logs.
-    pub feedback: CodexFeedback,
+    pub feedback: Feedback,
     /// SQLite tracing layer used to flush recently emitted logs before feedback upload.
     pub log_db: Option<LogDbLayer>,
     /// Process-wide SQLite state handle shared with embedded app-server consumers.
@@ -829,7 +829,7 @@ mod tests {
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: Some(state_db),
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),

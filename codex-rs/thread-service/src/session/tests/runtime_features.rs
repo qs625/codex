@@ -423,7 +423,7 @@ async fn thread_rollback_fails_without_persisted_thread_history() {
     );
     assert_eq!(
         error_event.codex_error_info,
-        Some(CodexErrorInfo::ThreadRollbackFailed)
+        Some(ErrorInfo::ThreadRollbackFailed)
     );
     assert_eq!(sess.clone_history().await.raw_items(), initial_context);
 }
@@ -786,7 +786,7 @@ async fn thread_rollback_fails_when_turn_in_progress() {
     let error_event = wait_for_thread_rollback_failed(&rx).await;
     assert_eq!(
         error_event.codex_error_info,
-        Some(CodexErrorInfo::ThreadRollbackFailed)
+        Some(ErrorInfo::ThreadRollbackFailed)
     );
 
     let history = sess.clone_history().await;
@@ -807,7 +807,7 @@ async fn thread_rollback_fails_when_num_turns_is_zero() {
     assert_eq!(error_event.message, "num_turns must be >= 1");
     assert_eq!(
         error_event.codex_error_info,
-        Some(CodexErrorInfo::ThreadRollbackFailed)
+        Some(ErrorInfo::ThreadRollbackFailed)
     );
 
     let history = sess.clone_history().await;
@@ -1234,7 +1234,7 @@ async fn wait_for_thread_rollback_failed(rx: &async_channel::Receiver<Event>) ->
             .expect("event");
         match evt.msg {
             EventMsg::Error(payload)
-                if payload.codex_error_info == Some(CodexErrorInfo::ThreadRollbackFailed) =>
+                if payload.codex_error_info == Some(ErrorInfo::ThreadRollbackFailed) =>
             {
                 return payload;
             }
@@ -2096,7 +2096,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
     config.zsh_path = None;
     let config = Arc::new(config);
 
-    let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
+    let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("Test API Key"));
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
@@ -3026,7 +3026,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     let config = build_test_config(codex_home).await;
     let config = Arc::new(config);
     let thread_id = ThreadId::default();
-    let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
+    let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("Test API Key"));
     let models_manager = models_manager_with_provider(
         &config.model_provider_id,
         config.codex_home.to_path_buf(),
@@ -3424,7 +3424,7 @@ async fn make_session_with_shared_plugin_runtime(
     let mut config = build_test_config(codex_home).await;
     mutator(&mut config);
     let config = Arc::new(config);
-    let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
+    let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("Test API Key"));
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());
@@ -3626,7 +3626,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
     let mut config = build_test_config(codex_home.path()).await;
     config.ephemeral = true;
     let config = Arc::new(config);
-    let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
+    let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("Test API Key"));
     let model = get_model_offline_for_tests(config.model.as_deref());
     let model_info =
         construct_model_info_offline_for_tests(model.as_str(), &config.to_models_manager_config());

@@ -326,7 +326,7 @@ use super::*;
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),

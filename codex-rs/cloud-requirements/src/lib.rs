@@ -21,7 +21,7 @@ use config_service::CloudRequirementsLoader;
 use config_service::ConfigRequirementsToml;
 use config_types::AuthCredentialsStoreMode;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::RefreshTokenError;
 use login::default_client::get_codex_user_agent;
 use utils_backoff::backoff;
@@ -176,11 +176,11 @@ fn verify_cache_signature(payload_bytes: &[u8], signature: &str) -> bool {
         .any(|key| verify_cache_signature_with_key(payload_bytes, &signature_bytes, key))
 }
 
-fn auth_identity(auth: &CodexAuth) -> (Option<String>, Option<String>) {
+fn auth_identity(auth: &AuthMethod) -> (Option<String>, Option<String>) {
     (auth.get_chatgpt_user_id(), auth.get_account_id())
 }
 
-fn cloud_requirements_eligible_auth(auth: &CodexAuth) -> bool {
+fn cloud_requirements_eligible_auth(auth: &AuthMethod) -> bool {
     let Some(plan_type) = auth.account_plan_type() else {
         return false;
     };
@@ -199,7 +199,7 @@ trait RequirementsFetcher: Send + Sync {
     /// Returning `Err` indicates cloud requirements could not be fetched.
     async fn fetch_requirements(
         &self,
-        auth: &CodexAuth,
+        auth: &AuthMethod,
     ) -> Result<Option<String>, FetchAttemptError>;
 }
 
@@ -217,7 +217,7 @@ impl BackendRequirementsFetcher {
 impl RequirementsFetcher for BackendRequirementsFetcher {
     async fn fetch_requirements(
         &self,
-        auth: &CodexAuth,
+        auth: &AuthMethod,
     ) -> Result<Option<String>, FetchAttemptError> {
         let client =
             BackendClient::from_auth_snapshot(self.base_url.clone(), &auth.request_auth_snapshot())
@@ -368,7 +368,7 @@ impl CloudRequirementsService {
 
     async fn fetch_with_retries(
         &self,
-        mut auth: CodexAuth,
+        mut auth: AuthMethod,
         trigger: &'static str,
     ) -> Result<Option<ConfigRequirementsToml>, CloudRequirementsLoadError> {
         let mut attempt = 1;
@@ -1058,7 +1058,7 @@ mod tests {
     impl RequirementsFetcher for StaticFetcher {
         async fn fetch_requirements(
             &self,
-            _auth: &CodexAuth,
+            _auth: &AuthMethod,
         ) -> Result<Option<String>, FetchAttemptError> {
             Ok(self.contents.clone())
         }
@@ -1070,7 +1070,7 @@ mod tests {
     impl RequirementsFetcher for PendingFetcher {
         async fn fetch_requirements(
             &self,
-            _auth: &CodexAuth,
+            _auth: &AuthMethod,
         ) -> Result<Option<String>, FetchAttemptError> {
             pending::<()>().await;
             Ok(None)
@@ -1095,7 +1095,7 @@ mod tests {
     impl RequirementsFetcher for SequenceFetcher {
         async fn fetch_requirements(
             &self,
-            _auth: &CodexAuth,
+            _auth: &AuthMethod,
         ) -> Result<Option<String>, FetchAttemptError> {
             self.request_count.fetch_add(1, Ordering::SeqCst);
             let mut responses = self.responses.lock().await;
@@ -1113,7 +1113,7 @@ mod tests {
     impl RequirementsFetcher for TokenFetcher {
         async fn fetch_requirements(
             &self,
-            auth: &CodexAuth,
+            auth: &AuthMethod,
         ) -> Result<Option<String>, FetchAttemptError> {
             self.request_count.fetch_add(1, Ordering::SeqCst);
             if matches!(
@@ -1139,7 +1139,7 @@ mod tests {
     impl RequirementsFetcher for UnauthorizedFetcher {
         async fn fetch_requirements(
             &self,
-            _auth: &CodexAuth,
+            _auth: &AuthMethod,
         ) -> Result<Option<String>, FetchAttemptError> {
             self.request_count.fetch_add(1, Ordering::SeqCst);
             Err(FetchAttemptError::Unauthorized {
@@ -1266,7 +1266,7 @@ mod tests {
         };
         let auth = AgentIdentityAuth::load(record)
             .await
-            .map(CodexAuth::AgentIdentity)
+            .map(AuthMethod::AgentIdentity)
             .expect("agent identity auth");
         server.join().expect("task registration server joined");
 

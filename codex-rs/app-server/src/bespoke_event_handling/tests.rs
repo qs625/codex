@@ -11,7 +11,7 @@
     use app_server_protocol::GuardianApprovalReviewStatus;
     use app_server_protocol::JSONRPCErrorError;
     use chrono::Utc;
-    use login::CodexAuth;
+    use login::AuthMethod;
     use utils_absolute_path::test_support::PathBufExt;
     use utils_absolute_path::test_support::test_path_buf;
     use core_test_support::load_default_config_for_test;
@@ -292,7 +292,7 @@
         let config = load_default_config_for_test(&codex_home).await;
         let thread_service = Arc::new(
             thread_service::test_support::thread_service_with_models_provider_and_home(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
                 Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -331,10 +331,10 @@
         }
 
         for (message, codex_error_info) in [
-            ("rollback failed", CoreCodexErrorInfo::ThreadRollbackFailed),
+            ("rollback failed", CoreErrorInfo::ThreadRollbackFailed),
             (
                 "cannot steer review",
-                CoreCodexErrorInfo::ActiveTurnNotSteerable {
+                CoreErrorInfo::ActiveTurnNotSteerable {
                     turn_kind: protocol::protocol::NonSteerableTurnKind::Review,
                 },
             ),

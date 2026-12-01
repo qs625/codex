@@ -83,7 +83,7 @@ use app_server_client::TypedRequestError;
 use app_server_protocol::AddCreditsNudgeCreditType;
 use app_server_protocol::AskForApproval;
 use app_server_protocol::ClientRequest;
-use app_server_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
+use app_server_protocol::ErrorInfo as AppServerErrorInfo;
 use app_server_protocol::ConfigBatchWriteParams;
 use app_server_protocol::ConfigLayerSource;
 use app_server_protocol::ConfigValueWriteParams;
@@ -494,7 +494,7 @@ pub(crate) struct App {
     /// This is used after a confirmed thread rollback to ensure scrollback reflects the trimmed
     /// transcript cells.
     pub(crate) backtrack_render_pending: bool,
-    pub(crate) feedback: feedback::CodexFeedback,
+    pub(crate) feedback: feedback::Feedback,
     feedback_audience: FeedbackAudience,
     environment_manager: Arc<EnvironmentManager>,
     remote_app_server_endpoint: Option<RemoteAppServerEndpoint>,
@@ -540,7 +540,7 @@ fn active_turn_not_steerable_turn_error(error: &TypedRequestError) -> Option<App
     let turn_error: AppServerTurnError = serde_json::from_value(source.data.clone()?).ok()?;
     matches!(
         turn_error.codex_error_info,
-        Some(AppServerCodexErrorInfo::ActiveTurnNotSteerable { .. })
+        Some(AppServerErrorInfo::ActiveTurnNotSteerable { .. })
     )
     .then_some(turn_error)
 }
@@ -632,7 +632,7 @@ impl App {
         initial_prompt: Option<String>,
         initial_images: Vec<PathBuf>,
         session_selection: SessionSelection,
-        feedback: feedback::CodexFeedback,
+        feedback: feedback::Feedback,
         is_first_run: bool,
         entered_trust_nux: bool,
         should_prompt_windows_sandbox_nux_at_startup: bool,

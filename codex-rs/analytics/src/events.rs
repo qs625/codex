@@ -20,7 +20,7 @@ use crate::facts::TurnSteerRejectionReason;
 use crate::facts::TurnSteerResult;
 use crate::facts::TurnSubmissionType;
 use crate::now_unix_millis;
-use app_server_protocol::CodexErrorInfo;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::CommandExecutionSource;
 use login::default_client::originator;
 use plugin_service_api::PluginTelemetryMetadata;
@@ -791,7 +791,7 @@ pub(crate) struct TurnEventParams {
     pub(crate) num_input_images: usize,
     pub(crate) is_first_turn: bool,
     pub(crate) status: Option<TurnStatus>,
-    pub(crate) turn_error: Option<CodexErrorInfo>,
+    pub(crate) turn_error: Option<ErrorInfo>,
     pub(crate) steer_count: Option<usize>,
     pub(crate) total_tool_call_count: Option<usize>,
     pub(crate) shell_command_count: Option<usize>,

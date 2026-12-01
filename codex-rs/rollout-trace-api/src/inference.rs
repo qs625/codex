@@ -18,7 +18,7 @@ use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
 use crate::model::AgentThreadId;
-use crate::model::CodexTurnId;
+use crate::model::TurnId;
 use crate::model::InferenceCallId;
 use crate::payload::RawPayloadKind;
 use crate::raw_event::RawTraceEventContext;
@@ -48,7 +48,7 @@ enum InferenceTraceContextState {
 struct EnabledInferenceTraceContext {
     writer: Arc<TraceWriter>,
     thread_id: AgentThreadId,
-    codex_turn_id: CodexTurnId,
+    codex_turn_id: TurnId,
     model: String,
     provider_name: String,
 }
@@ -103,7 +103,7 @@ impl InferenceTraceContext {
     pub fn enabled(
         writer: Arc<TraceWriter>,
         thread_id: AgentThreadId,
-        codex_turn_id: CodexTurnId,
+        codex_turn_id: TurnId,
         model: String,
         provider_name: String,
     ) -> Self {

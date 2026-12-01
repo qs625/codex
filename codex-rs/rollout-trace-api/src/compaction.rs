@@ -17,7 +17,7 @@ use tracing::warn;
 
 use crate::inference::trace_response_item_json;
 use crate::model::AgentThreadId;
-use crate::model::CodexTurnId;
+use crate::model::TurnId;
 use crate::model::CompactionId;
 use crate::model::CompactionRequestId;
 use crate::payload::RawPayloadKind;
@@ -46,7 +46,7 @@ enum CompactionTraceContextState {
 struct EnabledCompactionTraceContext {
     writer: Arc<TraceWriter>,
     thread_id: AgentThreadId,
-    codex_turn_id: CodexTurnId,
+    codex_turn_id: TurnId,
     compaction_id: CompactionId,
     model: String,
     provider_name: String,
@@ -98,7 +98,7 @@ impl CompactionTraceContext {
     pub fn enabled(
         writer: Arc<TraceWriter>,
         thread_id: AgentThreadId,
-        codex_turn_id: CodexTurnId,
+        codex_turn_id: TurnId,
         compaction_id: CompactionId,
         model: String,
         provider_name: String,

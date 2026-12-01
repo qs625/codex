@@ -141,7 +141,7 @@ pub struct AuthTelemetrySnapshot {
 ///
 /// Implementations own token refresh, auth storage, and host-specific login
 /// behavior. Consumers should use lightweight request or telemetry snapshots
-/// instead of matching `CodexAuth` variants.
+/// instead of matching `AuthMethod` variants.
 pub trait AuthRuntime: std::fmt::Debug + Send + Sync {
     /// Returns current request auth, refreshing if the implementation supports it.
     fn auth(&self) -> AuthRuntimeFuture<'_, Option<RequestAuthSnapshot>>;

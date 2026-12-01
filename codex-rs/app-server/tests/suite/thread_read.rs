@@ -63,7 +63,7 @@ use app_test_support::to_response;
 use app_test_support::write_mock_responses_config_toml;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use core_test_support::responses;
@@ -1633,7 +1633,7 @@ fn thread_turns_list_reads_store_history_without_rollout_path() -> Result<()> {
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
@@ -1701,7 +1701,7 @@ fn thread_read_loaded_include_turns_uses_live_history_without_rollout_path() -> 
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
@@ -1789,7 +1789,7 @@ fn thread_list_includes_store_thread_without_rollout_path() -> Result<()> {
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
@@ -1870,7 +1870,7 @@ fn thread_read_cold_include_turns_reuses_authoritative_store_history() -> Result
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
@@ -2018,7 +2018,7 @@ fn thread_read_includes_persisted_thread_skills_for_pathless_store_threads() -> 
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(config_service::NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),

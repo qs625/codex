@@ -8,7 +8,7 @@ use super::AgentThreadId;
 use super::CodeCellId;
 use super::CodeCellRuntimeStatus;
 use super::CodeModeRuntimeToolId;
-use super::CodexTurnId;
+use super::TurnId;
 use super::CompactionId;
 use super::CompactionRequestId;
 use super::ConversationItemId;
@@ -34,7 +34,7 @@ pub struct CodeCell {
     pub code_cell_id: CodeCellId,
     pub model_visible_call_id: ModelVisibleCallId,
     pub thread_id: AgentThreadId,
-    pub codex_turn_id: CodexTurnId,
+    pub codex_turn_id: TurnId,
     /// Conversation item containing the model-authored JavaScript.
     pub source_item_id: ConversationItemId,
     pub output_item_ids: Vec<ConversationItemId>,
@@ -63,7 +63,7 @@ pub struct CodeCell {
 pub struct Compaction {
     pub compaction_id: CompactionId,
     pub thread_id: AgentThreadId,
-    pub codex_turn_id: CodexTurnId,
+    pub codex_turn_id: TurnId,
     pub installed_at_unix_ms: i64,
     /// Structural conversation item marking where pre-compaction history ended.
     pub marker_item_id: ConversationItemId,
@@ -81,7 +81,7 @@ pub struct CompactionRequest {
     pub compaction_request_id: CompactionRequestId,
     pub compaction_id: CompactionId,
     pub thread_id: AgentThreadId,
-    pub codex_turn_id: CodexTurnId,
+    pub codex_turn_id: TurnId,
     pub execution: ExecutionWindow,
     pub model: String,
     pub provider_name: String,
@@ -106,7 +106,7 @@ pub struct ToolCall {
     pub code_mode_runtime_tool_id: Option<CodeModeRuntimeToolId>,
     pub thread_id: AgentThreadId,
     /// Runtime activation that started the tool. Background work may outlive this turn.
-    pub started_by_codex_turn_id: Option<CodexTurnId>,
+    pub started_by_codex_turn_id: Option<TurnId>,
     pub execution: ExecutionWindow,
     pub requester: ToolCallRequester,
     pub kind: ToolCallKind,

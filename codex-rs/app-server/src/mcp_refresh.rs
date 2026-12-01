@@ -305,7 +305,7 @@ pub(crate) mod tests {
     use exec_server::EnvironmentManager;
     use file_watcher::FileWatcher;
     use login::AuthManager;
-    use login::CodexAuth;
+    use login::AuthMethod;
     use utils_absolute_path::AbsolutePathBuf;
     use config_service::CloudRequirementsLoader;
     use config_service::LoaderOverrides;
@@ -723,7 +723,7 @@ pub(crate) mod tests {
             )
             .await?;
 
-        let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy"));
+        let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy"));
         let state_db = rollout::state_db::init(&good_config)
             .await
             .expect("refresh tests require state db");

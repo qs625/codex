@@ -13,7 +13,7 @@ use crate::thread_status::ThreadWatchActiveGuard;
 use crate::thread_status::ThreadWatchManager;
 use app_server_protocol::AccountRateLimitsUpdatedNotification;
 use app_server_protocol::AdditionalPermissionProfile as V2AdditionalPermissionProfile;
-use app_server_protocol::CodexErrorInfo as V2CodexErrorInfo;
+use app_server_protocol::ErrorInfo as V2ErrorInfo;
 use app_server_protocol::CommandAction as V2ParsedCommand;
 use app_server_protocol::CommandExecutionApprovalDecision;
 use app_server_protocol::CommandExecutionRequestApprovalParams;
@@ -89,7 +89,7 @@ use protocol::ThreadId;
 #[cfg(test)]
 use protocol::items::parse_hook_prompt_message;
 use protocol::models::AdditionalPermissionProfile as CoreAdditionalPermissionProfile;
-use protocol::protocol::CodexErrorInfo as CoreCodexErrorInfo;
+use protocol::protocol::ErrorInfo as CoreErrorInfo;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecApprovalRequestEvent;
@@ -563,7 +563,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                 // Don't send a notification for this error.
                 if matches!(
                     codex_error_info,
-                    Some(CoreCodexErrorInfo::ThreadRollbackFailed)
+                    Some(CoreErrorInfo::ThreadRollbackFailed)
                 ) {
                     return handle_thread_rollback_failed(
                         conversation_id,
@@ -584,7 +584,7 @@ pub(crate) async fn apply_bespoke_event_handling(
 
                 let turn_error = TurnError {
                     message: ev.message,
-                    codex_error_info: ev.codex_error_info.map(V2CodexErrorInfo::from),
+                    codex_error_info: ev.codex_error_info.map(V2ErrorInfo::from),
                     additional_details: None,
                 };
                 handle_error(conversation_id, turn_error.clone(), &thread_state).await;
@@ -602,7 +602,7 @@ pub(crate) async fn apply_bespoke_event_handling(
                 // but we notify the client.
                 let turn_error = TurnError {
                     message: ev.message,
-                    codex_error_info: ev.codex_error_info.map(V2CodexErrorInfo::from),
+                    codex_error_info: ev.codex_error_info.map(V2ErrorInfo::from),
                     additional_details: ev.additional_details,
                 };
                 outgoing

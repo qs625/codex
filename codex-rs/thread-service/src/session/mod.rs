@@ -387,7 +387,7 @@ use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::AskForApproval;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::DeprecationNoticeEvent;
 use protocol::protocol::ErrorEvent;

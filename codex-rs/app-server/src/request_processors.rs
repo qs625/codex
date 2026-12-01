@@ -39,7 +39,7 @@ use app_server_protocol::CancelLoginAccountStatus;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
-use app_server_protocol::CodexErrorInfo;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::CollaborationModeListParams;
 use app_server_protocol::CollaborationModeListResponse;
 use app_server_protocol::CommandExecParams;
@@ -277,13 +277,13 @@ use exec_server::LOCAL_FS;
 use features::FEATURES;
 use features::Feature;
 use features::Stage;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use feedback::FeedbackAttachmentPath;
 use feedback::FeedbackUploadOptions;
 use git_info::resolve_root_git_project_for_trust;
 use login::AuthManager;
 use login::CLIENT_ID;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::ServerOptions as LoginServerOptions;
 use login::ShutdownHandle;
 use login::auth::login_with_chatgpt_auth_tokens;
@@ -3162,7 +3162,7 @@ mod build_api_turns_from_rollout_items_tests {
 }
 async fn workspace_codex_plugins_enabled(
     config: &Config,
-    auth: Option<&CodexAuth>,
+    auth: Option<&AuthMethod>,
     cache: &workspace_settings::WorkspaceSettingsCache,
 ) -> bool {
     match workspace_settings::codex_plugins_enabled_for_workspace(
@@ -3242,7 +3242,7 @@ mod workspace_plugin_gate_tests {
                 },
                 AuthCredentialsStoreMode::File,
             )?;
-            let auth = CodexAuth::from_auth_storage(
+            let auth = AuthMethod::from_auth_storage(
                 home.path(),
                 AuthCredentialsStoreMode::File,
                 Some(&config.chatgpt_base_url),
@@ -3265,7 +3265,7 @@ mod workspace_plugin_gate_tests {
             assert!(
                 workspace_codex_plugins_enabled(
                     &config,
-                    Some(&CodexAuth::from_api_key("test-api-key")),
+                    Some(&AuthMethod::from_api_key("test-api-key")),
                     &cache,
                 )
                 .await

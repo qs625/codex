@@ -5,7 +5,7 @@ use crate::PluginsManager;
 use crate::startup_sync::curated_plugins_repo_path;
 use crate::store::PluginStoreError;
 use config_service::CONFIG_TOML_FILE;
-use login::CodexAuth;
+use login::AuthMethod;
 use pretty_assertions::assert_eq;
 use protocol::protocol::Product;
 use wiremock::Mock;
@@ -30,7 +30,7 @@ use crate::test_support::write_openai_curated_marketplace;
 use crate::test_support::write_plugin;
 
 fn test_remote_plugin_auth() -> RemotePluginAuth {
-    let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
+    let auth = AuthMethod::create_dummy_chatgpt_auth_for_testing();
     RemotePluginAuth::new(
         auth.request_auth_snapshot(),
         auth.get_account_id(),
@@ -126,7 +126,7 @@ enabled = true
     let model_service = build_test_model_service(
         tmp.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
     let result =
         sync_plugins_from_remote(
@@ -253,7 +253,7 @@ enabled = true
     let model_service = build_test_model_service(
         tmp.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
     let result =
         sync_plugins_from_remote(
@@ -332,7 +332,7 @@ enabled = false
     let model_service = build_test_model_service(
         tmp.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
     let result =
         sync_plugins_from_remote(
@@ -402,7 +402,7 @@ enabled = false
     let model_service = build_test_model_service(
         tmp.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
     let err = sync_plugins_from_remote(
         &manager,
@@ -497,7 +497,7 @@ plugins = true
     let model_service = build_test_model_service(
         tmp.path(),
         &config.chatgpt_base_url,
-        Some(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        Some(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
     );
     let result =
         sync_plugins_from_remote(

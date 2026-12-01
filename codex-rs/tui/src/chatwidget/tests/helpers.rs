@@ -169,7 +169,7 @@ pub(super) async fn make_chatwidget_manual(
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
         model_catalog,
-        feedback: feedback::CodexFeedback::new(),
+        feedback: feedback::Feedback::new(),
         is_first_run: true,
         status_account_display: None,
         runtime_model_provider_base_url: None,
@@ -406,7 +406,7 @@ pub(super) fn handle_token_count(chat: &mut ChatWidget, info: Option<TokenUsageI
 pub(super) fn handle_error(
     chat: &mut ChatWidget,
     message: impl Into<String>,
-    codex_error_info: Option<CodexErrorInfo>,
+    codex_error_info: Option<ErrorInfo>,
 ) {
     chat.handle_server_notification(
         ServerNotification::Error(ErrorNotification {

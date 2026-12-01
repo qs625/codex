@@ -51,7 +51,7 @@ use app_server_protocol::TextPosition as AppTextPosition;
 use app_server_protocol::TextRange as AppTextRange;
 use analytics::AppServerRpcTransport;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use exec_server_api::ExecServerRuntimePaths;
 use permissions_service::ExecPolicyError;
 use permissions_service::check_execpolicy_for_warnings;
@@ -663,7 +663,7 @@ pub async fn run_main_with_transport_options(
         });
     }
 
-    let feedback = CodexFeedback::new();
+    let feedback = Feedback::new();
 
     // Install a simple subscriber so `tracing` output is visible. Users can
     // control the log level with `RUST_LOG` and switch to JSON logs with

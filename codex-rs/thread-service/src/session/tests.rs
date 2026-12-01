@@ -43,7 +43,7 @@ use tool_service_api::ToolPayload;
 use crate::tool_output_utils::format_exec_output_str;
 use features::Feature;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use otel::SessionTelemetry;
 use goal_service::GoalService;
 use goal_service_api::GoalServiceApi;

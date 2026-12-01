@@ -110,7 +110,7 @@ use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageContentDeltaEvent;
 use protocol::protocol::AgentReasoningSectionBreakEvent;
 use protocol::protocol::AskForApproval;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ModelStreamRecoveryEvent;
@@ -1310,7 +1310,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 let event = EventMsg::Error(ErrorEvent {
                     message: "Invalid image in your last message. Please remove it and try again."
                         .to_string(),
-                    codex_error_info: Some(CodexErrorInfo::BadRequest),
+                    codex_error_info: Some(ErrorInfo::BadRequest),
                 });
                 sess.send_event(&turn_context, event).await;
                 break;
@@ -1614,7 +1614,7 @@ pub(crate) async fn send_controlled_context_window_error(
         turn_context,
         EventMsg::Error(ErrorEvent {
             message: message.to_string(),
-            codex_error_info: Some(CodexErrorInfo::ContextWindowExceeded),
+            codex_error_info: Some(ErrorInfo::ContextWindowExceeded),
         }),
     )
     .await;
@@ -1634,7 +1634,7 @@ pub(crate) async fn send_request_body_too_large_error(
                  compaction could not bring it below the limit (a single oversized item, such \
                  as a tool output or system prompt, cannot be fixed by compacting history)"
             ),
-            codex_error_info: Some(CodexErrorInfo::BadRequest),
+            codex_error_info: Some(ErrorInfo::BadRequest),
         }),
     )
     .await;

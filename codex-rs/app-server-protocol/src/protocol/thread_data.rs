@@ -1,4 +1,4 @@
-use super::CodexErrorInfo;
+use super::ErrorInfo;
 use super::ThreadItem;
 use super::ThreadLifecycleStatus;
 use super::ThreadTokenUsage;
@@ -770,7 +770,7 @@ pub enum TurnItemsView {
 #[cfg_attr(feature = "schema-export", ts(export))]
 pub struct TurnError {
     pub message: String,
-    pub codex_error_info: Option<CodexErrorInfo>,
+    pub codex_error_info: Option<ErrorInfo>,
     #[serde(default)]
     pub additional_details: Option<String>,
 }

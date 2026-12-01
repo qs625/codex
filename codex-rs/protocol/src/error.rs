@@ -5,7 +5,7 @@ pub use crate::auth::RefreshTokenFailedError;
 pub use crate::auth::RefreshTokenFailedReason;
 use crate::exec_output::ExecToolCallOutput;
 use crate::network_policy::NetworkPolicyDecisionPayload;
-use crate::protocol::CodexErrorInfo;
+use crate::protocol::ErrorInfo;
 use crate::protocol::ErrorEvent;
 use crate::protocol::RateLimitSnapshot;
 use crate::protocol::TruncationPolicy;
@@ -308,33 +308,33 @@ impl CodexErr {
     }
 
     /// Translate core error to client-facing protocol error.
-    pub fn to_codex_protocol_error(&self) -> CodexErrorInfo {
+    pub fn to_codex_protocol_error(&self) -> ErrorInfo {
         match self {
-            CodexErr::ContextWindowExceeded => CodexErrorInfo::ContextWindowExceeded,
-            CodexErr::RequestBodyTooLarge { .. } => CodexErrorInfo::BadRequest,
+            CodexErr::ContextWindowExceeded => ErrorInfo::ContextWindowExceeded,
+            CodexErr::RequestBodyTooLarge { .. } => ErrorInfo::BadRequest,
             CodexErr::UsageLimitReached(_)
             | CodexErr::QuotaExceeded
-            | CodexErr::UsageNotIncluded => CodexErrorInfo::UsageLimitExceeded,
-            CodexErr::ServerOverloaded => CodexErrorInfo::ServerOverloaded,
-            CodexErr::CyberPolicy { .. } => CodexErrorInfo::CyberPolicy,
-            CodexErr::RetryLimit(_) => CodexErrorInfo::ResponseTooManyFailedAttempts {
+            | CodexErr::UsageNotIncluded => ErrorInfo::UsageLimitExceeded,
+            CodexErr::ServerOverloaded => ErrorInfo::ServerOverloaded,
+            CodexErr::CyberPolicy { .. } => ErrorInfo::CyberPolicy,
+            CodexErr::RetryLimit(_) => ErrorInfo::ResponseTooManyFailedAttempts {
                 http_status_code: self.http_status_code_value(),
             },
-            CodexErr::ConnectionFailed(_) => CodexErrorInfo::HttpConnectionFailed {
+            CodexErr::ConnectionFailed(_) => ErrorInfo::HttpConnectionFailed {
                 http_status_code: self.http_status_code_value(),
             },
-            CodexErr::ResponseStreamFailed(_) => CodexErrorInfo::ResponseStreamConnectionFailed {
+            CodexErr::ResponseStreamFailed(_) => ErrorInfo::ResponseStreamConnectionFailed {
                 http_status_code: self.http_status_code_value(),
             },
-            CodexErr::RefreshTokenFailed(_) => CodexErrorInfo::Unauthorized,
+            CodexErr::RefreshTokenFailed(_) => ErrorInfo::Unauthorized,
             CodexErr::SessionConfiguredNotFirstEvent
             | CodexErr::InternalServerError
-            | CodexErr::InternalAgentDied => CodexErrorInfo::InternalServerError,
+            | CodexErr::InternalAgentDied => ErrorInfo::InternalServerError,
             CodexErr::UnsupportedOperation(_)
             | CodexErr::ThreadNotFound(_)
-            | CodexErr::AgentLimitReached { .. } => CodexErrorInfo::BadRequest,
-            CodexErr::Sandbox(_) => CodexErrorInfo::SandboxError,
-            _ => CodexErrorInfo::Other,
+            | CodexErr::AgentLimitReached { .. } => ErrorInfo::BadRequest,
+            CodexErr::Sandbox(_) => ErrorInfo::SandboxError,
+            _ => ErrorInfo::Other,
         }
     }
 

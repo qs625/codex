@@ -17,7 +17,7 @@ use agent_runtime::ThreadPostTurnState;
 use context_manager::ContextualUserFragment;
 use context_manager::SubagentNotification;
 use features::Feature;
-use login::CodexAuth;
+use login::AuthMethod;
 use goal_service::GoalService;
 use goal_service_api::GoalServiceApi;
 use pretty_assertions::assert_eq;
@@ -299,7 +299,7 @@ impl AgentControlHarness {
         let state_db = init_state_db(&config).await;
         let manager =
             ThreadService::with_models_provider_home_state_and_live_thread_factory_for_tests(
-                CodexAuth::from_api_key("dummy"),
+                AuthMethod::from_api_key("dummy"),
                 config.model_provider.clone(),
                 crate::test_support::model_provider_factory_for_tests(),
                 config.codex_home.to_path_buf(),
@@ -328,7 +328,7 @@ impl AgentControlHarness {
 
     fn restarted_manager_and_control(&self) -> (ThreadService, AgentControl) {
         let manager = ThreadService::with_models_provider_home_and_state_for_tests(
-            CodexAuth::from_api_key("dummy"),
+            AuthMethod::from_api_key("dummy"),
             self.config.model_provider.clone(),
             crate::test_support::model_provider_factory_for_tests(),
             self.config.codex_home.to_path_buf(),
@@ -2365,7 +2365,7 @@ async fn spawn_agent_respects_max_threads_limit() {
     )])
     .await;
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2418,7 +2418,7 @@ async fn spawn_agent_releases_slot_after_shutdown() {
     )])
     .await;
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2462,7 +2462,7 @@ async fn spawn_agent_limit_shared_across_clones() {
     )])
     .await;
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2508,7 +2508,7 @@ async fn resume_agent_respects_max_threads_limit() {
     )])
     .await;
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2564,7 +2564,7 @@ async fn resume_agent_releases_slot_after_resume_failure() {
     )])
     .await;
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2600,7 +2600,7 @@ async fn repeated_live_resume_does_not_consume_an_extra_spawn_slot() {
     )])
     .await;
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -6834,7 +6834,7 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         .expect("test config should allow sqlite");
     let state_db = init_state_db(&config).await;
     let manager = ThreadService::with_models_provider_home_and_state_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -6978,7 +6978,7 @@ async fn resume_thread_subagent_restores_stored_agent_path_when_resume_source_om
         .expect("test config should allow sqlite");
     let state_db = init_state_db(&config).await;
     let manager = ThreadService::with_models_provider_home_and_state_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),

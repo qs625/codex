@@ -74,9 +74,9 @@ use arg0::Arg0DispatchPaths;
 use auth_types::AuthMode as LoginAuthMode;
 use chatgpt::workspace_settings;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::auth::ExternalAuth;
 use login::auth::ExternalAuthRefreshContext;
 use login::auth::ExternalAuthRefreshError;
@@ -137,7 +137,7 @@ impl RemotePluginAuthProvider for LoginRemotePluginAuthProvider {
     }
 }
 
-fn remote_plugin_auth_from_codex_auth(auth: &CodexAuth) -> RemotePluginAuth {
+fn remote_plugin_auth_from_codex_auth(auth: &AuthMethod) -> RemotePluginAuth {
     RemotePluginAuth::new(
         auth.request_auth_snapshot(),
         auth.get_account_id(),
@@ -502,7 +502,7 @@ pub(crate) struct MessageProcessorArgs {
     pub(crate) config: Arc<Config>,
     pub(crate) config_manager: ConfigManager,
     pub(crate) environment_manager: Arc<EnvironmentManager>,
-    pub(crate) feedback: CodexFeedback,
+    pub(crate) feedback: Feedback,
     pub(crate) log_db: Option<LogDbLayer>,
     pub(crate) state_db: Option<StateDbHandle>,
     pub(crate) config_warnings: Vec<ConfigWarningNotification>,

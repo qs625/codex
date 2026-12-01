@@ -10,13 +10,13 @@ use model_service_api::SharedModelProviderAuthManager;
 use protocol::account::ProviderAccount;
 
 use crate::auth::AuthManager;
-use crate::auth::CodexAuth;
+use crate::auth::AuthMethod;
 use crate::auth::RefreshTokenError;
 use crate::auth::UnauthorizedRecovery;
 
 /// Adapts the login runtime auth manager to the model-provider auth boundary.
 ///
-/// This keeps `CodexAuth` matching and refresh recovery ownership inside
+/// This keeps `AuthMethod` matching and refresh recovery ownership inside
 /// `codex-login`; callers should pass the returned trait object to provider
 /// factories instead of reimplementing this adapter in session/runtime code.
 pub fn model_provider_auth_manager(
@@ -39,7 +39,7 @@ impl ModelProviderAuthManager for LoginModelProviderAuthManager {
                 .auth()
                 .await
                 .as_ref()
-                .map(CodexAuth::request_auth_snapshot)
+                .map(AuthMethod::request_auth_snapshot)
         })
     }
 
@@ -47,7 +47,7 @@ impl ModelProviderAuthManager for LoginModelProviderAuthManager {
         self.auth_manager
             .auth_cached()
             .as_ref()
-            .map(CodexAuth::request_auth_snapshot)
+            .map(AuthMethod::request_auth_snapshot)
     }
 
     fn account(&self) -> Result<Option<ProviderAccount>, ProviderAccountError> {
@@ -122,11 +122,11 @@ fn map_recovery_error(error: RefreshTokenError) -> ModelProviderAuthRecoveryErro
 }
 
 fn provider_account_from_auth(
-    auth: &CodexAuth,
+    auth: &AuthMethod,
 ) -> Result<Option<ProviderAccount>, ProviderAccountError> {
     match auth {
-        CodexAuth::ApiKey(_) => Ok(Some(ProviderAccount::ApiKey)),
-        CodexAuth::Chatgpt(_) | CodexAuth::ChatgptAuthTokens(_) | CodexAuth::AgentIdentity(_) => {
+        AuthMethod::ApiKey(_) => Ok(Some(ProviderAccount::ApiKey)),
+        AuthMethod::Chatgpt(_) | AuthMethod::ChatgptAuthTokens(_) | AuthMethod::AgentIdentity(_) => {
             let email = auth.get_account_email();
             let plan_type = auth.account_plan_type();
 
@@ -177,7 +177,7 @@ mod tests {
                     .expect("auth json"),
                 )
                 .expect("write auth");
-                let auth = CodexAuth::from_auth_storage(
+                let auth = AuthMethod::from_auth_storage(
                     home.path(),
                     crate::AuthCredentialsStoreMode::File,
                     None,
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn model_provider_auth_manager_preserves_absence_and_missing_account_details() {
         assert!(model_provider_auth_manager(None).is_none());
-        let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
+        let auth = AuthMethod::create_dummy_chatgpt_auth_for_testing();
         assert_eq!(
             provider_account_from_auth(&auth),
             Err(ProviderAccountError::MissingChatgptAccountDetails)
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn model_provider_auth_manager_adapts_api_key_auth() {
-        let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("sk-test"));
+        let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("sk-test"));
         let provider_auth =
             model_provider_auth_manager(Some(auth_manager)).expect("auth manager should adapt");
 

@@ -505,7 +505,7 @@ mod tests {
     use std::num::NonZeroU64;
 
     use async_trait::async_trait;
-    use login::CodexAuth;
+    use login::AuthMethod;
     use login::ExternalAuth;
     use login::ExternalAuthRefreshContext;
     use login::ExternalAuthRefreshError;
@@ -772,7 +772,7 @@ mod tests {
             OPENAI_PROVIDER_ID,
             ModelProviderInfo::create_openai_provider(/*base_url*/ None),
             Some(AuthManager::from_auth_for_testing(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             )),
         );
 
@@ -797,7 +797,7 @@ mod tests {
         let provider = create_model_provider_for_id(
             OPENAI_PROVIDER_ID,
             ModelProviderInfo::create_openai_provider(/*base_url*/ None),
-            Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+            Some(AuthManager::from_auth_for_testing(AuthMethod::from_api_key(
                 "openai-api-key",
             ))),
         );
@@ -887,7 +887,7 @@ mod tests {
             OPENAI_PROVIDER_ID,
             provider_info,
             Some(AuthManager::from_auth_for_testing(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             )),
         );
 
@@ -921,7 +921,7 @@ mod tests {
     #[tokio::test]
     async fn external_api_key_override_preserves_image_web_search() {
         let auth_manager =
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
         auth_manager.set_external_auth(Arc::new(TestExternalApiKeyAuth));
         let provider = create_model_provider_for_id(
             OPENAI_PROVIDER_ID,
@@ -940,7 +940,7 @@ mod tests {
     #[tokio::test]
     async fn unresolved_external_api_key_falls_back_to_text_web_search() {
         let auth_manager =
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
         auth_manager.set_external_auth(Arc::new(TestUnresolvedExternalApiKeyAuth));
         let provider = create_model_provider_for_id(
             OPENAI_PROVIDER_ID,
@@ -965,7 +965,7 @@ mod tests {
             "custom-openai",
             provider_info,
             Some(AuthManager::from_auth_for_testing(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             )),
         );
 
@@ -1027,7 +1027,7 @@ mod tests {
                 profile: Some("codex-bedrock".to_string()),
                 region: None,
             })),
-            Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+            Some(AuthManager::from_auth_for_testing(AuthMethod::from_api_key(
                 "openai-api-key",
             ))),
         );
@@ -1055,7 +1055,7 @@ mod tests {
     fn openai_provider_returns_api_key_account_state() {
         let provider = create_model_provider(
             ModelProviderInfo::create_openai_provider(/*base_url*/ None),
-            Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+            Some(AuthManager::from_auth_for_testing(AuthMethod::from_api_key(
                 "openai-api-key",
             ))),
         );
@@ -1471,7 +1471,7 @@ mod tests {
         ));
         // Ambient Codex backend auth alone triggers a refresh.
         let ambient = login::model_provider_auth_manager(Some(
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         ));
         assert!(refreshes_provider_catalog(
             /*defaults*/ None,
@@ -1481,7 +1481,7 @@ mod tests {
         // An API-key auth manager exists but is not Codex backend auth, so it
         // must not be mistaken for "ambient Codex auth is present".
         let api_key = login::model_provider_auth_manager(Some(
-            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("sk-test")),
+            AuthManager::from_auth_for_testing(AuthMethod::from_api_key("sk-test")),
         ));
         assert!(!refreshes_provider_catalog(
             /*defaults*/ None,
@@ -1526,7 +1526,7 @@ mod tests {
             "custom-ambient-auth",
             provider_for("https://example.invalid/v1".to_string()),
             Some(AuthManager::from_auth_for_testing(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             )),
         );
         let overrides = vec![model_service_api::ModelMetadataOverride {
@@ -1650,7 +1650,7 @@ mod tests {
         let provider = create_model_provider(
             provider_info,
             Some(AuthManager::from_auth_for_testing(
-                CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+                AuthMethod::create_dummy_chatgpt_auth_for_testing(),
             )),
         );
 

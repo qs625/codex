@@ -25,12 +25,12 @@ use protocol::protocol::TurnAbortReason;
 use serde::Serialize;
 
 use crate::AgentThreadId;
-use crate::CodexTurnId;
+use crate::TurnId;
 use crate::ExecutionStatus;
 use crate::RawTraceEventPayload;
 
 pub(crate) struct TurnTraceEvent {
-    pub context_turn_id: CodexTurnId,
+    pub context_turn_id: TurnId,
     pub payload: RawTraceEventPayload,
 }
 

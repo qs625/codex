@@ -74,7 +74,7 @@ use app_server_protocol::AskForApproval as AppServerAskForApproval;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
-use app_server_protocol::CodexErrorInfo;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::CollabAgentTool;
 use app_server_protocol::CollabAgentToolCallStatus;
 use app_server_protocol::CommandAction;
@@ -346,7 +346,7 @@ fn sample_turn_completed_notification(
     thread_id: &str,
     turn_id: &str,
     status: AppServerTurnStatus,
-    codex_error_info: Option<app_server_protocol::CodexErrorInfo>,
+    codex_error_info: Option<app_server_protocol::ErrorInfo>,
 ) -> ServerNotification {
     ServerNotification::TurnCompleted(TurnCompletedNotification {
         thread_id: thread_id.to_string(),
@@ -442,7 +442,7 @@ fn non_steerable_review_error() -> JSONRPCErrorError {
         data: Some(
             serde_json::to_value(AppServerTurnError {
                 message: "cannot steer a review turn".to_string(),
-                codex_error_info: Some(CodexErrorInfo::ActiveTurnNotSteerable {
+                codex_error_info: Some(ErrorInfo::ActiveTurnNotSteerable {
                     turn_kind: NonSteerableTurnKind::Review,
                 }),
                 additional_details: None,

@@ -5,7 +5,7 @@ use crate::payload::RawPayloadId;
 
 use super::AgentThreadId;
 use super::CodeCellId;
-use super::CodexTurnId;
+use super::TurnId;
 use super::CompactionId;
 use super::ConversationItemId;
 use super::EdgeId;
@@ -26,7 +26,7 @@ pub struct ConversationItem {
     pub item_id: ConversationItemId,
     pub thread_id: AgentThreadId,
     /// Runtime activation that first introduced this item locally, when known.
-    pub codex_turn_id: Option<CodexTurnId>,
+    pub codex_turn_id: Option<TurnId>,
     pub first_seen_at_unix_ms: i64,
     pub role: ConversationRole,
     /// Codex channel for assistant/tool content, when the item is channel-specific.
@@ -148,7 +148,7 @@ pub enum ProducerRef {
 pub struct InferenceCall {
     pub inference_call_id: InferenceCallId,
     pub thread_id: AgentThreadId,
-    pub codex_turn_id: CodexTurnId,
+    pub codex_turn_id: TurnId,
     pub execution: ExecutionWindow,
     pub model: String,
     pub provider_name: String,

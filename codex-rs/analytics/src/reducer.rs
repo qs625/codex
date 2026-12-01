@@ -82,7 +82,7 @@ use crate::serialize_enum_as_string;
 use crate::usize_to_u64;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponse;
-use app_server_protocol::CodexErrorInfo;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::CollabAgentTool;
 use app_server_protocol::CollabAgentToolCallStatus;
 use app_server_protocol::CommandAction;
@@ -310,7 +310,7 @@ struct PendingTurnSteerState {
 #[derive(Clone)]
 struct CompletedTurnState {
     status: Option<TurnStatus>,
-    turn_error: Option<CodexErrorInfo>,
+    turn_error: Option<ErrorInfo>,
     completed_at: u64,
     duration_ms: Option<u64>,
 }

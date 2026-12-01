@@ -37,7 +37,7 @@ use protocol::items::TurnItem;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::models::model_context_item_fingerprint;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::EventMsg;
@@ -1533,7 +1533,7 @@ async fn emit_compact_summary_completed(
 pub(crate) async fn send_compact_context_window_error(sess: &Session, turn_context: &TurnContext) {
     let event = EventMsg::Error(ErrorEvent {
         message: COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE.to_string(),
-        codex_error_info: Some(CodexErrorInfo::ContextWindowExceeded),
+        codex_error_info: Some(ErrorInfo::ContextWindowExceeded),
     });
     sess.send_event(turn_context, event).await;
 }

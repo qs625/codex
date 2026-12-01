@@ -37,7 +37,7 @@ async fn app_server_cyber_policy_error_renders_dedicated_notice() {
     handle_error(
         &mut chat,
         "server fallback message",
-        Some(CodexErrorInfo::CyberPolicy),
+        Some(ErrorInfo::CyberPolicy),
     );
 
     let cells = drain_insert_history(&mut rx);
@@ -421,7 +421,7 @@ async fn configured_pet_load_is_deferred_until_after_construction() {
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
         model_catalog: test_model_catalog(&cfg),
-        feedback: feedback::CodexFeedback::new(),
+        feedback: feedback::Feedback::new(),
         is_first_run: true,
         status_account_display: None,
         runtime_model_provider_base_url: None,

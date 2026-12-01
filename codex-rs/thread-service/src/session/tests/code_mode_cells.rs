@@ -10,7 +10,7 @@ async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
     for shutdown_op in [false, true] {
         let (_, config_turn) = make_session_and_context().await;
         let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-            CodexAuth::from_api_key("dummy"),
+            AuthMethod::from_api_key("dummy"),
             config_turn.config.model_provider.clone(),
             crate::test_support::model_provider_factory_for_tests(),
             config_turn.config.codex_home.to_path_buf(),
@@ -70,7 +70,7 @@ async fn ephemeral_active_shutdown_and_channel_close_preserve_pending_work() {
 async fn persistent_shutdown_without_writer_retains_failed_settlement() {
     let (mut session, mut origin) = make_session_and_context().await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"), origin.config.model_provider.clone(),
+        AuthMethod::from_api_key("dummy"), origin.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         origin.config.codex_home.to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
@@ -409,7 +409,7 @@ async fn cell_execution_fixture_with_failure(
     // AgentControl retains a weak manager reference. Keep the real manager alive
     // in the caller so idle continuation admission uses the normal restart gate.
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         origin.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         origin.config.codex_home.to_path_buf(),

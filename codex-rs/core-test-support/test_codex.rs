@@ -19,7 +19,7 @@ use file_system::CreateDirectoryOptions;
 use file_system::ExecutorFileSystem;
 use file_system::RemoveOptions;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use utils_absolute_path::AbsolutePathBuf;
 use futures::future::BoxFuture;
 use model_service::bundled_models_response;
@@ -215,7 +215,7 @@ pub fn turn_permission_fields(
 pub struct TestCodexBuilder {
     code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
     config_mutators: Vec<Box<ConfigMutator>>,
-    auth: CodexAuth,
+    auth: AuthMethod,
     pre_build_hooks: Vec<Box<PreBuildHook>>,
     workspace_setups: Vec<Box<WorkspaceSetup>>,
     home: Option<Arc<TempDir>>,
@@ -241,7 +241,7 @@ impl TestCodexBuilder {
         self
     }
 
-    pub fn with_auth(mut self, auth: CodexAuth) -> Self {
+    pub fn with_auth(mut self, auth: AuthMethod) -> Self {
         self.auth = auth;
         self
     }
@@ -1094,7 +1094,7 @@ pub fn test_codex() -> TestCodexBuilder {
     TestCodexBuilder {
         code_mode_runtime: Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         config_mutators: vec![],
-        auth: CodexAuth::from_api_key("dummy"),
+        auth: AuthMethod::from_api_key("dummy"),
         pre_build_hooks: vec![],
         workspace_setups: vec![],
         home: None,

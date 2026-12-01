@@ -104,7 +104,7 @@ async fn archive_thread_for_agent_delete_uses_metadata_and_moves_rollout() -> an
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         thread_store_from_config(&config, state_db.clone()),
         state_db.clone(),
         TEST_INSTALLATION_ID.to_string(),
@@ -169,7 +169,7 @@ async fn archive_thread_for_agent_delete_reports_unknown_thread_as_not_archived(
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         thread_store_from_config(&config, state_db.clone()),
         state_db,
         TEST_INSTALLATION_ID.to_string(),
@@ -191,7 +191,7 @@ async fn archive_thread_for_agent_delete_treats_missing_rollout_as_nothing_to_ar
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         thread_store_from_config(&config, state_db.clone()),
         state_db.clone(),
         TEST_INSTALLATION_ID.to_string(),
@@ -249,7 +249,7 @@ async fn runtime_restart_cancelled_prepare_tracks_accepted_and_retries_rejected_
         impl Drop for Release { fn drop(&mut self) { self.0.append_release.notify_one(); } }
         let _release = Release(store.clone());
         let manager = Arc::new(test_thread_service_manager(&config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             store.clone(), None, TEST_INSTALLATION_ID.to_string()));
         let first = manager.start_thread(config.clone()).await?;
         let mut second_config = config.clone();
@@ -404,7 +404,7 @@ async fn runtime_restart_idle_loaded_writer_flush_failure_is_not_prepared() -> a
     let config = test_config().await;
     let store = Arc::new(RetractionFailingThreadStore::new(RetractionPersistenceFailure::IdleFlush));
     let manager = test_thread_service_manager(&config,
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         store.clone(), None, TEST_INSTALLATION_ID.to_string());
     let thread = manager.start_thread(config).await?;
     store.fail_idle_flush.store(true, Ordering::SeqCst);
@@ -431,7 +431,7 @@ async fn runtime_restart_waits_for_owned_canonical_commit_but_not_mcp_cleanup() 
         }
         let _release = Release(store.clone());
         let manager = test_thread_service_manager(&config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             store.clone(), None, TEST_INSTALLATION_ID.to_string());
         let thread = manager.start_thread(config).await?;
         let session = thread.thread.codex.session.clone();
@@ -479,7 +479,7 @@ async fn runtime_restart_timed_out_canonical_commit_remains_owned_for_retry() ->
         }
         let _release = Release(store.clone());
         let manager = test_thread_service_manager(&config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             store.clone(), None, TEST_INSTALLATION_ID.to_string());
         let thread = manager.start_thread(config).await?;
         let session = thread.thread.codex.session.clone();
@@ -744,7 +744,7 @@ async fn runtime_restart_pending_owned_host_future_is_dropped_without_self_wait(
         let state_db = init_state_db(&config).await;
         let manager = test_thread_service_manager(
             &config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             thread_store_from_config(&config, state_db.clone()), state_db.clone(),
             TEST_INSTALLATION_ID.to_string(),
         );
@@ -799,7 +799,7 @@ async fn runtime_restart_prepares_durable_snapshots_without_waiting_for_resource
         let state_db = init_state_db(&config).await;
         let manager = test_thread_service_manager(
             &config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             thread_store_from_config(&config, state_db.clone()), state_db,
             TEST_INSTALLATION_ID.to_string(),
         );
@@ -864,7 +864,7 @@ async fn runtime_restart_completed_snapshot_is_flushed_without_duplicate_termina
         let state_db = init_state_db(&config).await;
         let manager = test_thread_service_manager(
             &config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             thread_store_from_config(&config, state_db.clone()), state_db,
             TEST_INSTALLATION_ID.to_string(),
         );
@@ -965,7 +965,7 @@ impl SessionTask for RuntimeRestartBlockingTask {
 async fn duplicate_runtime_restart_prepare_is_blocked() {
     let config = test_config().await;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -994,7 +994,7 @@ async fn duplicate_runtime_restart_prepare_is_blocked() {
 async fn concurrent_runtime_restart_shutdown_returns_one_prepared_and_one_duplicate_blocked() {
     let config = test_config().await;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -1036,7 +1036,7 @@ async fn concurrent_runtime_restart_shutdown_returns_one_prepared_and_one_duplic
 async fn spawn_after_pending_restart_prepare_is_rejected_not_queued_ahead() {
     let config = test_config().await;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -1100,7 +1100,7 @@ async fn spawn_after_pending_restart_prepare_is_rejected_not_queued_ahead() {
 async fn waiting_restart_request_rechecks_gate_after_preflight_reopens() {
     let config = test_config().await;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -1141,7 +1141,7 @@ async fn waiting_restart_request_rechecks_gate_after_preflight_reopens() {
 async fn runtime_restart_prepare_drain_timeout_is_blocked_and_reopens_gate() {
     let config = test_config().await;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -1209,7 +1209,7 @@ async fn runtime_restart_prepares_canonical_history_without_optional_state_db() 
     let config = test_config().await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         thread_store_from_config(&config, None), None,
         TEST_INSTALLATION_ID.to_string(),
     );
@@ -1360,7 +1360,7 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
     config.codex_home = temp.path().join("codex-home").abs();
     config.cwd = config.codex_home.abs();
     std::fs::create_dir_all(&config.codex_home)?;
-    let auth = AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+    let auth = AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let manager = test_thread_service_manager(
         &config, auth, thread_store_from_config(&config, None), None,
         TEST_INSTALLATION_ID.into(),
@@ -1670,7 +1670,7 @@ async fn shutdown_all_threads_bounded_submits_shutdown_to_every_thread() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -1722,7 +1722,7 @@ async fn start_thread_rejects_explicit_local_environment_when_default_provider_i
         .await,
     );
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -1794,7 +1794,7 @@ args = ["dev", "cd /tmp && true"]
     );
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -1862,7 +1862,7 @@ async fn ephemeral_root_start_preserves_default_identity_without_persistence() {
     std::fs::create_dir_all(&config.cwd).expect("create cwd");
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
         thread_store_from_config(&config, None),
         None,
         TEST_INSTALLATION_ID.to_string(),
@@ -2010,7 +2010,7 @@ async fn ephemeral_root_start_modes_keep_memory_identity_and_skip_durable_factor
         std::fs::create_dir_all(&config.cwd).expect("cwd");
         let probe = Arc::new(StartupPersistenceProbe::default());
         let manager = test_thread_service_manager_with_startup_factory(
-            &config, AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+            &config, AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
             thread_store_from_config(&config, None), None, TEST_INSTALLATION_ID.to_string(),
             Arc::new(DisabledApiRuntimeFactory), Arc::new(StartupProbeFactory(probe.clone())),
         );
@@ -2071,7 +2071,7 @@ async fn persistent_root_start_checks_metadata_write_and_releases_failed_reserva
     let probe = Arc::new(StartupPersistenceProbe::default());
     probe.fail_update.store(true, Ordering::SeqCst);
     let manager = test_thread_service_manager_with_startup_factory(
-        &config, AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        &config, AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
         store.clone(), None, TEST_INSTALLATION_ID.to_string(),
         Arc::new(DisabledApiRuntimeFactory), Arc::new(StartupProbeFactory(probe.clone())),
     );
@@ -2130,7 +2130,7 @@ async fn start_thread_rejects_duplicate_root_scope_agent_path() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2182,7 +2182,7 @@ async fn concurrent_spawns_hold_restart_permit_simultaneously() {
     std::fs::create_dir_all(&base_config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&base_config).await;
     let manager = Arc::new(test_thread_service_manager(
         &base_config,
@@ -2242,7 +2242,7 @@ async fn concurrent_start_thread_materializes_only_one_root_scope_agent_path() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2286,7 +2286,7 @@ async fn concurrent_pathless_roots_with_the_same_cwd_materialize_only_one_derive
     std::fs::create_dir_all(&config.cwd).expect("create shared cwd");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2328,7 +2328,7 @@ async fn plain_resume_reclaims_its_persisted_path_but_fork_cannot_take_it() {
     std::fs::create_dir_all(&config.cwd).expect("create shared cwd");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -2434,7 +2434,7 @@ async fn concurrent_cold_resume_of_same_thread_id_cannot_materialize_two_paths()
     std::fs::create_dir_all(&second_config.cwd).expect("create second cwd");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&base_config).await;
     let manager = test_thread_service_manager(
         &base_config,
@@ -2547,7 +2547,7 @@ async fn detached_review_fork_with_parent_cwd_materializes_as_non_root() {
     std::fs::create_dir_all(&config.cwd).expect("create shared cwd");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2585,7 +2585,7 @@ async fn removed_root_scope_agent_path_can_be_reused() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2630,7 +2630,7 @@ async fn shutdown_root_scope_agent_path_can_be_reused() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2679,7 +2679,7 @@ async fn root_scope_project_agent_path_is_not_listed_under_root_prefix() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2743,7 +2743,7 @@ async fn start_thread_keeps_internal_threads_hidden_from_normal_lookups() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let manager = ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
@@ -2812,7 +2812,7 @@ async fn resume_and_fork_do_not_restore_thread_environments_from_rollout() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let manager = test_thread_service_manager(
         &config,
         auth_manager.clone(),
@@ -2931,7 +2931,7 @@ async fn explicit_installation_id_skips_codex_home_file() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let installation_id = uuid::Uuid::new_v4().to_string();
     let state_db = init_state_db(&config).await;
     let thread_store = thread_store_from_config(&config, state_db.clone());
@@ -2968,7 +2968,7 @@ async fn resume_active_thread_from_rollout_returns_running_thread() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let manager = test_thread_service_manager(
         &config,
         auth_manager.clone(),
@@ -3015,7 +3015,7 @@ async fn resume_stopped_thread_from_rollout_spawns_new_thread() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let manager = test_thread_service_manager(
         &config,
         auth_manager.clone(),
@@ -3071,7 +3071,7 @@ async fn resume_stopped_thread_from_rollout_preserves_thread_source() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let thread_store = thread_store_from_config(&config, state_db.clone());
     let manager = test_thread_service_manager(
@@ -3148,7 +3148,7 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let thread_store = thread_store_from_config(&config, state_db.clone());
     let in_memory_store = thread_store
@@ -3313,7 +3313,7 @@ async fn new_uses_active_provider_for_model_refresh() {
     );
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let manager = test_thread_service_manager(
         &config,
         auth_manager,
@@ -3525,7 +3525,7 @@ async fn interrupted_fork_snapshot_does_not_synthesize_turn_id_for_legacy_histor
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -3629,7 +3629,7 @@ async fn interrupted_fork_snapshot_preserves_explicit_turn_id() {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -3723,7 +3723,7 @@ async fn interrupted_fork_snapshot_uses_persisted_mid_turn_history_without_live_
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -3865,7 +3865,7 @@ async fn resumed_thread_keeps_paused_goal_paused() -> anyhow::Result<()> {
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -3950,7 +3950,7 @@ async fn runtime_restart_prepare_interrupts_all_snapshotted_active_native_turns(
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let state_db_runtime = state_db.clone().expect("state db");
     let manager = test_thread_service_manager(
@@ -4063,7 +4063,7 @@ async fn runtime_restart_failed_ack_never_publishes_interruption() -> anyhow::Re
         let store = Arc::new(RetractionFailingThreadStore::new(failure));
         let manager = test_thread_service_manager(
             &config,
-            AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+            AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
             store,
             None,
             TEST_INSTALLATION_ID.to_string(),
@@ -4091,7 +4091,7 @@ async fn runtime_restart_projection_failure_does_not_replace_canonical_authority
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing()),
         thread_store_from_config(&config, state_db.clone()), state_db,
         TEST_INSTALLATION_ID.to_string(),
     );
@@ -4152,7 +4152,7 @@ async fn runtime_restart_preserves_idle_active_goal_and_usage() -> anyhow::Resul
     std::fs::create_dir_all(&config.codex_home).expect("create codex home");
 
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -4234,7 +4234,7 @@ async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
         .expect("goals should be enableable in tests");
     std::fs::create_dir_all(&config.codex_home)?;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -4290,7 +4290,7 @@ async fn resume_reclaims_stale_thread_entry_before_spawning_again() -> anyhow::R
     config.cwd = config.codex_home.abs();
     std::fs::create_dir_all(&config.codex_home)?;
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let state_db = init_state_db(&config).await;
     let manager = test_thread_service_manager(
         &config,
@@ -4342,7 +4342,7 @@ async fn resume_prewarm_policy_follows_the_caller() -> anyhow::Result<()> {
     let config = test_config().await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
         thread_store_from_config(&config, None),
         None,
         TEST_INSTALLATION_ID.to_string(),
@@ -4412,7 +4412,7 @@ async fn deferred_read_restore_is_rescheduled_before_the_first_turn() -> anyhow:
     let config = test_config().await;
     let manager = test_thread_service_manager(
         &config,
-        AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+        AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
         thread_store_from_config(&config, None),
         None,
         TEST_INSTALLATION_ID.to_string(),

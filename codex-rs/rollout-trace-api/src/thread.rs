@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::AgentThreadId;
 use crate::CodeCellTraceContext;
-use crate::CodexTurnId;
+use crate::TurnId;
 use crate::CompactionId;
 use crate::CompactionTraceContext;
 use crate::InferenceTraceContext;
@@ -234,7 +234,7 @@ impl ThreadTraceContext {
     /// These events are runtime observations on an already-dispatched tool. The
     /// dispatch trace records the caller-facing boundary; these payloads explain
     /// what Codex did while executing that boundary.
-    pub fn record_tool_call_event(&self, codex_turn_id: impl Into<CodexTurnId>, event: &EventMsg) {
+    pub fn record_tool_call_event(&self, codex_turn_id: impl Into<TurnId>, event: &EventMsg) {
         let ThreadTraceContextState::Enabled(context) = &self.state else {
             return;
         };
@@ -255,7 +255,7 @@ impl ThreadTraceContext {
     /// the edge from a later parent prompt snapshot.
     pub fn record_agent_result_interaction(
         &self,
-        child_codex_turn_id: impl Into<CodexTurnId>,
+        child_codex_turn_id: impl Into<TurnId>,
         parent_thread_id: impl Into<AgentThreadId>,
         payload: &AgentResultTracePayload<'_>,
     ) {
@@ -287,7 +287,7 @@ impl ThreadTraceContext {
     /// Most production turn lifecycle wiring lives outside this PR layer, but
     /// trace-focused integration tests need a small explicit hook so reducer
     /// inputs remain valid without exercising the full session loop.
-    pub fn record_codex_turn_started(&self, codex_turn_id: impl Into<CodexTurnId>) {
+    pub fn record_codex_turn_started(&self, codex_turn_id: impl Into<TurnId>) {
         let ThreadTraceContextState::Enabled(context) = &self.state else {
             return;
         };
@@ -304,7 +304,7 @@ impl ThreadTraceContext {
     /// Starts a first-class code-mode cell lifecycle and returns its trace handle.
     pub fn start_code_cell_trace(
         &self,
-        codex_turn_id: impl Into<CodexTurnId>,
+        codex_turn_id: impl Into<TurnId>,
         runtime_cell_id: impl Into<String>,
         model_visible_call_id: impl Into<String>,
         source_js: impl Into<String>,
@@ -317,7 +317,7 @@ impl ThreadTraceContext {
     /// Builds a trace handle for an already-started code-mode runtime cell.
     pub fn code_cell_trace_context(
         &self,
-        codex_turn_id: impl Into<CodexTurnId>,
+        codex_turn_id: impl Into<TurnId>,
         runtime_cell_id: impl Into<String>,
     ) -> CodeCellTraceContext {
         let ThreadTraceContextState::Enabled(context) = &self.state else {
@@ -356,7 +356,7 @@ impl ThreadTraceContext {
     /// only after it has built the concrete request payload for that attempt.
     pub fn inference_trace_context(
         &self,
-        codex_turn_id: impl Into<CodexTurnId>,
+        codex_turn_id: impl Into<TurnId>,
         model: impl Into<String>,
         provider_name: impl Into<String>,
     ) -> InferenceTraceContext {
@@ -380,7 +380,7 @@ impl ThreadTraceContext {
     /// replacement history is installed.
     pub fn compaction_trace_context(
         &self,
-        codex_turn_id: impl Into<CodexTurnId>,
+        codex_turn_id: impl Into<TurnId>,
         compaction_id: impl Into<CompactionId>,
         model: impl Into<String>,
         provider_name: impl Into<String>,
@@ -511,7 +511,7 @@ impl EnabledThreadTraceContext {
 
     fn append_with_context_best_effort(
         &self,
-        codex_turn_id: CodexTurnId,
+        codex_turn_id: TurnId,
         payload: RawTraceEventPayload,
     ) {
         let event_context = RawTraceEventContext {

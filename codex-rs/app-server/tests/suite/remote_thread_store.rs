@@ -37,7 +37,7 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::run_current_thread_test_with_stack;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
@@ -80,7 +80,7 @@ fn thread_start_with_non_local_thread_store_does_not_create_local_persistence() 
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
             thread_config_loader: Arc::new(NoopThreadConfigLoader),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),

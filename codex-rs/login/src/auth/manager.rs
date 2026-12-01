@@ -54,14 +54,14 @@ use transport_client::CodexHttpClient;
 
 /// Authentication mechanism used by the current user.
 #[derive(Debug, Clone)]
-pub enum CodexAuth {
+pub enum AuthMethod {
     ApiKey(ApiKeyAuth),
     Chatgpt(ChatgptAuth),
     ChatgptAuthTokens(ChatgptAuthTokens),
     AgentIdentity(AgentIdentityAuth),
 }
 
-impl PartialEq for CodexAuth {
+impl PartialEq for AuthMethod {
     fn eq(&self, other: &Self) -> bool {
         self.api_auth_mode() == other.api_auth_mode()
     }
@@ -239,7 +239,7 @@ fn permanent_external_refresh_error(error: std::io::Error) -> RefreshTokenError 
     ))
 }
 
-impl CodexAuth {
+impl AuthMethod {
     async fn from_auth_dot_json(
         codex_home: &Path,
         auth_dot_json: AuthDotJson,
@@ -725,9 +725,9 @@ pub async fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<
 
     if let Some(expected_account_ids) = config.forced_chatgpt_workspace_id.as_deref() {
         let chatgpt_account_id = match &auth {
-            CodexAuth::ApiKey(_) => return Ok(()),
-            CodexAuth::AgentIdentity(_) => auth.get_account_id(),
-            CodexAuth::Chatgpt(_) | CodexAuth::ChatgptAuthTokens(_) => {
+            AuthMethod::ApiKey(_) => return Ok(()),
+            AuthMethod::AgentIdentity(_) => auth.get_account_id(),
+            AuthMethod::Chatgpt(_) | AuthMethod::ChatgptAuthTokens(_) => {
                 let token_data = match auth.get_token_data() {
                     Ok(data) => data,
                     Err(err) => {
@@ -803,10 +803,10 @@ async fn load_auth(
     enable_codex_api_key_env: bool,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
     chatgpt_base_url: Option<&str>,
-) -> std::io::Result<Option<CodexAuth>> {
+) -> std::io::Result<Option<AuthMethod>> {
     // API key via env var takes precedence over any other auth method.
     if enable_codex_api_key_env && let Some(api_key) = read_codex_api_key_from_env() {
-        return Ok(Some(CodexAuth::from_api_key(api_key.as_str())));
+        return Ok(Some(AuthMethod::from_api_key(api_key.as_str())));
     }
 
     // External ChatGPT auth tokens live in the in-memory (ephemeral) store. Always check this
@@ -816,7 +816,7 @@ async fn load_auth(
         AuthCredentialsStoreMode::Ephemeral,
     );
     if let Some(auth_dot_json) = ephemeral_storage.load()? {
-        let auth = CodexAuth::from_auth_dot_json(
+        let auth = AuthMethod::from_auth_dot_json(
             codex_home,
             auth_dot_json,
             AuthCredentialsStoreMode::Ephemeral,
@@ -832,7 +832,7 @@ async fn load_auth(
     }
 
     if let Some(agent_identity) = read_codex_access_token_from_env() {
-        return CodexAuth::from_agent_identity_jwt(&agent_identity, chatgpt_base_url)
+        return AuthMethod::from_agent_identity_jwt(&agent_identity, chatgpt_base_url)
             .await
             .map(Some);
     }
@@ -844,7 +844,7 @@ async fn load_auth(
         None => return Ok(None),
     };
 
-    let auth = CodexAuth::from_auth_dot_json(
+    let auth = AuthMethod::from_auth_dot_json(
         codex_home,
         auth_dot_json,
         auth_credentials_store_mode,
@@ -1075,7 +1075,7 @@ impl AuthDotJson {
 /// Internal cached auth state.
 #[derive(Clone)]
 struct CachedAuth {
-    auth: Option<CodexAuth>,
+    auth: Option<AuthMethod>,
     /// Permanent refresh failure cached for the current auth snapshot so
     /// later refresh attempts for the same credentials fail fast without network.
     permanent_refresh_failure: Option<AuthScopedRefreshFailure>,
@@ -1083,7 +1083,7 @@ struct CachedAuth {
 
 #[derive(Clone)]
 struct AuthScopedRefreshFailure {
-    auth: CodexAuth,
+    auth: AuthMethod,
     error: RefreshTokenFailedError,
 }
 
@@ -1092,7 +1092,7 @@ impl Debug for CachedAuth {
         f.debug_struct("CachedAuth")
             .field(
                 "auth_mode",
-                &self.auth.as_ref().map(CodexAuth::api_auth_mode),
+                &self.auth.as_ref().map(AuthMethod::api_auth_mode),
             )
             .field(
                 "permanent_refresh_failure",
@@ -1166,11 +1166,11 @@ impl UnauthorizedRecoveryStepResult {
 impl UnauthorizedRecovery {
     fn new(manager: Arc<AuthManager>) -> Self {
         let cached_auth = manager.auth_cached();
-        let expected_account_id = cached_auth.as_ref().and_then(CodexAuth::get_account_id);
+        let expected_account_id = cached_auth.as_ref().and_then(AuthMethod::get_account_id);
         let mode = if manager.has_external_api_key_auth()
             || cached_auth
                 .as_ref()
-                .is_some_and(CodexAuth::is_external_chatgpt_tokens)
+                .is_some_and(AuthMethod::is_external_chatgpt_tokens)
         {
             UnauthorizedRecoveryMode::External
         } else {
@@ -1197,7 +1197,7 @@ impl UnauthorizedRecovery {
             .manager
             .auth_cached()
             .as_ref()
-            .is_some_and(CodexAuth::is_chatgpt_auth)
+            .is_some_and(AuthMethod::is_chatgpt_auth)
         {
             return false;
         }
@@ -1222,7 +1222,7 @@ impl UnauthorizedRecovery {
             .manager
             .auth_cached()
             .as_ref()
-            .is_some_and(CodexAuth::is_chatgpt_auth)
+            .is_some_and(AuthMethod::is_chatgpt_auth)
         {
             return "not_chatgpt_auth";
         }
@@ -1316,7 +1316,7 @@ impl UnauthorizedRecovery {
 
 /// Central manager providing a single source of truth for auth.json derived
 /// authentication data. It loads once (or on preference change) and then
-/// hands out cloned `CodexAuth` values so the rest of the program has a
+/// hands out cloned `AuthMethod` values so the rest of the program has a
 /// consistent snapshot.
 ///
 /// External modifications to `auth.json` will NOT be observed until
@@ -1388,8 +1388,8 @@ impl AuthManager {
         }
     }
 
-    /// Create an AuthManager with a specific CodexAuth, for testing only.
-    pub fn from_auth_for_testing(auth: CodexAuth) -> Arc<Self> {
+    /// Create an AuthManager with a specific AuthMethod, for testing only.
+    pub fn from_auth_for_testing(auth: AuthMethod) -> Arc<Self> {
         let cached = CachedAuth {
             auth: Some(auth),
             permanent_refresh_failure: None,
@@ -1407,8 +1407,8 @@ impl AuthManager {
         })
     }
 
-    /// Create an AuthManager with a specific CodexAuth and codex home, for testing only.
-    pub fn from_auth_for_testing_with_home(auth: CodexAuth, codex_home: PathBuf) -> Arc<Self> {
+    /// Create an AuthManager with a specific AuthMethod and codex home, for testing only.
+    pub fn from_auth_for_testing_with_home(auth: AuthMethod, codex_home: PathBuf) -> Arc<Self> {
         let cached = CachedAuth {
             auth: Some(auth),
             permanent_refresh_failure: None,
@@ -1444,11 +1444,11 @@ impl AuthManager {
     }
 
     /// Current cached auth (clone) without attempting a refresh.
-    pub fn auth_cached(&self) -> Option<CodexAuth> {
+    pub fn auth_cached(&self) -> Option<AuthMethod> {
         self.inner.read().ok().and_then(|c| c.auth.clone())
     }
 
-    pub fn refresh_failure_for_auth(&self, auth: &CodexAuth) -> Option<RefreshTokenFailedError> {
+    pub fn refresh_failure_for_auth(&self, auth: &AuthMethod) -> Option<RefreshTokenFailedError> {
         self.inner.read().ok().and_then(|cached| {
             cached
                 .permanent_refresh_failure
@@ -1461,7 +1461,7 @@ impl AuthManager {
     /// Current cached auth (clone). May be `None` if not logged in or load failed.
     /// For stale managed ChatGPT auth, first performs a guarded reload and then
     /// refreshes only if the on-disk auth is unchanged.
-    pub async fn auth(&self) -> Option<CodexAuth> {
+    pub async fn auth(&self) -> Option<AuthMethod> {
         if let Some(auth) = self.resolve_external_api_key_auth().await {
             return Some(auth);
         }
@@ -1514,7 +1514,7 @@ impl AuthManager {
         };
 
         let new_auth = self.load_auth_from_storage().await;
-        let new_account_id = new_auth.as_ref().and_then(CodexAuth::get_account_id);
+        let new_account_id = new_auth.as_ref().and_then(AuthMethod::get_account_id);
 
         if new_account_id.as_deref() != Some(expected_account_id) {
             let found_account_id = new_account_id.as_deref().unwrap_or("unknown");
@@ -1536,7 +1536,7 @@ impl AuthManager {
         }
     }
 
-    fn auths_equal_for_refresh(a: Option<&CodexAuth>, b: Option<&CodexAuth>) -> bool {
+    fn auths_equal_for_refresh(a: Option<&AuthMethod>, b: Option<&AuthMethod>) -> bool {
         match (a, b) {
             (None, None) => true,
             (Some(a), Some(b)) => match (a.api_auth_mode(), b.api_auth_mode()) {
@@ -1546,7 +1546,7 @@ impl AuthManager {
                     a.get_current_auth_json() == b.get_current_auth_json()
                 }
                 (ApiAuthMode::AgentIdentity, ApiAuthMode::AgentIdentity) => match (a, b) {
-                    (CodexAuth::AgentIdentity(a), CodexAuth::AgentIdentity(b)) => {
+                    (AuthMethod::AgentIdentity(a), AuthMethod::AgentIdentity(b)) => {
                         a.record() == b.record()
                     }
                     _ => false,
@@ -1557,7 +1557,7 @@ impl AuthManager {
         }
     }
 
-    fn auths_equal(a: Option<&CodexAuth>, b: Option<&CodexAuth>) -> bool {
+    fn auths_equal(a: Option<&AuthMethod>, b: Option<&AuthMethod>) -> bool {
         match (a, b) {
             (None, None) => true,
             (Some(a), Some(b)) => a == b,
@@ -1575,7 +1575,7 @@ impl AuthManager {
     /// Logging on the successful write keeps exactly one line per failure.
     fn record_permanent_refresh_failure_if_unchanged(
         &self,
-        attempted_auth: &CodexAuth,
+        attempted_auth: &AuthMethod,
         error: &RefreshTokenFailedError,
     ) {
         if let Ok(mut guard) = self.inner.write() {
@@ -1597,7 +1597,7 @@ impl AuthManager {
         }
     }
 
-    async fn load_auth_from_storage(&self) -> Option<CodexAuth> {
+    async fn load_auth_from_storage(&self) -> Option<AuthMethod> {
         load_auth(
             &self.codex_home,
             self.enable_codex_api_key_env,
@@ -1609,7 +1609,7 @@ impl AuthManager {
         .flatten()
     }
 
-    fn set_cached_auth(&self, new_auth: Option<CodexAuth>) -> bool {
+    fn set_cached_auth(&self, new_auth: Option<AuthMethod>) -> bool {
         if let Ok(mut guard) = self.inner.write() {
             let previous = guard.auth.as_ref();
             let changed = !AuthManager::auths_equal(previous, new_auth.as_ref());
@@ -1660,7 +1660,7 @@ impl AuthManager {
     pub fn is_external_chatgpt_auth_active(&self) -> bool {
         self.auth_cached()
             .as_ref()
-            .is_some_and(CodexAuth::is_external_chatgpt_tokens)
+            .is_some_and(AuthMethod::is_external_chatgpt_tokens)
     }
 
     pub fn codex_api_key_env_enabled(&self) -> bool {
@@ -1722,7 +1722,7 @@ impl AuthManager {
         self.external_auth_mode() == Some(AuthMode::ApiKey)
     }
 
-    async fn resolve_external_api_key_auth(&self) -> Option<CodexAuth> {
+    async fn resolve_external_api_key_auth(&self) -> Option<AuthMethod> {
         if !self.has_external_api_key_auth() {
             return None;
         }
@@ -1730,7 +1730,7 @@ impl AuthManager {
         let external_auth = self.external_auth()?;
 
         match external_auth.resolve().await {
-            Ok(Some(tokens)) => Some(CodexAuth::from_api_key(&tokens.access_token)),
+            Ok(Some(tokens)) => Some(AuthMethod::from_api_key(&tokens.access_token)),
             Ok(None) => None,
             Err(err) => {
                 tracing::error!("Failed to resolve external API key auth: {err}");
@@ -1754,13 +1754,13 @@ impl AuthManager {
         let auth_before_reload = self.auth_cached();
         if auth_before_reload
             .as_ref()
-            .is_some_and(CodexAuth::is_api_key_auth)
+            .is_some_and(AuthMethod::is_api_key_auth)
         {
             return Ok(());
         }
         let expected_account_id = auth_before_reload
             .as_ref()
-            .and_then(CodexAuth::get_account_id);
+            .and_then(AuthMethod::get_account_id);
 
         match self
             .reload_if_account_id_matches(expected_account_id.as_deref())
@@ -1807,11 +1807,11 @@ impl AuthManager {
 
         let attempted_auth = auth.clone();
         let result = match auth {
-            CodexAuth::ChatgptAuthTokens(_) => {
+            AuthMethod::ChatgptAuthTokens(_) => {
                 self.refresh_external_auth(ExternalAuthRefreshReason::Unauthorized)
                     .await
             }
-            CodexAuth::Chatgpt(chatgpt_auth) => {
+            AuthMethod::Chatgpt(chatgpt_auth) => {
                 let token_data = chatgpt_auth.current_token_data().ok_or_else(|| {
                     RefreshTokenError::Transient(std::io::Error::other(
                         "Token data is not available.",
@@ -1820,7 +1820,7 @@ impl AuthManager {
                 self.refresh_and_persist_chatgpt_token(&chatgpt_auth, token_data.refresh_token)
                     .await
             }
-            CodexAuth::ApiKey(_) | CodexAuth::AgentIdentity(_) => Ok(()),
+            AuthMethod::ApiKey(_) | AuthMethod::AgentIdentity(_) => Ok(()),
         };
         if let Err(RefreshTokenError::Permanent(error)) = &result {
             self.record_permanent_refresh_failure_if_unchanged(&attempted_auth, error);
@@ -1856,14 +1856,14 @@ impl AuthManager {
         if self.has_external_api_key_auth() {
             return Some(ApiAuthMode::ApiKey);
         }
-        self.auth_cached().as_ref().map(CodexAuth::api_auth_mode)
+        self.auth_cached().as_ref().map(AuthMethod::api_auth_mode)
     }
 
     pub fn auth_mode(&self) -> Option<AuthMode> {
         if self.has_external_api_key_auth() {
             return Some(AuthMode::ApiKey);
         }
-        self.auth_cached().as_ref().map(CodexAuth::auth_mode)
+        self.auth_cached().as_ref().map(AuthMethod::auth_mode)
     }
 
     pub fn current_auth_uses_codex_backend(&self) -> bool {
@@ -1873,9 +1873,9 @@ impl AuthManager {
         )
     }
 
-    fn is_stale_for_proactive_refresh(auth: &CodexAuth) -> bool {
+    fn is_stale_for_proactive_refresh(auth: &AuthMethod) -> bool {
         let chatgpt_auth = match auth {
-            CodexAuth::Chatgpt(chatgpt_auth) => chatgpt_auth,
+            AuthMethod::Chatgpt(chatgpt_auth) => chatgpt_auth,
             _ => return false,
         };
 
@@ -1908,7 +1908,7 @@ impl AuthManager {
         let previous_account_id = self
             .auth_cached()
             .as_ref()
-            .and_then(CodexAuth::get_account_id);
+            .and_then(AuthMethod::get_account_id);
         let context = ExternalAuthRefreshContext {
             reason,
             previous_account_id,
@@ -1976,25 +1976,25 @@ impl AuthRuntime for AuthManager {
             AuthManager::auth(self)
                 .await
                 .as_ref()
-                .map(CodexAuth::request_auth_snapshot)
+                .map(AuthMethod::request_auth_snapshot)
         })
     }
 
     fn auth_cached(&self) -> Option<RequestAuthSnapshot> {
         AuthManager::auth_cached(self)
             .as_ref()
-            .map(CodexAuth::request_auth_snapshot)
+            .map(AuthMethod::request_auth_snapshot)
     }
 
     fn telemetry_snapshot(&self) -> AuthTelemetrySnapshot {
         let auth = AuthManager::auth_cached(self);
         AuthTelemetrySnapshot {
             auth_mode: AuthManager::auth_mode(self),
-            account_id: auth.as_ref().and_then(CodexAuth::get_account_id),
-            account_email: auth.as_ref().and_then(CodexAuth::get_account_email),
+            account_id: auth.as_ref().and_then(AuthMethod::get_account_id),
+            account_email: auth.as_ref().and_then(AuthMethod::get_account_email),
             uses_enterprise_default_service_tier: auth
                 .as_ref()
-                .and_then(CodexAuth::account_plan_type)
+                .and_then(AuthMethod::account_plan_type)
                 .is_some_and(is_enterprise_default_service_tier_plan),
         }
     }
