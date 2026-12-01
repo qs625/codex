@@ -200,6 +200,9 @@ export function createThreadSubscriptionCoordinator(
       gate.cancel(threadId);
     },
     dropOtherHydrations(threadId) {
+      // Selection change: hydrations for other threads can no longer be reused.
+      // Every current hydration entry targets the selected thread, so cancelling
+      // them wholesale is safe; a background prefetch would need per-read tokens.
       gate.releaseAllExcept(threadId);
     },
     dropAllHydrations() {

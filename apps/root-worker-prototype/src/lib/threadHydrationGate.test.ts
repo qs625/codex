@@ -227,20 +227,44 @@ test("forgetting one thread does not wake waiters of another thread", async () =
   assert.equal(otherSettled, true);
 });
 
-test("a concurrent read keeps waiting even after the selection is dropped", async () => {
+test("a reservation taken over by two reads keeps waiting until both release", async () => {
   const gate = createThreadHydrationGate();
   gate.reserve("thread-x");
   let settled = false;
   void gate.waitFor("thread-x")?.then(() => {
     settled = true;
   });
-  // Reservation taken over by the read, then a second concurrent read.
+  // Reservation taken over by the first read, then a second concurrent read.
   gate.begin("thread-x");
   gate.begin("thread-x");
   gate.release("thread-x");
   await tick();
   assert.equal(settled, false, "the second read still owns the marker");
   gate.release("thread-x");
+  await tick();
+  assert.equal(settled, true);
+});
+
+test("cancel settles a thread even while several reads are in flight", async () => {
+  const gate = createThreadHydrationGate();
+  gate.begin("thread-y");
+  gate.begin("thread-y");
+  let settled = false;
+  void gate.waitFor("thread-y")?.then(() => {
+    settled = true;
+  });
+  await tick();
+  assert.equal(settled, false);
+
+  // A dropped selection must not leave a waiter blocked on a read whose result
+  // will be discarded.
+  gate.cancel("thread-y");
+  await tick();
+  assert.equal(settled, true);
+
+  // Late finishes of the abandoned reads are no-ops, not double settles.
+  gate.release("thread-y");
+  gate.release("thread-y");
   await tick();
   assert.equal(settled, true);
 });
