@@ -77,6 +77,16 @@ test("resolveOpenAiAuthState keeps prior semantics when authFailure is absent or
   assert.equal(nulled.status, "authenticated");
 });
 
+test("resolveOpenAiAuthState keeps notRequired when no OpenAI account is needed, even with a stale failure", () => {
+  const state = resolveOpenAiAuthState({
+    account: null,
+    requiresOpenaiAuth: false,
+    authFailure: { reason: "revoked", message: "stale" },
+  });
+
+  assert.equal(state.status, "notRequired");
+});
+
 test("resolveOpenAiAuthState maps provider states that do not require OpenAI", () => {
   const state = resolveOpenAiAuthState({
     account: null,

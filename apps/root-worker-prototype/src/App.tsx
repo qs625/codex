@@ -590,6 +590,7 @@ function App() {
   const [isAppServerRestarting, setIsAppServerRestarting] = useState(false);
   const [authFailure, setAuthFailure] = useState<AuthFailure | null>(null);
   const authFailureRef = useRef<AuthFailure | null>(null);
+  const authFailureReadSequenceRef = useRef(0);
   const [dismissedAuthFailureReason, setDismissedAuthFailureReason] = useState<
     string | null
   >(() => readDismissedAuthFailureReason(readSessionStorage()));
@@ -1529,10 +1530,16 @@ function App() {
   // so a later invalidation surfaces again; staying signed in with no failure
   // never touches the dismissal.
   async function refreshAuthFailure() {
+    const sequence = ++authFailureReadSequenceRef.current;
     try {
       const response = (await window.codexDesktop.readAccount({
         refreshToken: false,
       })) as { authFailure?: AuthFailure | null } | null;
+      // Ignore a stale response (e.g. the mount read resolving after an
+      // `account/updated` read) so it cannot resurrect a cleared failure.
+      if (sequence !== authFailureReadSequenceRef.current) {
+        return;
+      }
       const failure = response?.authFailure ?? null;
       // A previously reported failure that has now cleared means the user
       // signed in successfully; drop the dismissal so a later invalidation

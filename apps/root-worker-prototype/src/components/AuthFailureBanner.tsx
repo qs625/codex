@@ -16,13 +16,17 @@ export function AuthFailureBanner({
   const { t } = useI18n("app");
   const detail = failure.message.trim();
   return (
-    <div className="error-banner auth-failure-banner" role="status">
+    <div
+      className="error-banner auth-failure-banner"
+      role="region"
+      aria-label={t("authExpiredTitle")}
+    >
       <div className="auth-failure-banner-text">
-        <strong>{t("authExpiredTitle")}</strong>
+        <strong role="status">{t("authExpiredTitle")}</strong>
         <span>
-          {t("authExpiredDetail", {
-            detail: detail.length > 0 ? detail : t("authExpiredTitle"),
-          })}
+          {detail.length > 0
+            ? t("authExpiredDetail", { detail })
+            : t("authExpiredDetailNoReason")}
         </span>
       </div>
       <div className="auth-failure-banner-actions">
