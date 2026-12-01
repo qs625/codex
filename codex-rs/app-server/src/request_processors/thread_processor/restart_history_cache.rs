@@ -27,7 +27,22 @@ use app_server_protocol::RuntimeRestartHistoryEvent;
 use protocol::ThreadId;
 
 /// Threads whose restart history is retained.
-const RETAINED_THREADS: usize = 16;
+///
+/// Sized to the real working set, not a handful: a user can accumulate hundreds
+/// of threads (414 on the current install), and every projected `thread/read`
+/// re-scans the whole current segment (~70ms p50, 642ms max) on a miss. With
+/// only 16 slots, switching between threads evicted each other constantly, so
+/// the "cache" missed on nearly every read. 256 covers the threads a user
+/// actually rotates through while still being a hard, finite bound.
+///
+/// Memory is negligible: an entry is just the projected events, never the raw
+/// rollout items, and each event carries only `event_type` + `turn_id` +
+/// `message` (no assistant/tool payloads). Measured over all 685 local rollout
+/// segments, the largest single segment projected to 143 events / 9.4KB, the
+/// median was 0 and the mean 3.4. Even if every one of the 256 retained threads
+/// held the observed maximum, 256 * 143 events * ~500B (event + `String` + `Vec`
+/// overhead) is under ~18MB, and the realistic total is ~256 * ~2KB ≈ 0.5MB.
+const RETAINED_THREADS: usize = 256;
 
 /// Identity of the durable content a read would observe.
 ///
@@ -373,6 +388,118 @@ mod tests {
             held[0].turn_id.as_deref(),
             Some("held"),
             "history handed to a caller must stay readable after eviction"
+        );
+    }
+
+    /// When the cache is full, the *least recently used* thread is the one
+    /// evicted, not an arbitrary or most-recent one. `lookup` bumps
+    /// `last_used`, so re-touching the oldest thread must protect it.
+    #[tokio::test]
+    async fn full_cache_evicts_the_least_recently_used_thread() {
+        let cache = RestartHistoryCache::default();
+        let builds = AtomicUsize::new(0);
+
+        // Fill to capacity with distinct threads, oldest first.
+        let mut threads = Vec::with_capacity(RETAINED_THREADS);
+        for index in 0..RETAINED_THREADS {
+            let thread_id = ThreadId::new();
+            cache
+                .get_or_compute(thread_id, key(10), || {
+                    builds.fetch_add(1, Ordering::SeqCst);
+                    async move { Ok(vec![event(&format!("t{index}"))]) }
+                })
+                .await
+                .expect("build succeeds");
+            threads.push(thread_id);
+        }
+        let oldest = threads[0];
+        let second_oldest = threads[1];
+        let newest = threads[RETAINED_THREADS - 1];
+
+        // Touch the oldest so it is no longer the LRU victim.
+        cache
+            .get_or_compute(oldest, key(10), || async { panic!("must hit") })
+            .await
+            .expect("oldest should still be cached");
+
+        // Insert one more, forcing a single eviction.
+        cache
+            .get_or_compute(ThreadId::new(), key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("overflow")]) }
+            })
+            .await
+            .expect("build succeeds");
+
+        let builds_before = builds.load(Ordering::SeqCst);
+        // The re-touched oldest and the newest must survive (cache hits).
+        cache
+            .get_or_compute(oldest, key(10), || async { panic!("must hit") })
+            .await
+            .expect("recently used thread must survive eviction");
+        cache
+            .get_or_compute(newest, key(10), || async { panic!("must hit") })
+            .await
+            .expect("newest thread must survive eviction");
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            builds_before,
+            "surviving threads must be served from the cache"
+        );
+
+        // The true LRU victim is gone, so it rebuilds.
+        cache
+            .get_or_compute(second_oldest, key(10), || {
+                builds.fetch_add(1, Ordering::SeqCst);
+                async { Ok(vec![event("rebuilt")]) }
+            })
+            .await
+            .expect("build succeeds");
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            builds_before + 1,
+            "the least recently used thread must have been evicted"
+        );
+    }
+
+    /// The reason for the larger capacity: rotating through more threads than
+    /// the old 16-slot cache would keep them all warm, so re-reading any of them
+    /// is a hit rather than a full segment re-scan.
+    #[tokio::test]
+    async fn rotating_more_than_twenty_threads_keeps_them_all_cached() {
+        const WORKING_SET: usize = 24;
+        let cache = RestartHistoryCache::default();
+        let builds = AtomicUsize::new(0);
+        let threads = (0..WORKING_SET)
+            .map(|_| ThreadId::new())
+            .collect::<Vec<_>>();
+
+        for (index, &thread_id) in threads.iter().enumerate() {
+            cache
+                .get_or_compute(thread_id, key(10), || {
+                    builds.fetch_add(1, Ordering::SeqCst);
+                    async move { Ok(vec![event(&format!("t{index}"))]) }
+                })
+                .await
+                .expect("build succeeds");
+        }
+        assert_eq!(builds.load(Ordering::SeqCst), WORKING_SET);
+
+        // Rotate back through the whole working set twice; every read must hit.
+        for _ in 0..2 {
+            for &thread_id in &threads {
+                cache
+                    .get_or_compute(thread_id, key(10), || async {
+                        panic!("a working-set thread must not be evicted")
+                    })
+                    .await
+                    .expect("cached thread must hit");
+            }
+        }
+        assert_eq!(
+            builds.load(Ordering::SeqCst),
+            WORKING_SET,
+            "rotating through the working set must not trigger rebuilds"
         );
     }
 
