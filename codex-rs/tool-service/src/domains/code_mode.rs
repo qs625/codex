@@ -195,7 +195,6 @@ async fn dispatch_execute(
 ) -> Result<FunctionToolOutput, FunctionCallError> {
     let args = parse_exec_source(code).map_err(FunctionCallError::RespondToModel)?;
     let enabled_tools = collect_code_mode_tool_definitions(nested_tool_specs);
-    let stored_values = session.code_mode_stored_values().await;
     let runtime_cell_id = session.code_mode_allocate_cell_id();
     session.record_code_mode_cell_started(
         turn,
@@ -211,7 +210,8 @@ async fn dispatch_execute(
                 tool_call_id: call_id,
                 enabled_tools,
                 source: args.code,
-                stored_values,
+                v8_session: args.v8_session,
+                destroy: args.destroy,
                 yield_time_ms: args.yield_time_ms,
                 max_output_tokens: args.max_output_tokens,
             },
@@ -231,7 +231,7 @@ async fn dispatch_execute(
     if !matches!(response, RuntimeResponse::Yielded { .. }) {
         session.record_code_mode_cell_ended(turn, runtime_cell_id.as_str(), &response);
     }
-    handle_runtime_response(session, turn, response, args.max_output_tokens, started_at)
+    handle_runtime_response(turn, response, args.max_output_tokens, started_at)
         .await
         .map_err(FunctionCallError::RespondToModel)
 }
@@ -254,7 +254,6 @@ async fn dispatch_cancel(
 }
 
 async fn handle_runtime_response(
-    session: &dyn ThreadContextCapability,
     turn: &dyn ThreadRuntimeCapability,
     response: RuntimeResponse,
     max_output_tokens: Option<usize>,
@@ -276,13 +275,11 @@ async fn handle_runtime_response(
         }
         RuntimeResponse::Result {
             content_items,
-            stored_values,
             error_text,
             ..
         } => {
             let mut content_items = into_function_call_output_content_items(content_items);
             sanitize_runtime_image_detail(turn, &mut content_items);
-            session.code_mode_replace_stored_values(stored_values).await;
             let success = error_text.is_none();
             if let Some(error_text) = error_text {
                 content_items.push(protocol::models::FunctionCallOutputContentItem::InputText {
@@ -404,13 +401,6 @@ mod tests {
     }
 
     impl CodeModeRuntimeService for RecordingRuntime {
-        fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, serde_json::Value>> {
-            self.calls.lock().unwrap().push("stored".into());
-            Box::pin(async { HashMap::new() })
-        }
-        fn replace_stored_values(&self, _: HashMap<String, serde_json::Value>) -> CodeModeBoxFuture<'_, ()> {
-            panic!("errors/cancellation must not replace values")
-        }
         fn allocate_cell_id(&self) -> String {
             self.calls.lock().unwrap().push("allocate".into());
             "recorded-cell".into()

@@ -2,7 +2,6 @@ use protocol::ToolName;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -30,14 +29,15 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - `max_output_tokens` sets the token budget for direct `exec` results. By default the result is truncated to 10000 tokens.
 - If a cell keeps running after the initial response, later output and its terminal result arrive automatically as cell notifications. Use `poll_event` to wait for new events when needed.
 - Use `cancel_exec` with the returned `cell_id` to request cancellation. The cell's terminal notification reports its final status.
-- When the JS code is fully evaluated, the isolate's lifetime ends and unawaited promises are silently discarded.
+- When the JS code is fully evaluated, the isolate's lifetime ends and unawaited promises are silently discarded, unless a `v8_session` is given.
+- `v8_session` (optional): reuse one persistent V8 isolate across `exec` calls that pass the same id. State shared through `globalThis` survives between calls; top-level `const`/`let` stay isolated per call. Omit it for a one-shot isolate.
+- `destroy` (optional): with `v8_session`, destroy that session's isolate instead of running `code`. The id can be reused afterwards as a fresh isolate. Example: `exec({ v8_session: "a", destroy: true })`.
+- There is no `store`/`load`. Persist state on `globalThis` inside a `v8_session` instead.
 
 - Global helpers:
 - `exit()`: Immediately ends the current script successfully (like an early return from the top level).
 - `text(value: string | number | boolean | undefined | null)`: Appends a text item. Non-string values are stringified with `JSON.stringify(...)` when possible.
 - `image(imageUrlOrItem: string | { image_url: string; detail?: "auto" | "low" | "high" | "original" | null } | ImageContent, detail?: "auto" | "low" | "high" | "original" | null)`: Appends an image item. `image_url` can be an HTTPS URL or a base64-encoded `data:` URL. To forward an MCP tool image, pass an individual `ImageContent` block from `result.content`, for example `image(result.content[0])`. MCP image blocks may request detail with `_meta: { "codex/imageDetail": "original" }`. When provided, the second `detail` argument overrides any detail embedded in the first argument.
-- `store(key: string, value: any)`: stores a serializable value under a string key for later `exec` calls in the same session.
-- `load(key: string)`: returns the stored value for a string key, or `undefined` if it is missing.
 - `notify(value: string | number | boolean | undefined | null)`: appends text to the same ordered cell output stream. Values are stringified like `text(...)`.
 - `setTimeout(callback: () => void, delayMs?: number)`: schedules a callback to run later and returns a timeout id. Pending timeouts do not keep `exec` alive by themselves; await an explicit promise if you need to wait for one.
 - `clearTimeout(timeoutId?: number)`: cancels a timeout created by `setTimeout`.
@@ -165,7 +165,6 @@ pub enum RuntimeResponse {
     Result {
         cell_id: String,
         content_items: Vec<FunctionCallOutputContentItem>,
-        stored_values: HashMap<String, JsonValue>,
         error_text: Option<String>,
     },
 }
@@ -196,7 +195,11 @@ pub struct ExecuteRequest {
     pub tool_call_id: String,
     pub enabled_tools: Vec<ToolDefinition>,
     pub source: String,
-    pub stored_values: HashMap<String, JsonValue>,
+    /// Reuse the same V8 isolate across calls that share this id. `None` runs
+    /// in a fresh one-shot isolate that is discarded afterwards.
+    pub v8_session: Option<String>,
+    /// Destroy the named `v8_session` instead of running `source`.
+    pub destroy: bool,
     pub yield_time_ms: Option<u64>,
     pub max_output_tokens: Option<usize>,
 }
@@ -339,13 +342,6 @@ pub trait CodeModeRuntimeService: Send + Sync {
     fn shutdown(&self) -> CodeModeBoxResultFuture<'_, ()> {
         Box::pin(async { Err("code-mode settled shutdown is not supported".to_string()) })
     }
-    fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, JsonValue>>;
-
-    fn replace_stored_values(
-        &self,
-        values: HashMap<String, JsonValue>,
-    ) -> CodeModeBoxFuture<'_, ()>;
-
     fn allocate_cell_id(&self) -> String;
 
     /// Keep cancellation attached to the cell until it exits, including after a yield.
@@ -397,17 +393,6 @@ impl CodeModeRuntimeService for DisabledCodeModeRuntimeService {
     fn shutdown(&self) -> CodeModeBoxResultFuture<'_, ()> {
         Box::pin(async { Ok(()) })
     }
-    fn stored_values(&self) -> CodeModeBoxFuture<'_, HashMap<String, JsonValue>> {
-        Box::pin(async { HashMap::new() })
-    }
-
-    fn replace_stored_values(
-        &self,
-        _values: HashMap<String, JsonValue>,
-    ) -> CodeModeBoxFuture<'_, ()> {
-        Box::pin(async {})
-    }
-
     fn allocate_cell_id(&self) -> String {
         "disabled".to_string()
     }
@@ -425,7 +410,6 @@ impl CodeModeRuntimeService for DisabledCodeModeRuntimeService {
             Ok(WaitOutcome::MissingCell(RuntimeResponse::Result {
                 cell_id: request.cell_id,
                 content_items: Vec::new(),
-                stored_values: HashMap::new(),
                 error_text: Some("code-mode runtime is not available".to_string()),
             }))
         })
@@ -447,6 +431,10 @@ struct CodeModeExecPragma {
     yield_time_ms: Option<u64>,
     #[serde(default)]
     max_output_tokens: Option<usize>,
+    #[serde(default)]
+    v8_session: Option<String>,
+    #[serde(default)]
+    destroy: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -454,6 +442,8 @@ pub struct ParsedExecSource {
     pub code: String,
     pub yield_time_ms: Option<u64>,
     pub max_output_tokens: Option<usize>,
+    pub v8_session: Option<String>,
+    pub destroy: bool,
 }
 
 pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
@@ -467,6 +457,8 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
         code: input.to_string(),
         yield_time_ms: None,
         max_output_tokens: None,
+        v8_session: None,
+        destroy: false,
     };
 
     let mut lines = input.splitn(2, '\n');
@@ -476,12 +468,6 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
     let Some(pragma) = trimmed.strip_prefix(CODE_MODE_PRAGMA_PREFIX) else {
         return Ok(args);
     };
-
-    if rest.trim().is_empty() {
-        return Err(
-            "exec pragma must be followed by JavaScript source on subsequent lines".to_string(),
-        );
-    }
 
     let directive = pragma.trim();
     if directive.is_empty() {
@@ -502,10 +488,10 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
     })?;
     for key in object.keys() {
         match key.as_str() {
-            "yield_time_ms" | "max_output_tokens" => {}
+            "yield_time_ms" | "max_output_tokens" | "v8_session" | "destroy" => {}
             _ => {
                 return Err(format!(
-                    "exec pragma only supports `yield_time_ms` and `max_output_tokens`; got `{key}`"
+                    "exec pragma only supports `yield_time_ms`, `max_output_tokens`, `v8_session` and `destroy`; got `{key}`"
                 ));
             }
         }
@@ -534,9 +520,20 @@ pub fn parse_exec_source(input: &str) -> Result<ParsedExecSource, String> {
         );
     }
 
+    if rest.trim().is_empty() && !pragma.destroy {
+        return Err(
+            "exec pragma must be followed by JavaScript source on subsequent lines".to_string(),
+        );
+    }
+    if pragma.destroy && pragma.v8_session.is_none() {
+        return Err("exec `destroy` requires a `v8_session` id".to_string());
+    }
+
     args.code = rest.to_string();
     args.yield_time_ms = pragma.yield_time_ms;
     args.max_output_tokens = pragma.max_output_tokens;
+    args.v8_session = pragma.v8_session;
+    args.destroy = pragma.destroy;
     Ok(args)
 }
 
@@ -1046,6 +1043,8 @@ mod tests {
                 code: "text('hi')".to_string(),
                 yield_time_ms: None,
                 max_output_tokens: None,
+                v8_session: None,
+                destroy: false,
             }
         );
     }
@@ -1058,6 +1057,8 @@ mod tests {
                 code: "text('hi')".to_string(),
                 yield_time_ms: Some(10),
                 max_output_tokens: None,
+                v8_session: None,
+                destroy: false,
             }
         );
     }

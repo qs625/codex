@@ -1404,21 +1404,6 @@ impl ThreadContextCapability for Session {
         })
     }
 
-    fn code_mode_stored_values(
-        &self,
-    ) -> SessionCapabilityFuture<'_, HashMap<String, serde_json::Value>> {
-        Box::pin(async move { Session::code_mode_stored_values(self).await })
-    }
-
-    fn code_mode_replace_stored_values(
-        &self,
-        values: HashMap<String, serde_json::Value>,
-    ) -> SessionCapabilityFuture<'_, ()> {
-        Box::pin(async move {
-            Session::code_mode_replace_stored_values(self, values).await;
-        })
-    }
-
     fn code_mode_allocate_cell_id(&self) -> String {
         Session::code_mode_allocate_cell_id(self)
     }

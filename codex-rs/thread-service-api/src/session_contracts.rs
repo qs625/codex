@@ -1882,17 +1882,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         registration_id: &'a str,
     ) -> SessionCapabilityFuture<'a, ()>;
 
-    /// Snapshot persisted code-mode values visible to the current session.
-    fn code_mode_stored_values(
-        &self,
-    ) -> SessionCapabilityFuture<'_, HashMap<String, serde_json::Value>>;
-
-    /// Replace the persisted code-mode values for the current session.
-    fn code_mode_replace_stored_values(
-        &self,
-        values: HashMap<String, serde_json::Value>,
-    ) -> SessionCapabilityFuture<'_, ()>;
-
     /// Allocate a new runtime cell id before starting a code-mode execution.
     fn code_mode_allocate_cell_id(&self) -> String;
 

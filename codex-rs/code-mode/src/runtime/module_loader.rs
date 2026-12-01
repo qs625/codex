@@ -104,25 +104,14 @@ pub(super) fn completion_state(
     scope: &mut v8::PinScope<'_, '_>,
     pending_promise: Option<&v8::Global<v8::Promise>>,
 ) -> CompletionState {
-    let stored_values = scope
-        .get_slot::<RuntimeState>()
-        .map(|state| state.stored_values.clone())
-        .unwrap_or_default();
-
     let Some(pending_promise) = pending_promise else {
-        return CompletionState::Completed {
-            stored_values,
-            error_text: None,
-        };
+        return CompletionState::Completed { error_text: None };
     };
 
     let promise = v8::Local::new(scope, pending_promise);
     match promise.state() {
         v8::PromiseState::Pending => CompletionState::Pending,
-        v8::PromiseState::Fulfilled => CompletionState::Completed {
-            stored_values,
-            error_text: None,
-        },
+        v8::PromiseState::Fulfilled => CompletionState::Completed { error_text: None },
         v8::PromiseState::Rejected => {
             let result = promise.result(scope);
             let error_text = if is_exit_exception(scope, result) {
@@ -130,10 +119,7 @@ pub(super) fn completion_state(
             } else {
                 Some(value_to_error_text(scope, result))
             };
-            CompletionState::Completed {
-                stored_values,
-                error_text,
-            }
+            CompletionState::Completed { error_text }
         }
     }
 }

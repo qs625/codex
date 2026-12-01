@@ -770,20 +770,6 @@ impl Session {
         self.collaboration_mode().await.mode
     }
 
-    pub(crate) async fn code_mode_stored_values(&self) -> HashMap<String, serde_json::Value> {
-        self.services.code_mode_service.stored_values().await
-    }
-
-    pub(crate) async fn code_mode_replace_stored_values(
-        &self,
-        values: HashMap<String, serde_json::Value>,
-    ) {
-        self.services
-            .code_mode_service
-            .replace_stored_values(values)
-            .await;
-    }
-
     pub(crate) fn code_mode_allocate_cell_id(&self) -> String {
         self.services.code_mode_service.allocate_cell_id()
     }

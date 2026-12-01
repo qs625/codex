@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use serde_json::Value;
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
@@ -13,8 +12,65 @@ use crate::{CodeModeBoxFuture, CodeModeNestedToolCall, CodeModeTurnHost, Execute
 #[cfg(test)]
 use crate::FunctionCallOutputContentItem;
 use crate::CodeModeExecutionError;
-use crate::runtime::{PendingRuntimeMode, RuntimeCommand, RuntimeEvent, spawn_runtime_joinable};
+use crate::runtime::{PendingRuntimeMode, PersistentCommand, RuntimeCommand, RuntimeEvent,
+    spawn_persistent_session, spawn_runtime_joinable};
 use crate::runtime::bound_error;
+
+/// One persistent `v8_session` bound to a live isolate thread.
+struct PersistentSession {
+    command_tx: std::sync::mpsc::Sender<PersistentCommand>,
+    isolate_handle: v8::IsolateHandle,
+    /// Serializes exec units on this session: only one runs at a time.
+    exec_lock: tokio::sync::Mutex<()>,
+    /// Guards the join handle so `destroy`/shutdown join exactly once.
+    join: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// Shared slot the runtime thread fills with the current unit's command
+    /// sender so a destroy can send `Terminate` and unblock a unit parked in
+    /// `next_runtime_command`.
+    current_command: Arc<std::sync::Mutex<Option<std::sync::mpsc::Sender<RuntimeCommand>>>>,
+    /// Set once `destroy` removes the session, so a concurrent execute that
+    /// already cloned the handle rejects admission instead of starting a unit.
+    /// Shared with the runtime thread so an already-queued `Execute` also bails.
+    destroyed: Arc<AtomicBool>,
+}
+
+/// A persistent session removed from the registry but not yet torn down.
+///
+/// The join is deferred so callers can drop the registry lock before waiting on
+/// the runtime thread to exit, keeping the registry responsive during destroy.
+pub(crate) struct PersistentTeardown {
+    session: Arc<PersistentSession>,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PersistentTeardown {
+    pub(crate) async fn finish(self) {
+        // `destroyed` was already set to true when this session was removed. Do
+        // not take `exec_lock` here: a queued execute can hold it while waiting
+        // for a previous parked unit to finish, so acquiring it would deadlock
+        // destroy behind the very unit it needs to interrupt.
+        //
+        // `terminate_execution` cannot stop a thread parked in
+        // `next_runtime_command` (it is not running JS), so unblock it via the
+        // per-unit command channel first. The runtime thread publishes that
+        // sender before it runs a unit and re-checks `destroyed` right after, so
+        // either the slot below is populated (Terminate is delivered) or the
+        // thread bails before running.
+        if let Ok(slot) = self.session.current_command.lock() {
+            if let Some(tx) = slot.as_ref() {
+                let _ = tx.send(RuntimeCommand::Terminate);
+            }
+        }
+        self.session.isolate_handle.terminate_execution();
+        let _ = self.session.command_tx.send(PersistentCommand::Destroy);
+        if let Some(join) = self.join {
+            let join = tokio::task::spawn_blocking(move || join.join());
+            // Bound the wait so a thread that never reaches the command loop
+            // cannot hang shutdown; the thread is still told to stop above.
+            let _ = tokio::time::timeout(Duration::from_secs(5), join).await;
+        }
+    }
+}
 
 struct Cell {
     host: Arc<dyn CodeModeTurnHost>,
@@ -29,6 +85,7 @@ struct Cell {
 pub(crate) struct BackgroundCells {
     closed: bool,
     cells: HashMap<String, Cell>,
+    persistent_sessions: HashMap<String, Arc<PersistentSession>>,
     shutdown_error: Option<String>,
 }
 
@@ -94,10 +151,33 @@ impl BackgroundCells {
         true
     }
 
+    /// Remove a persistent session from the registry and hand back a teardown.
+    ///
+    /// The session is removed (and later reused sessions start fresh) while the
+    /// join is deferred to [`PersistentTeardown::finish`], so the caller can
+    /// drop the registry lock before waiting on the runtime thread to exit. That
+    /// keeps the registry responsive during destroy.
+    pub(crate) fn destroy_persistent_session(&mut self, id: &str) -> Option<PersistentTeardown> {
+        let session = self.persistent_sessions.remove(id)?;
+        session.destroyed.store(true, Ordering::Release);
+        let join = session.join.lock().ok().and_then(|mut join| join.take());
+        Some(PersistentTeardown { session, join })
+    }
+
     pub(crate) async fn shutdown(&mut self) -> Result<(), String> {
         self.closed = true;
         for cell in self.cells.values() {
             cell.cancel.cancel();
+        }
+        let persistent_ids = self.persistent_sessions.keys().cloned().collect::<Vec<_>>();
+        let mut teardowns = Vec::new();
+        for id in persistent_ids {
+            if let Some(teardown) = self.destroy_persistent_session(&id) {
+                teardowns.push(teardown);
+            }
+        }
+        for teardown in teardowns {
+            teardown.finish().await;
         }
         let mut completed = Vec::new();
         for (id, cell) in &mut self.cells {
@@ -120,6 +200,169 @@ impl BackgroundCells {
     }
 }
 
+/// Execute one unit on a persistent `v8_session`, creating the session thread on
+/// first use. Units on the same session serialize through `exec_lock`.
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the per-session exec lock must stay held until the unit is admitted so concurrent executes serialize"
+)]
+pub(crate) async fn execute_persistent(
+    registry: &Arc<Mutex<BackgroundCells>>,
+    request: ExecuteRequest,
+    session_id: String,
+    cancellation: CodeModeBoxFuture<'static, ()>,
+    host: Arc<dyn CodeModeTurnHost>,
+) -> Result<RuntimeResponse, CodeModeExecutionError> {
+    let session = {
+        let mut cells = registry.lock().await;
+        if cells.closed {
+            return Err(CodeModeExecutionError::Admission(
+                "exec admission is closed".to_string(),
+            ));
+        }
+        if let Some(existing) = cells.persistent_sessions.get(&session_id) {
+            Arc::clone(existing)
+        } else {
+            let handle = spawn_persistent_session().map_err(CodeModeExecutionError::Admission)?;
+            let session = Arc::new(PersistentSession {
+                command_tx: handle.command_tx,
+                isolate_handle: handle.isolate_handle,
+                exec_lock: tokio::sync::Mutex::new(()),
+                join: std::sync::Mutex::new(handle.join),
+                current_command: Arc::new(std::sync::Mutex::new(None)),
+                destroyed: Arc::new(AtomicBool::new(false)),
+            });
+            cells
+                .persistent_sessions
+                .insert(session_id.clone(), Arc::clone(&session));
+            session
+        }
+    };
+
+    let exec_guard = session.exec_lock.lock().await;
+    // A destroy that removed this session before we admitted must reject this
+    // unit rather than start it on a thread that is being torn down.
+    if session.destroyed.load(Ordering::Acquire) {
+        return Err(CodeModeExecutionError::Admission(
+            "v8 session was destroyed".to_string(),
+        ));
+    }
+    let id = request.cell_id.clone();
+    let yield_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
+    if std::time::Instant::now()
+        .checked_add(Duration::from_millis(yield_ms))
+        .is_none()
+    {
+        return Err(CodeModeExecutionError::Admission(
+            "exec yield_time_ms is outside the runtime timer range".to_string(),
+        ));
+    }
+    let enabled_tools = request
+        .enabled_tools
+        .iter()
+        .map(crate::enabled_tool_metadata)
+        .collect::<Vec<_>>();
+
+    let (events, receiver) = mpsc::unbounded_channel();
+    let (command_tx_out, command_rx) = std::sync::mpsc::channel();
+    let (initial, response) = oneshot::channel();
+    let ready = CancellationToken::new();
+    let cancel = CancellationToken::new();
+    let finished = Arc::new(AtomicBool::new(false));
+    let failed_terminal = Arc::new(Mutex::new(Vec::new()));
+
+    session
+        .command_tx
+        .send(PersistentCommand::Execute {
+            source: request.source,
+            event_tx: events,
+            enabled_tools,
+            command_tx_out,
+            current_command: Arc::clone(&session.current_command),
+            destroyed: Arc::clone(&session.destroyed),
+        })
+        .map_err(|_| {
+            CodeModeExecutionError::Admission("v8 session thread is not running".to_string())
+        })?;
+    // The persistent thread only hands back its command sender once it starts
+    // this unit (it may still be finishing a previous one), so wait off the
+    // async runtime rather than blocking a worker thread.
+    let runtime = tokio::task::spawn_blocking(move || command_rx.recv())
+        .await
+        .map_err(|error| {
+            CodeModeExecutionError::Admission(format!("v8 session start task failed: {error}"))
+        })?
+        .map_err(|_| {
+            CodeModeExecutionError::Admission("v8 session did not start the exec unit".to_string())
+        })?;
+
+    // The unit is admitted to the persistent thread; release the per-session
+    // lock so the next same-session execute can queue (the thread itself
+    // serializes them) and so destroy can interrupt this unit.
+    drop(exec_guard);
+
+    let cell_host = Arc::clone(&host);
+    let isolate_handle = session.isolate_handle.clone();
+    let controller = tokio::spawn(control(
+        id.clone(),
+        receiver,
+        runtime,
+        isolate_handle,
+        None,
+        initial,
+        yield_ms,
+        ready.clone(),
+        cancel.clone(),
+        cancellation,
+        Arc::clone(&host),
+        Some(Arc::clone(&session.destroyed)),
+        Arc::clone(&failed_terminal),
+    ));
+    let completed_id = id.clone();
+    let finished_flag = Arc::clone(&finished);
+    let registry_ref = Arc::downgrade(registry);
+    let join = tokio::spawn(async move {
+        let result = controller
+            .await
+            .map_err(|error| bound_error(format!("exec controller failed: {error}")))
+            .and_then(|result| result);
+        finished_flag.store(true, Ordering::Release);
+        if result.is_ok() {
+            if let Some(registry) = registry_ref.upgrade() {
+                if let Ok(mut cells) = registry.try_lock() {
+                    cells.cells.remove(&completed_id);
+                }
+            }
+        }
+        result
+    });
+    {
+        let mut cells = registry.lock().await;
+        if cells.closed {
+            let _ = session.command_tx.send(PersistentCommand::Destroy);
+            drop(cells);
+            return Err(CodeModeExecutionError::Admission(
+                "exec admission is closed".to_string(),
+            ));
+        }
+        cells.cells.insert(
+            id,
+            Cell {
+                host: cell_host,
+                ready,
+                cancel,
+                finished,
+                join: Some(join),
+                _failed_delivery: failed_terminal,
+            },
+        );
+    }
+
+    response.await.map_err(|_| {
+        CodeModeExecutionError::StartedAmbiguous("exec initial response failed".to_string())
+    })?
+}
+
 // Admission must be atomic with reaping and cell insertion: the registry lock
 // is held across `cells.reap()` and the admission checks so a concurrent
 // shutdown/reap cannot observe a half-registered cell. The spawned join closure
@@ -130,7 +373,6 @@ impl BackgroundCells {
 )]
 pub(crate) async fn execute(
     registry: &Arc<Mutex<BackgroundCells>>,
-    values: &Arc<Mutex<HashMap<String, Value>>>,
     request: ExecuteRequest,
     cancellation: CodeModeBoxFuture<'static, ()>,
     host: Arc<dyn CodeModeTurnHost>,
@@ -152,7 +394,6 @@ pub(crate) async fn execute(
     let ready = CancellationToken::new();
     let cancel = CancellationToken::new();
     let finished = Arc::new(AtomicBool::new(false));
-    let values = Arc::clone(values);
     let task_ready = ready.clone();
     let task_cancel = cancel.clone();
     let task_finished = Arc::clone(&finished);
@@ -161,8 +402,8 @@ pub(crate) async fn execute(
     let task_terminal = Arc::clone(&failed_terminal);
     let cell_host = Arc::clone(&host);
     let controller = tokio::spawn(async move {
-        control(task_id, receiver, runtime, isolate, runtime_join, initial,
-            yield_ms, task_ready, task_cancel, cancellation, host, values, task_terminal).await
+        control(task_id, receiver, runtime, isolate, Some(runtime_join), initial,
+            yield_ms, task_ready, task_cancel, cancellation, host, None, task_terminal).await
     });
     let registry_ref = Arc::downgrade(registry);
     let completed_id = id.clone();
@@ -189,6 +430,7 @@ pub(crate) async fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
     use crate::{CodeModeBoxResultFuture, CodeModeRuntimeService, CodeModeService};
     use crate::{CodeModeToolKind, ToolDefinition};
 
@@ -321,7 +563,7 @@ mod tests {
     fn request(source: &str) -> ExecuteRequest {
         ExecuteRequest {
             cell_id: uuid::Uuid::new_v4().to_string(), tool_call_id: "origin".to_string(),
-            enabled_tools: Vec::new(), source: source.to_string(), stored_values: HashMap::new(),
+            enabled_tools: Vec::new(), source: source.to_string(), v8_session: None, destroy: false,
             yield_time_ms: Some(60_000), max_output_tokens: None,
         }
     }
@@ -341,8 +583,7 @@ mod tests {
             let update = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
             match update {
                 RuntimeResponse::Yielded { content_items, .. } => collected.extend(content_items),
-                RuntimeResponse::Result { content_items, stored_values, .. } => {
-                    assert!(stored_values.is_empty(), "private store must not enter publication");
+                RuntimeResponse::Result { content_items, .. } => {
                     collected.extend(content_items);
                     break;
                 }
@@ -351,7 +592,6 @@ mod tests {
         }
         assert_eq!(collected, vec![FunctionCallOutputContentItem::InputText { text: "after".to_string() }]);
         service.shutdown().await.unwrap();
-        assert_eq!(service.stored_values().await.get("key"), Some(&Value::from(42)));
         assert!(rx.try_recv().is_err());
     }
 
@@ -492,12 +732,11 @@ mod tests {
     )]
     async fn oversized_nested_input_is_rejected_and_fast_cell_retains_handoff_until_ready() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
-        let values = Arc::new(Mutex::new(HashMap::new()));
         let (host, _updates, mut calls, _cancellations) = blocking_host();
         let mut request = nested_request("await tools.echo({value:'x'.repeat(65536)});");
         request.yield_time_ms = Some(60_000);
         let id = request.cell_id.clone();
-        let response = execute(&registry, &values, request,
+        let response = execute(&registry, request,
             Box::pin(std::future::pending()), host).await.unwrap();
         assert!(matches!(response, RuntimeResponse::Result { error_text: Some(error), .. } if error.contains("65536")));
         assert!(calls.try_recv().is_err());
@@ -581,11 +820,10 @@ mod tests {
     )]
     async fn cancellation_before_durable_ready_retains_terminal_and_blocks_shutdown() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
-        let values = Arc::new(Mutex::new(HashMap::new()));
         let (tx, mut updates) = mpsc::unbounded_channel();
         let request = request("yield_control(); await new Promise(() => {});");
         let id = request.cell_id.clone();
-        execute(&registry, &values, request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
+        execute(&registry, request, Box::pin(std::future::pending()), Arc::new(Host(tx, false))).await.unwrap();
         assert!(registry.lock().await.cancel(&id));
         assert!(tokio::time::timeout(Duration::from_secs(5), async {
             registry.lock().await.shutdown().await
@@ -609,10 +847,9 @@ mod tests {
         let (initial, response) = oneshot::channel();
         let (tx, _updates) = mpsc::unbounded_channel();
         let task = tokio::spawn(control(
-            "panic-cell".to_string(), receiver, runtime, isolate, panicking_join, initial, 60_000,
+            "panic-cell".to_string(), receiver, runtime, isolate, Some(panicking_join), initial, 60_000,
             CancellationToken::new(), CancellationToken::new(), Box::pin(std::future::pending()),
-            Arc::new(Host(tx, false)), Arc::new(Mutex::new(HashMap::new())),
-            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(Host(tx, false)), None, Arc::new(Mutex::new(Vec::new())),
         ));
         let initial = response.await.unwrap();
         assert!(matches!(initial, Err(CodeModeExecutionError::StartedAmbiguous(_))));
@@ -687,14 +924,12 @@ mod tests {
     )]
     async fn synchronous_initial_keeps_host_until_origin_ready_without_second_terminal() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
-        let values = Arc::new(Mutex::new(HashMap::new()));
         let (tx, mut updates) = mpsc::unbounded_channel();
         let host = Arc::new(OriginHost(Host(tx, false)));
         let retained_host = Arc::downgrade(&host);
-        let response = execute(&registry, &values, request("store('large', 'x'.repeat(100000)); text('fast');"),
+        let response = execute(&registry, request("text('fast');"),
             Box::pin(std::future::pending()), host).await.unwrap();
-        assert!(matches!(response, RuntimeResponse::Result { stored_values, .. } if stored_values.is_empty()));
-        assert_eq!(values.lock().await["large"].as_str().unwrap().len(), 100000);
+        assert!(matches!(response, RuntimeResponse::Result { .. }));
         assert!(retained_host.upgrade().is_some());
         assert_eq!(registry.lock().await.cells.len(), 1);
         assert!(updates.try_recv().is_err());
@@ -730,7 +965,6 @@ mod tests {
     )]
     async fn eight_synchronous_initial_results_hold_all_host_permits_until_durable_ready() {
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
-        let values = Arc::new(Mutex::new(HashMap::new()));
         let permits = Arc::new(tokio::sync::Semaphore::new(8));
         let (tx, mut updates) = mpsc::unbounded_channel();
         let mut initial_payloads = Vec::new();
@@ -740,7 +974,7 @@ mod tests {
                 output: Host(tx.clone(), false), call_id,
                 _permit: Arc::clone(&permits).try_acquire_owned().unwrap(),
             });
-            initial_payloads.push(execute(&registry, &values, request("text('initial');"),
+            initial_payloads.push(execute(&registry, request("text('initial');"),
                 Box::pin(std::future::pending()), host).await.unwrap());
         }
         assert_eq!(permits.available_permits(), 0);
@@ -769,6 +1003,389 @@ mod tests {
         assert!(registry.lock().await.cells.is_empty());
         assert!(updates.try_recv().is_err(), "synchronous initials must not publish a duplicate terminal");
     }
+
+    struct CollectHost(mpsc::UnboundedSender<RuntimeResponse>);
+    impl CodeModeTurnHost for CollectHost {
+        fn invoke_tool(&self, _: CodeModeNestedToolCall, _: CodeModeBoxFuture<'static, ()>) -> CodeModeBoxResultFuture<'_, Value> {
+            Box::pin(async { Err("unexpected nested call".to_string()) })
+        }
+        fn notify(&self, _: String, _: String, _: String) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async { Err("legacy notify must not be used".to_string()) })
+        }
+        fn publish(&self, response: RuntimeResponse) -> CodeModeBoxResultFuture<'_, ()> {
+            Box::pin(async move {
+                let _ = self.0.send(response);
+                Ok(())
+            })
+        }
+    }
+
+    fn text_of(response: &RuntimeResponse) -> String {
+        let items = match response {
+            RuntimeResponse::Result { content_items, .. }
+            | RuntimeResponse::Yielded { content_items, .. }
+            | RuntimeResponse::Terminated { content_items, .. } => content_items,
+        };
+        items
+            .iter()
+            .map(|item| match item {
+                FunctionCallOutputContentItem::InputText { text } => text.clone(),
+                FunctionCallOutputContentItem::InputImage { .. } => "<image>".to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("")
+    }
+
+    async fn run_unit(
+        service: &CodeModeService,
+        source: &str,
+        v8_session: Option<&str>,
+    ) -> String {
+        let mut request = request(source);
+        request.v8_session = v8_session.map(str::to_string);
+        let cell_id = request.cell_id.clone();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let initial = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await
+            .unwrap();
+        // Mark the initial output durable so the controller can settle.
+        service.publish_ready(&cell_id).await.unwrap();
+        match initial {
+            RuntimeResponse::Result { .. } => text_of(&initial),
+            _ => {
+                let terminal = tokio::time::timeout(Duration::from_secs(5), async {
+                    loop {
+                        match rx.recv().await {
+                            Some(response) if matches!(response, RuntimeResponse::Result { .. }) => return response,
+                            Some(_) => {}
+                            None => panic!("host channel closed before terminal"),
+                        }
+                    }
+                })
+                .await
+                .expect("terminal within timeout");
+                text_of(&terminal)
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn v8_session_shares_global_this_across_execs() {
+        let service = CodeModeService::new();
+        run_unit(&service, "globalThis.x = 1; text('set');", Some("a")).await;
+        let read = run_unit(&service, "text(String(globalThis.x));", Some("a")).await;
+        assert!(read.contains('1'), "second exec must read the first write: {read}");
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn one_shot_execs_do_not_share_global_this() {
+        let service = CodeModeService::new();
+        run_unit(&service, "globalThis.y = 7; text('set');", None).await;
+        let read = run_unit(&service, "text(String(globalThis.y));", None).await;
+        assert!(read.contains("undefined"), "one-shot execs must be isolated: {read}");
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn destroy_then_reuse_starts_a_fresh_isolate() {
+        let service = CodeModeService::new();
+        run_unit(&service, "globalThis.z = 9; text('set');", Some("d")).await;
+        let mut request = request("");
+        request.v8_session = Some("d".to_string());
+        request.destroy = true;
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let _ = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await
+            .unwrap();
+        let read = run_unit(&service, "text(String(globalThis.z));", Some("d")).await;
+        assert!(read.contains("undefined"), "a destroyed session must restart empty: {read}");
+        service.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn same_session_concurrent_execs_serialize() {
+        let service = Arc::new(CodeModeService::new());
+        let first = {
+            let service = Arc::clone(&service);
+            tokio::spawn(async move {
+                run_unit(
+                    &service,
+                    "globalThis.order = ['a-start']; await new Promise((r) => setTimeout(r, 100)); globalThis.order.push('a-end'); text('a');",
+                    Some("s"),
+                )
+                .await
+            })
+        };
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let second = {
+            let service = Arc::clone(&service);
+            tokio::spawn(async move {
+                run_unit(
+                    &service,
+                    "globalThis.order.push('b'); text(JSON.stringify(globalThis.order));",
+                    Some("s"),
+                )
+                .await
+            })
+        };
+        first.await.unwrap();
+        let second_text = second.await.unwrap();
+        assert!(
+            second_text.contains("a-start") && second_text.contains("a-end"),
+            "second unit must run after the first completes: {second_text}"
+        );
+        service.shutdown().await.unwrap();
+    }
+
+    /// A persistent unit must expose `tools`/`ALL_TOOLS` for its enabled tools,
+    /// even though `install_globals` runs once at session creation.
+    #[tokio::test]
+    async fn persistent_session_exposes_tools_and_all_tools() {
+        let service = CodeModeService::new();
+        let mut request = request(
+            "text(JSON.stringify({ hasEcho: typeof tools.echo, count: ALL_TOOLS.length }));",
+        );
+        request.v8_session = Some("tools".to_string());
+        request.enabled_tools.push(ToolDefinition {
+            name: "echo".to_string(),
+            tool_name: protocol::ToolName::plain("echo"),
+            description: String::new(),
+            kind: CodeModeToolKind::Function,
+            input_schema: None,
+            output_schema: None,
+        });
+        let cell_id = request.cell_id.clone();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let initial = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await
+            .unwrap();
+        service.publish_ready(&cell_id).await.unwrap();
+        let text = text_of(&initial);
+        assert!(text.contains("function"), "tools.echo must be installed: {text}");
+        assert!(!text.contains("count\":0"), "ALL_TOOLS must list the enabled tool: {text}");
+        service.shutdown().await.unwrap();
+    }
+
+    /// A persistent session must apply the background nested-input limit (64KB),
+    /// so an oversized nested tool call is rejected before it is issued.
+    #[tokio::test]
+    async fn persistent_session_rejects_oversized_nested_input() {
+        let service = CodeModeService::new();
+        let mut request = request(
+            "try { tools.echo('x'.repeat(70000)); } catch (e) { text(String(e)); }",
+        );
+        request.v8_session = Some("limit".to_string());
+        request.enabled_tools.push(ToolDefinition {
+            name: "echo".to_string(),
+            tool_name: protocol::ToolName::plain("echo"),
+            description: String::new(),
+            kind: CodeModeToolKind::Function,
+            input_schema: None,
+            output_schema: None,
+        });
+        let cell_id = request.cell_id.clone();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let initial = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await
+            .unwrap();
+        service.publish_ready(&cell_id).await.unwrap();
+        let mut text = text_of(&initial);
+        if !text.contains("65536") {
+            let terminal = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match rx.recv().await {
+                        Some(response @ RuntimeResponse::Result { .. }) => return response,
+                        Some(_) => {}
+                        None => panic!("closed before terminal"),
+                    }
+                }
+            })
+            .await
+            .expect("terminal within timeout");
+            text = text_of(&terminal);
+        }
+        assert!(
+            text.contains("65536"),
+            "oversized nested input must be rejected by the background limit: {text}"
+        );
+        service.shutdown().await.unwrap();
+    }
+
+    /// Destroying a session while a unit is parked on a never-resolving promise
+    /// must actually terminate that unit and return promptly, rather than merely
+    /// returning after the bounded join timeout.
+    #[tokio::test]
+    async fn destroy_interrupts_an_in_flight_unit() {
+        let service = Arc::new(CodeModeService::new());
+        let mut request = request("await new Promise(() => {});");
+        request.v8_session = Some("busy".to_string());
+        request.yield_time_ms = Some(60_000);
+        let cell_id = request.cell_id.clone();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let service_for_exec = Arc::clone(&service);
+        let exec = tokio::spawn(async move {
+            service_for_exec
+                .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+                .await
+        });
+        // Let the unit start and park on the never-resolving promise.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        service.publish_ready(&cell_id).await.unwrap();
+
+        let mut destroy = request_empty("busy");
+        destroy.destroy = true;
+        let started = std::time::Instant::now();
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            service.execute_background(
+                destroy,
+                Box::pin(std::future::pending()),
+                Arc::new(CollectHost(mpsc::unbounded_channel().0)),
+            ),
+        )
+        .await
+        .expect("destroy must not hang");
+        assert!(result.is_ok(), "destroy must complete: {result:?}");
+        // Interrupting a parked unit must be near-instant; the 5s join timeout
+        // in teardown must not be what makes this pass.
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "destroy of a parked unit must be prompt, took {:?}",
+            started.elapsed()
+        );
+
+        // The parked unit must actually be interrupted, not left running: it was
+        // awaiting a promise that never resolves, so the exec future can only
+        // settle because the runtime thread stopped. The 60s yield timer would
+        // otherwise keep it pending. It must report `Terminated`, not a spurious
+        // "runtime ended unexpectedly" failure.
+        let interrupted = tokio::time::timeout(Duration::from_secs(1), exec)
+            .await
+            .expect("in-flight unit must be interrupted by destroy, not run to the yield timer")
+            .expect("exec task must not panic")
+            .expect("interrupted unit must not surface an admission error");
+        match interrupted {
+            RuntimeResponse::Terminated { .. } => {}
+            other => panic!("destroyed in-flight unit must be Terminated, got {other:?}"),
+        }
+
+        // After destroy the registry must still be usable (no leaked lock).
+        let read = run_unit(&service, "text('alive');", Some("busy")).await;
+        assert!(read.contains("alive"), "registry must remain usable after destroy: {read}");
+        service.shutdown().await.unwrap();
+    }
+
+    /// A destroy must not freeze the registry: another session must be able to
+    /// execute while a different session is being torn down.
+    #[tokio::test]
+    async fn destroy_does_not_block_other_sessions() {
+        let service = Arc::new(CodeModeService::new());
+        let mut busy = request("await new Promise(() => {});");
+        busy.v8_session = Some("busy".to_string());
+        busy.yield_time_ms = Some(60_000);
+        let busy_cell = busy.cell_id.clone();
+        let (busy_tx, _busy_rx) = mpsc::unbounded_channel();
+        let busy_service = Arc::clone(&service);
+        let busy_exec = tokio::spawn(async move {
+            busy_service
+                .execute_background(busy, Box::pin(std::future::pending()), Arc::new(CollectHost(busy_tx)))
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        service.publish_ready(&busy_cell).await.unwrap();
+
+        let mut destroy = request_empty("busy");
+        destroy.destroy = true;
+        let destroy_service = Arc::clone(&service);
+        let destroy_task = tokio::spawn(async move {
+            destroy_service
+                .execute_background(
+                    destroy,
+                    Box::pin(std::future::pending()),
+                    Arc::new(CollectHost(mpsc::unbounded_channel().0)),
+                )
+                .await
+        });
+        // While the destroy is in progress, another session must still run.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let read = run_unit(&service, "text('other');", Some("other")).await;
+        assert!(read.contains("other"), "other sessions must run during destroy: {read}");
+        destroy_task.await.unwrap().expect("destroy must complete");
+        let _ = busy_exec.await;
+        service.shutdown().await.unwrap();
+    }
+
+    /// A destroy that races an execute admitting a unit must not start a unit on
+    /// the destroyed thread; the racing execute is rejected or terminated.
+    #[tokio::test]
+    async fn destroy_racing_execute_does_not_start_on_destroyed_thread() {
+        let service = Arc::new(CodeModeService::new());
+        run_unit(&service, "globalThis.r = 1; text('seed');", Some("race")).await;
+
+        let mut destroy = request_empty("race");
+        destroy.destroy = true;
+        let exec_service = Arc::clone(&service);
+        let destroy_service = Arc::clone(&service);
+        let exec_task = tokio::spawn(async move {
+            let mut request = request("globalThis.r = 2; text('ran');");
+            request.v8_session = Some("race".to_string());
+            let cell_id = request.cell_id.clone();
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let result = exec_service
+                .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+                .await;
+            if result.is_ok() {
+                let _ = exec_service.publish_ready(&cell_id).await;
+            }
+            result
+        });
+        let destroy_task = tokio::spawn(async move {
+            destroy_service
+                .execute_background(
+                    destroy,
+                    Box::pin(std::future::pending()),
+                    Arc::new(CollectHost(mpsc::unbounded_channel().0)),
+                )
+                .await
+        });
+        let _ = destroy_task.await.unwrap();
+        // The racing execute settles either rejected (session destroyed) or
+        // admitted-then-terminated; either is acceptable, only a panic is not.
+        let _ = exec_task.await.unwrap();
+
+        // The registry must remain consistent after the race: a fresh session id
+        // still runs. (The raced id itself is intentionally not asserted on: a
+        // concurrent execute that loses to the destroy may legitimately recreate
+        // the id as a brand-new session, which is valid post-destroy behavior.)
+        let fresh = run_unit(&service, "text('fresh');", Some("fresh-after-race")).await;
+        assert!(fresh.contains("fresh"), "registry must serve a new session: {fresh}");
+        service.shutdown().await.unwrap();
+    }
+
+    fn request_empty(session: &str) -> ExecuteRequest {
+        let mut request = request("");
+        request.v8_session = Some(session.to_string());
+        request
+    }
+
+    #[tokio::test]
+    async fn shutdown_reaps_persistent_sessions() {
+        let service = CodeModeService::new();
+        run_unit(&service, "globalThis.q = 1; text('set');", Some("live")).await;
+        service.shutdown().await.unwrap();
+        let mut request = request("text('x');");
+        request.v8_session = Some("live".to_string());
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let result = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await;
+        assert!(result.is_err(), "shutdown must close admission for persistent sessions");
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -777,21 +1394,22 @@ async fn control(
     mut events: mpsc::UnboundedReceiver<RuntimeEvent>,
     runtime: std::sync::mpsc::Sender<RuntimeCommand>,
     isolate: v8::IsolateHandle,
-    runtime_join: std::thread::JoinHandle<()>,
+    runtime_join: Option<std::thread::JoinHandle<()>>,
     initial: oneshot::Sender<Result<RuntimeResponse, CodeModeExecutionError>>,
     yield_ms: u64,
     ready: CancellationToken,
     cancel: CancellationToken,
     mut cancellation: CodeModeBoxFuture<'static, ()>,
     host: Arc<dyn CodeModeTurnHost>,
-    values: Arc<Mutex<HashMap<String, Value>>>,
+    session_destroyed: Option<Arc<AtomicBool>>,
     failed_delivery: Arc<Mutex<Vec<RuntimeResponse>>>,
 ) -> Result<(), String> {
     let mut initial = Some(initial);
     let mut content = Vec::new();
     let mut nested = JoinSet::new();
     let mut terminal = None;
-    let mut runtime_join = Some(tokio::task::spawn_blocking(move || runtime_join.join()));
+    let mut runtime_join =
+        runtime_join.map(|join| tokio::task::spawn_blocking(move || join.join()));
     let mut publication: Option<JoinHandle<Result<(), String>>> = None;
     let mut terminal_publication = false;
     let mut initial_terminal_sent = false;
@@ -893,23 +1511,28 @@ async fn control(
                             });
                         }
                     }
-                    Some(RuntimeEvent::Result { stored_values, error_text }) => {
+                    Some(RuntimeEvent::Result { error_text }) => {
                         let error_text = error_text.map(bound_error);
                         if !cancelled {
-                            *values.lock().await = stored_values;
                             terminal = Some(RuntimeResponse::Result {
                                 cell_id: id.clone(), content_items: Vec::new(),
-                                stored_values: HashMap::new(), error_text,
+                                error_text,
                             });
                         } else {
                             terminal = Some(RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() });
                         }
                     }
                     None => {
-                        terminal = Some(if cancelled {
+                        // A persistent session that was destroyed tears down the
+                        // runtime thread and closes the event channel; that is a
+                        // deliberate termination, not an unexpected crash.
+                        let destroyed = session_destroyed
+                            .as_ref()
+                            .is_some_and(|flag| flag.load(Ordering::Acquire));
+                        terminal = Some(if cancelled || destroyed {
                             RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() }
                         } else {
-                            RuntimeResponse::Result { cell_id: id.clone(), content_items: Vec::new(), stored_values: HashMap::new(), error_text: Some("exec runtime ended unexpectedly".to_string()) }
+                            RuntimeResponse::Result { cell_id: id.clone(), content_items: Vec::new(), error_text: Some("exec runtime ended unexpectedly".to_string()) }
                         });
                     }
                     _ => {}
@@ -967,8 +1590,7 @@ async fn control(
                 response = RuntimeResponse::Terminated { cell_id: id.clone(), content_items: Vec::new() };
             } else if let Some(error) = &failure {
                 response = RuntimeResponse::Result {
-                    cell_id: id.clone(), content_items: Vec::new(),
-                    stored_values: HashMap::new(), error_text: Some(bound_error(error.clone())),
+                    cell_id: id.clone(), content_items: Vec::new(), error_text: Some(bound_error(error.clone())),
                 };
             }
             match &mut response {

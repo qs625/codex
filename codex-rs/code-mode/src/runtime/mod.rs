@@ -94,7 +94,6 @@ pub(crate) enum RuntimeEvent {
         input: Option<JsonValue>,
     },
     Result {
-        stored_values: HashMap<String, JsonValue>,
         error_text: Option<String>,
     },
 }
@@ -123,6 +122,184 @@ pub(crate) fn spawn_runtime_joinable(
     pending_mode: PendingRuntimeMode,
 ) -> Result<(std_mpsc::Sender<RuntimeCommand>, std_mpsc::Sender<RuntimeControlCommand>, v8::IsolateHandle, thread::JoinHandle<()>), String> {
     spawn_runtime_with_options(request, event_tx, pending_mode, true)
+}
+
+/// A command sent to a persistent-session runtime thread.
+pub(crate) enum PersistentCommand {
+    /// Run one exec unit to completion (or termination).
+    ///
+    /// The thread creates the per-unit runtime-command channel and returns its
+    /// sender through `command_tx_out` so the caller can feed tool responses and
+    /// timeouts back while this unit runs.
+    Execute {
+        source: String,
+        event_tx: mpsc::UnboundedSender<RuntimeEvent>,
+        enabled_tools: Vec<EnabledToolMetadata>,
+        command_tx_out: std_mpsc::Sender<std_mpsc::Sender<RuntimeCommand>>,
+        /// Shared slot the thread fills with the current unit's command sender
+        /// so a destroy can send `Terminate` and unblock a unit parked in
+        /// `next_runtime_command`.
+        current_command: std::sync::Arc<std::sync::Mutex<Option<std_mpsc::Sender<RuntimeCommand>>>>,
+        /// Set by a concurrent destroy before it queues `Destroy`; the thread
+        /// checks it at unit start so an already-queued `Execute` does not run
+        /// on a session that is being torn down.
+        destroyed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    },
+    /// Tear down the thread and drop the isolate.
+    Destroy,
+}
+
+/// Handle to a live persistent-session runtime thread.
+pub(crate) struct PersistentSessionHandle {
+    pub(crate) command_tx: std_mpsc::Sender<PersistentCommand>,
+    pub(crate) isolate_handle: v8::IsolateHandle,
+    pub(crate) join: Option<thread::JoinHandle<()>>,
+}
+
+/// Spawn a runtime thread that keeps one isolate/context alive and runs one exec
+/// unit per `PersistentCommand::Execute`.
+///
+/// The isolate and context are created once, so `globalThis` survives between
+/// commands. Each command resets per-execution bookkeeping (`output_bytes`,
+/// `output_items`, pending tool calls/timeouts, `exit_requested`, ...).
+pub(crate) fn spawn_persistent_session() -> Result<PersistentSessionHandle, String> {
+    initialize_v8()?;
+
+    let (command_tx, command_rx) = std_mpsc::channel::<PersistentCommand>();
+    let (isolate_handle_tx, isolate_handle_rx) = std_mpsc::sync_channel(1);
+
+    let join = thread::spawn(move || run_persistent_session(command_rx, isolate_handle_tx));
+
+    let isolate_handle = match isolate_handle_rx.recv() {
+        Ok(handle) => handle,
+        Err(_) => {
+            return match join.join() {
+                Ok(()) => Err("failed to initialize persistent code mode runtime".to_string()),
+                Err(_) => {
+                    Err("persistent code mode runtime panicked during initialization".to_string())
+                }
+            };
+        }
+    };
+    Ok(PersistentSessionHandle {
+        command_tx,
+        isolate_handle,
+        join: Some(join),
+    })
+}
+
+fn run_persistent_session(
+    command_rx: std_mpsc::Receiver<PersistentCommand>,
+    isolate_handle_tx: std_mpsc::SyncSender<v8::IsolateHandle>,
+) {
+    let isolate = &mut v8::Isolate::new(v8::CreateParams::default());
+    let isolate_handle = isolate.thread_safe_handle();
+    if isolate_handle_tx.send(isolate_handle).is_err() {
+        return;
+    }
+    isolate.set_host_import_module_dynamically_callback(module_loader::dynamic_import_callback);
+
+    v8::scope!(let scope, isolate);
+    let context = v8::Context::new(scope, Default::default());
+    let scope = &mut v8::ContextScope::new(scope, context);
+
+    // Placeholder state so `install_globals` (which reads `enabled_tools`) can
+    // run once; every execute command replaces it in place.
+    let (placeholder_events, _placeholder_events_rx) = mpsc::unbounded_channel();
+    let (placeholder_commands, _placeholder_commands_rx) = std_mpsc::channel();
+    scope.set_slot(RuntimeState {
+        background: true,
+        yield_sent: std::cell::Cell::new(false),
+        output_bytes: std::cell::Cell::new(0),
+        output_items: std::cell::Cell::new(0),
+        output_truncated: std::cell::Cell::new(false),
+        event_tx: placeholder_events,
+        pending_tool_calls: HashMap::new(),
+        pending_timeouts: HashMap::new(),
+        enabled_tools: Vec::new(),
+        next_tool_call_id: 1,
+        next_timeout_id: 1,
+        runtime_command_tx: placeholder_commands,
+        exit_requested: false,
+    });
+    if globals::install_globals(scope).is_err() {
+        return;
+    }
+
+    while let Ok(command) = command_rx.recv() {
+        let PersistentCommand::Execute {
+            source,
+            event_tx,
+            enabled_tools,
+            command_tx_out,
+            current_command,
+            destroyed,
+        } = command
+        else {
+            break;
+        };
+
+        // A destroy that raced this `Execute` already removed the session; do
+        // not start a unit on a thread that is being torn down.
+        if destroyed.load(std::sync::atomic::Ordering::Acquire) {
+            break;
+        }
+
+        let (runtime_command_tx, runtime_command_rx) = std_mpsc::channel::<RuntimeCommand>();
+        let (_control_tx, control_rx) = std_mpsc::channel::<RuntimeControlCommand>();
+        // Publish the current unit's command sender before handing the unit to
+        // the caller, so any admitted unit is interruptible by a destroy. A
+        // leftover sender on the caller-gone path is harmless: the next unit
+        // overwrites it and a destroy's `Terminate` to a dropped channel is a
+        // no-op.
+        if let Ok(mut slot) = current_command.lock() {
+            *slot = Some(runtime_command_tx.clone());
+        }
+        // Re-check after publishing: a destroy may have set `destroyed` between
+        // our first check and the publish, in which case it could not have seen
+        // this unit's sender. Bail before running so it is not orphaned.
+        if destroyed.load(std::sync::atomic::Ordering::Acquire) {
+            if let Ok(mut slot) = current_command.lock() {
+                *slot = None;
+            }
+            break;
+        }
+        if command_tx_out.send(runtime_command_tx.clone()).is_err() {
+            // The caller went away; clear the published sender and skip this
+            // unit but keep the session alive.
+            if let Ok(mut slot) = current_command.lock() {
+                *slot = None;
+            }
+            continue;
+        }
+        if let Some(state) = scope.get_slot_mut::<RuntimeState>() {
+            state.reset_for_execution(true, event_tx.clone(), enabled_tools, runtime_command_tx);
+        }
+        // Drain microtasks left by the previous unit before starting the next.
+        scope.perform_microtask_checkpoint();
+        // A previous unit may have terminated execution; allow this one to run.
+        scope.cancel_terminate_execution();
+        // Reinstall the helper globals so `tools`/`ALL_TOOLS` reflect this
+        // unit's enabled tools. This preserves `globalThis` user properties while
+        // refreshing the built-in helpers.
+        if let Err(error_text) = globals::install_globals(scope) {
+            send_result(&event_tx, Some(error_text));
+            continue;
+        }
+
+        evaluate_until_complete(
+            scope,
+            &source,
+            &event_tx,
+            &runtime_command_rx,
+            &control_rx,
+            PendingRuntimeMode::Continue,
+            true,
+        );
+        if let Ok(mut slot) = current_command.lock() {
+            *slot = None;
+        }
+    }
 }
 
 pub(crate) fn spawn_legacy_runtime_joinable(
@@ -154,7 +331,6 @@ fn spawn_runtime_with_options(
         background,
         enabled_tools,
         source: request.source,
-        stored_values: request.stored_values,
     };
 
     let join = thread::spawn(move || {
@@ -186,7 +362,6 @@ struct RuntimeConfig {
     background: bool,
     enabled_tools: Vec<EnabledToolMetadata>,
     source: String,
-    stored_values: HashMap<String, JsonValue>,
 }
 
 pub(super) struct RuntimeState {
@@ -198,7 +373,6 @@ pub(super) struct RuntimeState {
     event_tx: mpsc::UnboundedSender<RuntimeEvent>,
     pending_tool_calls: HashMap<String, v8::Global<v8::PromiseResolver>>,
     pending_timeouts: HashMap<u64, timers::ScheduledTimeout>,
-    stored_values: HashMap<String, JsonValue>,
     enabled_tools: Vec<EnabledToolMetadata>,
     next_tool_call_id: u64,
     next_timeout_id: u64,
@@ -230,12 +404,35 @@ impl RuntimeState {
         self.output_items.set(self.output_items.get() + 1);
         let _ = self.event_tx.send(RuntimeEvent::ContentItem(item));
     }
+
+    /// Reset the per-execution bookkeeping while keeping the isolate/context
+    /// (and therefore `globalThis`) intact for a reused session.
+    fn reset_for_execution(
+        &mut self,
+        background: bool,
+        event_tx: mpsc::UnboundedSender<RuntimeEvent>,
+        enabled_tools: Vec<EnabledToolMetadata>,
+        runtime_command_tx: std_mpsc::Sender<RuntimeCommand>,
+    ) {
+        self.background = background;
+        self.yield_sent.set(false);
+        self.output_bytes.set(0);
+        self.output_items.set(0);
+        self.output_truncated.set(false);
+        self.event_tx = event_tx;
+        self.pending_tool_calls.clear();
+        self.pending_timeouts.clear();
+        self.enabled_tools = enabled_tools;
+        self.next_tool_call_id = 1;
+        self.next_timeout_id = 1;
+        self.runtime_command_tx = runtime_command_tx;
+        self.exit_requested = false;
+    }
 }
 
 pub(super) enum CompletionState {
     Pending,
     Completed {
-        stored_values: HashMap<String, JsonValue>,
         error_text: Option<String>,
     },
 }
@@ -285,7 +482,6 @@ fn run_runtime(
         event_tx: event_tx.clone(),
         pending_tool_calls: HashMap::new(),
         pending_timeouts: HashMap::new(),
-        stored_values: config.stored_values,
         enabled_tools: config.enabled_tools,
         next_tool_call_id: 1,
         next_timeout_id: 1,
@@ -294,26 +490,48 @@ fn run_runtime(
     });
 
     if let Err(error_text) = globals::install_globals(scope) {
-        send_result(&event_tx, HashMap::new(), Some(error_text));
+        send_result(&event_tx, Some(error_text));
         return;
     }
 
+    evaluate_until_complete(
+        scope,
+        &config.source,
+        &event_tx,
+        &command_rx,
+        &control_rx,
+        pending_mode,
+        config.background,
+    );
+}
+
+/// Run one exec unit to completion (or termination) on an already-initialized
+/// scope, emitting `Started`/`ContentItem`/`ToolCall`/`Result` events.
+///
+/// Shared by the one-shot runtime and the persistent-session thread so a reused
+/// isolate can run many exec units without rebuilding the context.
+fn evaluate_until_complete(
+    scope: &mut v8::PinScope<'_, '_>,
+    source: &str,
+    event_tx: &mpsc::UnboundedSender<RuntimeEvent>,
+    command_rx: &std_mpsc::Receiver<RuntimeCommand>,
+    control_rx: &std_mpsc::Receiver<RuntimeControlCommand>,
+    pending_mode: PendingRuntimeMode,
+    background: bool,
+) {
     let _ = event_tx.send(RuntimeEvent::Started);
 
-    let pending_promise = match module_loader::evaluate_main_module(scope, &config.source) {
+    let pending_promise = match module_loader::evaluate_main_module(scope, source) {
         Ok(pending_promise) => pending_promise,
         Err(error_text) => {
-            capture_scope_send_error(scope, &event_tx, Some(error_text));
+            capture_scope_send_error(event_tx, Some(error_text));
             return;
         }
     };
 
     match module_loader::completion_state(scope, pending_promise.as_ref()) {
-        CompletionState::Completed {
-            stored_values,
-            error_text,
-        } => {
-            send_result(&event_tx, stored_values, error_text);
+        CompletionState::Completed { error_text } => {
+            send_result(event_tx, error_text);
             return;
         }
         CompletionState::Pending => {}
@@ -321,7 +539,7 @@ fn run_runtime(
 
     let mut pending_promise = pending_promise;
     while let Some(command) =
-        next_runtime_command(&event_tx, &command_rx, &control_rx, pending_mode, config.background)
+        next_runtime_command(event_tx, command_rx, control_rx, pending_mode, background)
     {
         match command {
             RuntimeCommand::Terminate => break,
@@ -329,7 +547,7 @@ fn run_runtime(
                 if let Err(error_text) =
                     module_loader::resolve_tool_response(scope, &id, Ok(result))
                 {
-                    capture_scope_send_error(scope, &event_tx, Some(error_text));
+                    capture_scope_send_error(event_tx, Some(error_text));
                     return;
                 }
             }
@@ -337,13 +555,13 @@ fn run_runtime(
                 if let Err(runtime_error) =
                     module_loader::resolve_tool_response(scope, &id, Err(error_text))
                 {
-                    capture_scope_send_error(scope, &event_tx, Some(runtime_error));
+                    capture_scope_send_error(event_tx, Some(runtime_error));
                     return;
                 }
             }
             RuntimeCommand::TimeoutFired { id } => {
                 if let Err(runtime_error) = timers::invoke_timeout_callback(scope, id) {
-                    capture_scope_send_error(scope, &event_tx, Some(runtime_error));
+                    capture_scope_send_error(event_tx, Some(runtime_error));
                     return;
                 }
             }
@@ -351,11 +569,8 @@ fn run_runtime(
 
         scope.perform_microtask_checkpoint();
         match module_loader::completion_state(scope, pending_promise.as_ref()) {
-            CompletionState::Completed {
-                stored_values,
-                error_text,
-            } => {
-                send_result(&event_tx, stored_values, error_text);
+            CompletionState::Completed { error_text } => {
+                send_result(event_tx, error_text);
                 return;
             }
             CompletionState::Pending => {}
@@ -398,25 +613,17 @@ fn next_runtime_command(
 }
 
 fn capture_scope_send_error(
-    scope: &mut v8::PinScope<'_, '_>,
     event_tx: &mpsc::UnboundedSender<RuntimeEvent>,
     error_text: Option<String>,
 ) {
-    let stored_values = scope
-        .get_slot::<RuntimeState>()
-        .map(|state| state.stored_values.clone())
-        .unwrap_or_default();
-
-    send_result(event_tx, stored_values, error_text);
+    send_result(event_tx, error_text);
 }
 
 fn send_result(
     event_tx: &mpsc::UnboundedSender<RuntimeEvent>,
-    stored_values: HashMap<String, JsonValue>,
     error_text: Option<String>,
 ) {
     let _ = event_tx.send(RuntimeEvent::Result {
-        stored_values,
         error_text: error_text.map(bound_error),
     });
 }
@@ -450,7 +657,7 @@ mod tests {
     #[tokio::test]
     async fn terminal_error_is_bounded_before_event_channel_admission() {
         let (tx, mut rx) = mpsc::unbounded_channel();
-        super::send_result(&tx, HashMap::new(), Some("🦀".repeat(20_000)));
+        super::send_result(&tx, Some("🦀".repeat(20_000)));
         let RuntimeEvent::Result { error_text: Some(error), .. } = rx.recv().await.unwrap() else {
             panic!("expected terminal error");
         };
@@ -469,7 +676,8 @@ mod tests {
             tool_call_id: "call_1".to_string(),
             enabled_tools: Vec::new(),
             source: source.to_string(),
-            stored_values: HashMap::new(),
+            v8_session: None,
+            destroy: false,
             yield_time_ms: Some(1),
             max_output_tokens: None,
         }
@@ -497,14 +705,9 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let RuntimeEvent::Result {
-            stored_values,
-            error_text,
-        } = result_event
-        else {
+        let RuntimeEvent::Result { error_text } = result_event else {
             panic!("expected runtime result after termination");
         };
-        assert_eq!(stored_values, HashMap::new());
         assert!(error_text.is_some());
 
         assert!(

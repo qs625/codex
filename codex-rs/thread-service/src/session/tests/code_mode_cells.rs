@@ -861,7 +861,8 @@ async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
             source: format!(
                 "text('initial'); yield_control(); text('before-image'); image({image:?}); notify('after-image');"
             ),
-            stored_values: HashMap::new(),
+            v8_session: None,
+            destroy: false,
             yield_time_ms: Some(60_000),
             max_output_tokens: None,
         },
@@ -954,7 +955,8 @@ async fn aborted_initial_commit_waiter_keeps_real_writer_and_resolves_ready_or_a
                 tool_call_id: "origin-exec".into(),
                 enabled_tools: Vec::new(),
                 source: "text('initial');".into(),
-                stored_values: HashMap::new(),
+                v8_session: None,
+                destroy: false,
                 yield_time_ms: Some(60_000),
                 max_output_tokens: None,
             },
@@ -1100,7 +1102,6 @@ async fn yielded_cell_batches_wake_poll_without_consuming_text_images_or_termina
     host.publish(RuntimeResponse::Result {
         cell_id: "opaque-cell".into(),
         content_items: vec![CellContent::InputText { text: "terminal".into() }],
-        stored_values: HashMap::new(),
         error_text: None,
     }).await.unwrap();
 
