@@ -18,7 +18,7 @@ pub use native_creation_runtime::NativeThreadEnvironmentRuntime;
 pub use native_detached_review_runtime::NativeDetachedReviewRuntime;
 pub use native_memory_startup_runtime::NativeMemoryStartupConfigRuntime;
 pub use native_steer_runtime::NativeThreadSteerRuntime;
-pub use thread_service_api::CodexThreadTurnContextOverrides;
+pub use thread_service_api::ThreadTurnContextOverrides;
 pub use thread_service_api::ThreadConfigSnapshot;
 pub use thread_service_api::ThreadCreatedEvent;
 pub use thread_service_api::ThreadRuntimeStatus;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::codex_apps::CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION;
-use crate::codex_apps::CodexAppsToolsCacheContext;
+use crate::codex_apps::AppsToolsCacheContext;
 use crate::codex_apps::load_startup_cached_codex_apps_tools_snapshot;
 use crate::codex_apps::read_cached_codex_apps_tools;
 use crate::codex_apps::write_cached_codex_apps_tools;
@@ -20,7 +20,7 @@ use crate::tools::normalize_tools_for_model;
 use config_types::Constrained;
 use config_types::McpServerConfig;
 use futures::FutureExt;
-use mcp_types::CodexAppsAuthContext;
+use mcp_types::AppsAuthContext;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use mcp_types::McpTool;
@@ -77,14 +77,14 @@ fn create_codex_apps_tools_cache_context(
     codex_home: PathBuf,
     account_id: Option<&str>,
     chatgpt_user_id: Option<&str>,
-) -> CodexAppsToolsCacheContext {
-    let auth_context = CodexAppsAuthContext {
+) -> AppsToolsCacheContext {
+    let auth_context = AppsAuthContext {
         uses_codex_backend: true,
         account_id: account_id.map(ToOwned::to_owned),
         chatgpt_user_id: chatgpt_user_id.map(ToOwned::to_owned),
         is_workspace_account: false,
     };
-    CodexAppsToolsCacheContext {
+    AppsToolsCacheContext {
         codex_home,
         user_key: codex_apps_tools_cache_key(Some(&auth_context)),
     }

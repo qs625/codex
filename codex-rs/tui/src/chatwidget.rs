@@ -505,7 +505,7 @@ pub(crate) enum ExternalEditorState {
 /// active work, arming the double-press quit shortcut, and requesting shutdown-first exit.
 pub(crate) struct ChatWidget {
     app_event_tx: AppEventSender,
-    codex_op_target: CodexOpTarget,
+    codex_op_target: OpTarget,
     bottom_pane: BottomPane,
     transcript: TranscriptState,
     config: Config,
@@ -702,7 +702,7 @@ pub(crate) struct ChatWidget {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-enum CodexOpTarget {
+enum OpTarget {
     Direct(UnboundedSender<AppCommand>),
     AppEvent,
 }
@@ -1679,14 +1679,14 @@ impl ChatWidget {
             self.bottom_pane.set_task_running(/*running*/ true);
         }
         match &self.codex_op_target {
-            CodexOpTarget::Direct(codex_op_tx) => {
+            OpTarget::Direct(codex_op_tx) => {
                 crate::session_log::log_outbound_op(&op);
                 if let Err(e) = codex_op_tx.send(op) {
                     tracing::error!("failed to submit op: {e}");
                     return false;
                 }
             }
-            CodexOpTarget::AppEvent => {
+            OpTarget::AppEvent => {
                 self.app_event_tx.send(AppEvent::CodexOp(op));
             }
         }

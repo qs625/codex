@@ -626,7 +626,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         /*state_db*/ None,
     ));
 
-    let CodexSpawnOk { codex, .. } = Codex::spawn(CodexSpawnArgs {
+    let SpawnOk { codex, .. } = Codex::spawn(SpawnArgs {
         config,
         installation_id: "11111111-1111-4111-8111-111111111111".to_string(),
         terminal_type: "test-terminal".to_string(),

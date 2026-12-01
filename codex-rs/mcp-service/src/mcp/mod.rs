@@ -34,7 +34,7 @@ use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
 
 pub use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-pub use mcp_types::CodexAppsAuthContext;
+pub use mcp_types::AppsAuthContext;
 pub use mcp_types::McpPermissionPromptAutoApproveContext;
 pub use mcp_types::codex_apps_tools_cache_key;
 pub use mcp_types::mcp_permission_prompt_is_auto_approved;
@@ -62,7 +62,7 @@ pub fn qualified_mcp_tool_name_prefix(server_name: &str) -> String {
 
 pub async fn read_mcp_resource(
     config: &McpConfig,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
     codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     runtime_environment: McpRuntimeEnvironment,
     server: &str,
@@ -121,7 +121,7 @@ pub struct McpServerStatusSnapshot {
 
 pub async fn collect_mcp_server_status_snapshot_with_detail(
     config: &McpConfig,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
     codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     submit_id: String,
     runtime_environment: McpRuntimeEnvironment,

@@ -38,8 +38,8 @@ use tokio::sync::Mutex;
 use tokio::task;
 
 use crate::outgoing_message::OutgoingMessageSender;
-use crate::tool_config::CodexToolCallParam;
-use crate::tool_config::CodexToolCallReplyParam;
+use crate::tool_config::ToolCallParam;
+use crate::tool_config::ToolCallReplyParam;
 use crate::tool_config::create_tool_for_codex_tool_call_param;
 use crate::tool_config::create_tool_for_codex_tool_call_reply_param;
 
@@ -440,7 +440,7 @@ impl MessageProcessor {
     ) {
         let arguments = arguments.map(serde_json::Value::Object);
         let (initial_prompt, config): (String, Config) = match arguments {
-            Some(json_val) => match serde_json::from_value::<CodexToolCallParam>(json_val) {
+            Some(json_val) => match serde_json::from_value::<ToolCallParam>(json_val) {
                 Ok(tool_cfg) => match tool_cfg.into_config(self.arg0_paths.clone()).await {
                     Ok(cfg) => cfg,
                     Err(e) => {
@@ -513,8 +513,8 @@ impl MessageProcessor {
         tracing::info!("tools/call -> params: {:?}", arguments);
 
         // parse arguments
-        let codex_tool_call_reply_param: CodexToolCallReplyParam = match arguments {
-            Some(json_val) => match serde_json::from_value::<CodexToolCallReplyParam>(json_val) {
+        let codex_tool_call_reply_param: ToolCallReplyParam = match arguments {
+            Some(json_val) => match serde_json::from_value::<ToolCallReplyParam>(json_val) {
                 Ok(params) => params,
                 Err(e) => {
                     tracing::error!("Failed to parse Codex tool call reply parameters: {e}");

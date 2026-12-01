@@ -4,12 +4,12 @@ use super::*;
 
 impl ChatWidget {
     pub(crate) fn new_with_app_event(common: ChatWidgetInit) -> Self {
-        Self::new_with_op_target(common, CodexOpTarget::AppEvent)
+        Self::new_with_op_target(common, OpTarget::AppEvent)
     }
 
     pub(super) fn new_with_op_target(
         common: ChatWidgetInit,
-        codex_op_target: CodexOpTarget,
+        codex_op_target: OpTarget,
     ) -> Self {
         let ChatWidgetInit {
             config,

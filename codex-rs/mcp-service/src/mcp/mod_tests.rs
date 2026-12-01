@@ -5,7 +5,7 @@ use config_types::McpServerConfig;
 use config_types::McpServerTransportConfig;
 use config_types::OAuthCredentialsStoreMode;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-use mcp_types::CodexAppsAuthContext;
+use mcp_types::AppsAuthContext;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::McpConfig;
 use mcp_types::McpPermissionPromptAutoApproveContext;
@@ -41,8 +41,8 @@ fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
     }
 }
 
-fn test_codex_apps_auth_context() -> CodexAppsAuthContext {
-    CodexAppsAuthContext {
+fn test_codex_apps_auth_context() -> AppsAuthContext {
+    AppsAuthContext {
         uses_codex_backend: true,
         account_id: Some("acct_test".to_string()),
         chatgpt_user_id: Some("user_test".to_string()),

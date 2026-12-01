@@ -12,7 +12,7 @@ use protocol::protocol::AskForApproval;
 use url::Url;
 
 use crate::CODEX_APPS_MCP_SERVER_NAME;
-use crate::CodexAppsAuthContext;
+use crate::AppsAuthContext;
 use crate::EffectiveMcpServer;
 use crate::McpClientElicitationSupport;
 use crate::ToolPluginProvenance;
@@ -70,7 +70,7 @@ pub struct McpConfig {
 
 pub fn with_codex_apps_mcp(
     mut servers: HashMap<String, EffectiveMcpServer>,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
     config: &McpConfig,
 ) -> HashMap<String, EffectiveMcpServer> {
     if host_owned_codex_apps_enabled(config, auth_context) {
@@ -86,7 +86,7 @@ pub fn with_codex_apps_mcp(
 
 pub fn host_owned_codex_apps_enabled(
     config: &McpConfig,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
 ) -> bool {
     config.apps_enabled && auth_context.is_some_and(|auth_context| auth_context.uses_codex_backend)
 }
@@ -97,7 +97,7 @@ pub fn configured_mcp_servers(config: &McpConfig) -> HashMap<String, McpServerCo
 
 pub fn effective_mcp_servers(
     config: &McpConfig,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
 ) -> HashMap<String, EffectiveMcpServer> {
     effective_mcp_servers_from_configured(configured_mcp_servers(config), config, auth_context)
 }
@@ -105,7 +105,7 @@ pub fn effective_mcp_servers(
 pub fn effective_mcp_servers_from_configured(
     configured_servers: HashMap<String, McpServerConfig>,
     config: &McpConfig,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
 ) -> HashMap<String, EffectiveMcpServer> {
     let host_computer_use = host_computer_use_http_server();
     let mut servers = configured_servers
@@ -364,8 +364,8 @@ mod tests {
         }
     }
 
-    fn test_codex_apps_auth_context() -> CodexAppsAuthContext {
-        CodexAppsAuthContext {
+    fn test_codex_apps_auth_context() -> AppsAuthContext {
+        AppsAuthContext {
             uses_codex_backend: true,
             account_id: Some("acct_test".to_string()),
             chatgpt_user_id: Some("user_test".to_string()),

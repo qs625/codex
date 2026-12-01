@@ -19,18 +19,18 @@ use crate::mcp_tools_cache::sha1_hex;
 use crate::mcp_tools_cache::write_cached_tools;
 use connectors_api::filter::is_connector_id_allowed;
 use connectors_api::metadata::sanitize_name;
-use mcp_types::CodexAppsToolsCacheKey;
+use mcp_types::AppsToolsCacheKey;
 use mcp_types::ToolInfo;
 
 pub(crate) const CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION: u8 = 2;
 
 #[derive(Clone)]
-pub(crate) struct CodexAppsToolsCacheContext {
+pub(crate) struct AppsToolsCacheContext {
     pub(crate) codex_home: PathBuf,
-    pub(crate) user_key: CodexAppsToolsCacheKey,
+    pub(crate) user_key: AppsToolsCacheKey,
 }
 
-impl CodexAppsToolsCacheContext {
+impl AppsToolsCacheContext {
     #[allow(dead_code)] // Kept for the existing cache tests, which exercise the user-scoped wrappers directly.
     pub(crate) fn cache_path(&self) -> PathBuf {
         let user_key_json = serde_json::to_string(&self.user_key).unwrap_or_default();
@@ -55,7 +55,7 @@ impl CodexAppsToolsCacheContext {
 
 /// Bind a user-scoped context to the shared cache machinery.
 pub(crate) fn codex_apps_tools_cache(
-    context: &CodexAppsToolsCacheContext,
+    context: &AppsToolsCacheContext,
 ) -> crate::mcp_tools_cache::ServerToolsCache {
     crate::mcp_tools_cache::ServerToolsCache {
         context: context.as_tools_cache_context(),
@@ -142,7 +142,7 @@ pub(crate) fn normalize_codex_apps_callable_namespace(
 #[allow(dead_code)]
 pub(crate) fn load_startup_cached_codex_apps_tools_snapshot(
     server_name: &str,
-    cache_context: Option<&CodexAppsToolsCacheContext>,
+    cache_context: Option<&AppsToolsCacheContext>,
 ) -> Option<Vec<ToolInfo>> {
     if server_name != CODEX_APPS_MCP_SERVER_NAME {
         return None;
@@ -158,7 +158,7 @@ pub(crate) fn load_startup_cached_codex_apps_tools_snapshot(
 
 #[cfg(test)]
 pub(crate) fn read_cached_codex_apps_tools(
-    cache_context: &CodexAppsToolsCacheContext,
+    cache_context: &AppsToolsCacheContext,
 ) -> Option<Vec<ToolInfo>> {
     match load_cached_codex_apps_tools(cache_context) {
         CachedToolsLoad::Hit(tools) => Some(tools.as_ref().clone()),
@@ -174,7 +174,7 @@ pub(crate) fn read_cached_codex_apps_tools(
 // Kept for the existing cache tests, which exercise the user-scoped wrappers directly.
 #[allow(dead_code)]
 pub(crate) fn load_cached_codex_apps_tools(
-    cache_context: &CodexAppsToolsCacheContext,
+    cache_context: &AppsToolsCacheContext,
 ) -> CachedToolsLoad {
     match load_cached_tools(
         &cache_context.as_tools_cache_context(),
@@ -191,7 +191,7 @@ pub(crate) fn load_cached_codex_apps_tools(
 // Kept for the existing cache tests, which exercise the user-scoped wrappers directly.
 #[allow(dead_code)]
 pub(crate) fn write_cached_codex_apps_tools(
-    cache_context: &CodexAppsToolsCacheContext,
+    cache_context: &AppsToolsCacheContext,
     tools: &[ToolInfo],
 ) {
     let filtered = filter_disallowed_codex_apps_tools(tools.to_vec());

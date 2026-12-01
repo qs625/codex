@@ -121,7 +121,7 @@ pub type LiveThreadResumeConfig = Arc<dyn Any + Send + Sync>;
 /// This is a data-only request shape. Validation and application belong to the
 /// concrete live thread runtime.
 #[derive(Clone, Default)]
-pub struct CodexThreadTurnContextOverrides {
+pub struct ThreadTurnContextOverrides {
     pub cwd: Option<PathBuf>,
     pub workspace_roots: Option<Vec<AbsolutePathBuf>>,
     pub profile_workspace_roots: Option<Vec<AbsolutePathBuf>>,
@@ -432,7 +432,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
     fn validate_live_thread_turn_context_overrides<'a>(
         &'a self,
         thread_id: ThreadId,
-        overrides: CodexThreadTurnContextOverrides,
+        overrides: ThreadTurnContextOverrides,
     ) -> ThreadServiceFuture<'a, CodexResult<()>>;
 
     /// Reapply persisted root-thread metadata to an already-loaded native
@@ -678,7 +678,7 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
     /// Validate turn context overrides without committing them.
     fn validate_turn_context_overrides(
         &self,
-        overrides: CodexThreadTurnContextOverrides,
+        overrides: ThreadTurnContextOverrides,
     ) -> impl Future<Output = ConstraintResult<()>> + Send + '_;
 
     /// Reapply persisted root-thread metadata to this live native thread.

@@ -19,7 +19,7 @@ use exec_server_api::ExecBackend;
 use exec_server_api::ExecEnvironment;
 use exec_server_api::HttpClient;
 use http::HeaderMap;
-use mcp_types::CodexAppsToolsCacheKey;
+use mcp_types::AppsToolsCacheKey;
 use mcp_types::EffectiveMcpServer;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewRequest;
@@ -348,7 +348,7 @@ pub struct McpConnectionRuntimeStartRequest {
     pub initial_permission_profile: PermissionProfile,
     pub runtime_environment: McpRuntimeEnvironment,
     pub codex_home: PathBuf,
-    pub codex_apps_tools_cache_key: CodexAppsToolsCacheKey,
+    pub codex_apps_tools_cache_key: AppsToolsCacheKey,
     pub host_owned_codex_apps_enabled: bool,
     pub client_elicitation_support: McpClientElicitationSupport,
     pub tool_plugin_provenance: ToolPluginProvenance,
@@ -732,7 +732,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
         &self,
         plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
-        auth_context: Option<&'a mcp_types::CodexAppsAuthContext>,
+        auth_context: Option<&'a mcp_types::AppsAuthContext>,
     ) -> McpRuntimeFuture<'a, HashMap<String, EffectiveMcpServer>>;
 
     fn tool_plugin_provenance<'a>(
@@ -773,14 +773,14 @@ pub trait McpServiceApi: Send + Sync + 'static {
     fn refresh_accessible_connectors_cache(
         &self,
         config: &Config,
-        connector_auth_context: Option<&mcp_types::CodexAppsAuthContext>,
+        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
         mcp_tools: &[mcp_types::ToolInfo],
     );
 
     fn codex_apps_auth_context(
         &self,
         auth: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> Option<mcp_types::CodexAppsAuthContext>;
+    ) -> Option<mcp_types::AppsAuthContext>;
 
     fn codex_apps_auth_provider(
         &self,

@@ -569,7 +569,7 @@ impl TurnContext {
 
     pub fn refresh_accessible_connectors_cache_from_mcp_tools(
         &self,
-        connector_auth_context: Option<&mcp_types::CodexAppsAuthContext>,
+        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
         mcp_tools: &[mcp_types::ToolInfo],
     ) {
         self.session_arc()

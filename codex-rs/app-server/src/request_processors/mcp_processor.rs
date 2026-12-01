@@ -28,8 +28,8 @@ fn mcp_runtime_environment(
 
 fn codex_apps_auth_context(
     auth: Option<&auth_types::RequestAuthSnapshot>,
-) -> Option<mcp_types::CodexAppsAuthContext> {
-    auth.map(|auth| mcp_types::CodexAppsAuthContext {
+) -> Option<mcp_types::AppsAuthContext> {
+    auth.map(|auth| mcp_types::AppsAuthContext {
         uses_codex_backend: auth.uses_codex_backend(),
         account_id: auth.account_id().map(ToOwned::to_owned),
         chatgpt_user_id: auth.chatgpt_user_id().map(ToOwned::to_owned),

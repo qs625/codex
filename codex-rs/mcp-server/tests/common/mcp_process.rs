@@ -10,7 +10,7 @@ use tokio::process::ChildStdin;
 use tokio::process::ChildStdout;
 
 use anyhow::Context;
-use mcp_server::CodexToolCallParam;
+use mcp_server::ToolCallParam;
 use terminal_detection::user_agent;
 
 use pretty_assertions::assert_eq;
@@ -201,7 +201,7 @@ impl McpProcess {
     /// correlating notifications.
     pub async fn send_codex_tool_call(
         &mut self,
-        params: CodexToolCallParam,
+        params: ToolCallParam,
     ) -> anyhow::Result<i64> {
         let codex_tool_call_params = CallToolRequestParams {
             meta: None,

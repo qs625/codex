@@ -372,7 +372,7 @@ impl ThreadTurnCapability for TurnContext {
 
     fn refresh_accessible_connectors_cache_from_mcp_tools(
         &self,
-        connector_auth_context: Option<&mcp_types::CodexAppsAuthContext>,
+        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
         mcp_tools: &[mcp_types::ToolInfo],
     ) {
         self.refresh_accessible_connectors_cache_from_mcp_tools(connector_auth_context, mcp_tools);

@@ -13,7 +13,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::McpAuthStatusEntry;
-use crate::codex_apps::CodexAppsToolsCacheContext;
+use crate::codex_apps::AppsToolsCacheContext;
 use crate::elicitation::ElicitationRequestManager;
 use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::rmcp_client::AsyncManagedClient;
@@ -53,7 +53,7 @@ use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeFuture;
 use mcp_service_api::McpToolRuntime;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
-use mcp_types::CodexAppsToolsCacheKey;
+use mcp_types::AppsToolsCacheKey;
 use mcp_types::EffectiveMcpServer;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
@@ -1130,7 +1130,7 @@ impl McpConnectionManager {
         initial_permission_profile: PermissionProfile,
         runtime_environment: McpRuntimeEnvironment,
         codex_home: PathBuf,
-        codex_apps_tools_cache_key: CodexAppsToolsCacheKey,
+        codex_apps_tools_cache_key: AppsToolsCacheKey,
         host_owned_codex_apps_enabled: bool,
         client_elicitation_support: McpClientElicitationSupport,
         tool_plugin_provenance: ToolPluginProvenance,
@@ -1159,7 +1159,7 @@ impl McpConnectionManager {
             // key is derived from version/content facts, never from a clock.
             let tools_cache = if server_name == CODEX_APPS_MCP_SERVER_NAME {
                 Some(crate::codex_apps::codex_apps_tools_cache(
-                    &CodexAppsToolsCacheContext {
+                    &AppsToolsCacheContext {
                         codex_home: codex_home.clone(),
                         user_key: codex_apps_tools_cache_key.clone(),
                     },

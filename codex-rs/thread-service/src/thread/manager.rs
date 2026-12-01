@@ -5,8 +5,8 @@ use crate::environment_selection::default_thread_environment_selections;
 use crate::environment_selection::resolve_environment_selections;
 use crate::runtime_shell_snapshot::ShellSnapshot;
 use crate::session::Codex;
-use crate::session::CodexSpawnArgs;
-use crate::session::CodexSpawnOk;
+use crate::session::SpawnArgs;
+use crate::session::SpawnOk;
 use crate::session::INITIAL_SUBMIT_ID;
 use crate::session::SteerInputError;
 use crate::tasks::interrupted_turn_history_marker_from_config;
@@ -3169,9 +3169,9 @@ impl ThreadServiceState {
         let tracked_session_source = session_source.clone();
         let environment_manager: Arc<dyn ExecEnvironmentProvider> =
             self.environment_manager.clone();
-        let CodexSpawnOk {
+        let SpawnOk {
             codex, thread_id, ..
-        } = Codex::spawn(CodexSpawnArgs {
+        } = Codex::spawn(SpawnArgs {
             config,
             installation_id: self.installation_id.clone(),
             terminal_type: self.terminal_type(),
@@ -3576,7 +3576,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
     fn validate_live_thread_turn_context_overrides<'a>(
         &'a self,
         thread_id: ThreadId,
-        overrides: thread_service_api::CodexThreadTurnContextOverrides,
+        overrides: thread_service_api::ThreadTurnContextOverrides,
     ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -4072,7 +4072,7 @@ delegate_thread_service_state_runtime! {
 
         fn validate_live_thread_turn_context_overrides(
             thread_id: ThreadId,
-            overrides: thread_service_api::CodexThreadTurnContextOverrides,
+            overrides: thread_service_api::ThreadTurnContextOverrides,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
 
         fn apply_live_thread_persisted_resume_metadata(
