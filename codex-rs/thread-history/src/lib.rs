@@ -240,8 +240,6 @@ impl ThreadHistoryBuilder {
             | EventMsg::CommandExecutionNotificationCompleted(_)
             | EventMsg::BuiltinToolCallStarted(_)
             | EventMsg::BuiltinToolCallCompleted(_)
-            | EventMsg::ExternalToolCallStarted(_)
-            | EventMsg::ExternalToolCallCompleted(_)
             | EventMsg::WorkflowRunProgressCompleted(_)
             | EventMsg::EventCommandEventCompleted(_)
             | EventMsg::EventDrivenToolCompleted(_)
@@ -254,9 +252,6 @@ impl ThreadHistoryBuilder {
             EventMsg::RawResponseItem(_) => {}
             EventMsg::HookStarted(_) | EventMsg::HookCompleted(_) => {}
             EventMsg::Error(payload) => self.handle_error(payload),
-            EventMsg::ExternalTerminalStatus(payload) => {
-                self.handle_external_terminal_status(payload);
-            }
             EventMsg::TokenCount(_) => {}
             EventMsg::ThreadRolledBack(payload) => self.handle_thread_rollback(payload),
             EventMsg::TurnAborted(payload) => self.handle_turn_aborted(payload),

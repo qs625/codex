@@ -60,7 +60,6 @@ pub fn event_sent(thread_id: impl std::fmt::Display, turn_id: &str, event: &Even
             _ => return,
         },
         EventMsg::BuiltinToolCallStarted(e) | EventMsg::BuiltinToolCallCompleted(e) => &e.id,
-        EventMsg::ExternalToolCallStarted(e) | EventMsg::ExternalToolCallCompleted(e) => &e.id,
         EventMsg::McpToolCallBegin(e) => &e.call_id,
         EventMsg::McpToolCallEnd(e) => &e.call_id,
         EventMsg::ExecCommandBegin(e) => &e.call_id,
