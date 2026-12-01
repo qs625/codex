@@ -32,6 +32,7 @@ const EXEC_DESCRIPTION_TEMPLATE: &str = r#"Run JavaScript code to orchestrate/co
 - When the JS code is fully evaluated, the isolate's lifetime ends and unawaited promises are silently discarded, unless a `v8_session` is given.
 - `v8_session` (optional): reuse one persistent V8 isolate across `exec` calls that pass the same id. State shared through `globalThis` survives between calls; top-level `const`/`let` stay isolated per call. Omit it for a one-shot isolate.
 - `destroy` (optional): with `v8_session`, destroy that session's isolate instead of running `code`. The id can be reused afterwards as a fresh isolate. Example: `exec({ v8_session: "a", destroy: true })`.
+- There is no `store`/`load`. Persist state on `globalThis` inside a `v8_session` instead.
 
 - Global helpers:
 - `exit()`: Immediately ends the current script successfully (like an early return from the top level).

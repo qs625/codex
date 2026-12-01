@@ -422,6 +422,11 @@ impl CodeModeRuntimeService for CodeModeService {
                         "exec `destroy` requires a `v8_session` id".to_string(),
                     ));
                 };
+                if !request.source.trim().is_empty() {
+                    return Err(crate::CodeModeExecutionError::Admission(
+                        "exec `destroy` must not include code; omit `code` when destroying a session".to_string(),
+                    ));
+                }
                 let cell_id = request.cell_id.clone();
                 let destroyed = self
                     .inner

@@ -105,15 +105,25 @@ impl BackgroundCells {
         true
     }
 
+    /// Destroy a persistent session, interrupting any in-flight unit.
+    ///
+    /// Holds the per-session `exec_lock` so it cannot race an execute that is
+    /// still admitting a unit; any unit already running is interrupted by
+    /// `terminate_execution`, and the join is bounded so a stuck unit cannot
+    /// hold the registry lock forever.
     pub(crate) async fn destroy_persistent_session(&mut self, id: &str) -> bool {
         let Some(session) = self.persistent_sessions.remove(id) else {
             return false;
         };
-        // Interrupt any in-flight unit, then ask the thread to exit and join it.
+        let _exec_guard = session.exec_lock.lock().await;
         session.isolate_handle.terminate_execution();
         let _ = session.command_tx.send(PersistentCommand::Destroy);
         if let Some(join) = session.join.lock().await.take() {
-            let _ = tokio::task::spawn_blocking(move || join.join()).await;
+            let join = tokio::task::spawn_blocking(move || join.join());
+            // Bound the wait: a unit that never yields to the command loop must
+            // not block shutdown forever. The thread is still told to stop via
+            // terminate_execution above; we simply stop waiting for it.
+            let _ = tokio::time::timeout(Duration::from_secs(5), join).await;
         }
         true
     }
@@ -217,7 +227,6 @@ pub(crate) async fn execute_persistent(
             event_tx: events,
             enabled_tools,
             command_tx_out,
-            response_tx: std::sync::mpsc::channel().0,
         })
         .map_err(|_| {
             CodeModeExecutionError::Admission("v8 session thread is not running".to_string())
@@ -233,6 +242,11 @@ pub(crate) async fn execute_persistent(
         .map_err(|_| {
             CodeModeExecutionError::Admission("v8 session did not start the exec unit".to_string())
         })?;
+
+    // The unit is admitted to the persistent thread; release the per-session
+    // lock so the next same-session execute can queue (the thread itself
+    // serializes them) and so destroy can interrupt this unit.
+    drop(exec_guard);
 
     let cell_host = Arc::clone(&host);
     let isolate_handle = session.isolate_handle.clone();
@@ -273,7 +287,6 @@ pub(crate) async fn execute_persistent(
         if cells.closed {
             let _ = session.command_tx.send(PersistentCommand::Destroy);
             drop(cells);
-            drop(exec_guard);
             return Err(CodeModeExecutionError::Admission(
                 "exec admission is closed".to_string(),
             ));
@@ -290,7 +303,6 @@ pub(crate) async fn execute_persistent(
             },
         );
     }
-    drop(exec_guard);
 
     response.await.map_err(|_| {
         CodeModeExecutionError::StartedAmbiguous("exec initial response failed".to_string())
@@ -1072,6 +1084,128 @@ mod tests {
             "second unit must run after the first completes: {second_text}"
         );
         service.shutdown().await.unwrap();
+    }
+
+    /// A persistent unit must expose `tools`/`ALL_TOOLS` for its enabled tools,
+    /// even though `install_globals` runs once at session creation.
+    #[tokio::test]
+    async fn persistent_session_exposes_tools_and_all_tools() {
+        let service = CodeModeService::new();
+        let mut request = request(
+            "text(JSON.stringify({ hasEcho: typeof tools.echo, count: ALL_TOOLS.length }));",
+        );
+        request.v8_session = Some("tools".to_string());
+        request.enabled_tools.push(ToolDefinition {
+            name: "echo".to_string(),
+            tool_name: protocol::ToolName::plain("echo"),
+            description: String::new(),
+            kind: CodeModeToolKind::Function,
+            input_schema: None,
+            output_schema: None,
+        });
+        let cell_id = request.cell_id.clone();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let initial = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await
+            .unwrap();
+        service.publish_ready(&cell_id).await.unwrap();
+        let text = text_of(&initial);
+        assert!(text.contains("function"), "tools.echo must be installed: {text}");
+        assert!(!text.contains("count\":0"), "ALL_TOOLS must list the enabled tool: {text}");
+        service.shutdown().await.unwrap();
+    }
+
+    /// A persistent session must apply the background nested-input limit (64KB),
+    /// so an oversized nested tool call is rejected before it is issued.
+    #[tokio::test]
+    async fn persistent_session_rejects_oversized_nested_input() {
+        let service = CodeModeService::new();
+        let mut request = request(
+            "try { tools.echo('x'.repeat(70000)); } catch (e) { text(String(e)); }",
+        );
+        request.v8_session = Some("limit".to_string());
+        request.enabled_tools.push(ToolDefinition {
+            name: "echo".to_string(),
+            tool_name: protocol::ToolName::plain("echo"),
+            description: String::new(),
+            kind: CodeModeToolKind::Function,
+            input_schema: None,
+            output_schema: None,
+        });
+        let cell_id = request.cell_id.clone();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let initial = service
+            .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+            .await
+            .unwrap();
+        service.publish_ready(&cell_id).await.unwrap();
+        let mut text = text_of(&initial);
+        if !text.contains("65536") {
+            let terminal = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match rx.recv().await {
+                        Some(response @ RuntimeResponse::Result { .. }) => return response,
+                        Some(_) => {}
+                        None => panic!("closed before terminal"),
+                    }
+                }
+            })
+            .await
+            .expect("terminal within timeout");
+            text = text_of(&terminal);
+        }
+        assert!(
+            text.contains("65536"),
+            "oversized nested input must be rejected by the background limit: {text}"
+        );
+        service.shutdown().await.unwrap();
+    }
+
+    /// Destroying a session while a unit is in flight must interrupt it and not
+    /// deadlock the registry lock.
+    #[tokio::test]
+    async fn destroy_interrupts_an_in_flight_unit() {
+        let service = Arc::new(CodeModeService::new());
+        let mut request = request("await new Promise(() => {});");
+        request.v8_session = Some("busy".to_string());
+        request.yield_time_ms = Some(60_000);
+        let cell_id = request.cell_id.clone();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let service_for_exec = Arc::clone(&service);
+        let exec = tokio::spawn(async move {
+            service_for_exec
+                .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+                .await
+        });
+        // Let the unit start and park on the never-resolving promise.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        service.publish_ready(&cell_id).await.unwrap();
+
+        let mut destroy = request_empty("busy");
+        destroy.destroy = true;
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            service.execute_background(
+                destroy,
+                Box::pin(std::future::pending()),
+                Arc::new(CollectHost(mpsc::unbounded_channel().0)),
+            ),
+        )
+        .await
+        .expect("destroy must not hang");
+        assert!(result.is_ok(), "destroy must complete: {result:?}");
+        let _ = exec.await;
+        // After destroy the registry must still be usable (no leaked lock).
+        let read = run_unit(&service, "text('alive');", Some("busy")).await;
+        assert!(read.contains("alive"), "registry must remain usable after destroy: {read}");
+        service.shutdown().await.unwrap();
+    }
+
+    fn request_empty(session: &str) -> ExecuteRequest {
+        let mut request = request("");
+        request.v8_session = Some(session.to_string());
+        request
     }
 
     #[tokio::test]

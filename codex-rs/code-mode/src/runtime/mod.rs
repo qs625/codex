@@ -136,7 +136,6 @@ pub(crate) enum PersistentCommand {
         event_tx: mpsc::UnboundedSender<RuntimeEvent>,
         enabled_tools: Vec<EnabledToolMetadata>,
         command_tx_out: std_mpsc::Sender<std_mpsc::Sender<RuntimeCommand>>,
-        response_tx: std_mpsc::Sender<RuntimeResponse>,
     },
     /// Tear down the thread and drop the isolate.
     Destroy,
@@ -201,7 +200,7 @@ fn run_persistent_session(
     let (placeholder_events, _placeholder_events_rx) = mpsc::unbounded_channel();
     let (placeholder_commands, _placeholder_commands_rx) = std_mpsc::channel();
     scope.set_slot(RuntimeState {
-        background: false,
+        background: true,
         yield_sent: std::cell::Cell::new(false),
         output_bytes: std::cell::Cell::new(0),
         output_items: std::cell::Cell::new(0),
@@ -225,7 +224,6 @@ fn run_persistent_session(
             event_tx,
             enabled_tools,
             command_tx_out,
-            response_tx,
         } = command
         else {
             break;
@@ -238,24 +236,29 @@ fn run_persistent_session(
             continue;
         }
         if let Some(state) = scope.get_slot_mut::<RuntimeState>() {
-            state.reset_for_execution(event_tx.clone(), enabled_tools, runtime_command_tx);
+            state.reset_for_execution(true, event_tx.clone(), enabled_tools, runtime_command_tx);
         }
         // Drain microtasks left by the previous unit before starting the next.
         scope.perform_microtask_checkpoint();
         // A previous unit may have terminated execution; allow this one to run.
         scope.cancel_terminate_execution();
+        // Reinstall the helper globals so `tools`/`ALL_TOOLS` reflect this
+        // unit's enabled tools. This preserves `globalThis` user properties while
+        // refreshing the built-in helpers.
+        if let Err(error_text) = globals::install_globals(scope) {
+            send_result(&event_tx, Some(error_text));
+            continue;
+        }
 
-        let event_tx_for_result = event_tx.clone();
         evaluate_until_complete(
             scope,
             &source,
-            &event_tx_for_result,
+            &event_tx,
             &runtime_command_rx,
             &control_rx,
             PendingRuntimeMode::Continue,
-            false,
+            true,
         );
-        let _ = response_tx;
     }
 }
 
@@ -366,10 +369,12 @@ impl RuntimeState {
     /// (and therefore `globalThis`) intact for a reused session.
     fn reset_for_execution(
         &mut self,
+        background: bool,
         event_tx: mpsc::UnboundedSender<RuntimeEvent>,
         enabled_tools: Vec<EnabledToolMetadata>,
         runtime_command_tx: std_mpsc::Sender<RuntimeCommand>,
     ) {
+        self.background = background;
         self.yield_sent.set(false);
         self.output_bytes.set(0);
         self.output_items.set(0);
@@ -479,7 +484,7 @@ fn evaluate_until_complete(
     let pending_promise = match module_loader::evaluate_main_module(scope, source) {
         Ok(pending_promise) => pending_promise,
         Err(error_text) => {
-            capture_scope_send_error(scope, event_tx, Some(error_text));
+            capture_scope_send_error(event_tx, Some(error_text));
             return;
         }
     };
@@ -502,7 +507,7 @@ fn evaluate_until_complete(
                 if let Err(error_text) =
                     module_loader::resolve_tool_response(scope, &id, Ok(result))
                 {
-                    capture_scope_send_error(scope, event_tx, Some(error_text));
+                    capture_scope_send_error(event_tx, Some(error_text));
                     return;
                 }
             }
@@ -510,13 +515,13 @@ fn evaluate_until_complete(
                 if let Err(runtime_error) =
                     module_loader::resolve_tool_response(scope, &id, Err(error_text))
                 {
-                    capture_scope_send_error(scope, event_tx, Some(runtime_error));
+                    capture_scope_send_error(event_tx, Some(runtime_error));
                     return;
                 }
             }
             RuntimeCommand::TimeoutFired { id } => {
                 if let Err(runtime_error) = timers::invoke_timeout_callback(scope, id) {
-                    capture_scope_send_error(scope, event_tx, Some(runtime_error));
+                    capture_scope_send_error(event_tx, Some(runtime_error));
                     return;
                 }
             }
@@ -568,7 +573,6 @@ fn next_runtime_command(
 }
 
 fn capture_scope_send_error(
-    _scope: &mut v8::PinScope<'_, '_>,
     event_tx: &mpsc::UnboundedSender<RuntimeEvent>,
     error_text: Option<String>,
 ) {
