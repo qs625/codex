@@ -2328,7 +2328,28 @@ test("subscription input facts never fabricate an inspector target", () => {
   assert.doesNotMatch(markup, /<button|Inspect|data-tool-transaction-id/);
 });
 
-test("command input facts render ordered content (text and image) after the copy", () => {
+// Returns the substring of `html` that lies inside the first element whose tag
+// matches `openRe`, found via a balanced-tag scan (not a naive string match).
+function innerHtmlOfTag(html: string, tagName: string): string | null {
+  const tagRe = new RegExp(`<(/?)${tagName}(?=[\\s/>])[^>]*?(/?)>`, "gi");
+  let depth = 0;
+  let start = -1;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html))) {
+    const isClose = m[1] === "/";
+    const isSelfClose = m[2] === "/";
+    if (!isClose && !isSelfClose) {
+      if (depth === 0) start = m.index + m[0].length;
+      depth += 1;
+    } else if (isClose) {
+      depth -= 1;
+      if (depth === 0) return html.slice(start, m.index);
+    }
+  }
+  return null;
+}
+
+test("command input facts render ordered content (text, link, image) outside the inspect button", () => {
   const entry: ConversationEntry = {
     id: "cell:1",
     kind: "event",
@@ -2345,7 +2366,7 @@ test("command input facts render ordered content (text and image) after the copy
       inspectItemId: "call-1",
     },
     orderedContent: [
-      { type: "text", text: "tail output line" },
+      { type: "text", text: "see [docs](https://example.com/x) now" },
       { type: "image_ref", attachmentId: "cell:1:1", imageUrl: "data:image/png;base64,AA==" },
     ],
   };
@@ -2361,8 +2382,59 @@ test("command input facts render ordered content (text and image) after the copy
   assert.match(markup, /data-conversation-row="input-fact"/);
   assert.match(markup, /data-input-fact-kind="command"/);
   assert.match(markup, /Command output available/);
-  assert.match(markup, /tail output line/);
+  // Content is rendered (text link + image).
+  assert.match(markup, /<a [^>]*href="https:\/\/example\.com\/x"/);
   assert.match(markup, /<img[^>]+data:image\/png;base64,AA==/);
+
+  // The interactive button must exist (inspect entry point) and contain only the
+  // header, not the ordered content.
+  const buttonInner = innerHtmlOfTag(markup, "button");
+  assert.ok(buttonInner !== null, "inspectable command input fact must render a button");
+  assert.doesNotMatch(buttonInner!, /<a\b|<img\b/, "ordered content (links/images) must not be nested inside the button");
+  assert.match(buttonInner!, /Command output available/);
+
+  // The link/image live outside the button, as siblings of it.
+  assert.doesNotMatch(markup, /<button[\s\S]*?<a\b[\s\S]*?<\/button>/i);
+  assert.doesNotMatch(markup, /<button[\s\S]*?<img\b[\s\S]*?<\/button>/i);
+});
+
+test("command input fact markdown link is not nested inside the inspect button", () => {
+  const entry: ConversationEntry = {
+    id: "cell:link",
+    kind: "event",
+    author: "root",
+    role: "system",
+    text: "Command output available",
+    timestamp: "09:41",
+    attachments: [],
+    inputFact: {
+      kind: "command",
+      title: "Command output available",
+      detail: null,
+      status: "received",
+      inspectItemId: "call-1",
+    },
+    orderedContent: [{ type: "text", text: "[open](https://example.com/y)" }],
+  };
+
+  const markup = renderToStaticMarkup(
+    <EventRow
+      entry={entry}
+      inspectableEntryIds={new Set(["call-1"])}
+      onInspectEntry={() => {}}
+    />,
+  );
+
+  // A click on the <a> bubbles up through its ancestors. If the link were nested
+  // inside the inspect <button>, that bubble would reach the button's onClick and
+  // open the inspector. Assert the <a> has no <button> ancestor at all, which
+  // structurally guarantees a link click cannot trigger onInspectEntry.
+  const buttonInner = innerHtmlOfTag(markup, "button");
+  assert.ok(buttonInner !== null, "inspectable command input fact must render a button");
+  assert.doesNotMatch(buttonInner!, /<a\b/, "markdown link must not live inside the inspect button");
+  assert.match(markup, /<a [^>]*href="https:\/\/example\.com\/y"/);
+  // No <a> appears between an opening <button> and its matching close.
+  assert.doesNotMatch(markup, /<button[\s\S]*?<a\b[\s\S]*?<\/button>/i);
 });
 
 test("input facts keep a narrow-screen right edge with only a 12px indent", () => {
@@ -2373,7 +2445,7 @@ test("input facts keep a narrow-screen right edge with only a 12px indent", () =
 
   assert.match(
     styles,
-    /@media \(max-width: 640px\) \{[\s\S]*?\.input-fact-content \{[\s\S]*?flex-basis: calc\(100% - 12px\);[\s\S]*?max-width: calc\(100% - 12px\);[\s\S]*?\}[\s\S]*?\}/,
+    /@media \(max-width: 640px\) \{[\s\S]*?\.input-fact-body \{[\s\S]*?flex-basis: calc\(100% - 12px\);[\s\S]*?max-width: calc\(100% - 12px\);[\s\S]*?\}[\s\S]*?\}/,
   );
 });
 

@@ -632,7 +632,11 @@ export const EventRow = memo(function EventRow({
           inspectableEntryIds.has(inspectItemId)),
     );
     const selected = inspectItemId === selectedEntryId;
-    const content = (
+    // The header (status dot + title + time + inspect affordance) is the only
+    // interactive target. Ordered content (markdown links / images) is rendered
+    // as a sibling OUTSIDE the button so links never nest in a button and never
+    // bubble into `onInspectEntry`.
+    const header = (
       <>
         <span
           className={`input-fact-status input-fact-status-${entry.inputFact.status}`}
@@ -642,13 +646,6 @@ export const EventRow = memo(function EventRow({
           <strong>{entry.inputFact.title}</strong>
           {entry.inputFact.detail ? <span>{entry.inputFact.detail}</span> : null}
         </span>
-        {entry.orderedContent?.length ? (
-          <InterAgentOrderedContent
-            entry={entry}
-            isExpanded={true}
-            contentParts={entry.orderedContent}
-          />
-        ) : null}
         <time>{entry.timestamp}</time>
         {inspectable ? <span className="input-fact-inspect">{tConversation("inspect")}</span> : null}
       </>
@@ -660,20 +657,31 @@ export const EventRow = memo(function EventRow({
         data-input-fact-kind={entry.inputFact.kind}
         data-conversation-entry-ids={entry.id}
       >
-        {inspectable && inspectItemId ? (
-          <button
-            type="button"
-            className="input-fact-content"
-            aria-pressed={selected}
-            onClick={(event) =>
-              onInspectEntry?.(inspectItemId, event.currentTarget)
-            }
-          >
-            {content}
-          </button>
-        ) : (
-          <div className="input-fact-content">{content}</div>
-        )}
+        <div className="input-fact-body">
+          {inspectable && inspectItemId ? (
+            <button
+              type="button"
+              className="input-fact-content"
+              aria-pressed={selected}
+              onClick={(event) =>
+                onInspectEntry?.(inspectItemId, event.currentTarget)
+              }
+            >
+              {header}
+            </button>
+          ) : (
+            <div className="input-fact-content">{header}</div>
+          )}
+          {entry.orderedContent?.length ? (
+            <div className="input-fact-output">
+              <InterAgentOrderedContent
+                entry={entry}
+                isExpanded={true}
+                contentParts={entry.orderedContent}
+              />
+            </div>
+          ) : null}
+        </div>
       </article>
     );
   }
