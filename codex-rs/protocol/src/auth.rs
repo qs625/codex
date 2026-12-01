@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use serde::Serialize;
 use thiserror::Error;
+use schemars::JsonSchema;
+use ts_rs::TS;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -112,8 +114,9 @@ impl RefreshTokenFailedError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(rename_all = "snake_case")]
 pub enum RefreshTokenFailedReason {
     Expired,
     Exhausted,
