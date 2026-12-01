@@ -776,7 +776,7 @@ pub struct RestoreTimings {
     /// Sub-laps of `spawn_thread`, in call order. They tile the wrapper so the
     /// sum is bounded by `spawn_thread`; the `session_spawn_phases` inner event
     /// only covers `Codex::spawn`, so without these the region outside it is a
-    /// blind spot. All `None` unless the provider-phase gate is on. The laps
+    /// blind spot. All `None` unless the performance-timings gate is on. The laps
     /// are read in `spawn_thread_with_source` and do not change its behavior.
     pub spawn_thread_permit: Option<Duration>,
     pub spawn_thread_live: Option<Duration>,

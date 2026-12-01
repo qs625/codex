@@ -1980,6 +1980,10 @@ mod compact_trigger_trace_tests {
         struct Reset(std::path::PathBuf);
         impl Drop for Reset {
             fn drop(&mut self) {
+                // The test writes the marker below; drop it before re-init so
+                // the process-wide provider gate returns to off instead of
+                // leaking "on" into later tests in this binary.
+                let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
                 model_service::initialize_provider_phase_trace(&self.0);
             }
         }
@@ -2006,6 +2010,18 @@ mod compact_trigger_trace_tests {
         });
         assert_eq!(bytes, Some(1234), "gate on must return the measured bytes");
         assert_eq!(calls, 1, "gate on must run the closure exactly once");
+
+        // Dropping the guard must delete the marker and re-initialize the
+        // process-wide gate back to off, so it cannot pollute later tests.
+        drop(_reset);
+        assert!(
+            !flag.exists(),
+            "the provider-phase marker must be removed on drop"
+        );
+        assert!(
+            !model_service::ProviderPhase::enabled(),
+            "the provider gate must return to off after the test"
+        );
     }
 }
 
