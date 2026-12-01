@@ -158,7 +158,7 @@ arboard = { workspace = true }
 
 [dev-dependencies]
 app-server-client = { workspace = true, features = ["test-support"] }
-codex-cli = { workspace = true }
+cli = { workspace = true }
 core_test_support = { workspace = true }
 utils-cargo-bin = { workspace = true }
 assert_matches = { workspace = true }

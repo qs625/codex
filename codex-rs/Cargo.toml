@@ -203,7 +203,7 @@ async-utils = { path = "async-utils" }
 auth-types = { path = "auth-types" }
 openai-backend-client = { path = "openai-backend-client" }
 chatgpt = { path = "chatgpt" }
-codex-cli = { path = "cli" }
+cli = { path = "cli" }
 transport-client = { path = "transport-client" }
 transport-client-types = { path = "client-types" }
 collaboration-mode-templates = { path = "collaboration-mode-templates" }

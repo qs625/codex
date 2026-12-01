@@ -2238,6 +2238,88 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a822ea5bc7590f9d40f1ba12c0dc3c2760f3482c6984db1573ad11031420831"
 
 [[package]]
+name = "cli"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "app-server",
+ "app-server-daemon",
+ "app-server-protocol",
+ "app-server-test-client",
+ "approval-service",
+ "arg0",
+ "assert_cmd",
+ "assert_matches",
+ "auth-types",
+ "chatgpt",
+ "clap",
+ "clap_complete",
+ "cloud-tasks",
+ "codex-tui",
+ "command-service",
+ "config-service",
+ "config-types",
+ "crossterm",
+ "exec",
+ "exec-server",
+ "exec-server-api",
+ "features",
+ "goal-service",
+ "http 1.4.0",
+ "install-context",
+ "libc",
+ "login",
+ "mcp-server",
+ "mcp-service",
+ "mcp-service-api",
+ "mcp-types",
+ "memory-service",
+ "model-service",
+ "model-service-api",
+ "network-proxy",
+ "owo-colors",
+ "permissions-service",
+ "permissions-service-api",
+ "plugin-service",
+ "plugin-service-api",
+ "predicates",
+ "pretty_assertions",
+ "protocol",
+ "regex-lite",
+ "responses-api-proxy",
+ "rmcp-client",
+ "rollout",
+ "rollout-trace",
+ "sandboxing",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "state",
+ "state-api",
+ "stdio-to-uds",
+ "supports-color 3.0.2",
+ "tempfile",
+ "terminal-detection",
+ "thread-service",
+ "thread-service-api",
+ "thread-store",
+ "tokio",
+ "toml 0.9.11+spec-1.1.0",
+ "tool-config",
+ "tool-service",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "url",
+ "utils-absolute-path",
+ "utils-cargo-bin",
+ "utils-cli",
+ "utils-path",
+ "windows-sandbox",
+ "workflow",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2393,100 +2475,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-cli"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server",
- "app-server-daemon",
- "app-server-protocol",
- "app-server-test-client",
- "approval-service",
- "arg0",
- "assert_cmd",
- "assert_matches",
- "auth-types",
- "chatgpt",
- "clap",
- "clap_complete",
- "cloud-tasks",
- "codex-tui",
- "command-service",
- "config-service",
- "config-types",
- "crossterm",
- "exec",
- "exec-server",
- "exec-server-api",
- "features",
- "goal-service",
- "http 1.4.0",
- "install-context",
- "libc",
- "login",
- "mcp-server",
- "mcp-service",
- "mcp-service-api",
- "mcp-types",
- "memory-service",
- "model-service",
- "model-service-api",
- "network-proxy",
- "owo-colors",
- "permissions-service",
- "permissions-service-api",
- "plugin-service",
- "plugin-service-api",
- "predicates",
- "pretty_assertions",
- "protocol",
- "regex-lite",
- "responses-api-proxy",
- "rmcp-client",
- "rollout",
- "rollout-trace",
- "sandboxing",
- "serde",
- "serde_json",
- "sqlx",
- "state",
- "state-api",
- "stdio-to-uds",
- "supports-color 3.0.2",
- "tempfile",
- "terminal-detection",
- "thread-service",
- "thread-service-api",
- "thread-store",
- "tokio",
- "toml 0.9.11+spec-1.1.0",
- "tool-config",
- "tool-service",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "url",
- "utils-absolute-path",
- "utils-cargo-bin",
- "utils-cli",
- "utils-path",
- "windows-sandbox",
- "workflow",
-]
-
-[[package]]
-name = "codex-debug-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server-protocol",
- "clap",
- "pretty_assertions",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "codex-tui"
 version = "0.0.0"
 dependencies = [
@@ -2502,8 +2490,8 @@ dependencies = [
  "chatgpt",
  "chrono",
  "clap",
+ "cli",
  "cloud-requirements",
- "codex-cli",
  "color-eyre",
  "config-service",
  "config-types",
@@ -3675,6 +3663,18 @@ name = "deadpool-runtime"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
+
+[[package]]
+name = "debug-client"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "app-server-protocol",
+ "clap",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "debugid"

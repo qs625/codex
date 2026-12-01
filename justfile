@@ -27,7 +27,7 @@ file-search *args:
 
 # Build the CLI and run the app-server test client
 app-server-test-client *args:
-    cargo build -p codex-cli
+    cargo build -p cli
     cargo run -p codex-app-server-test-client -- --codex-bin ./target/debug/codex "$@"
 
 # Format Rust and Python SDK code.
