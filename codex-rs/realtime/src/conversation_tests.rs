@@ -4,7 +4,7 @@ use super::build_realtime_api_provider;
 use super::realtime_delegation_from_handoff;
 use super::wrap_realtime_delegation_input;
 use async_channel::bounded;
-use login::CodexAuth;
+use login::AuthMethod;
 use model_service_api::CHATGPT_CODEX_BASE_URL;
 use model_service_api::ModelProviderInfo;
 use pretty_assertions::assert_eq;
@@ -136,7 +136,7 @@ fn wraps_realtime_delegation_input_with_xml_escaping_without_transcript() {
 fn realtime_provider_rewrites_chatgpt_backend_to_openai_api() {
     let provider =
         ModelProviderInfo::create_openai_provider(Some(CHATGPT_CODEX_BASE_URL.to_string()));
-    let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
+    let auth = AuthMethod::create_dummy_chatgpt_auth_for_testing();
     let auth_snapshot = auth.request_auth_snapshot();
 
     let api_provider = build_realtime_api_provider(
@@ -153,7 +153,7 @@ fn realtime_provider_rewrites_chatgpt_backend_to_openai_api() {
 fn realtime_provider_preserves_explicit_override() {
     let provider =
         ModelProviderInfo::create_openai_provider(Some(CHATGPT_CODEX_BASE_URL.to_string()));
-    let auth = CodexAuth::create_dummy_chatgpt_auth_for_testing();
+    let auth = AuthMethod::create_dummy_chatgpt_auth_for_testing();
     let auth_snapshot = auth.request_auth_snapshot();
 
     let api_provider = build_realtime_api_provider(

@@ -15,7 +15,7 @@ use super::tool::spawn_edge_id;
 use crate::model::AgentOrigin;
 use crate::model::AgentThread;
 use crate::model::CodexTurn;
-use crate::model::CodexTurnId;
+use crate::model::TurnId;
 use crate::model::ExecutionStatus;
 use crate::model::ExecutionWindow;
 use crate::model::RolloutStatus;
@@ -128,7 +128,7 @@ impl TraceReducer {
         &mut self,
         seq: RawEventSeq,
         wall_time_unix_ms: i64,
-        codex_turn_id: CodexTurnId,
+        codex_turn_id: TurnId,
         thread_id: String,
     ) -> Result<()> {
         if self.rollout.codex_turns.contains_key(&codex_turn_id) {
@@ -161,7 +161,7 @@ impl TraceReducer {
         seq: RawEventSeq,
         wall_time_unix_ms: i64,
         thread_id: Option<String>,
-        codex_turn_id: CodexTurnId,
+        codex_turn_id: TurnId,
         status: ExecutionStatus,
     ) -> Result<()> {
         if let Some(event_thread_id) = thread_id.as_deref()

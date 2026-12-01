@@ -14,7 +14,7 @@ use config_service::NoopThreadConfigLoader;
 use config_service::load_config_layers_state;
 use file_system::LOCAL_FS;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::model_provider_auth_manager;
 use utils_absolute_path::AbsolutePathBuf;
 use model_service::DefaultApiRuntimeFactory;
@@ -178,7 +178,7 @@ pub(crate) async fn load_plugins_config(codex_home: &Path, cwd: &Path) -> Plugin
 pub(crate) fn build_test_model_service(
     codex_home: &Path,
     chatgpt_base_url: &str,
-    auth: Option<CodexAuth>,
+    auth: Option<AuthMethod>,
 ) -> SharedModelServiceApi {
     let auth_manager = auth.map(AuthManager::from_auth_for_testing);
     let provider_auth_manager = model_provider_auth_manager(auth_manager);

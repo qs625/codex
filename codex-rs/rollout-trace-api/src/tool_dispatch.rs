@@ -18,7 +18,7 @@ use tracing::warn;
 
 use crate::model::AgentThreadId;
 use crate::model::CodeModeRuntimeToolId;
-use crate::model::CodexTurnId;
+use crate::model::TurnId;
 use crate::model::ExecutionStatus;
 use crate::model::ModelVisibleCallId;
 use crate::model::ToolCallId;
@@ -47,14 +47,14 @@ enum ToolDispatchTraceContextState {
 struct EnabledToolDispatchTraceContext {
     writer: Arc<TraceWriter>,
     thread_id: AgentThreadId,
-    codex_turn_id: CodexTurnId,
+    codex_turn_id: TurnId,
     tool_call_id: ToolCallId,
 }
 
 /// Core-facing request data for the canonical Codex tool boundary.
 pub struct ToolDispatchInvocation {
     pub thread_id: AgentThreadId,
-    pub codex_turn_id: CodexTurnId,
+    pub codex_turn_id: TurnId,
     pub tool_call_id: ToolCallId,
     pub tool_name: String,
     pub tool_namespace: Option<String>,

@@ -17,7 +17,7 @@ use code_mode_api::DisabledCodeModeRuntimeFactory;
 #[cfg(any(test, feature = "test-support"))]
 use features::Feature;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::model_provider_auth_manager;
 #[cfg(any(test, feature = "test-support"))]
 use config_service::ConfigBuilder;
@@ -313,11 +313,11 @@ pub fn set_thread_service_test_mode(enabled: bool) {
     thread::set_thread_service_test_mode_for_tests(enabled);
 }
 
-pub fn auth_manager_from_auth(auth: CodexAuth) -> Arc<AuthManager> {
+pub fn auth_manager_from_auth(auth: AuthMethod) -> Arc<AuthManager> {
     AuthManager::from_auth_for_testing(auth)
 }
 
-pub fn auth_manager_from_auth_with_home(auth: CodexAuth, codex_home: PathBuf) -> Arc<AuthManager> {
+pub fn auth_manager_from_auth_with_home(auth: AuthMethod, codex_home: PathBuf) -> Arc<AuthManager> {
     AuthManager::from_auth_for_testing_with_home(auth, codex_home)
 }
 
@@ -332,7 +332,7 @@ pub fn thread_auth_runtimes_from_auth_manager(
 }
 
 pub fn thread_service_with_models_provider_and_home(
-    auth: CodexAuth,
+    auth: AuthMethod,
     provider: ModelProviderInfo,
     codex_home: PathBuf,
     environment_manager: Arc<dyn ExecEnvironmentProvider>,
@@ -431,7 +431,7 @@ where
     F: FnOnce(&mut Config),
 {
     make_session_and_context_with_auth(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         session_source,
         configure_config,
     )
@@ -440,7 +440,7 @@ where
 
 #[cfg(any(test, feature = "test-support"))]
 async fn make_session_and_context_with_auth<F>(
-    auth: CodexAuth,
+    auth: AuthMethod,
     session_source: Option<SessionSource>,
     configure_config: F,
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>)
@@ -457,13 +457,13 @@ pub async fn make_session_and_context_with_code_mode_runtime(
     code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>) {
     make_session_and_context_with_auth_and_code_mode_runtime(
-        CodexAuth::from_api_key("Test API Key"), None, |_| {}, code_mode_runtime,
+        AuthMethod::from_api_key("Test API Key"), None, |_| {}, code_mode_runtime,
     ).await
 }
 
 #[cfg(any(test, feature = "test-support"))]
 async fn make_session_and_context_with_auth_and_code_mode_runtime<F>(
-    auth: CodexAuth,
+    auth: AuthMethod,
     session_source: Option<SessionSource>,
     configure_config: F,
     code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
@@ -491,7 +491,7 @@ pub async fn make_session_and_context_with_native_runtime<F>(
 ) -> (Arc<ThreadSession>, Arc<ThreadTurnContext>, Arc<ThreadService>)
 where F: FnOnce(&mut Config) {
     Box::pin(make_session_and_context_with_native_runtime_inner(
-        CodexAuth::from_api_key("Test API Key"), session_source, configure_config,
+        AuthMethod::from_api_key("Test API Key"), session_source, configure_config,
         Arc::new(DisabledCodeModeRuntimeFactory),
     ))
     .await
@@ -499,7 +499,7 @@ where F: FnOnce(&mut Config) {
 
 #[cfg(any(test, feature = "test-support"))]
 async fn make_session_and_context_with_native_runtime_inner<F>(
-    auth: CodexAuth,
+    auth: AuthMethod,
     session_source: Option<SessionSource>,
     configure_config: F,
     code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,

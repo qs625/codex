@@ -299,10 +299,10 @@ impl ConfigRequestProcessor {
         let auth = self.auth_manager.auth().await;
         let auth_snapshot = auth
             .as_ref()
-            .map(login::CodexAuth::request_auth_snapshot);
+            .map(login::AuthMethod::request_auth_snapshot);
         if !config.features.apps_enabled_for_auth(
             auth.as_ref()
-                .is_some_and(login::CodexAuth::uses_codex_backend),
+                .is_some_and(login::AuthMethod::uses_codex_backend),
         ) {
             return;
         }
@@ -738,7 +738,7 @@ mod tests {
     use app_server_protocol::NetworkDomainPermission;
     use app_server_protocol::NetworkUnixSocketPermission;
     use app_server_protocol::WriteStatus;
-    use login::CodexAuth;
+    use login::AuthMethod;
     use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigRequirementsToml;
     use config_service::NetworkDomainPermissionToml;
@@ -834,7 +834,7 @@ mod tests {
             tx,
             AnalyticsEventsClient::disabled(),
         ));
-        let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy"));
+        let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy"));
         let codex_home = AbsolutePathBuf::try_from(temp_dir.path().canonicalize()?)?;
         let skill_service = Arc::new(skill_service::SkillService::new_with_restriction_product(
             codex_home,

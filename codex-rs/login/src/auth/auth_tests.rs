@@ -182,7 +182,7 @@ async fn login_with_access_token_rejects_unsigned_jwt() {
 async fn missing_auth_json_returns_none() {
     let dir = tempdir().unwrap();
     let _access_token_guard = remove_access_token_env_var();
-    let auth = CodexAuth::from_auth_storage(
+    let auth = AuthMethod::from_auth_storage(
         dir.path(),
         AuthCredentialsStoreMode::File,
         /*chatgpt_base_url*/ None,
@@ -313,7 +313,7 @@ async fn request_auth_snapshot_includes_agent_identity_codex_apps_metadata() {
     let chatgpt_base_url = format!("{}/backend-api", server.uri());
     let _authapi_guard =
         EnvVarGuard::set("CODEX_AGENT_IDENTITY_AUTHAPI_BASE_URL", &chatgpt_base_url);
-    let auth = CodexAuth::from_agent_identity_jwt(&jwt, Some(&chatgpt_base_url))
+    let auth = AuthMethod::from_agent_identity_jwt(&jwt, Some(&chatgpt_base_url))
         .await
         .expect("agent identity auth should load");
     let snapshot = auth.request_auth_snapshot();
@@ -465,7 +465,7 @@ async fn refresh_failure_is_scoped_to_the_matching_auth_snapshot() {
         .expect("tokens should exist");
     updated_tokens.access_token = "new-access-token".to_string();
     updated_tokens.refresh_token = "new-refresh-token".to_string();
-    let updated_auth = CodexAuth::from_auth_dot_json(
+    let updated_auth = AuthMethod::from_auth_dot_json(
         codex_home.path(),
         updated_auth_dot_json,
         AuthCredentialsStoreMode::File,
@@ -1061,7 +1061,7 @@ async fn load_auth_reads_access_token_from_env() {
     .expect("env auth should load")
     .expect("env auth should be present");
 
-    let CodexAuth::AgentIdentity(agent_identity) = auth else {
+    let AuthMethod::AgentIdentity(agent_identity) = auth else {
         panic!("env auth should load as agent identity");
     };
     assert_eq!(agent_identity.record(), &expected_record);
@@ -1467,7 +1467,7 @@ async fn assert_agent_identity_plan_alias(
     let chatgpt_base_url = format!("{}/backend-api", server.uri());
     let _authapi_guard =
         EnvVarGuard::set("CODEX_AGENT_IDENTITY_AUTHAPI_BASE_URL", &chatgpt_base_url);
-    let auth = CodexAuth::from_agent_identity_jwt(&jwt, Some(&chatgpt_base_url))
+    let auth = AuthMethod::from_agent_identity_jwt(&jwt, Some(&chatgpt_base_url))
         .await
         .expect("agent identity auth");
 

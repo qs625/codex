@@ -20,7 +20,7 @@ pub use rollout_trace_api::model::AgentThreadId;
 pub use rollout_trace_api::model::CodeCellId;
 pub use rollout_trace_api::model::CodeCellRuntimeStatus;
 pub use rollout_trace_api::model::CodeModeRuntimeToolId;
-pub use rollout_trace_api::model::CodexTurnId;
+pub use rollout_trace_api::model::TurnId;
 pub use rollout_trace_api::model::CompactionId;
 pub use rollout_trace_api::model::CompactionRequestId;
 pub use rollout_trace_api::model::ConversationItemId;
@@ -57,7 +57,7 @@ pub struct RolloutTrace {
     pub status: RolloutStatus,
     pub root_thread_id: AgentThreadId,
     pub threads: BTreeMap<AgentThreadId, AgentThread>,
-    pub codex_turns: BTreeMap<CodexTurnId, CodexTurn>,
+    pub codex_turns: BTreeMap<TurnId, CodexTurn>,
     pub conversation_items: BTreeMap<ConversationItemId, ConversationItem>,
     pub inference_calls: BTreeMap<InferenceCallId, InferenceCall>,
     /// Model-authored `exec` JavaScript cells keyed by reducer-owned cell ID.

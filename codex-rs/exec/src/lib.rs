@@ -52,7 +52,7 @@ pub use cli::Command;
 pub use cli::ReviewArgs;
 use arg0::Arg0DispatchPaths;
 use cloud_requirements::cloud_requirements_loader_for_storage;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use git_info::get_git_repo_root;
 use login::AuthConfig;
 use login::default_client::set_default_client_residency_requirement;
@@ -548,7 +548,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         loader_overrides: run_loader_overrides,
         strict_config,
         cloud_requirements: run_cloud_requirements,
-        feedback: CodexFeedback::new(),
+        feedback: Feedback::new(),
         log_db: None,
         state_db: state_db.clone(),
         environment_manager: std::sync::Arc::new(environment_manager),

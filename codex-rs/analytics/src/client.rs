@@ -30,7 +30,7 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerResponse;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::default_client::create_client;
 use plugin_service_api::PluginTelemetryMetadata;
 use protocol::request_permissions::RequestPermissionsResponse;
@@ -433,7 +433,7 @@ fn track_event_request_batches(events: Vec<TrackEventRequest>) -> Vec<Vec<TrackE
     batches
 }
 
-async fn send_track_events_request(auth: &CodexAuth, url: &str, events: Vec<TrackEventRequest>) {
+async fn send_track_events_request(auth: &AuthMethod, url: &str, events: Vec<TrackEventRequest>) {
     if events.is_empty() {
         return;
     }

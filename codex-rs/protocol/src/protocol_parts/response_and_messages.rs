@@ -1,4 +1,4 @@
-impl CodexErrorInfo {
+impl ErrorInfo {
     /// Whether this error should mark the current turn as failed when replaying history.
     pub fn affects_turn_status(&self) -> bool {
         match self {
@@ -381,7 +381,7 @@ pub struct ExitedReviewModeEvent {
 pub struct ErrorEvent {
     pub message: String,
     #[serde(default)]
-    pub codex_error_info: Option<CodexErrorInfo>,
+    pub codex_error_info: Option<ErrorInfo>,
 }
 
 impl ErrorEvent {
@@ -389,7 +389,7 @@ impl ErrorEvent {
     pub fn affects_turn_status(&self) -> bool {
         self.codex_error_info
             .as_ref()
-            .is_none_or(CodexErrorInfo::affects_turn_status)
+            .is_none_or(ErrorInfo::affects_turn_status)
     }
 }
 

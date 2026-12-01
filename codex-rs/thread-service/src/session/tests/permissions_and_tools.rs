@@ -54,7 +54,7 @@ async fn request_permissions_is_auto_denied_when_granular_policy_blocks_tool_req
 async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
     let dynamic_tool_name = "project_lookup";
     let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+        AuthMethod::create_dummy_chatgpt_auth_for_testing(),
         vec![DynamicToolSpec {
             namespace: None,
             name: dynamic_tool_name.to_string(),
@@ -151,7 +151,7 @@ async fn codex_backend_turn_configs_omit_unsupported_hosted_tools() {
 #[tokio::test]
 async fn api_key_backend_keeps_supported_hosted_tools() {
     let (_session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         |config| {
             config
@@ -180,7 +180,7 @@ async fn api_key_backend_keeps_supported_hosted_tools() {
 async fn agent_role_load_config_uses_current_session_overlays_as_base() {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -322,7 +322,7 @@ Reload developer instructions v1.
     )
     .expect("write initial role file");
     let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -436,7 +436,7 @@ async fn turn_context_skips_skill_scan_only_when_asked_and_keeps_reconstruction_
     .expect("write skill file");
 
     let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -578,7 +578,7 @@ Reload developer instructions v1.
     )
     .expect("write initial role file");
     let (session, _turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("test-api-key"),
+        AuthMethod::from_api_key("test-api-key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -1436,7 +1436,7 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
 
     let (mut session, mut turn_context) = make_session_and_context().await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         turn_context.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         turn_context.config.codex_home.to_path_buf(),
@@ -1560,7 +1560,7 @@ async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) 
     }
     let (mut session, mut turn_context) = make_session_and_context().await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("dummy"),
+        AuthMethod::from_api_key("dummy"),
         turn_context.config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         turn_context.config.codex_home.to_path_buf(),
@@ -1924,7 +1924,7 @@ async fn shutdown_and_wait_shuts_down_tracked_ephemeral_guardian_review() {
 }
 
 async fn make_session_and_context_with_auth_and_config_and_rx<F>(
-    auth: CodexAuth,
+    auth: AuthMethod,
     dynamic_tools: Vec<DynamicToolSpec>,
     configure_config: F,
 ) -> (
@@ -1947,7 +1947,7 @@ where
 }
 
 pub(crate) async fn make_session_and_context_with_auth_config_home_and_rx<F>(
-    auth: CodexAuth,
+    auth: AuthMethod,
     dynamic_tools: Vec<DynamicToolSpec>,
     codex_home: &Path,
     agent_control: Option<AgentControl>,
@@ -2331,7 +2331,7 @@ pub(crate) async fn make_session_and_context_with_dynamic_tools_and_rx(
     async_channel::Receiver<Event>,
 ) {
     make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         dynamic_tools,
         |_config| {},
     )
@@ -2346,7 +2346,7 @@ async fn make_goal_session_and_context_with_rx() -> (
 ) {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let (session, turn_context, rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -2704,14 +2704,14 @@ async fn spawn_task_does_not_update_previous_turn_settings_for_non_run_turn_task
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let config = build_test_config(codex_home.path()).await;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, tc, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         Some(manager.agent_control()),
@@ -3079,7 +3079,7 @@ async fn build_initial_context_uses_root_scope_agent_metadata_path() {
 
 async fn make_multi_agent_v2_usage_hint_test_session() -> (Arc<Session>, Arc<TurnContext>) {
     let (session, turn_context, _rx_event) = make_session_and_context_with_auth_and_config_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         |config| {
             config.multi_agent_v2.root_agent_usage_hint_text = Some("Root guidance.".to_string());
@@ -3448,7 +3448,7 @@ async fn build_initial_context_loads_skills_from_current_cwd_local_roots() {
     );
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -3514,7 +3514,7 @@ Use this workflow when feature work needs a structured process.
     );
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -3582,7 +3582,7 @@ Use this workflow when feature work needs a structured process.
     );
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -3663,7 +3663,7 @@ Use this workflow when feature work needs a structured process.
     .expect("create escaping workflow symlink");
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -3741,7 +3741,7 @@ Use this workflow when feature work needs a structured process.
     .expect("create escaping workflow markdown symlink");
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -3817,7 +3817,7 @@ Use this workflow when feature work needs a structured process.
     .expect("create escaping workflow entry symlink");
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,
@@ -3897,7 +3897,7 @@ Use this workflow when feature work needs a structured process.
     );
 
     let (session, turn_context, _rx) = make_session_and_context_with_auth_config_home_and_rx(
-        CodexAuth::from_api_key("Test API Key"),
+        AuthMethod::from_api_key("Test API Key"),
         Vec::new(),
         codex_home.path(),
         None,

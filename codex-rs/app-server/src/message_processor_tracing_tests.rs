@@ -30,7 +30,7 @@ use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
 use config_service::CloudRequirementsLoader;
 use exec_server::EnvironmentManager;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use login::AuthManager;
 use opentelemetry::global;
 use opentelemetry::trace::SpanId;
@@ -1194,7 +1194,7 @@ async fn build_test_processor_with_state_db(
         config,
         config_manager,
         environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
-        feedback: CodexFeedback::new(),
+        feedback: Feedback::new(),
         log_db: None,
         state_db,
         config_warnings: Vec::new(),

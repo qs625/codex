@@ -281,11 +281,11 @@ impl ChatWidget {
 
     pub(super) fn handle_app_server_steer_rejected_error(
         &mut self,
-        codex_error_info: &AppServerCodexErrorInfo,
+        codex_error_info: &AppServerErrorInfo,
     ) -> bool {
         matches!(
             codex_error_info,
-            AppServerCodexErrorInfo::ActiveTurnNotSteerable { .. }
+            AppServerErrorInfo::ActiveTurnNotSteerable { .. }
         ) && self.enqueue_rejected_steer()
     }
 
@@ -409,7 +409,7 @@ impl ChatWidget {
     pub(super) fn handle_non_retry_error(
         &mut self,
         message: String,
-        codex_error_info: Option<AppServerCodexErrorInfo>,
+        codex_error_info: Option<AppServerErrorInfo>,
     ) {
         if codex_error_info
             .as_ref()

@@ -37,7 +37,7 @@ fn codex_apps_auth_context(
     })
 }
 
-fn codex_apps_auth_provider(auth: Option<&CodexAuth>) -> Option<SharedMcpAuthHeaderProvider> {
+fn codex_apps_auth_provider(auth: Option<&AuthMethod>) -> Option<SharedMcpAuthHeaderProvider> {
     auth.filter(|auth| auth.uses_codex_backend())
         .map(model_service::auth_provider_from_auth)
         .map(|auth_provider| StaticMcpAuthHeaderProvider::shared(auth_provider.to_auth_headers()))
@@ -329,7 +329,7 @@ impl McpRequestProcessor {
         params: ListMcpServerStatusParams,
         config: Config,
         mcp_config: mcp_types::McpConfig,
-        auth: Option<CodexAuth>,
+        auth: Option<AuthMethod>,
         runtime_environment: McpRuntimeEnvironment,
     ) {
         let result = Self::list_mcp_server_status_response(
@@ -347,10 +347,10 @@ impl McpRequestProcessor {
         request: McpServerStatusListRequest,
         config: Config,
         mcp_config: mcp_types::McpConfig,
-        auth: Option<CodexAuth>,
+        auth: Option<AuthMethod>,
         runtime_environment: McpRuntimeEnvironment,
     ) -> Result<ListMcpServerStatusResponse, JSONRPCErrorError> {
-        let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+        let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         let auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
 
         let snapshot = collect_mcp_server_status_snapshot_with_detail(
@@ -414,7 +414,7 @@ impl McpRequestProcessor {
         };
         let request_id = request_id.clone();
         let codex_apps_auth_provider = codex_apps_auth_provider(auth.as_ref());
-        let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+        let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         let auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
 
         tokio::spawn(async move {
@@ -714,7 +714,7 @@ mod tests {
         });
         let (tx, mut rx) = tokio::sync::mpsc::channel(4);
         let processor = McpRequestProcessor::new(
-            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("dummy")),
+            AuthManager::from_auth_for_testing(AuthMethod::from_api_key("dummy")),
             runtime,
             Arc::new(OutgoingMessageSender::new(
                 tx,

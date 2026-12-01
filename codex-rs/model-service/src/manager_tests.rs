@@ -3,7 +3,7 @@ use chrono::Utc;
 use auth_types::AuthMode;
 use login::AuthCredentialsStoreMode;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::ExternalAuth;
 use login::ExternalAuthRefreshContext;
 use login::ExternalAuthRefreshError;
@@ -50,7 +50,7 @@ impl ModelProviderAuthManager for TestModelProviderAuthManager {
                 .auth()
                 .await
                 .as_ref()
-                .map(CodexAuth::request_auth_snapshot)
+                .map(AuthMethod::request_auth_snapshot)
         })
     }
 
@@ -58,7 +58,7 @@ impl ModelProviderAuthManager for TestModelProviderAuthManager {
         self.auth_manager
             .auth_cached()
             .as_ref()
-            .map(CodexAuth::request_auth_snapshot)
+            .map(AuthMethod::request_auth_snapshot)
     }
 
     fn account(&self) -> Result<Option<protocol::account::ProviderAccount>, ProviderAccountError> {
@@ -369,7 +369,7 @@ fn openai_manager_for_tests(
         codex_home,
         endpoint_client,
         Some(AuthManager::from_auth_for_testing(
-            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            AuthMethod::create_dummy_chatgpt_auth_for_testing(),
         )),
     )
 }
@@ -404,7 +404,7 @@ fn static_manager_for_tests(model_catalog: ModelsResponse) -> StaticModelsManage
     StaticModelsManager::new(/*auth_manager*/ None, model_catalog)
 }
 
-async fn chatgpt_auth_tokens_for_tests(codex_home: &Path) -> CodexAuth {
+async fn chatgpt_auth_tokens_for_tests(codex_home: &Path) -> AuthMethod {
     let auth_dot_json = login::AuthDotJson {
         auth_mode: Some(AuthMode::ChatgptAuthTokens),
         openai_api_key: None,
@@ -429,7 +429,7 @@ c2ln",
     )
     .expect("auth.json should be written");
 
-    CodexAuth::from_auth_storage(
+    AuthMethod::from_auth_storage(
         codex_home,
         AuthCredentialsStoreMode::File,
         /*chatgpt_base_url*/ None,
@@ -917,7 +917,7 @@ async fn refresh_available_models_keeps_merging_for_api_auth() {
     let manager = openai_manager_for_tests_with_auth(
         codex_home.path().to_path_buf(),
         endpoint.clone(),
-        Some(AuthManager::from_auth_for_testing(CodexAuth::from_api_key(
+        Some(AuthManager::from_auth_for_testing(AuthMethod::from_api_key(
             "test-api-key",
         ))),
     );
@@ -1194,7 +1194,7 @@ impl ModelsEndpointClient for TestAuthAwareModelsEndpoint {
                 .auth()
                 .await
                 .as_ref()
-                .is_some_and(CodexAuth::uses_codex_backend),
+                .is_some_and(AuthMethod::uses_codex_backend),
             None => false,
         }
     }
@@ -1219,7 +1219,7 @@ async fn refresh_available_models_skips_network_when_external_api_key_overrides_
     let dynamic_slug = "dynamic-model-only-for-test-external-api-key";
     let codex_home = tempdir().expect("temp dir");
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     auth_manager.set_external_auth(Arc::new(TestExternalApiKeyAuth));
     let endpoint = TestAuthAwareModelsEndpoint::new(
         Some(Arc::clone(&auth_manager)),
@@ -1259,7 +1259,7 @@ async fn refresh_available_models_uses_cached_chatgpt_when_external_api_key_is_u
     let dynamic_slug = "dynamic-model-only-for-test-unresolved-external-api-key";
     let codex_home = tempdir().expect("temp dir");
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     auth_manager.set_external_auth(Arc::new(TestUnresolvedExternalApiKeyAuth));
     let endpoint = TestAuthAwareModelsEndpoint::new(
         Some(Arc::clone(&auth_manager)),
@@ -1352,7 +1352,7 @@ fn build_available_models_picks_default_after_hiding_hidden_models() {
 #[tokio::test]
 async fn static_manager_reads_latest_auth_mode() {
     let auth_manager =
-        AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing());
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
     let chatgpt_only_model = {
         let mut model = remote_model("chatgpt-only", "ChatGPT Only", /*priority*/ 0);
         model.supported_in_api = false;

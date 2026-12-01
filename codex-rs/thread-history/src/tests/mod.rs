@@ -49,7 +49,7 @@ use protocol::protocol::AgentReasoningRawContentEvent;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::ApplyPatchApprovalRequestEvent;
 use protocol::protocol::AskForApproval;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::CommandExecutionNotificationDisplayEvent;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::ContextCompactedEvent;

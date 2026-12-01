@@ -1,4 +1,4 @@
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::NonSteerableTurnKind;
 use protocol::user_input::UserInput;
@@ -16,11 +16,11 @@ impl SteerInputError {
         match self {
             Self::NoActiveTurn(_) => ErrorEvent {
                 message: "no active turn to steer".to_string(),
-                codex_error_info: Some(CodexErrorInfo::BadRequest),
+                codex_error_info: Some(ErrorInfo::BadRequest),
             },
             Self::ExpectedTurnMismatch { expected, actual } => ErrorEvent {
                 message: format!("expected active turn id `{expected}` but found `{actual}`"),
-                codex_error_info: Some(CodexErrorInfo::BadRequest),
+                codex_error_info: Some(ErrorInfo::BadRequest),
             },
             Self::ActiveTurnNotSteerable { turn_kind } => {
                 let turn_kind_label = match turn_kind {
@@ -29,14 +29,14 @@ impl SteerInputError {
                 };
                 ErrorEvent {
                     message: format!("cannot steer a {turn_kind_label} turn"),
-                    codex_error_info: Some(CodexErrorInfo::ActiveTurnNotSteerable {
+                    codex_error_info: Some(ErrorInfo::ActiveTurnNotSteerable {
                         turn_kind: *turn_kind,
                     }),
                 }
             }
             Self::EmptyInput => ErrorEvent {
                 message: "input must not be empty".to_string(),
-                codex_error_info: Some(CodexErrorInfo::BadRequest),
+                codex_error_info: Some(ErrorInfo::BadRequest),
             },
         }
     }

@@ -337,7 +337,7 @@ async fn turn_lifecycle_emits_failed_turn_event() {
                 "thread-2",
                 "turn-2",
                 AppServerTurnStatus::Failed,
-                Some(app_server_protocol::CodexErrorInfo::BadRequest),
+                Some(app_server_protocol::ErrorInfo::BadRequest),
             ))),
             &mut out,
         )

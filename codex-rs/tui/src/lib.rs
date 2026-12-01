@@ -294,7 +294,7 @@ async fn start_embedded_app_server(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
     cloud_requirements: CloudRequirementsLoader,
-    feedback: feedback::CodexFeedback,
+    feedback: feedback::Feedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
@@ -482,7 +482,7 @@ async fn start_app_server(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
     cloud_requirements: CloudRequirementsLoader,
-    feedback: feedback::CodexFeedback,
+    feedback: feedback::Feedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
@@ -520,7 +520,7 @@ pub(crate) async fn start_app_server_for_picker(
         LoaderOverrides::default(),
         /*strict_config*/ false,
         CloudRequirementsLoader::default(),
-        feedback::CodexFeedback::new(),
+        feedback::Feedback::new(),
         /*log_db*/ None,
         state_db,
         environment_manager,
@@ -551,7 +551,7 @@ async fn start_embedded_app_server_with<F, Fut>(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
     cloud_requirements: CloudRequirementsLoader,
-    feedback: feedback::CodexFeedback,
+    feedback: feedback::Feedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
@@ -1152,7 +1152,7 @@ pub async fn run_main(
         )
         .with_filter(env_filter());
 
-    let feedback = feedback::CodexFeedback::new();
+    let feedback = feedback::Feedback::new();
     let feedback_layer = feedback.logger_layer();
     let feedback_metadata_layer = feedback.metadata_layer();
 
@@ -1227,7 +1227,7 @@ async fn run_ratatui_app(
     overrides: ConfigOverrides,
     cli_kv_overrides: Vec<(String, toml::Value)>,
     mut cloud_requirements: CloudRequirementsLoader,
-    feedback: feedback::CodexFeedback,
+    feedback: feedback::Feedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     remote_endpoint: Option<RemoteAppServerEndpoint>,
@@ -1874,7 +1874,7 @@ mod tests {
             LoaderOverrides::default(),
             /*strict_config*/ false,
             CloudRequirementsLoader::default(),
-            feedback::CodexFeedback::new(),
+            feedback::Feedback::new(),
             /*log_db*/ None,
             state_db,
             Arc::new(EnvironmentManager::default_for_tests()),
@@ -2438,7 +2438,7 @@ mod tests {
             LoaderOverrides::default(),
             /*strict_config*/ false,
             CloudRequirementsLoader::default(),
-            feedback::CodexFeedback::new(),
+            feedback::Feedback::new(),
             /*log_db*/ None,
             /*state_db*/ None,
             Arc::new(EnvironmentManager::default_for_tests()),

@@ -25,7 +25,7 @@ use auth_types::AuthMode;
 use config_types::AuthCredentialsStoreMode;
 use login::AuthDotJson;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::save_auth;
 use login::token_data::TokenData;
 use login::token_data::parse_chatgpt_jwt_claims;
@@ -60,12 +60,12 @@ use tokio_util::sync::CancellationToken;
 const TEST_INSTALLATION_ID: &str = "11111111-1111-4111-8111-111111111111";
 
 fn remote_control_auth_manager() -> Arc<AuthManager> {
-    auth_manager_from_auth(CodexAuth::create_dummy_chatgpt_auth_for_testing())
+    auth_manager_from_auth(AuthMethod::create_dummy_chatgpt_auth_for_testing())
 }
 
 fn remote_control_auth_manager_with_home(codex_home: &TempDir) -> Arc<AuthManager> {
     auth_manager_from_auth_with_home(
-        CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+        AuthMethod::create_dummy_chatgpt_auth_for_testing(),
         codex_home.path().to_path_buf(),
     )
 }

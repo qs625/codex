@@ -6,7 +6,7 @@ use auth_types::TelemetryAuthMode;
 use config_types::Constrained;
 use features::Feature;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::auth_env_telemetry::collect_auth_env_telemetry;
 use login::default_client::originator;
 use otel::SessionTelemetry;
@@ -137,9 +137,9 @@ impl AppServerMemoryStartupAdapter {
     ) -> Self {
         let auth = auth_manager.auth_cached();
         let auth = auth.as_ref();
-        let auth_mode = auth.map(CodexAuth::auth_mode).map(TelemetryAuthMode::from);
-        let account_id = auth.and_then(CodexAuth::get_account_id);
-        let account_email = auth.and_then(CodexAuth::get_account_email);
+        let auth_mode = auth.map(AuthMethod::auth_mode).map(TelemetryAuthMode::from);
+        let account_id = auth.and_then(AuthMethod::get_account_id);
+        let account_email = auth.and_then(AuthMethod::get_account_email);
         let model = config.model.as_deref().unwrap_or("unknown");
         let auth_env_telemetry = collect_auth_env_telemetry(
             &config.model_provider,
@@ -633,7 +633,7 @@ mod tests {
         let adapter = AppServerMemoryStartupAdapter::new(
             Arc::new(UnusedMemoryServiceHost),
             model_service,
-            AuthManager::from_auth_for_testing(CodexAuth::from_api_key("test-api-key")),
+            AuthManager::from_auth_for_testing(AuthMethod::from_api_key("test-api-key")),
             ThreadId::new(),
             snapshot,
             Arc::new(config),

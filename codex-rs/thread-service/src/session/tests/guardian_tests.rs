@@ -613,7 +613,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         }
     );
 
-    let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
+    let auth_manager = AuthManager::from_auth_for_testing(AuthMethod::from_api_key("Test API Key"));
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));

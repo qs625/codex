@@ -8,7 +8,7 @@ pub type AgentThreadId = String;
 /// Stable multi-agent routing path such as `/root` or `/root/search_docs`.
 pub type AgentPath = String;
 /// Runtime submission/activation UUID. This is not a chat turn.
-pub type CodexTurnId = String;
+pub type TurnId = String;
 /// Reduced transcript item ID assigned by the trace reducer.
 pub type ConversationItemId = String;
 /// Local ID for one outbound upstream inference request.

@@ -1063,7 +1063,7 @@ mod tests {
                 "https://chatgpt.com/backend-api/".to_string(),
             )
             .await,
-            feedback: feedback::CodexFeedback::new(),
+            feedback: feedback::Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(

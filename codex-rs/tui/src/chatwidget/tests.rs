@@ -63,7 +63,7 @@ pub(super) use app_server_protocol::AdditionalNetworkPermissions as AppServerAdd
 pub(super) use app_server_protocol::AdditionalPermissionProfile as AppServerAdditionalPermissionProfile;
 pub(super) use app_server_protocol::AppSummary;
 pub(super) use app_server_protocol::AutoReviewDecisionSource as AppServerGuardianApprovalReviewDecisionSource;
-pub(super) use app_server_protocol::CodexErrorInfo;
+pub(super) use app_server_protocol::ErrorInfo;
 pub(super) use app_server_protocol::CollabAgentState as AppServerCollabAgentState;
 pub(super) use app_server_protocol::CollabAgentTool as AppServerCollabAgentTool;
 pub(super) use app_server_protocol::CollabAgentToolCallStatus as AppServerCollabAgentToolCallStatus;

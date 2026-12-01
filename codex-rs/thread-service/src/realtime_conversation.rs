@@ -9,7 +9,7 @@ use model_service_api::RealtimeSessionConfig;
 use model_service_api::RealtimeSessionMode;
 use protocol::error::CodexErr;
 use protocol::error::Result as CodexResult;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::ConversationAudioParams;
 use protocol::protocol::ConversationStartParams;
 use protocol::protocol::ConversationStartTransport;
@@ -322,7 +322,7 @@ pub(crate) async fn handle_audio(
         if sess.conversation.running_state().await.is_some() {
             warn!("realtime audio input failed while the session was already ending");
         } else {
-            send_conversation_error(sess, sub_id, err.to_string(), CodexErrorInfo::BadRequest)
+            send_conversation_error(sess, sub_id, err.to_string(), ErrorInfo::BadRequest)
                 .await;
         }
     }
@@ -339,7 +339,7 @@ pub(crate) async fn handle_text(
         if sess.conversation.running_state().await.is_some() {
             warn!("realtime text input failed while the session was already ending");
         } else {
-            send_conversation_error(sess, sub_id, err.to_string(), CodexErrorInfo::BadRequest)
+            send_conversation_error(sess, sub_id, err.to_string(), ErrorInfo::BadRequest)
                 .await;
         }
     }
@@ -353,7 +353,7 @@ async fn send_conversation_error(
     sess: &Arc<Session>,
     sub_id: String,
     message: String,
-    codex_error_info: CodexErrorInfo,
+    codex_error_info: ErrorInfo,
 ) {
     sess.send_event_raw(Event {
         id: sub_id,

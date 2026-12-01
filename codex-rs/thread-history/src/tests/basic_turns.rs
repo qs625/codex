@@ -954,7 +954,7 @@ fn replays_client_recovery_from_limited_rollout() {
             })),
             RolloutItem::EventMsg(EventMsg::Error(ErrorEvent {
                 message: "stream failure".into(),
-                codex_error_info: Some(CodexErrorInfo::ResponseStreamDisconnected {
+                codex_error_info: Some(ErrorInfo::ResponseStreamDisconnected {
                     http_status_code: Some(502),
                 }),
             })),

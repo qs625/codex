@@ -30,7 +30,7 @@ use protocol::config_types::CollaborationMode;
 use protocol::models::ContentItem;
 use protocol::models::ResponseInputItem;
 use protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
-use protocol::protocol::CodexErrorInfo;
+use protocol::protocol::ErrorInfo;
 use protocol::protocol::ErrorEvent;
 use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
@@ -110,7 +110,7 @@ pub async fn override_turn_context(
             id: sub_id,
             msg: EventMsg::Error(ErrorEvent {
                 message: err.to_string(),
-                codex_error_info: Some(CodexErrorInfo::BadRequest),
+                codex_error_info: Some(ErrorInfo::BadRequest),
             }),
         })
         .await;
@@ -170,7 +170,7 @@ pub(super) async fn user_input_or_turn_inner(
                     id: sub_id.clone(),
                     msg: EventMsg::Error(ErrorEvent {
                         message: err.to_string(),
-                        codex_error_info: Some(CodexErrorInfo::BadRequest),
+                        codex_error_info: Some(ErrorInfo::BadRequest),
                     }),
                 })
                 .await;
@@ -450,7 +450,7 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
             id: sub_id,
             msg: EventMsg::Error(ErrorEvent {
                 message: "num_turns must be >= 1".to_string(),
-                codex_error_info: Some(CodexErrorInfo::ThreadRollbackFailed),
+                codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
             }),
         })
         .await;
@@ -463,7 +463,7 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
             id: sub_id,
             msg: EventMsg::Error(ErrorEvent {
                 message: "Cannot rollback while a turn is in progress.".to_string(),
-                codex_error_info: Some(CodexErrorInfo::ThreadRollbackFailed),
+                codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
             }),
         })
         .await;
@@ -478,7 +478,7 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
                 id: turn_context.sub_id.clone(),
                 msg: EventMsg::Error(ErrorEvent {
                     message: "thread rollback requires persisted thread history".to_string(),
-                    codex_error_info: Some(CodexErrorInfo::ThreadRollbackFailed),
+                    codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
                 }),
             })
             .await;
@@ -490,7 +490,7 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
             id: turn_context.sub_id.clone(),
             msg: EventMsg::Error(ErrorEvent {
                 message: format!("failed to flush thread persistence for rollback replay: {err}"),
-                codex_error_info: Some(CodexErrorInfo::ThreadRollbackFailed),
+                codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
             }),
         })
         .await;
@@ -504,7 +504,7 @@ pub async fn thread_rollback(sess: &Arc<Session>, sub_id: String, num_turns: u32
                 id: turn_context.sub_id.clone(),
                 msg: EventMsg::Error(ErrorEvent {
                     message: format!("failed to load thread history for rollback replay: {err}"),
-                    codex_error_info: Some(CodexErrorInfo::ThreadRollbackFailed),
+                    codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
                 }),
             })
             .await;
@@ -570,7 +570,7 @@ pub async fn set_thread_memory_mode(sess: &Arc<Session>, sub_id: String, mode: T
             id: sub_id,
             msg: EventMsg::Error(ErrorEvent {
                 message: err.to_string(),
-                codex_error_info: Some(CodexErrorInfo::Other),
+                codex_error_info: Some(ErrorInfo::Other),
             }),
         };
         sess.send_event_raw(event).await;
@@ -812,7 +812,7 @@ async fn shutdown_with_abort_reason(
             id: sub_id,
             msg: EventMsg::Error(ErrorEvent {
                 message: format!("Session shutdown did not complete: {error}"),
-                codex_error_info: Some(CodexErrorInfo::Other),
+                codex_error_info: Some(ErrorInfo::Other),
             }),
         }).await;
         return false;
@@ -844,7 +844,7 @@ async fn shutdown_with_abort_reason(
             id: sub_id.clone(),
             msg: EventMsg::Error(ErrorEvent {
                 message: "Failed to shutdown thread persistence".to_string(),
-                codex_error_info: Some(CodexErrorInfo::Other),
+                codex_error_info: Some(ErrorInfo::Other),
             }),
         };
         sess.send_event_raw(event).await;
@@ -905,7 +905,7 @@ pub async fn review(
                 id: sub_id,
                 msg: EventMsg::Error(ErrorEvent {
                     message: err.to_string(),
-                    codex_error_info: Some(CodexErrorInfo::Other),
+                    codex_error_info: Some(ErrorInfo::Other),
                 }),
             };
             sess.send_event(&turn_context, event.msg).await;
@@ -995,7 +995,7 @@ pub(super) async fn submission_loop(
                                         id: start_sub_id,
                                         msg: EventMsg::Error(ErrorEvent {
                                             message: err.to_string(),
-                                            codex_error_info: Some(CodexErrorInfo::Other),
+                                            codex_error_info: Some(ErrorInfo::Other),
                                         }),
                                     })
                                     .await;
@@ -1155,7 +1155,7 @@ pub(super) async fn submission_loop(
                                     message: format!(
                                         "failed to persist runtime-restart interruption: {err}"
                                     ),
-                                    codex_error_info: Some(CodexErrorInfo::Other),
+                                    codex_error_info: Some(ErrorInfo::Other),
                                 }),
                             })
                             .await;

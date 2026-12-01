@@ -47,7 +47,7 @@ use base64::Engine as _;
 use arg0::Arg0DispatchPaths;
 pub use exec_server::EnvironmentManager;
 pub use exec_server::ExecServerRuntimePaths;
-use feedback::CodexFeedback;
+use feedback::Feedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
@@ -344,7 +344,7 @@ pub struct InProcessClientStartArgs {
     /// Preloaded cloud requirements provider.
     pub cloud_requirements: CloudRequirementsLoader,
     /// Feedback sink used by app-server/core telemetry and logs.
-    pub feedback: CodexFeedback,
+    pub feedback: Feedback,
     /// SQLite tracing layer used to flush recently emitted logs before feedback upload.
     pub log_db: Option<LogDbLayer>,
     /// Process-wide SQLite state handle shared with the embedded app-server.
@@ -1038,7 +1038,7 @@ mod tests {
             loader_overrides: LoaderOverrides::default(),
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: Some(state_db),
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
@@ -2240,7 +2240,7 @@ mod tests {
             loader_overrides: LoaderOverrides::default(),
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: environment_manager.clone(),
@@ -2281,7 +2281,7 @@ mod tests {
             loader_overrides: LoaderOverrides::default(),
             strict_config: false,
             cloud_requirements: CloudRequirementsLoader::default(),
-            feedback: CodexFeedback::new(),
+            feedback: Feedback::new(),
             log_db: None,
             state_db: None,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),

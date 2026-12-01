@@ -89,7 +89,7 @@ fn validate_remote_plugin_id_for_request(plugin_id: &str) -> Result<(), JSONRPCE
     validate_remote_plugin_id(plugin_id).map_err(|err| invalid_request(err.to_string()))
 }
 
-fn remote_plugin_auth_from_codex_auth(auth: Option<&CodexAuth>) -> Option<RemotePluginAuth> {
+fn remote_plugin_auth_from_codex_auth(auth: Option<&AuthMethod>) -> Option<RemotePluginAuth> {
     auth.map(|auth| {
         RemotePluginAuth::new(
             auth.request_auth_snapshot(),
@@ -756,7 +756,7 @@ impl PluginRequestProcessor {
                 };
                 let environment_manager = Arc::clone(&self.environment_manager);
                 let auth = self.auth_manager.auth().await;
-                let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+                let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
                 let app_summaries = load_plugin_app_summaries(
                     &config,
                     auth_snapshot.as_ref(),
@@ -842,7 +842,7 @@ impl PluginRequestProcessor {
                     .map(plugin_service_api::AppConnectorId)
                     .collect::<Vec<_>>();
                 let environment_manager = Arc::clone(&self.environment_manager);
-                let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+                let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
                 let app_summaries = load_plugin_app_summaries(
                     &config,
                     auth_snapshot.as_ref(),
@@ -1180,7 +1180,7 @@ impl PluginRequestProcessor {
 
         let plugin_apps = load_plugin_apps(result.installed_path.as_path()).await;
         let auth = self.auth_manager.auth().await;
-        let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+        let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         let apps_needing_auth = self
             .plugin_apps_needing_auth_for_install(
                 &config,
@@ -1296,7 +1296,7 @@ impl PluginRequestProcessor {
         }
 
         let plugin_apps = load_plugin_apps(result.installed_path.as_path()).await;
-        let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+        let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         let apps_needing_auth = self
             .plugin_apps_needing_auth_for_install(
                 &config,

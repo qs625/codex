@@ -275,7 +275,7 @@ async fn enqueue_primary_thread_session_replays_turns_before_initial_prompt_subm
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
         model_catalog: app.model_catalog.clone(),
-        feedback: feedback::CodexFeedback::new(),
+        feedback: feedback::Feedback::new(),
         is_first_run: false,
         status_account_display: None,
         runtime_model_provider_base_url: None,
@@ -3891,7 +3891,7 @@ async fn make_test_app() -> App {
         terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
         backtrack: BacktrackState::default(),
         backtrack_render_pending: false,
-        feedback: feedback::CodexFeedback::new(),
+        feedback: feedback::Feedback::new(),
         feedback_audience: FeedbackAudience::External,
         environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
         remote_app_server_endpoint: None,
@@ -3954,7 +3954,7 @@ async fn make_test_app_with_channels() -> (
             terminal_title_invalid_items_warned: Arc::new(AtomicBool::new(false)),
             backtrack: BacktrackState::default(),
             backtrack_render_pending: false,
-            feedback: feedback::CodexFeedback::new(),
+            feedback: feedback::Feedback::new(),
             feedback_audience: FeedbackAudience::External,
             environment_manager: Arc::new(EnvironmentManager::default_for_tests()),
             remote_app_server_endpoint: None,
@@ -4455,7 +4455,7 @@ fn test_session_telemetry(config: &Config, model: &str) -> SessionTelemetry {
 fn active_turn_not_steerable_turn_error_extracts_structured_server_error() {
     let turn_error = AppServerTurnError {
         message: "cannot steer a review turn".to_string(),
-        codex_error_info: Some(AppServerCodexErrorInfo::ActiveTurnNotSteerable {
+        codex_error_info: Some(AppServerErrorInfo::ActiveTurnNotSteerable {
             turn_kind: AppServerNonSteerableTurnKind::Review,
         }),
         additional_details: None,

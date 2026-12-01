@@ -106,7 +106,7 @@ use app_server_protocol::AddCreditsNudgeCreditType;
 use app_server_protocol::AddCreditsNudgeEmailStatus;
 use app_server_protocol::AppInfo;
 use app_server_protocol::AppSummary;
-use app_server_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
+use app_server_protocol::ErrorInfo as AppServerErrorInfo;
 use app_server_protocol::CollabAgentTool;
 use app_server_protocol::CollabAgentToolCallStatus;
 use app_server_protocol::CommandExecutionRequestApprovalParams;
@@ -469,7 +469,7 @@ pub(crate) struct ChatWidgetInit {
     pub(crate) enhanced_keys_supported: bool,
     pub(crate) has_chatgpt_account: bool,
     pub(crate) model_catalog: Arc<ModelCatalog>,
-    pub(crate) feedback: feedback::CodexFeedback,
+    pub(crate) feedback: feedback::Feedback,
     pub(crate) is_first_run: bool,
     pub(crate) status_account_display: Option<StatusAccountDisplay>,
     pub(crate) runtime_model_provider_base_url: Option<String>,
@@ -645,7 +645,7 @@ pub(crate) struct ChatWidget {
     turn_runtime_metrics: RuntimeMetricsSummary,
     last_rendered_width: std::cell::Cell<Option<usize>>,
     // Feedback sink for /feedback
-    feedback: feedback::CodexFeedback,
+    feedback: feedback::Feedback,
     // Current session rollout path (if known)
     current_rollout_path: Option<PathBuf>,
     // Current working directory (if known)

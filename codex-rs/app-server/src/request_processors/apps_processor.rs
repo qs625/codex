@@ -65,10 +65,10 @@ impl AppsRequestProcessor {
         }
 
         let auth = self.auth_manager.auth().await;
-        let auth_snapshot = auth.as_ref().map(CodexAuth::request_auth_snapshot);
+        let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         if !config
             .features
-            .apps_enabled_for_auth(auth.as_ref().is_some_and(CodexAuth::uses_codex_backend))
+            .apps_enabled_for_auth(auth.as_ref().is_some_and(AuthMethod::uses_codex_backend))
         {
             return Ok(Some(AppsListResponse {
                 data: Vec::new(),

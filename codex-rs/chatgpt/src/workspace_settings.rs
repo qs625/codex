@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Context;
-use login::CodexAuth;
+use login::AuthMethod;
 use serde::Deserialize;
 
 use crate::ChatGptConfig;
@@ -83,7 +83,7 @@ impl WorkspaceSettingsCache {
 
 pub async fn codex_plugins_enabled_for_workspace(
     config: &ChatGptConfig,
-    auth: Option<&CodexAuth>,
+    auth: Option<&AuthMethod>,
     cache: Option<&WorkspaceSettingsCache>,
 ) -> anyhow::Result<bool> {
     let Some(auth) = auth else {

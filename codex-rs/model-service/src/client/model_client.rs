@@ -635,7 +635,7 @@ mod tests {
     use auth_types::AuthMode;
     use auth_types::BearerRequestAuthSnapshot;
     use auth_types::RequestAuthSnapshot;
-    use login::CodexAuth;
+    use login::AuthMethod;
     use login::ExternalAuth;
     use login::ExternalAuthRefreshContext;
     use login::ExternalAuthRefreshError;
@@ -901,7 +901,7 @@ mod tests {
     #[tokio::test]
     async fn prepared_external_api_key_drives_schema_and_first_request_from_one_snapshot() {
         let auth_manager = login::AuthManager::from_auth_for_testing(
-            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+            AuthMethod::create_dummy_chatgpt_auth_for_testing(),
         );
         let external_auth = Arc::new(ApiKeyThenUnavailableExternalAuth {
             resolve_calls: AtomicUsize::new(0),

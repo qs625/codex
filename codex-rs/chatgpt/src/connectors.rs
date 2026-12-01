@@ -11,7 +11,7 @@ use connectors::merge::merge_connectors;
 use connectors::merge::merge_plugin_connectors;
 use connectors_api::AppInfo;
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::default_client::originator;
 use plugin_service::PluginsManager;
 use plugin_service_api::AppConnectorId;
@@ -27,7 +27,7 @@ async fn apps_enabled(config: &ChatGptConfig) -> bool {
     config.apps_enabled_for_auth(auth.as_ref())
 }
 
-async fn connector_auth(config: &ChatGptConfig) -> anyhow::Result<CodexAuth> {
+async fn connector_auth(config: &ChatGptConfig) -> anyhow::Result<AuthMethod> {
     let auth_manager =
         AuthManager::shared_from_config(config, /*enable_codex_api_key_env*/ false).await;
     let auth = auth_manager
@@ -104,7 +104,7 @@ pub async fn list_all_connectors_with_options(
 
 fn connector_directory_cache_context(
     config: &ChatGptConfig,
-    auth: &CodexAuth,
+    auth: &AuthMethod,
 ) -> ConnectorDirectoryCacheContext {
     ConnectorDirectoryCacheContext::new(
         config.codex_home.to_path_buf(),

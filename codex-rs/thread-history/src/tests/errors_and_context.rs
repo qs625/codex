@@ -17,7 +17,7 @@ use super::*;
             }),
             EventMsg::Error(ErrorEvent {
                 message: "rollback failed".into(),
-                codex_error_info: Some(CodexErrorInfo::ThreadRollbackFailed),
+                codex_error_info: Some(ErrorInfo::ThreadRollbackFailed),
             }),
         ];
 
@@ -56,7 +56,7 @@ use super::*;
             }),
             EventMsg::Error(ErrorEvent {
                 message: "request-level failure".into(),
-                codex_error_info: Some(CodexErrorInfo::BadRequest),
+                codex_error_info: Some(ErrorInfo::BadRequest),
             }),
         ];
 
@@ -106,7 +106,7 @@ use super::*;
             }),
             EventMsg::Error(ErrorEvent {
                 message: "stream failure".into(),
-                codex_error_info: Some(CodexErrorInfo::ResponseStreamDisconnected {
+                codex_error_info: Some(ErrorInfo::ResponseStreamDisconnected {
                     http_status_code: Some(502),
                 }),
             }),
@@ -132,7 +132,7 @@ use super::*;
             Some(TurnError {
                 message: "stream failure".into(),
                 codex_error_info: Some(
-                    app_server_protocol::CodexErrorInfo::ResponseStreamDisconnected {
+                    app_server_protocol::ErrorInfo::ResponseStreamDisconnected {
                         http_status_code: Some(502),
                     }
                 ),

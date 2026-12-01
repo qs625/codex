@@ -26,7 +26,7 @@ use features::Feature;
 #[cfg(any(test, feature = "test-support"))]
 use login::AuthManager;
 #[cfg(any(test, feature = "test-support"))]
-use login::CodexAuth;
+use login::AuthMethod;
 #[cfg(any(test, feature = "test-support"))]
 use login::model_provider_auth_manager;
 use network_proxy_api::DisabledNetworkProxyRuntimeFactory;
@@ -773,11 +773,11 @@ impl ThreadService {
         }
     }
 
-    /// Construct with a dummy AuthManager containing the provided CodexAuth and codex home.
+    /// Construct with a dummy AuthManager containing the provided AuthMethod and codex home.
     /// Used for integration tests: should not be used by ordinary business logic.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_models_provider_and_home_for_tests(
-        auth: CodexAuth,
+        auth: AuthMethod,
         provider: ModelProviderInfo,
         model_provider_factory: SharedModelProviderFactory,
         codex_home: PathBuf,
@@ -795,7 +795,7 @@ impl ThreadService {
 
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_models_provider_home_and_state_for_tests(
-        auth: CodexAuth,
+        auth: AuthMethod,
         provider: ModelProviderInfo,
         model_provider_factory: SharedModelProviderFactory,
         codex_home: PathBuf,
@@ -815,7 +815,7 @@ impl ThreadService {
 
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_models_provider_home_state_and_live_thread_factory_for_tests(
-        auth: CodexAuth,
+        auth: AuthMethod,
         provider: ModelProviderInfo,
         model_provider_factory: SharedModelProviderFactory,
         codex_home: PathBuf,
@@ -1867,7 +1867,7 @@ impl ThreadService {
             id: call_id,
             msg: EventMsg::Error(protocol::protocol::ErrorEvent {
                 message,
-                codex_error_info: Some(protocol::protocol::CodexErrorInfo::Other),
+                codex_error_info: Some(protocol::protocol::ErrorInfo::Other),
             }),
         }).await;
         Ok(())
@@ -1884,7 +1884,7 @@ impl ThreadService {
             id: call_id.clone(),
             msg: EventMsg::Error(protocol::protocol::ErrorEvent {
                 message: format!("Runtime restart failed: {message}. Waiting for pending persistence to settle."),
-                codex_error_info: Some(protocol::protocol::CodexErrorInfo::Other),
+                codex_error_info: Some(protocol::protocol::ErrorInfo::Other),
             }),
         }).await;
         let guard = Arc::clone(&self.state.restart_prepare_gate.lock)

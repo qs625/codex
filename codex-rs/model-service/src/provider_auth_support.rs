@@ -1,5 +1,5 @@
 use login::AuthManager;
-use login::CodexAuth;
+use login::AuthMethod;
 use login::model_provider_auth_manager;
 use model_service_api::ModelProviderInfo;
 use model_service_api::SharedModelProviderAuthManager;
@@ -21,7 +21,7 @@ pub(crate) fn auth_manager_for_provider(
     }
 }
 
-pub fn auth_provider_from_auth(auth: &CodexAuth) -> model_service_api::SharedAuthProvider {
+pub fn auth_provider_from_auth(auth: &AuthMethod) -> model_service_api::SharedAuthProvider {
     auth_provider_from_auth_snapshot(&auth.request_auth_snapshot())
 }
 
