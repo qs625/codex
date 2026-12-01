@@ -18,7 +18,7 @@ use exec_server_protocol::ProcessOutputChunk;
 use exec_server_protocol::ReadResponse;
 use exec_server_protocol::WriteResponse;
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use futures::future::BoxFuture;
 use tokio::sync::broadcast;
 use tokio::sync::watch;

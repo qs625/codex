@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use file_system::CreateDirectoryOptions;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_image::PromptImageMode;
 use utils_image::decode_base64_image_bytes;
 use utils_image::load_for_prompt_bytes;

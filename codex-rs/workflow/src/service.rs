@@ -769,7 +769,7 @@ struct WorkflowSpawnAgentArgs {
     message: String,
     task_name: String,
     agent_type: Option<String>,
-    cwd: Option<codex_utils_absolute_path::AbsolutePathBuf>,
+    cwd: Option<utils_absolute_path::AbsolutePathBuf>,
     model: Option<String>,
     reasoning_effort: Option<protocol::openai_models::ReasoningEffort>,
     service_tier: Option<String>,

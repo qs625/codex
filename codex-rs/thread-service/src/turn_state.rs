@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use sandboxing_api::policy_transforms::merge_permission_profiles;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use mcp_types::ElicitationResponse;
 use protocol::dynamic_tools::DynamicToolResponse;
 use protocol::mcp::RequestId;

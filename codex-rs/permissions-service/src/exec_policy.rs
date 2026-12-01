@@ -13,7 +13,7 @@ use shell_utils::bash::parse_shell_lc_single_command_prefix;
 use shell_utils::is_dangerous_command::command_might_be_dangerous;
 use shell_utils::is_safe_command::is_known_safe_command;
 use shell_utils::shlex_join;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::ExecPolicyAmendment;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;

@@ -8,7 +8,7 @@ pub mod citations;
 pub mod provider;
 pub mod startup;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 pub use provider::DisabledMemoryToolDeveloperInstructionsProvider;
 pub use provider::MemoryReadFuture;

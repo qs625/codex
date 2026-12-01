@@ -22,7 +22,7 @@ use app_test_support::McpProcess;
 use app_test_support::test_path_buf_with_windows;
 use app_test_support::test_tmp_path_buf;
 use app_test_support::to_response;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use protocol::config_types::TrustLevel;
 use protocol::config_types::WebSearchContextSize;

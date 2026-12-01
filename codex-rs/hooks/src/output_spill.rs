@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use utils_output_truncation::approx_token_count;
 use utils_output_truncation::formatted_truncate_text;

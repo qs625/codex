@@ -1,6 +1,6 @@
 use super::*;
 use transport_client_types::Request;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use http::Method;

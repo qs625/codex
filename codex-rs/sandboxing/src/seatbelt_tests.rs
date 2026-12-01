@@ -19,7 +19,7 @@ use network_proxy::NetworkProxyConfig;
 use network_proxy::NetworkProxyConstraints;
 use network_proxy::NetworkProxyState;
 use network_proxy::build_config_state;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use protocol::permissions::FileSystemAccessMode;
 use protocol::permissions::FileSystemPath;

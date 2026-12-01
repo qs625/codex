@@ -19,7 +19,7 @@ agent-identity = { workspace = true }
 auth-types = { workspace = true }
 transport-client = { workspace = true }
 transport-client-identity = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 keyring-store = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }

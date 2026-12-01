@@ -1,7 +1,7 @@
-use codex_config_types::HooksFile;
-use codex_config_types::HooksFileLenient;
-use codex_config_types::SkippedHookHandler;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use config_types::HooksFile;
+use config_types::HooksFileLenient;
+use config_types::SkippedHookHandler;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::find_plugin_manifest_path;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
@@ -406,7 +406,7 @@ fn warn_invalid_manifest_hooks(manifest_path: &Path, value: &JsonValue) {
     // Path first, matching the `{manifest path}|{kind}|{detail}` shape used for
     // skipped handlers, so per-manifest assertions can filter on the prefix.
     let key = format!("{path}|invalid-hooks|{value_type}");
-    let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
+    let emitted = config_types::warn_skipped_hook_handler_once(&key, || {
         format!(
             "ignoring hooks in {path}: expected a string, string array, object, or object array; found {value_type}"
         )
@@ -466,8 +466,8 @@ fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
         let reason = &handler.reason;
         // See the doc comment above: `mcp_tool` is a known, host-owned handler
         // type, so its skip is a DEBUG diagnostic rather than a WARN.
-        if codex_config_types::is_host_owned_skipped_hook_handler(handler_type) {
-            let emitted = codex_config_types::debug_skipped_hook_handler_once(&key, || {
+        if config_types::is_host_owned_skipped_hook_handler(handler_type) {
+            let emitted = config_types::debug_skipped_hook_handler_once(&key, || {
                 format!(
                     "skipping host-owned mcp_tool hook handler (event {event}) in {path}: {reason}; \
                      the declaring host owns the MCP connection, so codex does not dispatch it"
@@ -481,7 +481,7 @@ fn warn_skipped_handlers(plugin_root: &Path, skipped: &[SkippedHookHandler]) {
             // non-test build does not flag it as unused.
             let _ = emitted;
         } else {
-            let emitted = codex_config_types::warn_skipped_hook_handler_once(&key, || {
+            let emitted = config_types::warn_skipped_hook_handler_once(&key, || {
                 format!(
                     "skipping unsupported hook handler {handler_type} (event {event}) in {path}: {reason}; other handlers are kept"
                 )
@@ -625,7 +625,7 @@ fn warn_invalid_default_prompt(plugin_root: &Path, field: &str, message: &str) {
     let key = format!("defaultPrompt|{path_key}|{field}|{message}");
     let field = field.to_string();
     let message = message.to_string();
-    codex_config_types::info_skipped_hook_handler_once(&key, || match &path_display {
+    config_types::info_skipped_hook_handler_once(&key, || match &path_display {
         Some(manifest_path) => format!(
             "ignoring {field}: {message} (path: {})",
             manifest_path.display()
@@ -1120,7 +1120,7 @@ mod tests {
         // line is cleared before the measured loop, so it never affects the
         // assertion below. The dedup key is distinct, so it does not consume the
         // real key the loop uses.
-        codex_config_types::info_skipped_hook_handler_once(
+        config_types::info_skipped_hook_handler_once(
             "__default_prompt_warn_once_interest_warmup__",
             || "interest warmup".to_string(),
         );

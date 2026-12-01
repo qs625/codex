@@ -29,7 +29,7 @@ model-service-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 uds = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-home-dir = { workspace = true }
 utils-rustls-provider = { workspace = true }
@@ -56,7 +56,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
 chrono = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }

@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::account::PlanType as AccountPlanType;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;

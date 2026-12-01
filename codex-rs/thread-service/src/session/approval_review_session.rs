@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 use context_manager::ContextualUserFragment;
 use context_manager::GuardianFollowupReviewReminder;
 use features::Feature;
@@ -20,7 +20,7 @@ use guardian::collect_guardian_transcript_entries;
 use guardian::guardian_policy_prompt;
 use guardian::guardian_policy_prompt_with_config;
 use network_proxy_api::NetworkProxyConfig;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;

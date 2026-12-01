@@ -14,7 +14,7 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
 use anyhow::bail;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
 use rollout_api::SESSIONS_SUBDIR;
 use session_telemetry_api::SharedSessionTelemetry;

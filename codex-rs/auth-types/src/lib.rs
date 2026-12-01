@@ -10,7 +10,7 @@ use std::sync::Arc;
 use strum_macros::Display;
 use ts_rs::TS;
 
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 
 /// Authentication mode for OpenAI-backed providers.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Display, JsonSchema, TS)]

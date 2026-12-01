@@ -3590,7 +3590,7 @@ Use this workflow when feature work needs a structured process.
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
                 vec![config_service::ConfigLayerEntry::new_disabled(
-                    codex_config_types::ConfigLayerSource::Project {
+                    config_types::ConfigLayerSource::Project {
                         dot_codex_folder: dot_codex.abs(),
                     },
                     toml::Value::Table(toml::map::Map::new()),
@@ -3671,7 +3671,7 @@ Use this workflow when feature work needs a structured process.
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
                 vec![config_service::ConfigLayerEntry::new_disabled(
-                    codex_config_types::ConfigLayerSource::Project {
+                    config_types::ConfigLayerSource::Project {
                         dot_codex_folder: dot_codex.abs(),
                     },
                     toml::Value::Table(toml::map::Map::new()),
@@ -3749,7 +3749,7 @@ Use this workflow when feature work needs a structured process.
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
                 vec![config_service::ConfigLayerEntry::new_disabled(
-                    codex_config_types::ConfigLayerSource::Project {
+                    config_types::ConfigLayerSource::Project {
                         dot_codex_folder: dot_codex.abs(),
                     },
                     toml::Value::Table(toml::map::Map::new()),
@@ -3825,7 +3825,7 @@ Use this workflow when feature work needs a structured process.
             config.cwd = active_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
                 vec![config_service::ConfigLayerEntry::new_disabled(
-                    codex_config_types::ConfigLayerSource::Project {
+                    config_types::ConfigLayerSource::Project {
                         dot_codex_folder: dot_codex.abs(),
                     },
                     toml::Value::Table(toml::map::Map::new()),
@@ -3905,7 +3905,7 @@ Use this workflow when feature work needs a structured process.
             config.cwd = repo_cwd.abs();
             config.config_layer_stack = config_service::ConfigLayerStack::new(
                 vec![config_service::ConfigLayerEntry::new_disabled(
-                    codex_config_types::ConfigLayerSource::Project {
+                    config_types::ConfigLayerSource::Project {
                         dot_codex_folder: disabled_dot_codex.abs(),
                     },
                     toml::Value::Table(toml::map::Map::new()),

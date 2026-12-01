@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::session::turn_context::TurnContext;
 use sandboxing_api::{ResolvedApplyPatchEnvironment, ToolSandboxContext};
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use protocol::config_types::{ApprovalsReviewer, ModeKind, WindowsSandboxLevel};
 use protocol::models::{PermissionProfile, AdditionalPermissionProfile};

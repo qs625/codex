@@ -1,3 +1,3 @@
-pub use codex_config_types::BundledSkillsConfig;
-pub use codex_config_types::SkillConfig;
-pub use codex_config_types::SkillsConfig;
+pub use config_types::BundledSkillsConfig;
+pub use config_types::SkillConfig;
+pub use config_types::SkillsConfig;

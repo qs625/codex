@@ -43,7 +43,7 @@ use crate::default_client::create_client;
 use crate::token_data::TokenData;
 use crate::token_data::parse_chatgpt_jwt_claims;
 use crate::token_data::parse_jwt_expiration;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use protocol::account::PlanType as AccountPlanType;
 use protocol::auth::PlanType as InternalPlanType;
 use protocol::auth::RefreshTokenFailedError;

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use codex_config_types::McpServerTransportConfig;
+use config_types::McpServerTransportConfig;
 use config_service::ConfigEditsBuilder;
 use config_service::load_global_mcp_servers;
 use predicates::prelude::PredicateBooleanExt;

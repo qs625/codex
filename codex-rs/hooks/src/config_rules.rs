@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::HookStateToml;
+use config_types::ConfigLayerSource;
+use config_types::HookStateToml;
 use toml::Value as TomlValue;
 
 use hooks_api::HookConfigLayerStack;
@@ -71,8 +71,8 @@ mod tests {
     use config_service::ConfigLayerEntry;
     use config_service::ConfigLayerStack;
     use config_service::TomlValue;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
 
     use super::*;

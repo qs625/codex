@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 base64 = { workspace = true }
 protocol = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 once_cell = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

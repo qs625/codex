@@ -5,7 +5,7 @@ use crate::protocol::McpToolCallResult;
 use crate::protocol::ThreadGoal;
 use crate::protocol::ThreadGoalStatus;
 use crate::protocol::UserInput;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::event_command::EventCommandEventKind as CoreEventCommandEventKind;
 use protocol::items::McpToolCallStatus as CoreMcpToolCallStatus;
 use protocol::memory_citation::MemoryCitation as CoreMemoryCitation;

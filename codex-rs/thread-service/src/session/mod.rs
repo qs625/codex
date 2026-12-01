@@ -200,7 +200,7 @@ use transport_client_identity::originator;
 use uuid::Uuid;
 
 use crate::thread::ThreadConfigSnapshot;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use context_manager::ContextManager;
 use context_manager::PreviousTurnSettingsView;
 use context_manager::SettingsUpdateInput;
@@ -369,7 +369,7 @@ use otel::set_parent_from_w3c_trace_context;
 use sandboxing::WindowsSandboxLevelExt;
 use sandboxing_api::SharedSandboxRuntime;
 use turn_items::realtime_text_for_event;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecCommandRunOutput;
 use command_service_api::ExecCommandRunRequest;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
@@ -1157,7 +1157,7 @@ impl Session {
         turn: &TurnContext,
         server: &str,
         tool_name: &str,
-    ) -> codex_config_types::AppToolApproval {
+    ) -> config_types::AppToolApproval {
         self.services
             .mcp_service
             .custom_tool_approval_mode(
@@ -1219,7 +1219,7 @@ impl Session {
     pub(crate) async fn configured_mcp_servers(
         &self,
         config: &Config,
-    ) -> HashMap<String, codex_config_types::McpServerConfig> {
+    ) -> HashMap<String, config_types::McpServerConfig> {
         self.services
             .mcp_service
             .configured_servers(self.services.plugins_manager.as_ref(), config)
@@ -1228,7 +1228,7 @@ impl Session {
 
     pub(crate) async fn mcp_oauth_login_support(
         &self,
-        transport: &codex_config_types::McpServerTransportConfig,
+        transport: &config_types::McpServerTransportConfig,
     ) -> mcp_types::McpOAuthLoginSupport {
         self.services
             .mcp_auth_runtime

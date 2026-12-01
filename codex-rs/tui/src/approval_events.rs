@@ -15,7 +15,7 @@ use app_server_protocol::ExecPolicyAmendment;
 use app_server_protocol::NetworkApprovalContext;
 use app_server_protocol::NetworkPolicyAmendment;
 use app_server_protocol::NetworkPolicyRuleAction;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 

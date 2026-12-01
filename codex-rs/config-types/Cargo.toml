@@ -1,20 +1,20 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-config-types"
+name = "config-types"
 version.workspace = true
 description = "Lightweight configuration API types shared across Codex crates."
 
 [lib]
 doctest = false
-name = "codex_config_types"
+name = "config_types"
 path = "src/lib.rs"
 
 [lints]
 workspace = true
 
 [dependencies]
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

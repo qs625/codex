@@ -410,7 +410,7 @@ mod tests {
     use app_server_protocol::ToolRequestUserInputAnswer;
     use app_server_protocol::ToolRequestUserInputParams;
     use app_server_protocol::ToolRequestUserInputResponse;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use protocol::models::FileSystemPermissions;
     use protocol::models::NetworkPermissions;

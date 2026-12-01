@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-pub use codex_config_types::validate_otel_span_attributes as validate_span_attributes;
-use codex_utils_absolute_path::AbsolutePathBuf;
+pub use config_types::validate_otel_span_attributes as validate_span_attributes;
+use utils_absolute_path::AbsolutePathBuf;
 pub use metrics_api::StatsigMetricsSettings;
 
 const STATSIG_OTLP_HTTP_ENDPOINT: &str = "https://ab.chatgpt.com/otlp/v1/metrics";

@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxEnforcement;

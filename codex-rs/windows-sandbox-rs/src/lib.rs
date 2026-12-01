@@ -292,7 +292,7 @@ mod windows_impl {
     use super::spawn_prep::root_capability_sids;
     use super::token::LocalSid;
     use anyhow::Result;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use std::collections::HashMap;
     use std::io;
     use std::path::Path;

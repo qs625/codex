@@ -1,7 +1,7 @@
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::ManagedHooksRequirementsToml;
-use codex_config_types::RequirementSource;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use config_types::ConfigLayerSource;
+use config_types::ManagedHooksRequirementsToml;
+use config_types::RequirementSource;
+use utils_absolute_path::AbsolutePathBuf;
 use toml::Value as TomlValue;
 
 /// Hook-specific view of one loaded config layer.
@@ -109,8 +109,8 @@ fn default_hooks_config_folder(source: &ConfigLayerSource) -> Option<AbsolutePat
 
 #[cfg(test)]
 mod tests {
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
 
     use super::*;

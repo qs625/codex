@@ -2,7 +2,7 @@ use crate::powershell_parser::try_parse_powershell_ast_commands;
 use crate::resolve_executable_in_path;
 use crate::shell_detect::ShellType;
 use crate::shell_detect::detect_shell_type;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::path::PathBuf;
 
 const POWERSHELL_FLAGS: &[&str] = &["-nologo", "-noprofile", "-command", "-c"];

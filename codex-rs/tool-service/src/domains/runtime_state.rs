@@ -401,7 +401,7 @@ fn command_label(command: &str) -> String {
 mod tests {
     use super::*;
 
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use command_service_api::CommandServiceFuture;
     use command_service_api::CommandSessionError;
     use command_service_api::CommandWaitRequest;

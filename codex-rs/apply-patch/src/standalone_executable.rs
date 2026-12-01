@@ -48,7 +48,7 @@ fn run_main() -> i32 {
 
     let mut stdout = std::io::stdout();
     let mut stderr = std::io::stderr();
-    let cwd = match codex_utils_absolute_path::AbsolutePathBuf::current_dir() {
+    let cwd = match utils_absolute_path::AbsolutePathBuf::current_dir() {
         Ok(cwd) => cwd,
         Err(err) => {
             eprintln!("Error: Failed to determine current directory.\n{err}");

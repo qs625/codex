@@ -35,7 +35,7 @@ chrono = { version = "0.4.42", default-features = false, features = [
 metrics-api = { workspace = true }
 sandboxing-api = { workspace = true }
 utils-pty = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-string = { workspace = true }
 otel = { workspace = true, optional = true }
 dunce = "1.0"

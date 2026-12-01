@@ -14,7 +14,7 @@ use config_permissions::NetworkUnixSocketPermissionsToml;
 use config_permissions::PermissionProfileToml;
 use config_permissions::PermissionsToml;
 use config_permissions::WorkspaceRootsToml;
-use codex_config_types::SandboxWorkspaceWrite;
+use config_types::SandboxWorkspaceWrite;
 use features::NetworkProxyConfigToml;
 use features::NetworkProxyDomainPermissionToml;
 use features::NetworkProxyModeToml;
@@ -23,7 +23,7 @@ use network_proxy_api::NetworkMode;
 use network_proxy_api::NetworkProxyConfig;
 #[cfg(test)]
 use network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;

@@ -886,7 +886,7 @@ pub(crate) fn apply_stored_agent_metadata_to_loaded_thread(
 #[cfg(test)]
 mod stored_agent_metadata_tests {
     use super::*;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
 
     fn loaded_thread() -> Thread {
         Thread {
@@ -902,7 +902,7 @@ mod stored_agent_metadata_tests {
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::completed(None),
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: app_server_protocol::SessionSource::Cli,
             thread_source: None,

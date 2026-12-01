@@ -10,7 +10,7 @@ workspace = true
 [dependencies]
 protocol = { workspace = true }
 tool-types = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 thread-service-api = { workspace = true }
 workflow-api = { workspace = true }
 once_cell = { workspace = true }

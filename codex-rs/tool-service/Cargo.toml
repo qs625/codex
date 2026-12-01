@@ -21,7 +21,7 @@ apply-patch = { workspace = true }
 auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service-api = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 connectors-api = { workspace = true }
 extension-api = { workspace = true }
 file-system = { workspace = true }
@@ -39,7 +39,7 @@ thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 tool-service-api = { workspace = true }
 shell-utils = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-image = { workspace = true }
 utils-output-truncation = { workspace = true }
 workflow-api = { workspace = true }

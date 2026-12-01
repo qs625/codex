@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use codex_config_types::McpServerTransportConfig;
+use config_types::McpServerTransportConfig;
 
 use crate::mcp_tools_cache::McpToolsCacheContext;
 use crate::mcp_tools_cache::ServerToolsCache;
@@ -132,7 +132,7 @@ fn rea_package_root(command: &str) -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_config_types::McpServerEnvVar;
+    use config_types::McpServerEnvVar;
 
     fn stdio(command: &str, args: &[&str]) -> McpServerTransportConfig {
         McpServerTransportConfig::Stdio {

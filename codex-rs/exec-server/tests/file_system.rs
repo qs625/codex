@@ -24,7 +24,7 @@ use exec_server::ReadDirectoryEntry;
 use exec_server::RemoveOptions;
 use sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
 use sandboxing_api::policy_transforms::effective_network_sandbox_policy;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::FileSystemPermissions;

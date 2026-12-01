@@ -2,7 +2,7 @@ use crate::ConfigLoadOptions;
 use crate::ThreadConfigLoader;
 use crate::CloudRequirementsLoader;
 use config_state::ConfigLayerStack;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;

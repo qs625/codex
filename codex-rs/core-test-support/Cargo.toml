@@ -49,7 +49,7 @@ thread-store = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
 workflow = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-cargo-bin = { workspace = true }
 ctor = { workspace = true }
 futures = { workspace = true }

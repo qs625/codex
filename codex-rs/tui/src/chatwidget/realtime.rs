@@ -6,7 +6,7 @@ use app_server_protocol::ThreadRealtimeItemAddedNotification;
 use app_server_protocol::ThreadRealtimeOutputAudioDeltaNotification;
 use app_server_protocol::ThreadRealtimeStartTransport;
 use app_server_protocol::ThreadRealtimeStartedNotification;
-use codex_config_types::RealtimeTransport;
+use config_types::RealtimeTransport;
 use realtime_webrtc::RealtimeWebrtcEvent;
 use realtime_webrtc::RealtimeWebrtcSession;
 use realtime_webrtc::RealtimeWebrtcSessionHandle;

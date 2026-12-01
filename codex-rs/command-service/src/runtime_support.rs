@@ -45,7 +45,7 @@ pub(crate) struct SandboxAttempt<'a> {
     pub permissions: &'a PermissionProfile,
     pub enforce_managed_network: bool,
     pub sandbox_runtime: &'a dyn SandboxRuntime,
-    pub sandbox_cwd: &'a codex_utils_absolute_path::AbsolutePathBuf,
+    pub sandbox_cwd: &'a utils_absolute_path::AbsolutePathBuf,
     pub codex_linux_sandbox_exe: Option<&'a std::path::PathBuf>,
     pub use_legacy_landlock: bool,
     pub windows_sandbox_level: protocol::config_types::WindowsSandboxLevel,
@@ -87,7 +87,7 @@ impl SandboxAttemptExt for SandboxAttempt<'_> {
             })
             .map(|request| {
                 let windows_sandbox_policy_cwd =
-                    codex_utils_absolute_path::AbsolutePathBuf::try_from(
+                    utils_absolute_path::AbsolutePathBuf::try_from(
                         self.sandbox_cwd.to_path_buf(),
                     )
                     .unwrap_or_else(|_| request.cwd.clone());

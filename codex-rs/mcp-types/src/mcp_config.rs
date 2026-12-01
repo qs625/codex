@@ -3,10 +3,10 @@ use std::env;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use codex_config_types::Constrained;
-use codex_config_types::McpServerConfig;
-use codex_config_types::McpServerTransportConfig;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::Constrained;
+use config_types::McpServerConfig;
+use config_types::McpServerTransportConfig;
+use config_types::OAuthCredentialsStoreMode;
 use plugin_service_api::PluginCapabilitySummary;
 use protocol::protocol::AskForApproval;
 use url::Url;
@@ -324,7 +324,7 @@ fn codex_apps_mcp_server_config(config: &McpConfig) -> McpServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_config_types::Constrained;
+    use config_types::Constrained;
     use plugin_service_api::AppConnectorId;
 
     #[test]

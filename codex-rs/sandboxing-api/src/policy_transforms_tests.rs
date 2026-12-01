@@ -12,7 +12,7 @@ use protocol::permissions::FileSystemSandboxEntry;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::FileSystemSpecialPath;
 use protocol::permissions::NetworkSandboxPolicy;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use dunce::canonicalize;
 use pretty_assertions::assert_eq;
 #[cfg(unix)]

@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use tempfile::TempDir;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
-pub use codex_utils_absolute_path::test_support::PathBufExt;
-pub use codex_utils_absolute_path::test_support::PathExt;
+use utils_absolute_path::AbsolutePathBuf;
+pub use utils_absolute_path::test_support::PathBufExt;
+pub use utils_absolute_path::test_support::PathExt;
 use config_service::CloudRequirementsLoader;
 use config_service::ConfigRequirementsToml;
 use config_service::LoaderOverrides;

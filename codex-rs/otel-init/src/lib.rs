@@ -2,9 +2,9 @@ use std::error::Error;
 use std::path::Path;
 
 use transport_client_identity::originator;
-use codex_config_types::OtelConfig;
-use codex_config_types::OtelExporterKind as Kind;
-use codex_config_types::OtelHttpProtocol as Protocol;
+use config_types::OtelConfig;
+use config_types::OtelExporterKind as Kind;
+use config_types::OtelHttpProtocol as Protocol;
 use otel::OtelExporter;
 use otel::OtelHttpProtocol;
 use otel::OtelProvider;

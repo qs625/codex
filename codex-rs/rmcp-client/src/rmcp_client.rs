@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 use anyhow::anyhow;
-use codex_config_types::McpServerEnvVar;
+use config_types::McpServerEnvVar;
 use exec_server_api::HttpClient;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -71,7 +71,7 @@ use crate::stdio_server_launcher::StdioServerProcessHandle;
 use crate::stdio_server_launcher::StdioServerTransport;
 use crate::utils::apply_default_headers;
 use crate::utils::build_default_headers;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::OAuthCredentialsStoreMode;
 
 enum PendingTransport {
     InProcess {

@@ -24,7 +24,7 @@ enum GuardianApprovalRequestPayload {
     Shell {
         id: String,
         command: Vec<String>,
-        cwd: codex_utils_absolute_path::AbsolutePathBuf,
+        cwd: utils_absolute_path::AbsolutePathBuf,
         sandbox_permissions: protocol::models::SandboxPermissions,
         additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
         justification: Option<String>,
@@ -32,7 +32,7 @@ enum GuardianApprovalRequestPayload {
     ExecCommand {
         id: String,
         command: Vec<String>,
-        cwd: codex_utils_absolute_path::AbsolutePathBuf,
+        cwd: utils_absolute_path::AbsolutePathBuf,
         sandbox_permissions: protocol::models::SandboxPermissions,
         additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
         justification: Option<String>,
@@ -44,13 +44,13 @@ enum GuardianApprovalRequestPayload {
         source: protocol::approvals::GuardianCommandSource,
         program: String,
         argv: Vec<String>,
-        cwd: codex_utils_absolute_path::AbsolutePathBuf,
+        cwd: utils_absolute_path::AbsolutePathBuf,
         additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
     },
     ApplyPatch {
         id: String,
-        cwd: codex_utils_absolute_path::AbsolutePathBuf,
-        files: Vec<codex_utils_absolute_path::AbsolutePathBuf>,
+        cwd: utils_absolute_path::AbsolutePathBuf,
+        files: Vec<utils_absolute_path::AbsolutePathBuf>,
         patch: String,
     },
     NetworkAccess {

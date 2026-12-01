@@ -1,7 +1,7 @@
 use std::io;
 
-use codex_config_types::ConfigLockfileToml;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use config_types::ConfigLockfileToml;
+use utils_absolute_path::AbsolutePathBuf;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

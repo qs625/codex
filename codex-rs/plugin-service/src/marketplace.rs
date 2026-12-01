@@ -1,7 +1,7 @@
 use crate::manifest::PluginManifestInterface;
 use crate::manifest::load_plugin_manifest;
 use git_info::get_git_repo_root;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginAuthPolicy;
 use plugin_service_api::PluginId;
 use plugin_service_api::PluginIdError;
@@ -481,7 +481,7 @@ fn resolve_supported_plugin_source(
                     );
                     let path = marketplace_path.display();
                     let error = err.to_string();
-                    codex_config_types::info_skipped_hook_handler_once(&key, || {
+                    config_types::info_skipped_hook_handler_once(&key, || {
                         format!(
                             "skipping marketplace plugin that failed to resolve (path: {path}, plugin: {plugin_name}): {error}"
                         )

@@ -17,13 +17,13 @@ anyhow = { workspace = true }
 transport-client-identity = { workspace = true }
 config-service = { workspace = true }
 config-toml = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 features = { workspace = true }
 metrics-api = { workspace = true }
 network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 sandboxing-api = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-string = { workspace = true }
 dunce = { workspace = true }
 libc = { workspace = true }

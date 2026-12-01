@@ -15,7 +15,7 @@ use super::TurnEnvironmentParams;
 use super::TurnItemsView;
 use super::shared::camel_case_enum_from_core;
 use experimental_api_macros::ExperimentalApi;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::Personality;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ReasoningEffort;

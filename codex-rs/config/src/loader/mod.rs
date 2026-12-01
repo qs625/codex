@@ -17,7 +17,7 @@ pub use loader_options::LoaderOverrides;
 pub use overrides::build_cli_overrides_layer;
 pub use project_root_markers::default_project_root_markers;
 pub use project_root_markers::project_root_markers_from_config;
-pub use codex_config_types::ProjectConfig;
+pub use config_types::ProjectConfig;
 pub use project_trust::normalized_project_trust_keys;
 pub use project_trust::project_trust_for_lookup_key;
 pub use project_trust::project_trust_key;

@@ -3,7 +3,7 @@ use super::HookEventName;
 use super::HookHandlerType;
 use super::HookSource;
 use super::HookTrustStatus;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::SkillDependencies as CoreSkillDependencies;
 use protocol::protocol::SkillMetadata as CoreSkillMetadata;
 use protocol::protocol::SkillScope as CoreSkillScope;

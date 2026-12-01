@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::HookEventName;
 use protocol::protocol::HookHandlerType;
 use protocol::protocol::HookSource;

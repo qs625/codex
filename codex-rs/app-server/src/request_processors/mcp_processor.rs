@@ -671,7 +671,7 @@ fn with_mcp_tool_call_thread_id_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_config_types::McpServerConfig;
+    use config_types::McpServerConfig;
     use std::collections::HashSet;
 
     #[tokio::test]

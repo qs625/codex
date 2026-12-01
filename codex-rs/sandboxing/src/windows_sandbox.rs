@@ -3,7 +3,7 @@ use config_service::Config;
 use config_service::edit::ConfigEditsBuilder;
 use config_toml::config_toml::ConfigToml;
 use config_toml::profile_toml::ConfigProfile;
-use codex_config_types::WindowsSandboxModeToml;
+use config_types::WindowsSandboxModeToml;
 use features::Feature;
 use features::Features;
 use features::FeaturesToml;

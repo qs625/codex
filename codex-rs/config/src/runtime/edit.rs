@@ -17,8 +17,8 @@ pub use crate::editing::status_line_use_colors_edit;
 pub use crate::editing::syntax_theme_edit;
 pub use crate::editing::terminal_title_items_edit;
 pub use crate::editing::tui_pet_edit;
-use codex_config_types::McpServerConfig;
-use codex_config_types::SessionPickerViewMode;
+use config_types::McpServerConfig;
+use config_types::SessionPickerViewMode;
 use features::FEATURES;
 use protocol::config_types::Personality;
 use protocol::config_types::TrustLevel;
@@ -213,7 +213,7 @@ pub(crate) fn config_path_for_config(config: &Config) -> PathBuf {
     config
         .config_layer_stack
         .get_user_config_file()
-        .map(codex_utils_absolute_path::AbsolutePathBuf::to_path_buf)
+        .map(utils_absolute_path::AbsolutePathBuf::to_path_buf)
         .unwrap_or_else(|| config.codex_home.join(CONFIG_TOML_FILE).to_path_buf())
 }
 

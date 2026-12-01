@@ -16,7 +16,7 @@ workspace = true
 base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 network-proxy-api = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-string = { workspace = true }
 http = { workspace = true }
 schemars = { workspace = true }

@@ -6,7 +6,7 @@ use super::TransportEvent;
 use crate::transport::websocket::run_websocket_connection;
 use uds::UnixListener;
 use uds::UnixStream;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;

@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;

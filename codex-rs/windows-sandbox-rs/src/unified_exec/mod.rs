@@ -10,7 +10,7 @@
 mod backends;
 
 use anyhow::Result;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_pty::SpawnedProcess;
 use std::collections::HashMap;
 use std::path::Path;

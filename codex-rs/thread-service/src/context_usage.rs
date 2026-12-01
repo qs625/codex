@@ -1,7 +1,7 @@
 use crate::TurnContext;
 use context_manager::ContextManager;
 use context_usage::ContextUsageSkillDetection;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadSkill;
 

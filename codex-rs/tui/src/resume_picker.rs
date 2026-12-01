@@ -37,7 +37,7 @@ use app_server_protocol::ThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use chrono::DateTime;
 use chrono::Utc;
-use codex_config_types::SessionPickerViewMode;
+use config_types::SessionPickerViewMode;
 use utils_path as path_utils;
 use color_eyre::eyre::Result;
 use crossterm::event::KeyCode;
@@ -3181,8 +3181,8 @@ fn render_empty_state_line(state: &PickerState) -> Line<'static> {
 mod tests {
     use super::*;
     use chrono::Duration;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use config_service::CONFIG_TOML_FILE;
     use protocol::ThreadId;
 

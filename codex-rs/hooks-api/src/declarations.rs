@@ -42,11 +42,11 @@ pub fn plugin_hook_key_source(plugin_id: &str, source_relative_path: &str) -> St
 
 #[cfg(test)]
 mod tests {
-    use codex_config_types::HookEventsToml;
-    use codex_config_types::HookHandlerConfig;
-    use codex_config_types::MatcherGroup;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use config_types::HookEventsToml;
+    use config_types::HookHandlerConfig;
+    use config_types::MatcherGroup;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use plugin_service_api::PluginId;
     use pretty_assertions::assert_eq;
 

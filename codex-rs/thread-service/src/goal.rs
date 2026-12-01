@@ -32,7 +32,7 @@ use agent_runtime::select_thread_post_turn_state;
 use agent_runtime::should_ignore_goal_for_mode;
 use file_system::LOCAL_FS;
 use features::Feature;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use metrics_api::GOAL_BUDGET_LIMITED_METRIC;
 use metrics_api::GOAL_COMPLETED_METRIC;
 use metrics_api::GOAL_CREATED_METRIC;

@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::ConfigBuilder;
 use config_service::LoaderOverrides;
 use config_service::load_config_as_toml_with_cli_and_load_options;

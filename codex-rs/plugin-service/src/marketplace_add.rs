@@ -1,6 +1,6 @@
 use crate::OPENAI_CURATED_MARKETPLACE_NAME;
 use crate::installed_marketplaces::marketplace_install_root;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
@@ -247,7 +247,7 @@ mod tests {
         );
 
         let config =
-            fs::read_to_string(codex_home.path().join(codex_config_types::CONFIG_TOML_FILE))?;
+            fs::read_to_string(codex_home.path().join(config_types::CONFIG_TOML_FILE))?;
         assert!(config.contains("[marketplaces.debug]"));
         assert!(config.contains("source_type = \"git\""));
         assert!(config.contains("source = \"https://github.com/owner/repo.git\""));
@@ -286,7 +286,7 @@ mod tests {
         );
 
         let config =
-            fs::read_to_string(codex_home.path().join(codex_config_types::CONFIG_TOML_FILE))?;
+            fs::read_to_string(codex_home.path().join(config_types::CONFIG_TOML_FILE))?;
         let config: toml::Value = toml::from_str(&config)?;
         assert_eq!(
             config["marketplaces"]["debug"]["source_type"].as_str(),
@@ -325,7 +325,7 @@ mod tests {
         assert!(
             !codex_home
                 .path()
-                .join(codex_config_types::CONFIG_TOML_FILE)
+                .join(config_types::CONFIG_TOML_FILE)
                 .exists()
         );
         Ok(())

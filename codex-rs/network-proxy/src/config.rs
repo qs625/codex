@@ -2,7 +2,7 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use network_proxy_api::parse_network_host_port;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::path::Path;

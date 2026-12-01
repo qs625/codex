@@ -1585,7 +1585,7 @@ async fn project_config_reload_preserves_session_layer_instruction_files() {
         .cloned()
         .collect::<Vec<_>>();
     layers.push(config_service::ConfigLayerEntry::new(
-        codex_config_types::ConfigLayerSource::SessionFlags,
+        config_types::ConfigLayerSource::SessionFlags,
         toml::Value::try_from(ConfigToml {
             instruction_files: Some(vec![role_instruction.clone()]),
             ..Default::default()
@@ -8280,7 +8280,7 @@ async fn session_start_hooks_only_load_from_trusted_project_layers() -> std::io:
         ),
         ..hooks::HooksConfig::default()
     });
-    let expected_source_path = codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(
+    let expected_source_path = utils_absolute_path::AbsolutePathBuf::from_absolute_path(
         nested_dot_codex.join("hooks.json"),
     )?;
     assert_eq!(

@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 config-permissions = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 multimap = { workspace = true }
 protocol = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

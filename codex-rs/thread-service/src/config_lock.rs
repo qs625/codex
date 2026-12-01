@@ -3,9 +3,9 @@ use config_toml::clear_config_lock_debug_controls;
 use config_toml::config_lockfile;
 use config_toml::config_toml::ConfigToml;
 use config_toml::toml_round_trip;
-use codex_config_types::ConfigLockfileToml;
-use codex_config_types::MemoriesConfig;
-use codex_config_types::MemoriesToml;
+use config_types::ConfigLockfileToml;
+use config_types::MemoriesConfig;
+use config_types::MemoriesToml;
 use features::AppsMcpPathOverrideConfigToml;
 use features::Feature;
 use features::Features;
@@ -206,7 +206,7 @@ pub fn config_lock_to_pretty_toml(lock: &ConfigLockfileToml<ConfigToml>) -> anyh
 mod tests {
     use super::*;
     use features::Feature;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use protocol::config_types::ReasoningSummary;
     use protocol::config_types::Verbosity;
     use protocol::openai_models::ReasoningEffort;

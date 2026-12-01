@@ -1,5 +1,5 @@
 use super::shared::camel_case_enum_from_core;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::HookEventName as CoreHookEventName;
 use protocol::protocol::HookExecutionMode as CoreHookExecutionMode;
 use protocol::protocol::HookHandlerType as CoreHookHandlerType;

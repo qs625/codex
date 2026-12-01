@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::OAuthCredentialsStoreMode;
 use exec_server::Environment;
 use rmcp_client::RmcpClient;
 use futures::FutureExt;

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use codex_config_types::AppToolApproval;
+use config_types::AppToolApproval;
 use mcp_service_api::McpToolCallOutcome;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::McpToolApprovalDecision;
@@ -325,7 +325,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use codex_config_types::AppToolApproval;
+    use config_types::AppToolApproval;
     use protocol::items::McpToolCallStatus;
     use protocol::items::TurnItem;
 

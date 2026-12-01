@@ -1,6 +1,6 @@
 use std::fmt;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequirementSource {

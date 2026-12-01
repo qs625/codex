@@ -31,20 +31,20 @@ use config_toml::config_without_lock_controls;
 pub use config_toml::deserialize_config_toml_with_base;
 use config_toml::profile_toml::ConfigProfile;
 use config_toml::read_config_lock_from_path;
-use codex_config_types::AuthCredentialsStoreMode;
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::McpServerConfig;
-use codex_config_types::McpServerDisabledReason;
-use codex_config_types::McpServerTransportConfig;
-use codex_config_types::MemoriesConfig;
-use codex_config_types::OAuthCredentialsStoreMode;
-pub use codex_config_types::RealtimeAudioConfig;
-use codex_config_types::ThreadStoreToml;
-use codex_config_types::ToolSuggestConfig;
-use codex_config_types::ToolSuggestDisabledTool;
-use codex_config_types::ToolSuggestDiscoverable;
-use codex_config_types::UriBasedFileOpener;
-use codex_config_types::WindowsSandboxModeToml;
+use config_types::AuthCredentialsStoreMode;
+use config_types::ConfigLayerSource;
+use config_types::McpServerConfig;
+use config_types::McpServerDisabledReason;
+use config_types::McpServerTransportConfig;
+use config_types::MemoriesConfig;
+use config_types::OAuthCredentialsStoreMode;
+pub use config_types::RealtimeAudioConfig;
+use config_types::ThreadStoreToml;
+use config_types::ToolSuggestConfig;
+use config_types::ToolSuggestDisabledTool;
+use config_types::ToolSuggestDiscoverable;
+use config_types::UriBasedFileOpener;
+use config_types::WindowsSandboxModeToml;
 use features::AppsMcpPathOverrideConfigToml;
 use features::Feature;
 use features::FeatureConfigSource;
@@ -57,7 +57,7 @@ use features::NetworkProxyConfigToml;
 use file_system::ExecutorFileSystem;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use mcp_types::McpConfig;
@@ -145,10 +145,10 @@ pub use builder::resolve_profile_v2_config_path;
 pub use ::agent_roles::AgentCapabilityAllowlist;
 pub use ::agent_roles::AgentRoleConfig;
 pub use ::agent_roles::AgentRoleSource;
-pub use codex_config_types::CONFIG_TOML_FILE;
-pub use codex_config_types::Constrained;
-pub use codex_config_types::ConstraintError;
-pub use codex_config_types::ConstraintResult;
+pub use config_types::CONFIG_TOML_FILE;
+pub use config_types::Constrained;
+pub use config_types::ConstraintError;
+pub use config_types::ConstraintResult;
 pub use network_proxy_api::NetworkProxyAuditMetadata;
 pub use layer_stacks::child_uses_parent_exec_policy;
 pub use layer_stacks::hook_config_layer_stack_from_config_layer_stack;
@@ -197,7 +197,7 @@ const DEFAULT_IGNORE_LARGE_UNTRACKED_FILES: i64 = 10 * 1024 * 1024;
 
 fn lock_layer_from_config(
     lock_path: &AbsolutePathBuf,
-    lockfile: &codex_config_types::ConfigLockfileToml<ConfigToml>,
+    lockfile: &config_types::ConfigLockfileToml<ConfigToml>,
 ) -> std::io::Result<config_state::ConfigLayerEntry> {
     let value = toml::Value::try_from(config_without_lock_controls(&lockfile.config))
         .map_err(|err| std::io::Error::other(format!("failed to serialize config lock: {err}")))?;

@@ -16,7 +16,7 @@ use file_system::LOCAL_FS;
 use login::AuthManager;
 use login::CodexAuth;
 use login::model_provider_auth_manager;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service::DefaultApiRuntimeFactory;
 use model_service::DefaultModelProviderFactory;
 use model_service::ModelService;

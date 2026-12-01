@@ -4,7 +4,7 @@ use std::time::Duration;
 use chardetng::EncodingDetector;
 use network_proxy_api::SharedNetworkProxyRuntime;
 use sandboxing_api::SandboxType;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use encoding_rs::Encoding;
 use encoding_rs::IBM866;
 use encoding_rs::WINDOWS_1252;

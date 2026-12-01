@@ -11,7 +11,7 @@ use guardian::GuardianApprovalRequest;
 use guardian::GuardianNetworkAccessTrigger;
 use network_proxy_api::BlockedRequestObserver;
 use network_proxy_api::NetworkPolicyDecider;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use permissions_service_api::Decision as ExecPolicyDecision;
 use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
 use protocol::approvals::ExecPolicyAmendment;

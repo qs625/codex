@@ -1,10 +1,10 @@
-pub use codex_config_types::HookEventsToml;
-pub use codex_config_types::HookHandlerConfig;
-pub use codex_config_types::HookStateToml;
-pub use codex_config_types::HooksFile;
-pub use codex_config_types::HooksToml;
-pub use codex_config_types::ManagedHooksRequirementsToml;
-pub use codex_config_types::MatcherGroup;
+pub use config_types::HookEventsToml;
+pub use config_types::HookHandlerConfig;
+pub use config_types::HookStateToml;
+pub use config_types::HooksFile;
+pub use config_types::HooksToml;
+pub use config_types::ManagedHooksRequirementsToml;
+pub use config_types::MatcherGroup;
 use protocol::protocol::HookEventName;
 
 pub fn hook_events_into_matcher_groups(

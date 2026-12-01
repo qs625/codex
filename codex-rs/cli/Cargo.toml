@@ -33,7 +33,7 @@ chatgpt = { workspace = true, features = ["apply-command"] }
 cloud-tasks = { path = "../cloud-tasks" }
 utils-cli = { workspace = true }
 command-service = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 thread-service = { workspace = true }
 plugin-service = { workspace = true }
 codex-exec = { workspace = true }
@@ -69,7 +69,7 @@ thread-store = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
 codex-tui = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-path = { workspace = true }
 workflow = { workspace = true }
 crossterm = { workspace = true }

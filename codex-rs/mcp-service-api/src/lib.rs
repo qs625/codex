@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use async_channel::Sender;
 use approval_service_api::ApprovalSessionCapability;
-use codex_config_types::Constrained;
-use codex_config_types::McpServerTransportConfig;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::Constrained;
+use config_types::McpServerTransportConfig;
+use config_types::OAuthCredentialsStoreMode;
 use connectors_api::AppInfo;
 use openai_files_api::OpenAiFileUploader;
 use config_service::Config;
@@ -835,7 +835,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
         config: &'a Config,
         server: &'a str,
         tool_name: &'a str,
-    ) -> McpRuntimeFuture<'a, codex_config_types::AppToolApproval>;
+    ) -> McpRuntimeFuture<'a, config_types::AppToolApproval>;
 
     fn persist_codex_app_tool_approval<'a>(
         &self,

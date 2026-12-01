@@ -3,7 +3,7 @@
 mod env;
 pub use env::is_wsl;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashSet;
 use std::fs;
 use std::fs::File;

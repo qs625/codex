@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
-use codex_config_types::DEFAULT_OTEL_ENVIRONMENT;
-use codex_config_types::OtelConfig;
-use codex_config_types::OtelConfigToml;
-use codex_config_types::OtelExporterKind;
-use codex_config_types::validate_otel_span_attributes;
-use codex_config_types::validate_otel_tracestate_entries;
-use codex_config_types::validate_otel_tracestate_member;
+use config_types::DEFAULT_OTEL_ENVIRONMENT;
+use config_types::OtelConfig;
+use config_types::OtelConfigToml;
+use config_types::OtelExporterKind;
+use config_types::validate_otel_span_attributes;
+use config_types::validate_otel_tracestate_entries;
+use config_types::validate_otel_tracestate_member;
 
 pub(crate) fn resolve_config(
     config: OtelConfigToml,

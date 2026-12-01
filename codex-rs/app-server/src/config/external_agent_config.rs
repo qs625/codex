@@ -1,5 +1,5 @@
-use codex_config_types::PluginConfig;
-use codex_config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::PluginConfig;
+use config_types::PROJECT_CONFIG_DIR_NAME;
 use external_agent_migration::build_mcp_config_from_external;
 use external_agent_migration::count_missing_commands;
 use external_agent_migration::count_missing_subagents;

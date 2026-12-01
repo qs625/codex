@@ -44,7 +44,7 @@ use sandboxing_api::WindowsSandboxFilesystemOverrides;
 use sandboxing_api::resolve_windows_elevated_filesystem_overrides;
 use sandboxing_api::resolve_windows_restricted_token_filesystem_overrides;
 use sandboxing_api::windows_sandbox_uses_elevated_backend;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use tokio::task::JoinHandle;
 
 fn select_process_exec_tool_sandbox_type(

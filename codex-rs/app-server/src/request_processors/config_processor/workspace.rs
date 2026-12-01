@@ -5,7 +5,7 @@ use app_server_protocol::{
     ConfigWorkspaceReadResponse, ConfigWorkspaceScope, ConfigWorkspaceTarget,
 };
 use config_toml::config_toml::ConfigToml;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::{CompactPromptSource, ConfigLayerEntry, ConfigLayerStackOrdering};
 use protocol::ThreadId;
 use thread_service::config::Config;

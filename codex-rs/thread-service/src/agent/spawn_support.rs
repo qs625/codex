@@ -114,7 +114,7 @@ pub(crate) fn parse_collab_input(
 /// The returned config reloads cwd-scoped layers from the child cwd, preserves session flags, and
 /// then reapplies runtime-owned fields carried on `turn`, including model selection, reasoning
 /// settings, approval policy, and sandbox. Role-specific overrides are layered after this step.
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 pub(crate) async fn build_agent_spawn_config(
     base_instructions: &BaseInstructions,
@@ -162,7 +162,7 @@ pub(crate) async fn refresh_spawn_cwd_agent_roles(
         config.codex_home.join("agents"),
         config
             .cwd
-            .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+            .join(config_types::PROJECT_CONFIG_DIR_NAME)
             .join("agents"),
     ] {
         if seen.insert(agents_dir.to_path_buf()) {
@@ -174,7 +174,7 @@ pub(crate) async fn refresh_spawn_cwd_agent_roles(
         resolve_root_git_project_for_trust(LOCAL_FS.as_ref(), &config.cwd).await
     {
         let repo_agents_dir = repo_root
-            .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+            .join(config_types::PROJECT_CONFIG_DIR_NAME)
             .join("agents");
         if seen.insert(repo_agents_dir.to_path_buf()) {
             agent_dirs.push(repo_agents_dir);
@@ -380,8 +380,8 @@ mod tests {
     use crate::AgentsMdManager;
     use crate::agent::role::apply_role_to_config;
     use crate::config::AgentRoleConfig;
-    use codex_config_types::ConfigLayerSource;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use config_types::ConfigLayerSource;
+    use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigLayerStackOrdering;
     use model_service_api::ModelProviderInfo;
     use pretty_assertions::assert_eq;

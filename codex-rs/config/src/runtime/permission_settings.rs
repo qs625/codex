@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use codex_config_types::Constrained;
-use codex_config_types::ConstraintResult;
-use codex_config_types::WindowsSandboxModeToml;
+use config_types::Constrained;
+use config_types::ConstraintResult;
+use config_types::WindowsSandboxModeToml;
 use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ShellEnvironmentPolicy;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::PermissionProfile;

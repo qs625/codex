@@ -17,7 +17,7 @@ pub mod store;
 mod test_support;
 pub mod toggles;
 
-pub type LoadedPlugin = plugin_service_api::LoadedPlugin<codex_config_types::McpServerConfig>;
+pub type LoadedPlugin = plugin_service_api::LoadedPlugin<config_types::McpServerConfig>;
 pub type PluginLoadOutcome = plugin_service_api::PluginLoadOutcome;
 
 pub use discoverable::list_tool_suggest_discoverable_plugins;

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
 use protocol::items::HookPromptFragment;
 use protocol::protocol::HookCompletedEvent;

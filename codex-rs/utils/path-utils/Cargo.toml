@@ -8,7 +8,7 @@ version.workspace = true
 workspace = true
 
 [dependencies]
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 dunce = { workspace = true }
 
 [dev-dependencies]

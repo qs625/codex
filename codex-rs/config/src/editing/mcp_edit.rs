@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 use toml::Value as TomlValue;
 
 use crate::CONFIG_TOML_FILE;

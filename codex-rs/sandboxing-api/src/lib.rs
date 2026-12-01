@@ -64,7 +64,7 @@ use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
 use session_telemetry_api::SharedSessionTelemetry;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 /// Overrides sandbox selection for the first execution attempt only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

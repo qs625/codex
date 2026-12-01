@@ -56,8 +56,8 @@ mod exec_policy {
             if config_stack.ignore_user_and_project_exec_policy_rules()
                 && matches!(
                     layer.name,
-                    codex_config_types::ConfigLayerSource::User { .. }
-                        | codex_config_types::ConfigLayerSource::Project { .. }
+                    config_types::ConfigLayerSource::User { .. }
+                        | config_types::ConfigLayerSource::Project { .. }
                 )
             {
                 continue;
@@ -156,9 +156,9 @@ pub use remote_loader::RemoteThreadConfigLoader;
 pub use local_loader::config_error_from_ignored_toml_fields;
 pub use local_loader::host_name;
 pub use config_state::version_for_toml;
-pub use codex_config_types::CONFIG_TOML_FILE;
-pub use codex_config_types::ConfigLayerSource;
-pub use codex_utils_absolute_path::AbsolutePathBuf;
+pub use config_types::CONFIG_TOML_FILE;
+pub use config_types::ConfigLayerSource;
+pub use utils_absolute_path::AbsolutePathBuf;
 pub use config_requirements::AppRequirementToml;
 pub use config_requirements::AppToolRequirementToml;
 pub use config_requirements::AppToolsRequirementsToml;

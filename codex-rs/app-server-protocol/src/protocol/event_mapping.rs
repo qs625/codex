@@ -762,8 +762,8 @@ mod tests {
         );
     }
 
-    fn test_cwd() -> codex_utils_absolute_path::AbsolutePathBuf {
-        codex_utils_absolute_path::AbsolutePathBuf::try_from("/tmp/project").expect("absolute cwd")
+    fn test_cwd() -> utils_absolute_path::AbsolutePathBuf {
+        utils_absolute_path::AbsolutePathBuf::try_from("/tmp/project").expect("absolute cwd")
     }
 
     #[test]

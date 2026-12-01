@@ -11,7 +11,7 @@ use super::OutputNotificationAggregator;
 use super::command_exit_notification_item;
 use super::decode_utf8_incremental;
 use super::exec_end_event_for_unified_exec;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
 use protocol::models::CommandExecutionNotificationKind;

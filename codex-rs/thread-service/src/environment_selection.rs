@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use exec_server_api::ExecEnvironmentProvider;
 use protocol::error::CodexErr;
 use protocol::error::Result as CodexResult;
@@ -80,7 +80,7 @@ pub(crate) fn resolve_environment_selections(
 #[cfg(test)]
 mod tests {
     use exec_server::EnvironmentManager;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use exec_server_api::ExecServerRuntimePaths;
     use exec_server_api::LOCAL_ENVIRONMENT_ID;
     use exec_server_api::REMOTE_ENVIRONMENT_ID;

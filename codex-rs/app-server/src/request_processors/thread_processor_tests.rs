@@ -1,7 +1,7 @@
 mod ephemeral_startup_projection_tests {
     #[test]
     fn ephemeral_startup_projection_keeps_memory_root_identity_without_rollout() {
-        let cwd = codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(
+        let cwd = utils_absolute_path::AbsolutePathBuf::from_absolute_path(
             std::env::temp_dir(),
         ).expect("absolute temp path");
         let snapshot = thread_service_api::ThreadConfigSnapshot {
@@ -37,7 +37,7 @@ mod ephemeral_startup_projection_tests {
 mod thread_list_cwd_filter_tests {
     use super::super::normalize_thread_list_cwd_filters;
     use app_server_protocol::ThreadListCwdFilter;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use std::path::PathBuf;
 
@@ -126,8 +126,8 @@ mod thread_processor_behavior_tests {
     use chrono::DateTime;
     use chrono::Utc;
     use git_info::GitSha;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use config_service::CloudRequirementsLoader;
     use config_service::LoaderOverrides;
     use config_service::SessionThreadConfig;
@@ -453,7 +453,7 @@ mod thread_processor_behavior_tests {
             .filter(|layer| {
                 matches!(
                     layer.name,
-                    codex_config_types::ConfigLayerSource::SessionFlags
+                    config_types::ConfigLayerSource::SessionFlags
                 )
             })
             .cloned()
@@ -1204,7 +1204,7 @@ mod thread_processor_behavior_tests {
         let raw = "model = 'discarded'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n";
         let hooks = AbsolutePathBuf::from_absolute_path(home.path())?;
         let caller = config_service::ConfigLayerEntry::new_with_raw_toml(
-            codex_config_types::ConfigLayerSource::SessionFlags,
+            config_types::ConfigLayerSource::SessionFlags,
             toml::from_str(raw)?, raw.into(),
         ).with_hooks_config_folder_override(Some(hooks));
         let mut disabled = caller.clone();
@@ -1251,7 +1251,7 @@ mod thread_processor_behavior_tests {
         let layers = initial.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
         ).into_iter().filter(|layer| matches!(layer.name,
-            codex_config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+            config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
         tokio::fs::write(&config_path,
             "include_environment_context = false\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
         tokio::fs::write(&role_path, "developer_instructions = \"fresh role\"\n").await?;
@@ -1316,7 +1316,7 @@ mod thread_processor_behavior_tests {
         let layers = initial.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
         ).into_iter().filter(|layer| matches!(layer.name,
-            codex_config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+            config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
         tokio::fs::write(&config_path, home_config("fresh-profile-model")).await?;
         let refreshed = load_resume_config_for_agent_role_with_live_layers(
             &manager, None, ConfigOverrides { model: Some("durable-model".into()), ..Default::default() },

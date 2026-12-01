@@ -11,7 +11,7 @@ workspace = true
 anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"], optional = true }
 auth-types = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 connectors = { workspace = true }
 connectors-api = { workspace = true }
 thread-service = { workspace = true, optional = true }

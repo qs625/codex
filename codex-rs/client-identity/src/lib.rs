@@ -11,7 +11,7 @@ pub const DEFAULT_ORIGINATOR: &str = "codex_cli_rs";
 pub const CODEX_INTERNAL_ORIGINATOR_OVERRIDE_ENV_VAR: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
 pub const RESIDENCY_HEADER_NAME: &str = "x-openai-internal-codex-residency";
 
-pub use codex_config_types::ResidencyRequirement;
+pub use config_types::ResidencyRequirement;
 
 #[derive(Debug, Clone)]
 pub struct Originator {

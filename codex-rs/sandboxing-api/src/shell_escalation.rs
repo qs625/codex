@@ -20,7 +20,7 @@ use protocol::protocol::NetworkPolicyRuleAction;
 use protocol::protocol::ReviewDecision;
 use protocol::approvals::EscalationPermissions;
 use protocol::approvals::ResolvedPermissionProfile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 use crate::SandboxType;
 use crate::shell_escalation_stopwatch::Stopwatch;

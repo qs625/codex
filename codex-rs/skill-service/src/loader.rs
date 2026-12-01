@@ -1,12 +1,12 @@
 use crate::system::system_cache_root_dir;
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::ConfigLayerSource;
+use config_types::PROJECT_CONFIG_DIR_NAME;
 use file_system::ExecutorFileSystem;
 use file_system::FileMetadata;
 use file_system::ReadDirectoryEntry;
 use file_system::LOCAL_FS;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBufGuard;
 use utils_home_dir::home_dir;
 use futures::StreamExt;
 use plugin_service_api::PluginSkillRoot;

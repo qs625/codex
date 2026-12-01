@@ -2455,8 +2455,8 @@ mod tests {
     use app_server_protocol::ThreadSourceKind;
     use chrono::DateTime;
     use chrono::Utc;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use protocol::AgentPath;
     use protocol::protocol::AskForApproval;
     use protocol::protocol::SandboxPolicy;
@@ -2518,7 +2518,7 @@ mod tests {
             updated_at: 0,
             lifecycle_status,
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: app_server_protocol::SessionSource::Cli.into(),
             thread_source: None,
@@ -3790,7 +3790,7 @@ mod tests {
                     process_id: Some("process-1".to_string()),
                     turn_id: "turn-1".to_string(),
                     command: vec!["cargo".to_string(), "test".to_string()],
-                    cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                    cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
                     parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
                         cmd: "cargo test".to_string(),
                     }],
@@ -4862,8 +4862,8 @@ mod tests {
 #[cfg(test)]
 mod live_restart_history_cache_tests {
     use super::*;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use protocol::protocol::RolloutItem;
     use protocol::protocol::RolloutLine;
     use protocol::protocol::SessionMeta;
@@ -5195,7 +5195,7 @@ mod live_restart_history_cache_tests {
                 active_flags: Vec::new(),
             },
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: app_server_protocol::SessionSource::Cli.into(),
             thread_source: None,

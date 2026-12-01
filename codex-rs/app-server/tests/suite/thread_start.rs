@@ -45,7 +45,7 @@ use app_test_support::write_chatgpt_auth;
 use exec_server::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
 use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::loader::project_trust_key;
 use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;

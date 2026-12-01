@@ -1,11 +1,11 @@
 use arg0::Arg0DispatchPaths;
 use cloud_requirements::cloud_requirements_loader;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use exec_server::LOCAL_FS;
 use features::feature_for_key;
 use login::AuthManager;
 use login::default_client::set_default_client_residency_requirement;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_json_to_toml::json_to_toml;
 use config_service::CloudRequirementsLoader;
 use config_service::ConfigLayerStack;

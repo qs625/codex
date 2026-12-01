@@ -12,7 +12,7 @@ use crate::session::tests::test_tool_inputs;
 use extension_api::ExtensionData;
 use extension_api::TurnItemContributionFuture;
 use extension_api::TurnItemContributor;
-use codex_utils_absolute_path::test_support::PathExt;
+use utils_absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
 use protocol::error::CodexErr;
 use protocol::items::AgentMessageContent;

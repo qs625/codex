@@ -7,7 +7,7 @@ use std::sync::RwLock;
 
 use async_utils::single_flight::SingleFlight;
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;

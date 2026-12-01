@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;

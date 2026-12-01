@@ -59,7 +59,7 @@ use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
 use chrono::Utc;
 use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::types::AuthCredentialsStoreMode;
 use core_test_support::responses;
 use core_test_support::skip_if_no_network;

@@ -13,7 +13,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 transport-client-identity = { workspace = true }
 otel = { workspace = true }
 rollout = { workspace = true }

@@ -5,7 +5,7 @@ use config_service::ConfigLayerSource;
 use config_service::McpServerConfig;
 use config_service::edit::ConfigEdit;
 use config_service::edit::ConfigEditsBuilder;
-use codex_config_types::AppToolApproval;
+use config_types::AppToolApproval;
 use guardian::GuardianApprovalRequest;
 use guardian::GuardianMcpAnnotations;
 use guardian::guardian_approval_request_to_json;

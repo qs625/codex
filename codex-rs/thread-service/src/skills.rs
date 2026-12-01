@@ -10,7 +10,7 @@ use crate::session::turn_context::TurnContext;
 use analytics_api::InvocationType;
 use analytics_api::SkillInvocation;
 use analytics_api::build_track_events_context;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginSkillRoot;
 use protocol::protocol::EventMsg;
 use protocol::protocol::SkillScope;

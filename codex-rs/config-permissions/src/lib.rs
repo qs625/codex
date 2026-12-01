@@ -5,7 +5,7 @@ use network_proxy_api::NetworkMode;
 use network_proxy_api::NetworkProxyConfig;
 use network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
 use network_proxy_api::normalize_host;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::permissions::FileSystemAccessMode;
 use schemars::JsonSchema;
 use serde::Deserialize;

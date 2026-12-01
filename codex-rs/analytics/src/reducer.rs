@@ -2891,8 +2891,8 @@ mod tests {
     /// covers tolerable reordering).
     #[tokio::test]
     async fn missing_item_started_notification_stays_warn() {
-        use codex_utils_absolute_path::test_support::PathBufExt;
-        use codex_utils_absolute_path::test_support::test_path_buf;
+        use utils_absolute_path::test_support::PathBufExt;
+        use utils_absolute_path::test_support::test_path_buf;
         use tracing::Level;
         use tracing_subscriber::fmt::format::FmtSpan;
         use tracing_test::internal::MockWriter;

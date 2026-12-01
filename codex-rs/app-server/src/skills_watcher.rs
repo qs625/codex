@@ -223,7 +223,7 @@ impl SkillsWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use plugin_service_api::PluginSkillRoot;
     use skill_service_api::SkillConfigLayerStack;
     use skill_service_api::SkillsLoadInput;

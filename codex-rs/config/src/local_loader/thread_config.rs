@@ -5,7 +5,7 @@ use crate::loader::ThreadConfigLoadErrorCode;
 use crate::loader::ThreadConfigLoader;
 use crate::loader::ThreadConfigSource;
 use config_state::ConfigLayerEntry;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use toml::Value as TomlValue;
 
 pub(crate) async fn load_thread_config_layers(
@@ -89,7 +89,7 @@ mod tests {
     use crate::loader::StaticThreadConfigLoader;
     use crate::loader::ThreadConfigSource;
     use crate::loader::UserThreadConfig;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use model_service_api::ModelProviderInfo;
     use model_service_api::WireApi;
     use pretty_assertions::assert_eq;

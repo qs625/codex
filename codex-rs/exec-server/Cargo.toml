@@ -24,7 +24,7 @@ jsonrpc-types = { workspace = true }
 protocol = { workspace = true }
 sandboxing-api = { workspace = true }
 sandboxing = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-pty = { workspace = true }
 utils-rustls-provider = { workspace = true }
 futures = { workspace = true }

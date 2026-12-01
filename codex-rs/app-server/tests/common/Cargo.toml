@@ -18,7 +18,7 @@ base64 = { workspace = true }
 chrono = { workspace = true }
 app-server-protocol = { workspace = true }
 auth-types = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }
 features = { workspace = true }
 login = { workspace = true }

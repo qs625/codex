@@ -20,7 +20,7 @@ permissions-service-api = { workspace = true }
 mcp-types = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-image = { workspace = true }
 utils-output-truncation = { workspace = true }
 utils-template = { workspace = true }

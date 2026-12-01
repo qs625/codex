@@ -29,8 +29,8 @@ pub use tool_contract::workflow_tool_call_id;
 pub use tool_contract::workflow_tool_output_json;
 
 use config_state::ConfigLayerEntry;
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::ConfigLayerSource;
+use config_types::PROJECT_CONFIG_DIR_NAME;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;

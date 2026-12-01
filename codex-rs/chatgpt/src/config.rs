@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use auth_types::AuthManagerConfig;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::CodexAuth;
 use plugin_service_api::PluginsConfigInput;
 

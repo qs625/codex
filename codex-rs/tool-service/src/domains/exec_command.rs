@@ -497,12 +497,12 @@ where
 
 fn parse_arguments_with_base_path<T>(
     arguments: &str,
-    base_path: &codex_utils_absolute_path::AbsolutePathBuf,
+    base_path: &utils_absolute_path::AbsolutePathBuf,
 ) -> Result<T, FunctionCallError>
 where
     T: DeserializeOwned,
 {
-    let _guard = codex_utils_absolute_path::AbsolutePathBufGuard::new(base_path);
+    let _guard = utils_absolute_path::AbsolutePathBufGuard::new(base_path);
     parse_arguments(arguments)
 }
 

@@ -18,7 +18,7 @@ use crate::spawn_prep::prepare_legacy_session_security;
 use crate::spawn_prep::prepare_legacy_spawn_context;
 use crate::token::LocalSid;
 use anyhow::Result;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_pty::ProcessDriver;
 use utils_pty::SpawnedProcess;
 use utils_pty::TerminalSize;

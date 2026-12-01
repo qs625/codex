@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::models::PermissionProfile;
 use protocol::protocol::NetworkAccess;
 use protocol::protocol::SandboxPolicy;
@@ -98,7 +98,7 @@ pub fn summarize_permission_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use protocol::permissions::NetworkSandboxPolicy;
 

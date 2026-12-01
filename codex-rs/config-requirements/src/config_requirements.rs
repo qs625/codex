@@ -1,5 +1,5 @@
-pub use codex_config_types::RequirementSource;
-pub use codex_config_types::ResidencyRequirement;
+pub use config_types::RequirementSource;
+pub use config_types::ResidencyRequirement;
 use config_permissions::FilesystemConstraints;
 use config_permissions::PermissionsRequirementsToml;
 use permissions_service_api::NetworkConstraints;
@@ -18,10 +18,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use wildmatch::WildMatchPattern;
 
-use codex_config_types::AppToolApproval;
-use codex_config_types::Constrained;
-use codex_config_types::ConstraintError;
-use codex_config_types::ManagedHooksRequirementsToml;
+use config_types::AppToolApproval;
+use config_types::Constrained;
+use config_types::ConstraintError;
+use config_types::ManagedHooksRequirementsToml;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConstrainedWithSource<T> {
@@ -782,12 +782,12 @@ mod tests {
     use config_permissions::NetworkDomainPermissionsToml;
     use config_permissions::NetworkUnixSocketPermissionToml;
     use config_permissions::NetworkUnixSocketPermissionsToml;
-    use codex_config_types::HookEventsToml;
+    use config_types::HookEventsToml;
     use permissions_service_api::Decision;
     use permissions_service_api::Evaluation;
     use permissions_service_api::RuleMatch;
-    use codex_utils_absolute_path::AbsolutePathBuf;
-    use codex_utils_absolute_path::AbsolutePathBufGuard;
+    use utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBufGuard;
     use pretty_assertions::assert_eq;
     use protocol::protocol::NetworkAccess;
     use protocol::protocol::SandboxPolicy;

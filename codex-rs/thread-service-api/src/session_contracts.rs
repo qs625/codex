@@ -27,7 +27,7 @@ use sandboxing_api::ResolvedApplyPatchEnvironment;
 use sandboxing_api::ResolvedExecCommandEnvironment;
 use sandboxing_api::SharedSandboxRuntime;
 use sandboxing_api::ToolSandboxContext;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use mcp_types::CodexAppsAuthContext;
 use mcp_types::ElicitationResponse;
@@ -174,7 +174,7 @@ impl HookToolName {
 pub struct McpOAuthLoginParams {
     pub server_name: String,
     pub server_url: String,
-    pub store_mode: codex_config_types::OAuthCredentialsStoreMode,
+    pub store_mode: config_types::OAuthCredentialsStoreMode,
     pub http_headers: Option<HashMap<String, String>>,
     pub env_http_headers: Option<HashMap<String, String>>,
     pub scopes: Vec<String>,
@@ -187,7 +187,7 @@ pub struct McpOAuthLoginParams {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ThreadAppToolPolicy {
     pub enabled: bool,
-    pub approval: codex_config_types::AppToolApproval,
+    pub approval: config_types::AppToolApproval,
 }
 
 pub type ToolTelemetryTags = Vec<(&'static str, String)>;
@@ -1408,7 +1408,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     /// 返回当前配置视角下可见的 MCP server 配置。
     fn configured_mcp_servers<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, HashMap<String, codex_config_types::McpServerConfig>>;
+    ) -> SessionCapabilityFuture<'a, HashMap<String, config_types::McpServerConfig>>;
 
     /// 返回当前 session 已提示过的 MCP dependency key 集合。
     fn mcp_dependency_prompted<'a>(&'a self) -> SessionCapabilityFuture<'a, HashSet<String>>;
@@ -1429,7 +1429,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     /// 查询指定 transport 的 MCP OAuth 登录支持情况。
     fn mcp_oauth_login_support<'a>(
         &'a self,
-        transport: &'a codex_config_types::McpServerTransportConfig,
+        transport: &'a config_types::McpServerTransportConfig,
     ) -> SessionCapabilityFuture<'a, mcp_types::McpOAuthLoginSupport>;
 
     /// 执行一次 MCP OAuth 登录流程。
@@ -1569,7 +1569,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         turn: &'a dyn ThreadTurnCapability,
         server: &'a str,
         tool_name: &'a str,
-    ) -> SessionCapabilityFuture<'a, codex_config_types::AppToolApproval>;
+    ) -> SessionCapabilityFuture<'a, config_types::AppToolApproval>;
 
     /// Fetch accessible connectors derived from MCP tools for the current session.
     fn fetch_accessible_connectors_from_mcp_tools<'a>(

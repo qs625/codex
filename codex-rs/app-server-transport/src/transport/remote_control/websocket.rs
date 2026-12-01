@@ -1249,7 +1249,7 @@ mod tests {
     use app_server_protocol::ServerNotification;
     use chrono::Utc;
     use auth_types::AuthMode;
-    use codex_config_types::AuthCredentialsStoreMode;
+    use config_types::AuthCredentialsStoreMode;
     use login::AuthDotJson;
     use login::CodexAuth;
     use login::save_auth;

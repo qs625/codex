@@ -22,7 +22,7 @@ use app_server_protocol::RemoteControlStatusChangedNotification;
 use app_server_protocol::ServerNotification;
 use base64::Engine;
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::AuthDotJson;
 use login::AuthManager;
 use login::CodexAuth;

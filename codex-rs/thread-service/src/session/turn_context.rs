@@ -517,7 +517,7 @@ impl TurnContext {
             )
             .into_iter()
             .filter_map(|entry| match &entry.name {
-                codex_config_types::ConfigLayerSource::Project { dot_codex_folder } => {
+                config_types::ConfigLayerSource::Project { dot_codex_folder } => {
                     Some(dot_codex_folder.join("workflows").to_path_buf())
                 }
                 _ => None,
@@ -527,7 +527,7 @@ impl TurnContext {
             project_roots.push(
                 self.config
                     .cwd
-                    .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+                    .join(config_types::PROJECT_CONFIG_DIR_NAME)
                     .join("workflows")
                     .to_path_buf(),
             );
@@ -1805,7 +1805,7 @@ fn effective_reasoning_effort(
 mod skill_cache_freshness_tests {
     use super::TurnEnvironment;
     use super::skill_cache_needs_per_turn_clear;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use std::sync::Arc;
 
     fn turn_environment(remote_url: Option<String>) -> TurnEnvironment {

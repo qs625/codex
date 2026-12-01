@@ -4,7 +4,7 @@ use base64::Engine;
 use chrono::Duration;
 use chrono::Utc;
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::AuthDotJson;
 use login::AuthManager;
 use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;

@@ -1030,7 +1030,7 @@ mod tests {
     use std::collections::HashMap;
 
     use crate::error_code::INVALID_REQUEST_ERROR_CODE;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use command_service_api::ExecCapturePolicy;
     use pretty_assertions::assert_eq;
     use protocol::config_types::WindowsSandboxLevel;

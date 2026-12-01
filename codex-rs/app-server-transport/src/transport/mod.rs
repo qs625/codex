@@ -6,7 +6,7 @@ use crate::outgoing_message::OutgoingMessage;
 use crate::outgoing_message::QueuedOutgoingMessage;
 use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::JSONRPCMessage;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_home_dir::find_codex_home;
 use std::net::SocketAddr;
 use std::path::Path;

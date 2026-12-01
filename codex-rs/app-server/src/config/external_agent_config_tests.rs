@@ -1,6 +1,6 @@
 use super::*;
-use codex_config_types::HooksFile;
-use codex_config_types::McpServerConfig;
+use config_types::HooksFile;
+use config_types::McpServerConfig;
 use pretty_assertions::assert_eq;
 use std::io;
 use tempfile::TempDir;

@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use codex_config_types::SkillsConfig;
+use config_types::SkillsConfig;
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginSkillRoot;
 
 use crate::SkillConfigLayerStack;
@@ -31,7 +31,7 @@ impl SkillsLoadInput {
         } else {
             std::borrow::Cow::Owned(SkillConfigLayerStack::new(self.config_layer_stack
                 .get_layers(crate::SkillConfigLayerStackOrdering::LowestPrecedenceFirst, true)
-                .into_iter().filter(|layer| !matches!(layer.name, codex_config_types::ConfigLayerSource::Project { .. }))
+                .into_iter().filter(|layer| !matches!(layer.name, config_types::ConfigLayerSource::Project { .. }))
                 .cloned().collect()))
         }
     }

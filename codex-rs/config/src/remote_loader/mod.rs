@@ -12,7 +12,7 @@ use crate::ThreadConfigLoadErrorCode;
 use crate::ThreadConfigLoader;
 use crate::ThreadConfigSource;
 use crate::UserThreadConfig;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
 use model_service_api::WireApi;
 use protocol::config_types::ModelProviderAuthInfo;
@@ -320,7 +320,7 @@ mod tests {
     use std::collections::HashMap;
     use std::num::NonZeroU64;
 
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use model_service_api::ModelProviderInfo;
     use model_service_api::WireApi;
     use pretty_assertions::assert_eq;

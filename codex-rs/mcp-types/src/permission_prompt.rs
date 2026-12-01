@@ -1,4 +1,4 @@
-use codex_config_types::AppToolApproval;
+use config_types::AppToolApproval;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
@@ -37,7 +37,7 @@ pub fn mcp_permission_prompt_is_auto_approved(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_config_types::AppToolApproval;
+    use config_types::AppToolApproval;
     use protocol::config_types::ApprovalsReviewer;
     use protocol::models::ManagedFileSystemPermissions;
     use protocol::models::PermissionProfile;

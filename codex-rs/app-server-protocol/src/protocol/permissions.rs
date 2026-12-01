@@ -1,5 +1,5 @@
 use super::shared::camel_case_enum_from_core;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::ExecPolicyAmendment as CoreExecPolicyAmendment;
 use protocol::approvals::NetworkApprovalContext as CoreNetworkApprovalContext;
 use protocol::approvals::NetworkApprovalProtocol as CoreNetworkApprovalProtocol;

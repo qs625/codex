@@ -1036,7 +1036,7 @@ mod tests {
     use app_server_client::InProcessClientStartArgs;
     use arg0::Arg0DispatchPaths;
     use cloud_requirements::cloud_requirements_loader_for_storage;
-    use codex_config_types::AuthCredentialsStoreMode;
+    use config_types::AuthCredentialsStoreMode;
 
     use pretty_assertions::assert_eq;
     use std::sync::Arc;

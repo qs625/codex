@@ -1863,7 +1863,7 @@ mod restore_persisted_injected_context_turns_tests {
     use super::*;
     use app_server_protocol::InjectedContextSection;
     use app_server_protocol::SessionSource;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
     use protocol::ThreadId;
     use protocol::protocol::CompactedItem;
     use protocol::protocol::ContextCompactedEvent;
@@ -1889,7 +1889,7 @@ mod restore_persisted_injected_context_turns_tests {
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::completed(None),
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: SessionSource::Cli,
             thread_source: None,
@@ -3129,7 +3129,7 @@ mod restore_persisted_injected_context_turns_tests {
         ThreadItem::CommandExecution {
             id: id.to_string(),
             command: "cargo test".to_string(),
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             process_id: Some("process-1".to_string()),
             source: app_server_protocol::CommandExecutionSource::Agent,
             status,
@@ -3168,7 +3168,7 @@ mod restore_persisted_injected_context_turns_tests {
                 process_id: Some("process-1".to_string()),
                 turn_id: turn_id.to_string(),
                 command: vec!["cargo".to_string(), "test".to_string()],
-                cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
                 parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
                     cmd: "cargo test".to_string(),
                 }],
@@ -6076,7 +6076,7 @@ mod restore_persisted_injected_context_turns_tests {
 #[cfg(test)]
 mod turns_projection_cost_tests {
     use super::*;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
     use protocol::ThreadId;
     use protocol::items::AgentMessageContent;
     use protocol::items::AgentMessageItem;
@@ -6238,7 +6238,7 @@ mod turns_projection_cost_tests {
                         process_id: Some(format!("proc-{turn}-{c}")),
                         turn_id: turn_id.clone(),
                         command: vec!["cargo".to_string(), "test".to_string()],
-                        cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                        cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
                         parsed_cmd: vec![protocol::parse_command::ParsedCommand::Unknown {
                             cmd: "cargo test".to_string(),
                         }],
@@ -6255,7 +6255,7 @@ mod turns_projection_cost_tests {
                         turn_id: turn_id.clone(),
                         completed_at_ms: 1_700_000_001,
                         command: vec!["cargo".to_string(), "test".to_string()],
-                        cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+                        cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
                         parsed_cmd: Vec::new(),
                         source: protocol::protocol::ExecCommandSource::Agent,
                         interaction_input: None,
@@ -6392,7 +6392,7 @@ mod turns_projection_cost_tests {
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::NotLoaded,
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: protocol::protocol::SessionSource::Cli.into(),
             thread_source: None,
@@ -6660,7 +6660,7 @@ mod turns_projection_cost_tests {
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::NotLoaded,
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: protocol::protocol::SessionSource::Cli.into(),
             thread_source: None,
@@ -6897,7 +6897,7 @@ mod turns_projection_cost_tests {
 #[cfg(test)]
 mod cold_display_offload_tests {
     use super::*;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
     use protocol::ThreadId;
     use protocol::protocol::CompactedItem;
     use protocol::protocol::ContextCompactedEvent;
@@ -7021,7 +7021,7 @@ mod cold_display_offload_tests {
             updated_at: 1,
             lifecycle_status: ThreadLifecycleStatus::completed(None),
             path: None,
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             cli_version: "0.0.0".to_string(),
             source: app_server_protocol::SessionSource::Cli,
             thread_source: None,

@@ -38,7 +38,7 @@ use base64::Engine;
 use chrono::Utc;
 use auth_types::AuthMode;
 use transport_client::build_reqwest_client_with_custom_ca;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use utils_template::Template;
 use rand::RngCore;
 use serde_json::Value as JsonValue;
@@ -1160,7 +1160,7 @@ mod tests {
     use anyhow::Context;
     use base64::Engine;
     use auth_types::AuthMode;
-    use codex_config_types::AuthCredentialsStoreMode;
+    use config_types::AuthCredentialsStoreMode;
     use serde_json::Value;
     use serde_json::json;
     use tempfile::tempdir;

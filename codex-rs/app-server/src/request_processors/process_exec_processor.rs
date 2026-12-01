@@ -20,7 +20,7 @@ use app_server_protocol::ProcessWriteStdinResponse;
 use app_server_protocol::ServerNotification;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
 use utils_pty::ProcessHandle;
 use utils_pty::SpawnedProcess;

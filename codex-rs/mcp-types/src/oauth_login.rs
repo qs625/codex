@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 use protocol::protocol::McpAuthStatus;
 
 #[derive(Debug, Clone)]

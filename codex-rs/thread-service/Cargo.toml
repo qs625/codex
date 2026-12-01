@@ -55,7 +55,7 @@ config-service = { workspace = true }
 connectors-api = { workspace = true }
 config-permissions = { workspace = true }
 config-toml = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 context-manager = { workspace = true }
 context-usage = { workspace = true }
 plugin-service-api = { workspace = true }
@@ -110,7 +110,7 @@ tool-service-api = { workspace = true }
 turn-items = { workspace = true }
 turn-metadata = { workspace = true }
 user-info = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
 utils-home-dir = { workspace = true }

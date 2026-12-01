@@ -10,7 +10,7 @@ use file_system::FileSystemSandboxContext;
 use file_system::LOCAL_FS;
 use file_system::ReadDirectoryEntry;
 use file_system::RemoveOptions;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;
 use config_service::config_toml::ConfigToml;
@@ -371,7 +371,7 @@ async fn enabled_project_instruction_files_are_loaded_in_stable_order() {
     let mut config = make_config(&tmp, 4096, None).await;
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(dot_morpheus)
                     .expect("absolute project config dir"),
             },
@@ -402,7 +402,7 @@ async fn instruction_groups_have_stable_order_and_share_one_budget() {
     fs::write(project_instructions.join("project.md"), "cccc").unwrap();
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(dot_morpheus)
                     .expect("absolute project config dir"),
             },
@@ -661,7 +661,7 @@ async fn instruction_sources_include_repo_local_files_from_disabled_project_laye
     let mut config = make_config(&tmp, 4096, None).await;
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new_disabled(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(dot_codex).expect("absolute path"),
             },
             toml::Value::try_from(ConfigToml {
@@ -705,7 +705,7 @@ async fn instruction_sources_resolve_relative_files_from_disabled_project_layers
     let mut config = make_config(&tmp, 4096, None).await;
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new_disabled(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(dot_codex).expect("absolute path"),
             },
             toml::from_str("instruction_files = [\"memory/project.md\"]")
@@ -743,7 +743,7 @@ async fn disabled_project_instruction_files_skip_paths_outside_repo_root() {
     let mut config = make_config(&tmp, 4096, None).await;
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new_disabled(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(dot_codex).expect("absolute path"),
             },
             toml::Value::try_from(ConfigToml {
@@ -783,7 +783,7 @@ async fn disabled_project_instruction_files_skip_symlinks_that_escape_repo_root(
     let mut config = make_config(&tmp, 4096, None).await;
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new_disabled(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(dot_codex).expect("absolute path"),
             },
             toml::Value::try_from(ConfigToml {
@@ -1010,7 +1010,7 @@ async fn make_config_with_project_instructions_dir(
     let mut config = make_config(root, /*limit*/ 4096, /*instructions*/ None).await;
     config.config_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::Project {
+            config_types::ConfigLayerSource::Project {
                 dot_codex_folder: AbsolutePathBuf::try_from(
                     instructions_dir.parent().expect("parent").to_path_buf(),
                 )

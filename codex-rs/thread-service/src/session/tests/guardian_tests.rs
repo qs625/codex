@@ -4,7 +4,7 @@ use crate::environment_selection::ResolvedTurnEnvironments;
 use crate::guardian::GUARDIAN_REVIEWER_NAME;
 use crate::test_support::DisabledToolServiceForTests;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use exec_server::EnvironmentManager;
 use features::Feature;
 use login::AuthManager;

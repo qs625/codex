@@ -22,7 +22,7 @@ use crate::token_data::TokenData;
 use agent_identity::AgentIdentityJwtClaims;
 use agent_identity::decode_agent_identity_jwt;
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use keyring_store::DefaultKeyringStore;
 use keyring_store::KeyringStore;
 use once_cell::sync::Lazy;

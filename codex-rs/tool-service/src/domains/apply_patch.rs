@@ -32,7 +32,7 @@ use sandboxing_api::policy_transforms::effective_permission_profile;
 use sandboxing_api::policy_transforms::merge_permission_profiles;
 use sandboxing_api::policy_transforms::normalize_additional_permissions;
 use sandboxing_api::sandbox_override_for_first_attempt;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::is_likely_sandbox_denied;
 use protocol::error::CodexErr;
 use protocol::error::SandboxErr;

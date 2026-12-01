@@ -35,7 +35,7 @@ arg0 = { workspace = true }
 install-context = { workspace = true }
 chatgpt = { workspace = true }
 cloud-requirements = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 connectors = { workspace = true }
 plugin-service = { workspace = true }
 skill-service = { workspace = true }
@@ -63,7 +63,7 @@ state-api = { workspace = true }
 terminal-detection = { workspace = true }
 thread-store = { workspace = true }
 utils-approval-presets = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-cli = { workspace = true }
 utils-elapsed = { workspace = true }
 utils-fuzzy-match = { workspace = true }

@@ -9,7 +9,7 @@ use crate::test_support::write_curated_plugin;
 use crate::test_support::write_curated_plugin_sha_with as write_curated_plugin_sha;
 use crate::test_support::write_file;
 use crate::test_support::write_openai_curated_marketplace;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::TOOL_SUGGEST_DISCOVERABLE_PLUGIN_ALLOWLIST;
 use pretty_assertions::assert_eq;
 use tempfile::tempdir;
