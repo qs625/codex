@@ -22,7 +22,7 @@ use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelsManager;
 use model_service_api::WebSearchContentCapability;
 use protocol::account::ProviderAccount;
-use protocol::error::Result;
+use protocol::error::ProtocolResult as Result;
 use protocol::openai_models::ModelsResponse;
 
 use crate::provider_runtime::model_provider_info_to_api_provider;

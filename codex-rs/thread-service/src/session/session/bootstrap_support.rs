@@ -249,7 +249,7 @@ pub(super) async fn start_session_mcp_runtime(
         &session_configuration.environments,
     )
     .map_err(|err| {
-        CodexErr::InvalidRequest(err.to_string().replace(
+        ProtocolErr::InvalidRequest(err.to_string().replace(
             "unknown turn environment id",
             "unknown stored MCP environment id",
         ))

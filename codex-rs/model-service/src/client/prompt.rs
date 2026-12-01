@@ -3,7 +3,7 @@ pub use model_service_api::ResponseEvent;
 use protocol::config_types::Personality;
 use protocol::error::ModelInputItemKind;
 use protocol::error::ModelInputItemReference;
-use protocol::error::Result;
+use protocol::error::ProtocolResult as Result;
 use protocol::models::BaseInstructions;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::ResponseItem;

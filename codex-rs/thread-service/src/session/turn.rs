@@ -96,10 +96,10 @@ use model_service_api::SharedModelClientApi;
 use model_service_api::TurnModelRequest;
 use plugin_service_api::PluginCapabilitySummary;
 use protocol::config_types::ModeKind;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::InvalidModelInputError;
 use protocol::error::ModelInputItemReference;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::items::TurnItem;
 use protocol::items::UserMessageItem;
 use protocol::items::build_hook_prompt_message;
@@ -203,7 +203,7 @@ where
 
 #[cfg(test)]
 type AutoCompactTestHook = Arc<
-    dyn Fn(&Session, &TurnContext, CompactionReason, CompactionPhase) -> Option<CodexResult<bool>>
+    dyn Fn(&Session, &TurnContext, CompactionReason, CompactionPhase) -> Option<ProtocolResult<bool>>
         + Send
         + Sync
         + 'static,
@@ -559,7 +559,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             .await
             {
                 Ok(()) => break,
-                Err(CodexErr::InvalidModelInput(error)) => {
+                Err(ProtocolErr::InvalidModelInput(error)) => {
                     if quarantine_recoverable_model_context(
                         sess.as_ref(),
                         turn_context.as_ref(),
@@ -570,13 +570,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     {
                         continue;
                     }
-                    let error = CodexErr::InvalidModelInput(error);
+                    let error = ProtocolErr::InvalidModelInput(error);
                     info!("Pre-sampling compact error: {error:#}");
                     sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
                         .await;
                     return None;
                 }
-                Err(CodexErr::RequestBodyTooLarge { bytes, limit }) => {
+                Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
                     error!(
                         "Failed to run pre-sampling compact: request body is {bytes} bytes over \
                          the {limit} byte limit"
@@ -969,7 +969,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         .await
                         {
                             Ok(_) => break,
-                            Err(CodexErr::InvalidModelInput(error)) => {
+                            Err(ProtocolErr::InvalidModelInput(error)) => {
                                 if quarantine_recoverable_model_context(
                                     sess.as_ref(),
                                     turn_context.as_ref(),
@@ -980,7 +980,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 {
                                     continue;
                                 }
-                                let error = CodexErr::InvalidModelInput(error);
+                                let error = ProtocolErr::InvalidModelInput(error);
                                 info!("Mid-turn compact error: {error:#}");
                                 sess.send_event(
                                     &turn_context,
@@ -989,7 +989,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 .await;
                                 return None;
                             }
-                            Err(CodexErr::RequestBodyTooLarge { bytes, limit }) => {
+                            Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
                                 error!(
                                     "Mid-turn compact error: request body is {bytes} bytes over \
                                      the {limit} byte limit"
@@ -1142,11 +1142,11 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 }
                 continue;
             }
-            Err(CodexErr::TurnAborted) => {
+            Err(ProtocolErr::TurnAborted) => {
                 // Aborted turn is reported via a different event.
                 break;
             }
-            Err(CodexErr::InvalidModelInput(error)) => {
+            Err(ProtocolErr::InvalidModelInput(error)) => {
                 if quarantine_recoverable_model_context(
                     sess.as_ref(),
                     turn_context.as_ref(),
@@ -1159,13 +1159,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     can_drain_pending_input = false;
                     continue;
                 }
-                let error = CodexErr::InvalidModelInput(error);
+                let error = ProtocolErr::InvalidModelInput(error);
                 info!("Turn error: {error:#}");
                 sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
                     .await;
                 break;
             }
-            Err(CodexErr::ContextWindowExceeded | CodexErr::RequestBodyTooLarge { .. })
+            Err(ProtocolErr::ContextWindowExceeded | ProtocolErr::RequestBodyTooLarge { .. })
                 if context_window_compact_recovery_attempts
                     < MAX_CONTEXT_WINDOW_COMPACT_RECOVERIES =>
             {
@@ -1174,7 +1174,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         Some(sess.clone_in_memory_history_snapshot().await);
                 }
 
-                let mut recovery_result = Err(CodexErr::ContextWindowExceeded);
+                let mut recovery_result = Err(ProtocolErr::ContextWindowExceeded);
                 // Monotonic floor for the suffix trim, advanced past the plan
                 // actually used so a retry against an unchanged snapshot cannot
                 // repeat it. Tracked separately from the attempt cap so a large
@@ -1216,7 +1216,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         )
                         .await
                         {
-                            Err(CodexErr::InvalidModelInput(error)) => {
+                            Err(ProtocolErr::InvalidModelInput(error)) => {
                                 if quarantine_recoverable_model_context(
                                     sess.as_ref(),
                                     turn_context.as_ref(),
@@ -1229,7 +1229,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                         Some(sess.clone_in_memory_history_snapshot().await);
                                     continue;
                                 }
-                                recovery_result = Err(CodexErr::InvalidModelInput(error));
+                                recovery_result = Err(ProtocolErr::InvalidModelInput(error));
                                 break;
                             }
                             result => {
@@ -1238,23 +1238,23 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                             }
                         }
                     }
-                    if !matches!(recovery_result, Err(CodexErr::ContextWindowExceeded)) {
+                    if !matches!(recovery_result, Err(ProtocolErr::ContextWindowExceeded)) {
                         break;
                     }
                 }
                 match recovery_result {
                     Ok(_) => {}
-                    Err(CodexErr::TurnAborted) => return None,
+                    Err(ProtocolErr::TurnAborted) => return None,
                     Err(err) => {
                         info!("Turn error after context-window compact retry failed: {err:#}");
-                        if matches!(err, CodexErr::ContextWindowExceeded) {
+                        if matches!(err, ProtocolErr::ContextWindowExceeded) {
                             send_controlled_context_window_error(
                                 sess.as_ref(),
                                 turn_context.as_ref(),
                                 AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE,
                             )
                             .await;
-                        } else if let CodexErr::RequestBodyTooLarge { bytes, limit } = err {
+                        } else if let ProtocolErr::RequestBodyTooLarge { bytes, limit } = err {
                             send_request_body_too_large_error(
                                 sess.as_ref(),
                                 turn_context.as_ref(),
@@ -1278,7 +1278,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 can_drain_pending_input = false;
                 continue;
             }
-            Err(CodexErr::ContextWindowExceeded) => {
+            Err(ProtocolErr::ContextWindowExceeded) => {
                 send_controlled_context_window_error(
                     sess.as_ref(),
                     turn_context.as_ref(),
@@ -1291,12 +1291,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 .await;
                 break;
             }
-            Err(CodexErr::RequestBodyTooLarge { bytes, limit }) => {
+            Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
                 send_request_body_too_large_error(sess.as_ref(), turn_context.as_ref(), bytes, limit)
                     .await;
                 break;
             }
-            Err(CodexErr::InvalidImageRequest()) => {
+            Err(ProtocolErr::InvalidImageRequest()) => {
                 {
                     let mut state = sess.state.lock().await;
                     error_or_panic(
@@ -1521,7 +1521,7 @@ async fn run_pre_sampling_compact(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     let usage_before_compaction = sess.compact_token_usage_estimate(turn_context).await;
     let _ = maybe_run_previous_model_inline_compact(
         sess,
@@ -1676,7 +1676,7 @@ async fn maybe_run_previous_model_inline_compact(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     let Some(previous_turn_settings) = sess.previous_turn_settings().await else {
         return Ok(false);
     };
@@ -2197,7 +2197,7 @@ mod recovery_snapshot_tests {
                 || !matches!(phase, CompactionPhase::MidTurn) { return Some(Ok(false)); }
             let attempt = hook_attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if quarantine && attempt == 0 {
-                return Some(Err(CodexErr::InvalidModelInput(protocol::error::InvalidModelInputError {
+                return Some(Err(ProtocolErr::InvalidModelInput(protocol::error::InvalidModelInputError {
                     message: "controlled invalid item".into(),
                     error_type: Some("invalid_request_error".into()),
                     code: Some("invalid_value".into()),
@@ -2208,7 +2208,7 @@ mod recovery_snapshot_tests {
                     }),
                 })));
             }
-            if error { return Some(Err(CodexErr::ContextWindowExceeded)); }
+            if error { return Some(Err(ProtocolErr::ContextWindowExceeded)); }
             if success {
                 let mut state = sess.state.try_lock().unwrap();
                 let mut replacement = state.history.raw_items().iter().filter(|item| matches!(
@@ -2218,7 +2218,7 @@ mod recovery_snapshot_tests {
                 state.replace_in_memory_history_for_compact_prefix(replacement);
                 Some(Ok(false))
             } else {
-                Some(Err(CodexErr::TurnAborted))
+                Some(Err(ProtocolErr::TurnAborted))
             }
         }));
         let probe = Arc::new(Probe::default());
@@ -2421,7 +2421,7 @@ async fn run_auto_compact(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     run_auto_compact_inner(
         sess,
         turn_context,
@@ -2448,7 +2448,7 @@ async fn run_auto_compact_inner(
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
     emit_context_window_error: bool,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     #[cfg(test)]
     if let Some(result) = {
         let hook = AUTO_COMPACT_TEST_HOOK
@@ -2830,7 +2830,7 @@ async fn run_auto_compact_with_retained_suffix(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     #[cfg(test)]
     if let Some(result) = {
         let hook = AUTO_COMPACT_TEST_HOOK
@@ -2889,10 +2889,10 @@ async fn run_suffix_trimmed_context_limit_compact(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: &CancellationToken,
     model_context_quarantines: &ModelContextQuarantineState,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     let total_items = original_history.items.len();
     let Some(plan) = suffix_trim_plan(total_items, protected_range, trim_suffix_items) else {
-        return Err(CodexErr::ContextWindowExceeded);
+        return Err(ProtocolErr::ContextWindowExceeded);
     };
     // The plan is pure index math and can land a boundary between a tool call
     // and its output. Snap the boundaries to pair edges so the sampled prefix
@@ -2997,7 +2997,7 @@ async fn run_suffix_trimmed_context_limit_compact(
 )]
 pub(crate) async fn run_sampling_request(
     request: SamplingRequest<'_>,
-) -> CodexResult<SamplingRequestResult> {
+) -> ProtocolResult<SamplingRequestResult> {
     let SamplingRequest {
         tool_inputs_override,
         sess,
@@ -3032,7 +3032,7 @@ pub(crate) async fn run_sampling_request(
 
 async fn run_sampling_request_inner(
     request: SamplingRequest<'_>,
-) -> CodexResult<SamplingRequestResult> {
+) -> ProtocolResult<SamplingRequestResult> {
     let SamplingRequest {
         tool_inputs_override,
         sess,
@@ -3112,7 +3112,7 @@ async fn run_sampling_request_inner(
             &prompt.tools,
         )
         .map_err(|err| {
-            CodexErr::Fatal(format!(
+            ProtocolErr::Fatal(format!(
                 "failed to prepare provider tool definitions: {err}"
             ))
         })?;
@@ -3124,7 +3124,7 @@ async fn run_sampling_request_inner(
         .await?;
         // Logical prepared definitions, not provider-acknowledged or suffix bytes.
         if cancellation_token.is_cancelled() {
-            return Err(CodexErr::TurnAborted);
+            return Err(ProtocolErr::TurnAborted);
         }
         let definition_bytes =
             crate::context_usage::prepared_tool_metadata_bytes(&prepared_tools_json);
@@ -3161,16 +3161,16 @@ async fn run_sampling_request_inner(
                 }
                 return Ok(output);
             }
-            Err(SamplingAttemptError::Error(CodexErr::ContextWindowExceeded)) => {
+            Err(SamplingAttemptError::Error(ProtocolErr::ContextWindowExceeded)) => {
                 sess.set_total_tokens_full(&turn_context).await;
-                return Err(CodexErr::ContextWindowExceeded);
+                return Err(ProtocolErr::ContextWindowExceeded);
             }
-            Err(SamplingAttemptError::Error(CodexErr::UsageLimitReached(e))) => {
+            Err(SamplingAttemptError::Error(ProtocolErr::UsageLimitReached(e))) => {
                 let rate_limits = e.rate_limits.clone();
                 if let Some(rate_limits) = rate_limits {
                     sess.update_rate_limits(&turn_context, *rate_limits).await;
                 }
-                return Err(CodexErr::UsageLimitReached(e));
+                return Err(ProtocolErr::UsageLimitReached(e));
             }
             Err(SamplingAttemptError::RecoverableCheckpoint {
                 source,
@@ -3289,12 +3289,12 @@ fn switch_retry_transport_if_ready(
         )
 }
 
-fn retry_delay(error: &CodexErr, retries: u64) -> std::time::Duration {
+fn retry_delay(error: &ProtocolErr, retries: u64) -> std::time::Duration {
     match error {
         // A server-requested `Retry-After` is authoritative and is not clamped
         // to the local backoff cap; honoring it avoids retrying a rate-limited
         // provider earlier than it asked.
-        CodexErr::Stream(_, Some(requested_delay)) => *requested_delay,
+        ProtocolErr::Stream(_, Some(requested_delay)) => *requested_delay,
         _ => crate::util::capped_backoff(
             utils_backoff::DEFAULT_RETRY_BASE_DELAY,
             retries.min(8),
@@ -3343,9 +3343,9 @@ async fn emit_retry_attempt(
 }
 
 /// Classify the retry wait for `error`: a server `Retry-After` vs local backoff.
-fn retry_source(error: &CodexErr) -> (RetryAttemptSource, Option<std::time::Duration>) {
+fn retry_source(error: &ProtocolErr) -> (RetryAttemptSource, Option<std::time::Duration>) {
     match error {
-        CodexErr::Stream(_, Some(requested_delay)) => {
+        ProtocolErr::Stream(_, Some(requested_delay)) => {
             (RetryAttemptSource::RetryAfter, Some(*requested_delay))
         }
         _ => (RetryAttemptSource::Backoff, None),
@@ -3353,8 +3353,8 @@ fn retry_source(error: &CodexErr) -> (RetryAttemptSource, Option<std::time::Dura
 }
 
 /// Terminal error once the per-turn retry budget is exhausted.
-fn retry_budget_exceeded(status: Option<http::StatusCode>) -> CodexErr {
-    CodexErr::RetryLimit(protocol::error::RetryLimitReachedError {
+fn retry_budget_exceeded(status: Option<http::StatusCode>) -> ProtocolErr {
+    ProtocolErr::RetryLimit(protocol::error::RetryLimitReachedError {
         status: status.unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR),
         request_id: None,
     })
@@ -3396,19 +3396,19 @@ impl RetryBudget {
 async fn wait_for_retry(
     cancellation_token: &CancellationToken,
     delay: std::time::Duration,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     tokio::select! {
-        _ = cancellation_token.cancelled() => Err(CodexErr::TurnAborted),
+        _ = cancellation_token.cancelled() => Err(ProtocolErr::TurnAborted),
         _ = tokio::time::sleep(delay) => Ok(()),
     }
 }
 
-pub(crate) fn unsupported_hosted_web_search_error(turn_context: &TurnContext) -> Option<CodexErr> {
+pub(crate) fn unsupported_hosted_web_search_error(turn_context: &TurnContext) -> Option<ProtocolErr> {
     turn_context
         .tools_config
         .unsupported_hosted_web_search_mode
         .map(|mode| {
-            CodexErr::UnsupportedOperation(format!(
+            ProtocolErr::UnsupportedOperation(format!(
                 "hosted web_search mode `{mode}` is unavailable for the active model provider"
             ))
         })
@@ -3427,14 +3427,14 @@ pub(crate) async fn built_tools(
     skills_outcome: Option<&SkillLoadOutcome>,
     precomputed_skill_name_counts_lower: Option<&HashMap<String, usize>>,
     cancellation_token: &CancellationToken,
-) -> CodexResult<TurnToolInputs> {
+) -> ProtocolResult<TurnToolInputs> {
     let mcp_connection_manager = sess.services.mcp_connection_manager.read().await;
     let has_mcp_servers = mcp_connection_manager.has_servers();
     let all_mcp_tools = mcp_connection_manager
         .list_all_tools()
         .or_cancel(cancellation_token)
         .await
-        .map_err(|_| CodexErr::TurnAborted)?;
+        .map_err(|_| ProtocolErr::TurnAborted)?;
     drop(mcp_connection_manager);
     let mut effective_explicitly_enabled_connectors = explicitly_enabled_connectors.clone();
     effective_explicitly_enabled_connectors.extend(sess.get_connector_selection().await);
@@ -3758,7 +3758,7 @@ pub(crate) async fn handle_tool_call(
     display_item_id: String,
     attempt_context: model_service_api::SharedModelAttemptInvocationContext,
     cancellation_token: CancellationToken,
-) -> Result<crate::stream_events_utils::InFlightToolResult, CodexErr> {
+) -> Result<crate::stream_events_utils::InFlightToolResult, ProtocolErr> {
     let error_call = call.clone();
     match dispatch_tool_call(
         tool_service,
@@ -3790,12 +3790,12 @@ pub(crate) async fn handle_tool_call(
             ))
         }
         Err(FunctionCallError::AmbiguousToolExecution(reason)) => {
-            Err(CodexErr::AmbiguousToolExecution {
+            Err(ProtocolErr::AmbiguousToolExecution {
                 call_id: error_call.call_id,
                 reason,
             })
         }
-        Err(FunctionCallError::Fatal(message)) => Err(CodexErr::Fatal(message)),
+        Err(FunctionCallError::Fatal(message)) => Err(ProtocolErr::Fatal(message)),
         Err(other) => Ok(
             crate::stream_events_utils::InFlightToolResult::ReturnToModel(failure_response(
                 error_call, other,
@@ -3965,17 +3965,17 @@ struct TrySamplingRequest<'a> {
 }
 
 enum SamplingAttemptError {
-    Error(CodexErr),
+    Error(ProtocolErr),
     RecoverableCheckpoint {
-        source: CodexErr,
+        source: ProtocolErr,
         committed_item_count: usize,
         canonical_assistant_message: Option<String>,
         reason: ModelStreamRecoveryReason,
     },
 }
 
-impl From<CodexErr> for SamplingAttemptError {
-    fn from(value: CodexErr) -> Self {
+impl From<ProtocolErr> for SamplingAttemptError {
+    fn from(value: ProtocolErr) -> Self {
         Self::Error(value)
     }
 }
@@ -3984,7 +3984,7 @@ async fn retract_provisional_items(
     sess: &Session,
     turn_context: &TurnContext,
     provisional_item_ids: &HashSet<String>,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     if provisional_item_ids.is_empty() {
         return Ok(());
     }
@@ -4145,7 +4145,7 @@ async fn handle_assistant_item_done_in_plan_mode(
     compact_summary_display_usable: bool,
     provisional_item_ids: &mut HashSet<String>,
     first_visible_text: &mut bool,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     if let ResponseItem::Message { role, .. } = item
         && role == "assistant"
     {
@@ -4244,7 +4244,7 @@ async fn drain_in_flight(
     in_flight: &mut FuturesOrdered<InFlightFuture<'static>>,
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     let mut completed = Vec::new();
     collect_in_flight(in_flight, &mut completed).await;
     process_collected_tool_results(&mut completed, sess.as_ref(), turn_context.as_ref()).await
@@ -4252,7 +4252,7 @@ async fn drain_in_flight(
 
 async fn collect_in_flight(
     in_flight: &mut FuturesOrdered<InFlightFuture<'static>>,
-    completed: &mut Vec<CodexResult<crate::stream_events_utils::InFlightToolResult>>,
+    completed: &mut Vec<ProtocolResult<crate::stream_events_utils::InFlightToolResult>>,
 ) {
     while let Some(res) = in_flight.next().await {
         completed.push(res);
@@ -4260,10 +4260,10 @@ async fn collect_in_flight(
 }
 
 async fn process_collected_tool_results(
-    completed: &mut Vec<CodexResult<crate::stream_events_utils::InFlightToolResult>>,
+    completed: &mut Vec<ProtocolResult<crate::stream_events_utils::InFlightToolResult>>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     let mut finish_turn = false;
     let mut first_error = None;
     for result in completed.drain(..) {
@@ -4281,10 +4281,10 @@ async fn process_collected_tool_results(
 }
 
 async fn process_in_flight_result(
-    result: CodexResult<crate::stream_events_utils::InFlightToolResult>,
+    result: ProtocolResult<crate::stream_events_utils::InFlightToolResult>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     match result {
         Ok(crate::stream_events_utils::InFlightToolResult::ExecInitialOutput(response_item)) => {
             sess.commit_code_mode_initial_output(turn_context.self_arc(), response_item).await?;
@@ -4304,10 +4304,10 @@ async fn process_in_flight_result(
 
 #[cfg(test)]
 pub(crate) async fn process_tool_result_for_test(
-    result: CodexResult<crate::stream_events_utils::InFlightToolResult>,
+    result: ProtocolResult<crate::stream_events_utils::InFlightToolResult>,
     sess: &Session,
     turn_context: &TurnContext,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     process_in_flight_result(result, sess, turn_context).await
 }
 
@@ -4316,7 +4316,7 @@ pub(super) async fn record_code_mode_initial_output_for_test(
     response_item: ResponseItem,
     sess: &Session,
     turn_context: &TurnContext,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     sess.commit_code_mode_initial_output(turn_context.self_arc(), response_item).await
 }
 
@@ -4324,7 +4324,7 @@ pub(super) async fn record_durable_tool_output(
     mut response_item: ResponseItem,
     sess: &Session,
     turn_context: &TurnContext,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     crate::tool_image_input::admit_tool_images(&mut response_item);
     let call_id = match &response_item {
         ResponseItem::FunctionCallOutput { call_id, .. }
@@ -4334,14 +4334,14 @@ pub(super) async fn record_durable_tool_output(
             ..
         } => call_id.clone(),
         ResponseItem::ToolSearchOutput { call_id: None, .. } => {
-            return Err(CodexErr::AmbiguousToolExecution {
+            return Err(ProtocolErr::AmbiguousToolExecution {
                 call_id: "<missing-tool-search-call-id>".to_string(),
                 reason: "tool search completed without a call ID, so its durable output cannot be correlated"
                     .to_string(),
             });
         }
         _ => {
-            return Err(CodexErr::AmbiguousToolExecution {
+            return Err(ProtocolErr::AmbiguousToolExecution {
                 call_id: "<unknown-tool-call>".to_string(),
                 reason: "tool completed with an unsupported output variant".to_string(),
             });
@@ -4358,7 +4358,7 @@ pub(super) async fn record_durable_tool_output(
         // uncertain checkpoint into a retry of the tool call.
         let settled = sess.services.code_mode_service
             .cancel_origin(&turn_context.sub_id, &call_id).await;
-        return Err(CodexErr::AmbiguousToolExecution {
+        return Err(ProtocolErr::AmbiguousToolExecution {
             call_id,
             reason: format!(
                 "tool completed but its output could not be durably recorded: {error}; exec settlement: {settled:?}"
@@ -4368,7 +4368,7 @@ pub(super) async fn record_durable_tool_output(
     sess.services.code_mode_service
         .publish_ready_for_origin(&turn_context.sub_id, &call_id)
         .await
-        .map_err(|error| CodexErr::AmbiguousToolExecution {
+        .map_err(|error| ProtocolErr::AmbiguousToolExecution {
             call_id: call_id.clone(),
             reason: format!("tool output is durable but exec delivery could not be released: {error}"),
         })?;
@@ -4467,7 +4467,7 @@ async fn try_run_sampling_request_observed(
     ))
     .or_cancel(&cancellation_token)
     .await
-    .map_err(|_| CodexErr::TurnAborted)?
+    .map_err(|_| ProtocolErr::TurnAborted)?
     .map_err(model_service_api::ModelRequestError::into_codex_err)?;
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
@@ -4530,7 +4530,7 @@ async fn try_run_sampling_request_observed(
         {
             Ok(event) => event,
             Err(async_utils::CancelErr::Cancelled) => {
-                break Err(CodexErr::TurnAborted.into());
+                break Err(ProtocolErr::TurnAborted.into());
             }
         };
 
@@ -4563,7 +4563,7 @@ async fn try_run_sampling_request_observed(
                 break Err(SamplingAttemptError::Error(err));
             }
             None => {
-                let err = CodexErr::Stream("stream closed before response.completed".into(), None);
+                let err = ProtocolErr::Stream("stream closed before response.completed".into(), None);
                 if received_business_output {
                     retract_provisional_items(
                         sess.as_ref(),
@@ -4828,7 +4828,7 @@ async fn try_run_sampling_request_observed(
                                 {
                                     Ok(true) => {}
                                     Ok(false) => {
-                                        break Err(CodexErr::Fatal(
+                                        break Err(ProtocolErr::Fatal(
                                             "terminal tool completed without finish-turn outcome"
                                                 .to_string(),
                                         )
@@ -5047,7 +5047,7 @@ async fn try_run_sampling_request_observed(
                     )
                     .await?;
                     provisional_items_retracted = true;
-                    let err = CodexErr::Stream(
+                    let err = ProtocolErr::Stream(
                         "response.completed arrived before output_item.done".into(),
                         None,
                     );
@@ -5061,7 +5061,7 @@ async fn try_run_sampling_request_observed(
                     }
                     if has_non_durable_completed_item {
                         break Err(SamplingAttemptError::Error(
-                            CodexErr::StreamAfterPartialOutput(
+                            ProtocolErr::StreamAfterPartialOutput(
                                 "response.completed arrived after a non-durable completed item and before output_item.done"
                                     .to_string(),
                             ),
@@ -5252,7 +5252,7 @@ async fn try_run_sampling_request_observed(
     }
 
     if cancellation_token.is_cancelled() {
-        return Err(CodexErr::TurnAborted.into());
+        return Err(ProtocolErr::TurnAborted.into());
     }
 
     if should_emit_turn_diff {
@@ -5324,11 +5324,11 @@ fn response_event_has_business_output(event: &ResponseEvent) -> bool {
 }
 
 pub(crate) fn non_replayable_after_business_output(
-    err: CodexErr,
+    err: ProtocolErr,
     received_business_output: bool,
-) -> CodexErr {
+) -> ProtocolErr {
     if received_business_output && err.is_retryable() {
-        CodexErr::StreamAfterPartialOutput(err.to_string())
+        ProtocolErr::StreamAfterPartialOutput(err.to_string())
     } else {
         err
     }

@@ -1,8 +1,8 @@
 use super::*;
 
-pub(super) fn environment_selection_error_message(err: CodexErr) -> String {
+pub(super) fn environment_selection_error_message(err: ProtocolErr) -> String {
     match err {
-        CodexErr::InvalidRequest(message) => message,
+        ProtocolErr::InvalidRequest(message) => message,
         err => err.to_string(),
     }
 }

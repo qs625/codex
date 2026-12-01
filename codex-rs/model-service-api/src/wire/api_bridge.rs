@@ -10,7 +10,7 @@ use chrono::DateTime;
 use chrono::Utc;
 use http::HeaderMap;
 use protocol::auth::PlanType;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::ModelInputItemReference;
 use protocol::error::RetryLimitReachedError;
 use protocol::error::UnexpectedResponseError;
@@ -47,18 +47,18 @@ pub fn attach_model_input_source(
     }
 }
 
-pub fn map_api_error(err: ApiError) -> CodexErr {
+pub fn map_api_error(err: ApiError) -> ProtocolErr {
     match err {
-        ApiError::ContextWindowExceeded => CodexErr::ContextWindowExceeded,
+        ApiError::ContextWindowExceeded => ProtocolErr::ContextWindowExceeded,
         ApiError::RequestBodyTooLarge { bytes, limit } => {
-            CodexErr::RequestBodyTooLarge { bytes, limit }
+            ProtocolErr::RequestBodyTooLarge { bytes, limit }
         }
-        ApiError::QuotaExceeded => CodexErr::QuotaExceeded,
-        ApiError::UsageNotIncluded => CodexErr::UsageNotIncluded,
-        ApiError::Retryable { message, delay } => CodexErr::Stream(message, delay),
-        ApiError::Stream(msg) => CodexErr::Stream(msg, None),
-        ApiError::ServerOverloaded => CodexErr::ServerOverloaded,
-        ApiError::Api { status, message } => CodexErr::UnexpectedStatus(UnexpectedResponseError {
+        ApiError::QuotaExceeded => ProtocolErr::QuotaExceeded,
+        ApiError::UsageNotIncluded => ProtocolErr::UsageNotIncluded,
+        ApiError::Retryable { message, delay } => ProtocolErr::Stream(message, delay),
+        ApiError::Stream(msg) => ProtocolErr::Stream(msg, None),
+        ApiError::ServerOverloaded => ProtocolErr::ServerOverloaded,
+        ApiError::Api { status, message } => ProtocolErr::UnexpectedStatus(UnexpectedResponseError {
             status,
             body: message,
             url: None,
@@ -67,9 +67,9 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
             identity_authorization_error: None,
             identity_error_code: None,
         }),
-        ApiError::InvalidRequest { message } => CodexErr::InvalidRequest(message),
-        ApiError::InvalidModelInput(error) => CodexErr::InvalidModelInput(error),
-        ApiError::CyberPolicy { message } => CodexErr::CyberPolicy { message },
+        ApiError::InvalidRequest { message } => ProtocolErr::InvalidRequest(message),
+        ApiError::InvalidModelInput(error) => ProtocolErr::InvalidModelInput(error),
+        ApiError::CyberPolicy { message } => ProtocolErr::CyberPolicy { message },
         ApiError::Transport(transport) => match transport {
             TransportError::Http {
                 status,
@@ -89,7 +89,7 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
                         Some("server_is_overloaded" | "slow_down")
                     )
                 {
-                    return CodexErr::ServerOverloaded;
+                    return ProtocolErr::ServerOverloaded;
                 }
 
                 if status == http::StatusCode::BAD_REQUEST {
@@ -104,18 +104,18 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
                             .filter(|message| !message.trim().is_empty())
                             .map(str::to_string)
                             .unwrap_or_else(|| CYBER_POLICY_FALLBACK_MESSAGE.to_string());
-                        CodexErr::CyberPolicy { message }
+                        ProtocolErr::CyberPolicy { message }
                     } else if body_text
                         .contains("The image data you provided does not represent a valid image")
                     {
-                        CodexErr::InvalidImageRequest()
+                        ProtocolErr::InvalidImageRequest()
                     } else if let Some(error) = parse_invalid_model_input_error(&body_text) {
-                        CodexErr::InvalidModelInput(error)
+                        ProtocolErr::InvalidModelInput(error)
                     } else {
-                        CodexErr::InvalidRequest(body_text)
+                        ProtocolErr::InvalidRequest(body_text)
                     }
                 } else if status == http::StatusCode::INTERNAL_SERVER_ERROR {
-                    CodexErr::InternalServerError
+                    ProtocolErr::InternalServerError
                 } else if status == http::StatusCode::TOO_MANY_REQUESTS {
                     if let Ok(err) = serde_json::from_str::<UsageErrorResponse>(&body_text) {
                         if err.error.error_type.as_deref() == Some("usage_limit_reached") {
@@ -128,18 +128,18 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
                                 .error
                                 .resets_at
                                 .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0));
-                            return CodexErr::UsageLimitReached(UsageLimitReachedError {
+                            return ProtocolErr::UsageLimitReached(UsageLimitReachedError {
                                 plan_type: err.error.plan_type,
                                 resets_at,
                                 rate_limits: rate_limits.map(Box::new),
                                 promo_message,
                             });
                         } else if err.error.error_type.as_deref() == Some("usage_not_included") {
-                            return CodexErr::UsageNotIncluded;
+                            return ProtocolErr::UsageNotIncluded;
                         }
                     }
 
-                    CodexErr::RetryLimit(RetryLimitReachedError {
+                    ProtocolErr::RetryLimit(RetryLimitReachedError {
                         status,
                         request_id: extract_request_tracking_id(headers.as_ref()),
                     })
@@ -150,9 +150,9 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
                     // providers reuse it for "context length exceeded". Only that
                     // specific signal may enter the bounded auto-compaction path;
                     // any other 413 stays a terminal client error.
-                    CodexErr::ContextWindowExceeded
+                    ProtocolErr::ContextWindowExceeded
                 } else {
-                    CodexErr::UnexpectedStatus(UnexpectedResponseError {
+                    ProtocolErr::UnexpectedStatus(UnexpectedResponseError {
                         status,
                         body: body_text,
                         url,
@@ -166,16 +166,16 @@ pub fn map_api_error(err: ApiError) -> CodexErr {
                     })
                 }
             }
-            TransportError::RetryLimit => CodexErr::RetryLimit(RetryLimitReachedError {
+            TransportError::RetryLimit => ProtocolErr::RetryLimit(RetryLimitReachedError {
                 status: http::StatusCode::INTERNAL_SERVER_ERROR,
                 request_id: None,
             }),
-            TransportError::Timeout => CodexErr::Timeout,
+            TransportError::Timeout => ProtocolErr::Timeout,
             TransportError::Network(msg) | TransportError::Build(msg) => {
-                CodexErr::Stream(msg, None)
+                ProtocolErr::Stream(msg, None)
             }
         },
-        ApiError::RateLimit(msg) => CodexErr::Stream(msg, None),
+        ApiError::RateLimit(msg) => ProtocolErr::Stream(msg, None),
     }
 }
 

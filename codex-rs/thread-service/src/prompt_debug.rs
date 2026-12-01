@@ -7,7 +7,7 @@ use exec_server_api::ExecEnvironmentProvider;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use model_service_api::SharedModelProviderFactory;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::models::ResponseItem;
 use protocol::models::BaseInstructions;
 use protocol::protocol::SessionSource;
@@ -43,7 +43,7 @@ pub async fn build_prompt_input(
     tool_service: Arc<crate::ToolServiceApi>,
     mcp_auth_runtime: Arc<dyn McpAuthRuntime>,
     mcp_connection_runtime_factory: Arc<dyn McpConnectionRuntimeFactory>,
-) -> CodexResult<Vec<ResponseItem>> {
+) -> ProtocolResult<Vec<ResponseItem>> {
     config.ephemeral = true;
 
     let installation_id = resolve_installation_id(&config.codex_home).await?;
@@ -83,7 +83,7 @@ pub async fn build_prompt_input(
 pub(crate) async fn build_prompt_input_from_session(
     sess: Arc<Session>,
     input: Vec<UserInput>,
-) -> CodexResult<Vec<ResponseItem>> {
+) -> ProtocolResult<Vec<ResponseItem>> {
     let turn_context = sess.new_default_turn().await;
     sess.record_context_updates_and_set_reference_context_item(turn_context.as_ref())
         .await;

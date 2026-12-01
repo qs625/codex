@@ -10,8 +10,8 @@ use utils_absolute_path::AbsolutePathBuf;
 use config_service::Config;
 use config_service::ConstraintResult;
 use mcp_service_api::McpToolRuntime;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 use protocol::mcp::CallToolResult;
 use protocol::mcp::ReadResourceRequestParams;
 #[cfg(test)]
@@ -142,7 +142,7 @@ impl CodexThread {
         }
     }
 
-    pub async fn submit(&self, op: Op) -> CodexResult<String> {
+    pub async fn submit(&self, op: Op) -> ProtocolResult<String> {
         self.codex.submit(op).await
     }
 
@@ -222,11 +222,11 @@ impl CodexThread {
             .await
     }
 
-    pub async fn shutdown_and_wait(&self) -> CodexResult<()> {
+    pub async fn shutdown_and_wait(&self) -> ProtocolResult<()> {
         self.codex.shutdown_and_wait().await
     }
 
-    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> CodexResult<()> {
+    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> ProtocolResult<()> {
         self.codex.shutdown_for_runtime_restart_and_wait().await
     }
 
@@ -323,7 +323,7 @@ impl CodexThread {
         &self,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         self.codex.submit_with_trace(op, trace).await
     }
 
@@ -412,7 +412,7 @@ impl CodexThread {
     pub async fn update_run_config(
         &self,
         run_config: protocol::protocol::ThreadRunConfig,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.codex.session.update_run_config(run_config).await
     }
 
@@ -439,11 +439,11 @@ impl CodexThread {
     }
 
     /// Use sparingly: this is intended to be removed soon.
-    pub async fn submit_with_id(&self, sub: Submission) -> CodexResult<()> {
+    pub async fn submit_with_id(&self, sub: Submission) -> ProtocolResult<()> {
         self.codex.submit_with_id(sub).await
     }
 
-    pub async fn next_event(&self) -> CodexResult<Event> {
+    pub async fn next_event(&self) -> ProtocolResult<Event> {
         self.codex.next_event().await
     }
 
@@ -477,7 +477,7 @@ impl CodexThread {
     /// If the thread already has an active turn, the message is queued as pending input for that
     /// turn. Otherwise it is queued at session scope and a regular turn is started so the agent
     /// can consume that pending input through the normal turn pipeline.
-    pub async fn append_message(&self, message: ResponseItem) -> CodexResult<String> {
+    pub async fn append_message(&self, message: ResponseItem) -> ProtocolResult<String> {
         let submission_id = uuid::Uuid::new_v4().to_string();
         let should_start_turn = {
             let _restart_permit = self
@@ -500,9 +500,9 @@ impl CodexThread {
     }
 
     /// Append raw Responses API items to the thread's model-visible history.
-    pub async fn inject_conversation_items(&self, items: Vec<ResponseItem>) -> CodexResult<()> {
+    pub async fn inject_conversation_items(&self, items: Vec<ResponseItem>) -> ProtocolResult<()> {
         if items.is_empty() {
-            return Err(CodexErr::InvalidRequest(
+            return Err(ProtocolErr::InvalidRequest(
                 "items must not be empty".to_string(),
             ));
         }
@@ -526,18 +526,18 @@ impl CodexThread {
     pub async fn record_client_recovery(
         &self,
         event: protocol::protocol::ClientRecoveryEvent,
-    ) -> CodexResult<bool> {
+    ) -> ProtocolResult<bool> {
         let _guard = self.client_recovery_lock.lock().await;
         let live_thread = self
             .codex
             .session
             .live_thread_for_persistence("record client recovery")
-            .map_err(|err| CodexErr::Fatal(err.to_string()))?;
+            .map_err(|err| ProtocolErr::Fatal(err.to_string()))?;
         let rollout_path = live_thread
             .local_rollout_path()
             .await
-            .map_err(|err| CodexErr::Fatal(err.to_string()))?
-            .ok_or_else(|| CodexErr::InvalidRequest("thread has no durable rollout".into()))?;
+            .map_err(|err| ProtocolErr::Fatal(err.to_string()))?
+            .ok_or_else(|| ProtocolErr::InvalidRequest("thread has no durable rollout".into()))?;
         for segment_path in rollout::segment_paths_for_rollout(&rollout_path)? {
             let (items, _, _) = rollout::RolloutRecorder::load_rollout_items(&segment_path).await?;
             for item in items {
@@ -548,7 +548,7 @@ impl CodexThread {
                     if existing == event {
                         return Ok(false);
                     }
-                    return Err(CodexErr::InvalidRequest(format!(
+                    return Err(ProtocolErr::InvalidRequest(format!(
                         "recoveryId {} already exists with a different payload",
                         event.recovery_id
                     )));
@@ -560,7 +560,7 @@ impl CodexThread {
         live_thread
             .append_items(&[protocol::protocol::RolloutItem::EventMsg(event_msg.clone())])
             .await
-            .map_err(|err| CodexErr::Fatal(err.to_string()))?;
+            .map_err(|err| ProtocolErr::Fatal(err.to_string()))?;
         self.codex.session.flush_rollout().await?;
         self.codex
             .session
@@ -732,11 +732,11 @@ impl CodexThread {
         self.codex.enabled(feature)
     }
 
-    pub async fn increment_out_of_band_elicitation_count(&self) -> CodexResult<u64> {
+    pub async fn increment_out_of_band_elicitation_count(&self) -> ProtocolResult<u64> {
         let mut guard = self.out_of_band_elicitation_count.lock().await;
         let was_zero = *guard == 0;
         *guard = guard.checked_add(1).ok_or_else(|| {
-            CodexErr::Fatal("out-of-band elicitation count overflowed".to_string())
+            ProtocolErr::Fatal("out-of-band elicitation count overflowed".to_string())
         })?;
 
         if was_zero {
@@ -748,10 +748,10 @@ impl CodexThread {
         Ok(*guard)
     }
 
-    pub async fn decrement_out_of_band_elicitation_count(&self) -> CodexResult<u64> {
+    pub async fn decrement_out_of_band_elicitation_count(&self) -> ProtocolResult<u64> {
         let mut guard = self.out_of_band_elicitation_count.lock().await;
         if *guard == 0 {
-            return Err(CodexErr::InvalidRequest(
+            return Err(ProtocolErr::InvalidRequest(
                 "out-of-band elicitation count is already zero".to_string(),
             ));
         }
@@ -772,7 +772,7 @@ impl thread_service_api::SessionCommandHandle for CodexThread {
     fn submit_op(
         &self,
         op: Op,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         self.submit(op)
     }
 
@@ -780,25 +780,25 @@ impl thread_service_api::SessionCommandHandle for CodexThread {
         &self,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         self.submit_with_trace(op, trace)
     }
 
     fn submit_with_id(
         &self,
         submission: Submission,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         CodexThread::submit_with_id(self, submission)
     }
 
-    fn shutdown(&self) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    fn shutdown(&self) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         self.shutdown_and_wait()
     }
 
     fn append_conversation_item(
         &self,
         item: ResponseItem,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         self.append_message(item)
     }
 }
@@ -809,14 +809,14 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         CodexThread::session_configured(self)
     }
 
-    fn next_event(&self) -> impl std::future::Future<Output = CodexResult<Event>> + Send + '_ {
+    fn next_event(&self) -> impl std::future::Future<Output = ProtocolResult<Event>> + Send + '_ {
         CodexThread::next_event(self)
     }
 
     fn submit_thread_op(
         &self,
         op: Op,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         self.submit(op)
     }
 
@@ -911,7 +911,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         CodexThread::load_history(self, include_archived)
     }
 
-    fn shutdown_and_wait(&self) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    fn shutdown_and_wait(&self) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         CodexThread::shutdown_and_wait(self)
     }
 
@@ -925,21 +925,21 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
 
     fn apply_goal_resume_runtime_effects(
         &self,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         async move {
             CodexThread::apply_goal_resume_runtime_effects(self)
                 .await
-                .map_err(|err| CodexErr::Fatal(err.to_string()))
+                .map_err(|err| ProtocolErr::Fatal(err.to_string()))
         }
     }
 
     fn continue_active_goal_if_idle(
         &self,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         async move {
             CodexThread::continue_active_goal_if_idle(self)
                 .await
-                .map_err(|err| CodexErr::Fatal(err.to_string()))
+                .map_err(|err| ProtocolErr::Fatal(err.to_string()))
         }
     }
 
@@ -956,13 +956,13 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
 
     fn increment_out_of_band_elicitation_count(
         &self,
-    ) -> impl std::future::Future<Output = CodexResult<u64>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<u64>> + Send + '_ {
         CodexThread::increment_out_of_band_elicitation_count(self)
     }
 
     fn decrement_out_of_band_elicitation_count(
         &self,
-    ) -> impl std::future::Future<Output = CodexResult<u64>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<u64>> + Send + '_ {
         CodexThread::decrement_out_of_band_elicitation_count(self)
     }
 }

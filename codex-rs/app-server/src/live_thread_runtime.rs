@@ -1,5 +1,5 @@
 use futures::future::BoxFuture;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::Op;
 use protocol::protocol::TokenUsage;
@@ -12,7 +12,7 @@ use thread_service_api::LiveThreadHandle;
 /// handle rather than a thread-id-addressed provider-neutral runtime. Keep that
 /// adaptation local until the memory service owns a narrow runtime contract.
 pub(crate) trait AppServerMemoryConsolidationThreadHandle: Send + Sync {
-    fn submit_op(&self, op: Op) -> BoxFuture<'_, CodexResult<String>>;
+    fn submit_op(&self, op: Op) -> BoxFuture<'_, ProtocolResult<String>>;
 
     fn agent_status(&self) -> BoxFuture<'_, AgentStatus>;
 
@@ -20,14 +20,14 @@ pub(crate) trait AppServerMemoryConsolidationThreadHandle: Send + Sync {
 
     fn total_token_usage(&self) -> BoxFuture<'_, Option<TokenUsage>>;
 
-    fn shutdown_and_wait(&self) -> BoxFuture<'_, CodexResult<()>>;
+    fn shutdown_and_wait(&self) -> BoxFuture<'_, ProtocolResult<()>>;
 }
 
 impl<T> AppServerMemoryConsolidationThreadHandle for T
 where
     T: LiveThreadHandle + ?Sized,
 {
-    fn submit_op(&self, op: Op) -> BoxFuture<'_, CodexResult<String>> {
+    fn submit_op(&self, op: Op) -> BoxFuture<'_, ProtocolResult<String>> {
         Box::pin(LiveThreadHandle::submit_thread_op(self, op))
     }
 
@@ -48,7 +48,7 @@ where
         })
     }
 
-    fn shutdown_and_wait(&self) -> BoxFuture<'_, CodexResult<()>> {
+    fn shutdown_and_wait(&self) -> BoxFuture<'_, ProtocolResult<()>> {
         Box::pin(LiveThreadHandle::shutdown_and_wait(self))
     }
 }

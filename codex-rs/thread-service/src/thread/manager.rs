@@ -74,8 +74,8 @@ use plugin_service_api::DisabledPluginRuntime;
 use plugin_service_api::SharedPluginRuntime;
 use protocol::ThreadId;
 use protocol::config_types::CollaborationModeMask;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 use protocol::mcp::CallToolResult;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ModelPreset;
@@ -374,13 +374,13 @@ impl RestartPrepareGate {
         }
     }
 
-    async fn acquire(&self) -> CodexResult<RuntimeRestartPermit> {
+    async fn acquire(&self) -> ProtocolResult<RuntimeRestartPermit> {
         if self.closed.load(Ordering::Acquire) {
-            return Err(CodexErr::RuntimeRestartPreparing);
+            return Err(ProtocolErr::RuntimeRestartPreparing);
         }
         let guard = Arc::clone(&self.lock).read_owned().await;
         if self.closed.load(Ordering::Acquire) {
-            return Err(CodexErr::RuntimeRestartPreparing);
+            return Err(ProtocolErr::RuntimeRestartPreparing);
         }
         Ok(RuntimeRestartPermit {
             _guard: RuntimeRestartGuard::Shared(guard),
@@ -546,7 +546,7 @@ impl ThreadService {
         &self,
         thread_id: ThreadId,
         size: thread_service_api::PreferredTerminalSize,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let thread = self.state.get_thread(thread_id).await?;
         thread.codex.session.set_preferred_terminal_size(size);
         Ok(())
@@ -556,7 +556,7 @@ impl ThreadService {
         &self,
         thread_id: ThreadId,
         item: ResponseItem,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let thread = self.state.get_thread(thread_id).await?;
         thread.append_message(item).await
     }
@@ -993,7 +993,7 @@ impl ThreadService {
     pub fn validate_environment_selections(
         &self,
         environments: &[TurnEnvironmentSelection],
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         resolve_environment_selections(self.state.environment_manager.as_ref(), environments)
             .map(|_| ())
     }
@@ -1058,14 +1058,14 @@ impl ThreadService {
         self.state.thread_created_tx.subscribe()
     }
 
-    pub async fn get_thread(&self, thread_id: ThreadId) -> CodexResult<Arc<CodexThread>> {
+    pub async fn get_thread(&self, thread_id: ThreadId) -> ProtocolResult<Arc<CodexThread>> {
         self.state.get_thread(thread_id).await
     }
 
     pub async fn live_terminal_commands(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<Vec<command_service_api::RunningCommandSnapshot>> {
+    ) -> ProtocolResult<Vec<command_service_api::RunningCommandSnapshot>> {
         Ok(self
             .get_thread(thread_id)
             .await?
@@ -1079,12 +1079,12 @@ impl ThreadService {
         process_id: i32,
         expected_call_id: &str,
         input: Vec<u8>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.get_thread(thread_id)
             .await?
             .write_terminal_bytes(process_id, expected_call_id, input)
             .await
-            .map_err(|err| CodexErr::InvalidRequest(err.to_string()))
+            .map_err(|err| ProtocolErr::InvalidRequest(err.to_string()))
     }
 
     pub async fn resize_live_terminal(
@@ -1094,12 +1094,12 @@ impl ThreadService {
         expected_call_id: &str,
         rows: u16,
         cols: u16,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.get_thread(thread_id)
             .await?
             .resize_terminal(process_id, expected_call_id, rows, cols)
             .await
-            .map_err(|err| CodexErr::InvalidRequest(err.to_string()))
+            .map_err(|err| ProtocolErr::InvalidRequest(err.to_string()))
     }
 
     pub async fn terminate_live_terminal(
@@ -1107,15 +1107,15 @@ impl ThreadService {
         thread_id: ThreadId,
         process_id: i32,
         expected_call_id: &str,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.get_thread(thread_id)
             .await?
             .terminate_terminal(process_id, expected_call_id)
             .await
-            .map_err(|err| CodexErr::InvalidRequest(err.to_string()))
+            .map_err(|err| ProtocolErr::InvalidRequest(err.to_string()))
     }
 
-    pub async fn live_thread_config(&self, thread_id: ThreadId) -> CodexResult<Arc<Config>> {
+    pub async fn live_thread_config(&self, thread_id: ThreadId) -> ProtocolResult<Arc<Config>> {
         let thread = self.state.get_thread(thread_id).await?;
         Ok(thread.config().await)
     }
@@ -1155,7 +1155,7 @@ impl ThreadService {
         &self,
         thread_id: ThreadId,
         items: Vec<ResponseItem>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let thread = self.state.get_thread(thread_id).await?;
         thread.inject_conversation_items(items).await
     }
@@ -1166,14 +1166,14 @@ impl ThreadService {
         input: Vec<UserInput>,
         expected_turn_id: Option<&str>,
         responsesapi_client_metadata: Option<HashMap<String, String>>,
-    ) -> CodexResult<Result<String, SteerInputError>> {
+    ) -> ProtocolResult<Result<String, SteerInputError>> {
         let thread = self.state.get_thread(thread_id).await?;
         Ok(thread
             .steer_input(input, expected_turn_id, responsesapi_client_metadata)
             .await)
     }
 
-    pub async fn read_thread(&self, params: ReadThreadParams) -> CodexResult<StoredThread> {
+    pub async fn read_thread(&self, params: ReadThreadParams) -> ProtocolResult<StoredThread> {
         self.state.read_stored_thread(params).await
     }
 
@@ -1181,16 +1181,16 @@ impl ThreadService {
         &self,
         thread_id: ThreadId,
         include_archived: bool,
-    ) -> CodexResult<Option<Vec<protocol::subscriptions::PersistedSubscription>>> {
+    ) -> ProtocolResult<Option<Vec<protocol::subscriptions::PersistedSubscription>>> {
         self.state
             .thread_store
             .read_thread_subscriptions(thread_id, include_archived)
             .await
             .map_err(|err| match err {
                 ThreadStoreError::ThreadNotFound { thread_id } => {
-                    CodexErr::ThreadNotFound(thread_id)
+                    ProtocolErr::ThreadNotFound(thread_id)
                 }
-                err => CodexErr::Fatal(format!(
+                err => ProtocolErr::Fatal(format!(
                     "failed to read thread subscriptions for {thread_id}: {err}"
                 )),
             })
@@ -1206,10 +1206,10 @@ impl ThreadService {
         thread_id: ThreadId,
         patch: ThreadMetadataPatch,
         include_archived: bool,
-    ) -> CodexResult<StoredThread> {
+    ) -> ProtocolResult<StoredThread> {
         if let Ok(thread) = self.get_thread(thread_id).await {
             if thread.config_snapshot().await.ephemeral {
-                return Err(CodexErr::InvalidRequest(format!(
+                return Err(ProtocolErr::InvalidRequest(format!(
                     "ephemeral thread does not support metadata updates: {thread_id}"
                 )));
             }
@@ -1229,7 +1229,7 @@ impl ThreadService {
             .await
             .map_err(|err| match err {
                 ThreadStoreError::ThreadNotFound { thread_id } => {
-                    CodexErr::ThreadNotFound(thread_id)
+                    ProtocolErr::ThreadNotFound(thread_id)
                 }
                 err => thread_store_metadata_update_error(thread_id, err),
             })?;
@@ -1241,10 +1241,10 @@ impl ThreadService {
         thread_id: ThreadId,
         title: String,
         include_archived: bool,
-    ) -> CodexResult<thread_store_api::ThreadTitleUpdate> {
+    ) -> ProtocolResult<thread_store_api::ThreadTitleUpdate> {
         if let Ok(thread) = self.get_thread(thread_id).await {
             if thread.config_snapshot().await.ephemeral {
-                return Err(CodexErr::InvalidRequest(format!(
+                return Err(ProtocolErr::InvalidRequest(format!(
                     "ephemeral thread does not support metadata updates: {thread_id}"
                 )));
             }
@@ -1260,7 +1260,7 @@ impl ThreadService {
             .await
             .map_err(|err| match err {
                 ThreadStoreError::ThreadNotFound { thread_id } => {
-                    CodexErr::ThreadNotFound(thread_id)
+                    ProtocolErr::ThreadNotFound(thread_id)
                 }
                 err => thread_store_metadata_update_error(thread_id, err),
             })?;
@@ -1271,13 +1271,13 @@ impl ThreadService {
     pub async fn list_agent_subtree_thread_ids(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<Vec<ThreadId>> {
+    ) -> ProtocolResult<Vec<ThreadId>> {
         self.agent_control()
             .list_agent_subtree_thread_ids(thread_id)
             .await
     }
 
-    pub async fn start_thread(&self, config: Config) -> CodexResult<NewThread> {
+    pub async fn start_thread(&self, config: Config) -> ProtocolResult<NewThread> {
         // Box delegated thread-spawn futures so these convenience wrappers do
         // not inline the full spawn path into every caller's async state.
         Box::pin(self.start_thread_with_tools(
@@ -1293,7 +1293,7 @@ impl ThreadService {
         config: Config,
         dynamic_tools: Vec<protocol::dynamic_tools::DynamicToolSpec>,
         persist_extended_history: bool,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
@@ -1316,7 +1316,7 @@ impl ThreadService {
     pub async fn start_thread_with_options(
         &self,
         options: StartThreadOptions,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.start_thread_with_options_and_root_mode(options, None)
             .await
     }
@@ -1325,7 +1325,7 @@ impl ThreadService {
         &self,
         options: StartThreadOptions,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.start_thread_with_options_root_mode_and_prewarm(
             options,
             root_thread_mode,
@@ -1341,7 +1341,7 @@ impl ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
         mut timings: Option<&mut thread_service_api::RestoreTimings>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         // Cold-restore sub-laps. Each clock is read only when the caller passed
         // a sink (i.e. under the existing phase-timing gate), so a normal
         // install never reads a clock here.
@@ -1470,7 +1470,7 @@ impl ThreadService {
             {
                 let _ = self.state.shutdown_live_thread(new_thread.thread_id).await;
                 self.state.remove_live_thread(new_thread.thread_id).await;
-                return Err(CodexErr::Fatal(format!(
+                return Err(ProtocolErr::Fatal(format!(
                     "failed to persist root agent metadata: {err}"
                 )));
             }
@@ -1499,7 +1499,7 @@ impl ThreadService {
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread>
+    ) -> ProtocolResult<NewThread>
     where
         S: Into<ForkSnapshot>,
     {
@@ -1516,7 +1516,7 @@ impl ThreadService {
             })
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to read fork source {forked_from_thread_id}: {err}"
                 ))
             })?;
@@ -1541,7 +1541,7 @@ impl ThreadService {
         config: Config,
         rollout_path: PathBuf,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let initial_history = self.initial_history_from_rollout_path(rollout_path).await?;
         Box::pin(self.resume_thread_with_history(
             config,
@@ -1558,7 +1558,7 @@ impl ThreadService {
         initial_history: InitialHistory,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.resume_thread_with_history_and_root_mode(
             config,
             initial_history,
@@ -1576,7 +1576,7 @@ impl ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
@@ -1606,7 +1606,7 @@ impl ThreadService {
         initial_history: InitialHistory,
         session_source: SessionSource,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.resume_thread_with_history_source_and_agent_metadata(
             config,
             initial_history,
@@ -1624,7 +1624,7 @@ impl ThreadService {
         session_source: SessionSource,
         agent_metadata: Option<AgentMetadata>,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.resume_thread_with_history_source_agent_metadata_and_root_mode(
             config,
             initial_history,
@@ -1644,7 +1644,7 @@ impl ThreadService {
         agent_metadata: Option<AgentMetadata>,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm(
             config,
             initial_history,
@@ -1669,7 +1669,7 @@ impl ThreadService {
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
         mut timings: Option<&mut thread_service_api::RestoreTimings>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let preamble_started = timings.as_ref().map(|_| std::time::Instant::now());
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
@@ -1704,7 +1704,7 @@ impl ThreadService {
         &self,
         config: Config,
         user_shell_override: crate::runtime_shell_model::Shell,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
             &config.cwd,
@@ -1731,7 +1731,7 @@ impl ThreadService {
         config: Config,
         rollout_path: PathBuf,
         user_shell_override: crate::runtime_shell_model::Shell,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.resume_thread_from_rollout_with_policy_inner(
             config,
             rollout_path,
@@ -1747,7 +1747,7 @@ impl ThreadService {
         config: Config,
         rollout_path: PathBuf,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         self.resume_thread_from_rollout_with_policy_inner(
             config,
             rollout_path,
@@ -1764,7 +1764,7 @@ impl ThreadService {
         rollout_path: PathBuf,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let initial_history = self.initial_history_from_rollout_path(rollout_path).await?;
         let environments = default_thread_environment_selections(
             self.state.environment_manager.as_ref(),
@@ -1804,25 +1804,25 @@ impl ThreadService {
         self.state.remove_live_thread(thread_id).await
     }
 
-    pub async fn shutdown_live_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
+    pub async fn shutdown_live_thread(&self, thread_id: ThreadId) -> ProtocolResult<String> {
         self.state.shutdown_live_thread(thread_id).await
     }
 
-    pub async fn live_thread_agent_status(&self, thread_id: ThreadId) -> CodexResult<AgentStatus> {
+    pub async fn live_thread_agent_status(&self, thread_id: ThreadId) -> ProtocolResult<AgentStatus> {
         self.state.live_thread_agent_status(thread_id).await
     }
 
     pub async fn live_thread_runtime_status(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<thread_service_api::ThreadRuntimeStatus> {
+    ) -> ProtocolResult<thread_service_api::ThreadRuntimeStatus> {
         self.state.live_thread_runtime_status(thread_id).await
     }
 
     pub async fn subscribe_live_thread_status(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<tokio::sync::watch::Receiver<AgentStatus>> {
+    ) -> ProtocolResult<tokio::sync::watch::Receiver<AgentStatus>> {
         self.state.subscribe_live_thread_status(thread_id).await
     }
 
@@ -1861,7 +1861,7 @@ impl ThreadService {
         thread_id: ThreadId,
         call_id: String,
         message: String,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let origin = self.state.get_thread(thread_id).await?;
         origin.codex.session.deliver_event_raw(Event {
             id: call_id,
@@ -1878,7 +1878,7 @@ impl ThreadService {
         thread_id: ThreadId,
         call_id: String,
         message: String,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let origin = self.state.get_thread(thread_id).await?;
         origin.codex.session.deliver_event_raw(Event {
             id: call_id.clone(),
@@ -1961,7 +1961,7 @@ impl ThreadService {
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread>
+    ) -> ProtocolResult<NewThread>
     where
         S: Into<ForkSnapshot>,
     {
@@ -1983,7 +1983,7 @@ impl ThreadService {
     async fn initial_history_from_rollout_path(
         &self,
         rollout_path: PathBuf,
-    ) -> CodexResult<InitialHistory> {
+    ) -> ProtocolResult<InitialHistory> {
         let requested_rollout_path = rollout_path.clone();
         let stored_thread = self
             .state
@@ -2009,7 +2009,7 @@ impl ThreadService {
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread>
+    ) -> ProtocolResult<NewThread>
     where
         S: Into<ForkSnapshot>,
     {
@@ -2038,7 +2038,7 @@ impl ThreadService {
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let interrupted_marker = interrupted_turn_history_marker_from_config(&config);
         let history = fork_history_from_snapshot(snapshot, history, interrupted_marker);
         let environments = default_thread_environment_selections(
@@ -2081,7 +2081,7 @@ impl ThreadService {
 }
 
 impl ThreadServiceState {
-    pub(crate) async fn acquire_runtime_restart_permit(&self) -> CodexResult<RuntimeRestartPermit> {
+    pub(crate) async fn acquire_runtime_restart_permit(&self) -> ProtocolResult<RuntimeRestartPermit> {
         self.restart_prepare_gate.acquire().await
     }
 
@@ -2234,7 +2234,7 @@ impl ThreadServiceState {
                             accepted.insert(thread_id, (Arc::clone(&thread), operation_id));
                             Ok(())
                         }
-                        Err(error) => Err(CodexErr::InvalidRequest(format!(
+                        Err(error) => Err(ProtocolErr::InvalidRequest(format!(
                             "restart prepare submission was not accepted: {error}"
                         ))),
                     }
@@ -2454,13 +2454,13 @@ impl ThreadServiceState {
     pub(crate) fn reserve_resumed_thread_id_materialization(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<ResumedThreadMaterializationReservation<'_>> {
+    ) -> ProtocolResult<ResumedThreadMaterializationReservation<'_>> {
         let mut materializations = self
             .resumed_thread_materializations
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !materializations.insert(thread_id) {
-            return Err(CodexErr::InvalidRequest(format!(
+            return Err(ProtocolErr::InvalidRequest(format!(
                 "thread {thread_id} is already being resumed"
             )));
         }
@@ -2473,7 +2473,7 @@ impl ThreadServiceState {
     pub(crate) fn reserve_resumed_thread_materialization(
         &self,
         initial_history: &InitialHistory,
-    ) -> CodexResult<Option<ResumedThreadMaterializationReservation<'_>>> {
+    ) -> ProtocolResult<Option<ResumedThreadMaterializationReservation<'_>>> {
         let InitialHistory::Resumed(resumed) = initial_history else {
             return Ok(None);
         };
@@ -2484,7 +2484,7 @@ impl ThreadServiceState {
     pub(crate) async fn resume_live_thread_if_running(
         &self,
         initial_history: &InitialHistory,
-    ) -> CodexResult<Option<NewThread>> {
+    ) -> ProtocolResult<Option<NewThread>> {
         let InitialHistory::Resumed(resumed) = initial_history else {
             return Ok(None);
         };
@@ -2502,7 +2502,7 @@ impl ThreadServiceState {
                 if let Some(requested_rollout_path) = resumed.rollout_path.as_deref()
                     && thread.rollout_path().as_deref() != Some(requested_rollout_path)
                 {
-                    return Err(CodexErr::InvalidRequest(format!(
+                    return Err(ProtocolErr::InvalidRequest(format!(
                         "thread {} is already running with a different rollout path",
                         resumed.conversation_id
                     )));
@@ -2573,11 +2573,11 @@ impl ThreadServiceState {
     }
 
     /// Fetch a thread by ID or return ThreadNotFound.
-    pub(crate) async fn get_thread(&self, thread_id: ThreadId) -> CodexResult<Arc<CodexThread>> {
+    pub(crate) async fn get_thread(&self, thread_id: ThreadId) -> ProtocolResult<Arc<CodexThread>> {
         let threads = self.threads.read().await;
         match threads.get(&thread_id) {
             Some(thread) if !thread.session_source.is_internal() => Ok(thread.clone()),
-            Some(_) | None => Err(CodexErr::ThreadNotFound(thread_id)),
+            Some(_) | None => Err(ProtocolErr::ThreadNotFound(thread_id)),
         }
     }
 
@@ -2585,7 +2585,7 @@ impl ThreadServiceState {
     pub(crate) async fn list_agent_subtree_thread_ids(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<Vec<ThreadId>> {
+    ) -> ProtocolResult<Vec<ThreadId>> {
         let thread = self.get_thread(thread_id).await?;
 
         let mut subtree_thread_ids = Vec::new();
@@ -2598,7 +2598,7 @@ impl ThreadServiceState {
                 .list_thread_spawn_descendants(thread_id)
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!("failed to load thread-spawn descendants: {err}"))
+                    ProtocolErr::Fatal(format!("failed to load thread-spawn descendants: {err}"))
                 })?
             {
                 if seen_thread_ids.insert(descendant_id) {
@@ -2630,25 +2630,25 @@ impl ThreadServiceState {
     pub(crate) async fn read_stored_thread(
         &self,
         params: ReadThreadParams,
-    ) -> CodexResult<StoredThread> {
+    ) -> ProtocolResult<StoredThread> {
         let thread_id = params.thread_id;
         self.thread_store
             .read_thread(params)
             .await
             .map_err(|err| match err {
                 ThreadStoreError::ThreadNotFound { thread_id } => {
-                    CodexErr::ThreadNotFound(thread_id)
+                    ProtocolErr::ThreadNotFound(thread_id)
                 }
                 ThreadStoreError::InvalidRequest { message } => {
                     if message.starts_with("no rollout found for thread id ") {
-                        CodexErr::ThreadNotFound(thread_id)
+                        ProtocolErr::ThreadNotFound(thread_id)
                     } else {
-                        CodexErr::Fatal(format!(
+                        ProtocolErr::Fatal(format!(
                             "failed to read stored thread {thread_id}: invalid thread-store request: {message}"
                         ))
                     }
                 }
-                err => CodexErr::Fatal(format!("failed to read stored thread {thread_id}: {err}")),
+                err => ProtocolErr::Fatal(format!("failed to read stored thread {thread_id}: {err}")),
             })
     }
 
@@ -2723,7 +2723,7 @@ impl ThreadServiceState {
     }
 
     /// Send an operation to a thread by ID.
-    pub(crate) async fn send_op(&self, thread_id: ThreadId, op: Op) -> CodexResult<String> {
+    pub(crate) async fn send_op(&self, thread_id: ThreadId, op: Op) -> ProtocolResult<String> {
         let thread = self.get_thread(thread_id).await?;
         self.record_submitted_op(thread_id, &op);
         thread.submit(op).await
@@ -2743,7 +2743,7 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
         message: ResponseItem,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let thread = self.get_thread(thread_id).await?;
         thread.append_message(message).await
     }
@@ -2804,7 +2804,7 @@ impl ThreadServiceState {
         report
     }
 
-    pub(crate) async fn shutdown_live_thread(&self, thread_id: ThreadId) -> CodexResult<String> {
+    pub(crate) async fn shutdown_live_thread(&self, thread_id: ThreadId) -> ProtocolResult<String> {
         // Opt-in split of the archive-critical shutdown wait: the durable flush
         // before submitting the op, the op submission, and the session loop
         // termination that follows. A real archive blocked 5.4s here with no
@@ -2847,7 +2847,7 @@ impl ThreadServiceState {
                 );
             }
             return match result {
-                Err(CodexErr::InternalAgentDied) => Ok(String::new()),
+                Err(ProtocolErr::InternalAgentDied) => Ok(String::new()),
                 result => result,
             };
         }
@@ -2874,7 +2874,7 @@ impl ThreadServiceState {
     pub(crate) async fn shutdown_live_thread_for_agent_delete(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let Ok(thread) = self.get_thread(thread_id).await else {
             return self.shutdown_live_thread(thread_id).await;
         };
@@ -2890,7 +2890,7 @@ impl ThreadServiceState {
         };
         wait_for_agent_delete_termination(thread_id, thread.wait_until_terminated()).await;
         match result {
-            Err(CodexErr::InternalAgentDied) => Ok(String::new()),
+            Err(ProtocolErr::InternalAgentDied) => Ok(String::new()),
             result => result,
         }
     }
@@ -2898,7 +2898,7 @@ impl ThreadServiceState {
     pub(crate) async fn archive_thread_for_agent_delete(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<bool> {
+    ) -> ProtocolResult<bool> {
         // Deletion only needs the durable archived fact. Reading it from the
         // metadata index avoids parsing a rollout head (or name index) just to
         // learn whether the file still needs to move.
@@ -2933,7 +2933,7 @@ impl ThreadServiceState {
     async fn archive_existing_thread_for_agent_delete(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<bool> {
+    ) -> ProtocolResult<bool> {
         match self
             .thread_store
             .archive_thread(ArchiveThreadParams { thread_id })
@@ -2955,7 +2955,7 @@ impl ThreadServiceState {
     pub(crate) async fn unarchive_thread_after_failed_agent_delete(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.thread_store
             .unarchive_thread(ArchiveThreadParams { thread_id })
             .await
@@ -2966,7 +2966,7 @@ impl ThreadServiceState {
     pub(crate) async fn live_thread_agent_status(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<AgentStatus> {
+    ) -> ProtocolResult<AgentStatus> {
         let thread = self.get_thread(thread_id).await?;
         Ok(thread.agent_status().await)
     }
@@ -2974,7 +2974,7 @@ impl ThreadServiceState {
     pub(crate) async fn live_thread_runtime_status(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<thread_service_api::ThreadRuntimeStatus> {
+    ) -> ProtocolResult<thread_service_api::ThreadRuntimeStatus> {
         let thread = self.get_thread(thread_id).await?;
         Ok(thread.runtime_thread_status().await)
     }
@@ -2982,7 +2982,7 @@ impl ThreadServiceState {
     pub(crate) async fn subscribe_live_thread_status(
         &self,
         thread_id: ThreadId,
-    ) -> CodexResult<tokio::sync::watch::Receiver<AgentStatus>> {
+    ) -> ProtocolResult<tokio::sync::watch::Receiver<AgentStatus>> {
         let thread = self.get_thread(thread_id).await?;
         Ok(thread.subscribe_status())
     }
@@ -2992,7 +2992,7 @@ impl ThreadServiceState {
         &self,
         config: Config,
         agent_control: AgentControl,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         Box::pin(self.spawn_new_thread_with_source(
             config,
             agent_control,
@@ -3019,7 +3019,7 @@ impl ThreadServiceState {
         inherited_shell_snapshot: Option<Arc<ShellSnapshot>>,
         inherited_exec_policy: Option<Arc<permissions_service::ExecPolicyManager>>,
         environments: Option<Vec<TurnEnvironmentSelection>>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let environments = environments.unwrap_or_else(|| {
             default_thread_environment_selections(self.environment_manager.as_ref(), &config.cwd)
         });
@@ -3048,7 +3048,7 @@ impl ThreadServiceState {
     pub(crate) async fn resume_thread_with_history_with_source(
         &self,
         options: ResumeThreadWithHistoryOptions,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let ResumeThreadWithHistoryOptions {
             config,
             initial_history,
@@ -3098,7 +3098,7 @@ impl ThreadServiceState {
         environments: Vec<TurnEnvironmentSelection>,
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         Box::pin(self.spawn_thread_with_source(
             config,
             initial_history,
@@ -3141,7 +3141,7 @@ impl ThreadServiceState {
         user_shell_override: Option<crate::runtime_shell_model::Shell>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
         timings: Option<&mut thread_service_api::RestoreTimings>,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         // Outer-lap timing sink. The `session_spawn_phases` event only covers
         // `Codex::spawn`; everything in this wrapper around it (restart permit,
         // stale-session teardown, env resolution, finalize, resume lifecycle)
@@ -3250,7 +3250,7 @@ impl ThreadServiceState {
         codex: Codex,
         thread_id: ThreadId,
         session_source: SessionSource,
-    ) -> CodexResult<NewThread> {
+    ) -> ProtocolResult<NewThread> {
         let event = codex.next_event().await?;
         let session_configured = match event {
             Event {
@@ -3258,7 +3258,7 @@ impl ThreadServiceState {
                 msg: EventMsg::SessionConfigured(session_configured),
             } if id == INITIAL_SUBMIT_ID => session_configured,
             _ => {
-                return Err(CodexErr::SessionConfiguredNotFirstEvent);
+                return Err(ProtocolErr::SessionConfiguredNotFirstEvent);
             }
         };
 
@@ -3283,7 +3283,7 @@ impl ThreadServiceState {
         if let Err(err) = codex.shutdown_and_wait().await {
             warn!("failed to shut down duplicate thread {thread_id}: {err}");
         }
-        Err(CodexErr::InvalidRequest(format!(
+        Err(ProtocolErr::InvalidRequest(format!(
             "thread {thread_id} is already running"
         )))
     }
@@ -3395,7 +3395,7 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
     fn shutdown_live_thread<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<String>> {
         Box::pin(ThreadServiceState::shutdown_live_thread(self, thread_id))
     }
 
@@ -3413,7 +3413,7 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
     fn live_thread_agent_status<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<AgentStatus>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<AgentStatus>> {
         Box::pin(ThreadServiceState::live_thread_agent_status(
             self, thread_id,
         ))
@@ -3424,7 +3424,7 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::ThreadRuntimeStatus>,
+        ProtocolResult<thread_service_api::ThreadRuntimeStatus>,
     > {
         Box::pin(ThreadServiceState::live_thread_runtime_status(
             self, thread_id,
@@ -3436,7 +3436,7 @@ impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<tokio::sync::watch::Receiver<AgentStatus>>,
+        ProtocolResult<tokio::sync::watch::Receiver<AgentStatus>>,
     > {
         Box::pin(ThreadServiceState::subscribe_live_thread_status(
             self, thread_id,
@@ -3453,7 +3453,7 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
         &'a self,
         thread_id: ThreadId,
         op: Op,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<String>> {
         Box::pin(self.send_op(thread_id, op))
     }
 
@@ -3462,7 +3462,7 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
         thread_id: ThreadId,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<String>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.submit_with_trace(op, trace).await
@@ -3473,7 +3473,7 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
         &'a self,
         thread_id: ThreadId,
         info: thread_service_api::AppServerClientInfo,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread
@@ -3484,7 +3484,7 @@ impl thread_service_api::LiveThreadCommandRuntime for ThreadServiceState {
                 )
                 .await
                 .map_err(|err| {
-                    CodexErr::InvalidRequest(format!(
+                    ProtocolErr::InvalidRequest(format!(
                         "failed to set app server client info for thread {thread_id}: {err}"
                     ))
                 })
@@ -3497,7 +3497,7 @@ impl thread_service_api::LiveThreadClientRecoveryRuntime for ThreadServiceState 
         &'a self,
         thread_id: ThreadId,
         event: protocol::protocol::ClientRecoveryEvent,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<bool>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<bool>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.record_client_recovery(event).await
@@ -3511,7 +3511,7 @@ impl thread_service_api::LiveThreadHistoryRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
+        ProtocolResult<thread_service_api::LiveThreadDisplaySnapshot>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3526,7 +3526,7 @@ impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::LiveThreadPresentationIdentity>,
+        ProtocolResult<thread_service_api::LiveThreadPresentationIdentity>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3537,7 +3537,7 @@ impl thread_service_api::LiveThreadPresentationRuntime for ThreadServiceState {
     fn live_thread_name<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<String>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Option<String>>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.presentation_name().await)
@@ -3551,7 +3551,7 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
+        ProtocolResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3566,7 +3566,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
         &'a self,
         thread_id: ThreadId,
         run_config: protocol::protocol::ThreadRunConfig,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.update_run_config(run_config).await
@@ -3577,14 +3577,14 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
         &'a self,
         thread_id: ThreadId,
         overrides: thread_service_api::ThreadTurnContextOverrides,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread
                 .validate_turn_context_overrides(overrides)
                 .await
                 .map_err(|err| {
-                    CodexErr::InvalidRequest(format!("invalid turn context override: {err}"))
+                    ProtocolErr::InvalidRequest(format!("invalid turn context override: {err}"))
                 })
         })
     }
@@ -3598,13 +3598,13 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             if let Some(expected) = expected_owner.as_ref() {
                 let current: Arc<dyn thread_service_api::LiveThreadListenerHandle> = thread.clone();
                 if !Arc::ptr_eq(expected, &current) {
-                    return Err(CodexErr::ThreadNotFound(thread_id));
+                    return Err(ProtocolErr::ThreadNotFound(thread_id));
                 }
             }
             let result = thread_service_api::LiveThreadHandle::apply_persisted_resume_metadata(
@@ -3620,11 +3620,11 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
                 let current: Arc<dyn thread_service_api::LiveThreadListenerHandle> =
                     self.get_thread(thread_id).await?;
                 if !Arc::ptr_eq(expected, &current) {
-                    return Err(CodexErr::ThreadNotFound(thread_id));
+                    return Err(ProtocolErr::ThreadNotFound(thread_id));
                 }
             }
             result.map_err(|err| {
-                CodexErr::InvalidRequest(format!(
+                ProtocolErr::InvalidRequest(format!(
                     "failed to apply persisted resume metadata: {err}"
                 ))
             })
@@ -3634,7 +3634,7 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
     fn ensure_live_thread_startup_prewarm<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             // The prewarm is an optimization. A thread that vanished between
             // the caller's liveness check and here must not fail the turn: the
@@ -3708,7 +3708,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
     fn live_thread_info<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<thread_service_api::LiveThreadInfo>>
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<thread_service_api::LiveThreadInfo>>
     {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3724,7 +3724,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::LiveThreadSnapshot>,
+        ProtocolResult<thread_service_api::LiveThreadSnapshot>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3743,7 +3743,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::ThreadConfigSnapshot>,
+        ProtocolResult<thread_service_api::ThreadConfigSnapshot>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3756,7 +3756,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
+        ProtocolResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3787,7 +3787,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
         &'a self,
         thread_id: ThreadId,
         feature: Feature,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<bool>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<bool>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.enabled(feature))
@@ -3799,7 +3799,7 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
     fn list_agent_subtree_thread_ids<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>> {
         Box::pin(ThreadServiceState::list_agent_subtree_thread_ids(
             self, thread_id,
         ))
@@ -3808,7 +3808,7 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
     fn live_thread_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Option<PathBuf>>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.rollout_path())
@@ -3818,7 +3818,7 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadServiceState {
     fn thread_guardian_trunk_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Option<PathBuf>>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             Ok(thread.guardian_trunk_rollout_path().await)
@@ -3830,7 +3830,7 @@ impl thread_service_api::LiveThreadSkillWatchRuntime for ThreadServiceState {
     fn thread_skill_watch_paths<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Vec<SkillWatchPath>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Vec<SkillWatchPath>>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             let environments = thread.environment_selections().await;
@@ -3883,7 +3883,7 @@ impl thread_service_api::LiveThreadUsageRuntime for ThreadServiceState {
         context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<thread_service_api::LiveThreadUsageSnapshot>,
+        ProtocolResult<thread_service_api::LiveThreadUsageSnapshot>,
     > {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
@@ -3896,7 +3896,7 @@ impl thread_service_api::LiveThreadGoalRuntime for ThreadServiceState {
     fn prepare_thread_external_goal_mutation<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.prepare_external_goal_mutation().await;
@@ -3908,7 +3908,7 @@ impl thread_service_api::LiveThreadGoalRuntime for ThreadServiceState {
         &'a self,
         thread_id: ThreadId,
         external_set: ExternalGoalSet,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.apply_external_goal_set(external_set).await;
@@ -3919,7 +3919,7 @@ impl thread_service_api::LiveThreadGoalRuntime for ThreadServiceState {
     fn apply_thread_external_goal_clear<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.apply_external_goal_clear().await;
@@ -3930,7 +3930,7 @@ impl thread_service_api::LiveThreadGoalRuntime for ThreadServiceState {
     fn apply_thread_goal_resume_runtime_effects<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread_service_api::LiveThreadHandle::apply_goal_resume_runtime_effects(thread.as_ref())
@@ -3941,7 +3941,7 @@ impl thread_service_api::LiveThreadGoalRuntime for ThreadServiceState {
     fn continue_thread_active_goal_if_idle<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<()>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread_service_api::LiveThreadHandle::continue_active_goal_if_idle(thread.as_ref())
@@ -3954,7 +3954,7 @@ impl thread_service_api::LiveThreadElicitationRuntime for ThreadServiceState {
     fn increment_thread_out_of_band_elicitation_count<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<u64>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<u64>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.increment_out_of_band_elicitation_count().await
@@ -3964,7 +3964,7 @@ impl thread_service_api::LiveThreadElicitationRuntime for ThreadServiceState {
     fn decrement_thread_out_of_band_elicitation_count<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<u64>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<u64>> {
         Box::pin(async move {
             let thread = self.get_thread(thread_id).await?;
             thread.decrement_out_of_band_elicitation_count().await
@@ -4002,18 +4002,18 @@ macro_rules! delegate_thread_service_state_runtime {
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadCommandRuntime {
         fn submit_live_thread_op(thread_id: ThreadId, op: Op)
-            -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>>;
+            -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<String>>;
 
         fn submit_live_thread_op_with_trace(
             thread_id: ThreadId,
             op: Op,
             trace: Option<W3cTraceContext>,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<String>>;
 
         fn set_live_thread_app_server_client_info(
             thread_id: ThreadId,
             info: thread_service_api::AppServerClientInfo,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
     }
 }
 
@@ -4022,7 +4022,7 @@ delegate_thread_service_state_runtime! {
         fn record_live_thread_client_recovery(
             thread_id: ThreadId,
             event: protocol::protocol::ClientRecoveryEvent,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<bool>>;
     }
 }
 
@@ -4031,7 +4031,7 @@ delegate_thread_service_state_runtime! {
         fn live_thread_display_snapshot(thread_id: ThreadId)
             -> thread_service_api::ThreadServiceFuture<
                 '_,
-                CodexResult<thread_service_api::LiveThreadDisplaySnapshot>,
+                ProtocolResult<thread_service_api::LiveThreadDisplaySnapshot>,
             >;
     }
 }
@@ -4041,10 +4041,10 @@ delegate_thread_service_state_runtime! {
         fn live_thread_presentation_identity(thread_id: ThreadId)
             -> thread_service_api::ThreadServiceFuture<
                 '_,
-                CodexResult<thread_service_api::LiveThreadPresentationIdentity>,
+                ProtocolResult<thread_service_api::LiveThreadPresentationIdentity>,
             >;
         fn live_thread_name(thread_id: ThreadId)
-            -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Option<String>>>;
+            -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<Option<String>>>;
     }
 }
 
@@ -4054,7 +4054,7 @@ impl thread_service_api::LiveThreadListenerRuntime for ThreadService {
         thread_id: ThreadId,
     ) -> thread_service_api::ThreadServiceFuture<
         'a,
-        CodexResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
+        ProtocolResult<Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>>,
     > {
         thread_service_api::LiveThreadListenerRuntime::live_thread_listener_handle(
             self.state.as_ref(),
@@ -4068,12 +4068,12 @@ delegate_thread_service_state_runtime! {
         fn update_live_thread_run_config(
             thread_id: ThreadId,
             run_config: protocol::protocol::ThreadRunConfig,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn validate_live_thread_turn_context_overrides(
             thread_id: ThreadId,
             overrides: thread_service_api::ThreadTurnContextOverrides,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn apply_live_thread_persisted_resume_metadata(
             thread_id: ThreadId,
@@ -4083,11 +4083,11 @@ delegate_thread_service_state_runtime! {
             root_agent_path: Option<String>,
             root_agent_role: Option<String>,
             hooks_policy: thread_service_api::LiveThreadHooksPolicy,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn ensure_live_thread_startup_prewarm(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
     }
 }
 
@@ -4107,24 +4107,24 @@ delegate_thread_service_state_runtime! {
 
         fn live_thread_info(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::LiveThreadInfo>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<thread_service_api::LiveThreadInfo>>;
 
         fn live_thread_snapshot(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::LiveThreadSnapshot>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<thread_service_api::LiveThreadSnapshot>>;
 
         fn live_thread_config_snapshot(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::ThreadConfigSnapshot>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<thread_service_api::ThreadConfigSnapshot>>;
 
         fn live_thread_config_refresh_snapshot(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<thread_service_api::LiveThreadConfigRefreshSnapshot>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<thread_service_api::LiveThreadConfigRefreshSnapshot>>;
 
         fn live_thread_feature_enabled(
             thread_id: ThreadId,
             feature: Feature,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<bool>>;
     }
 }
 
@@ -4132,7 +4132,7 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
     fn list_agent_subtree_thread_ids<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>> {
         Box::pin(async move {
             self.agent_control()
                 .list_agent_subtree_thread_ids(thread_id)
@@ -4143,7 +4143,7 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
     fn live_thread_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Option<PathBuf>>> {
         thread_service_api::LiveThreadFeedbackRuntime::live_thread_rollout_path(
             self.state.as_ref(),
             thread_id,
@@ -4153,7 +4153,7 @@ impl thread_service_api::LiveThreadFeedbackRuntime for ThreadService {
     fn thread_guardian_trunk_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>> {
+    ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Option<PathBuf>>> {
         thread_service_api::LiveThreadFeedbackRuntime::thread_guardian_trunk_rollout_path(
             self.state.as_ref(),
             thread_id,
@@ -4165,7 +4165,7 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadSkillWatchRuntime {
         fn thread_skill_watch_paths(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Vec<SkillWatchPath>>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<Vec<SkillWatchPath>>>;
     }
 }
 
@@ -4176,7 +4176,7 @@ delegate_thread_service_state_runtime! {
             context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<thread_service_api::LiveThreadUsageSnapshot>,
+            ProtocolResult<thread_service_api::LiveThreadUsageSnapshot>,
         >;
     }
 }
@@ -4185,24 +4185,24 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadGoalRuntime {
         fn prepare_thread_external_goal_mutation(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn apply_thread_external_goal_set(
             thread_id: ThreadId,
             external_set: ExternalGoalSet,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn apply_thread_external_goal_clear(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn apply_thread_goal_resume_runtime_effects(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
 
         fn continue_thread_active_goal_if_idle(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;
     }
 }
 
@@ -4210,21 +4210,21 @@ delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadElicitationRuntime {
         fn increment_thread_out_of_band_elicitation_count(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<u64>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<u64>>;
 
         fn decrement_thread_out_of_band_elicitation_count(
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<u64>>;
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<u64>>;
     }
 }
 
 fn stored_thread_to_initial_history(
     stored_thread: StoredThread,
     rollout_path: Option<PathBuf>,
-) -> CodexResult<InitialHistory> {
+) -> ProtocolResult<InitialHistory> {
     let thread_id = stored_thread.thread_id;
     let history = stored_thread.history.ok_or_else(|| {
-        CodexErr::Fatal(format!(
+        ProtocolErr::Fatal(format!(
             "thread {thread_id} did not include persisted history"
         ))
     })?;
@@ -4273,22 +4273,22 @@ async fn wait_for_agent_delete_termination(
 }
 
 #[allow(clippy::manual_async_fn)]
-fn thread_store_rollout_read_error(err: ThreadStoreError) -> CodexErr {
+fn thread_store_rollout_read_error(err: ThreadStoreError) -> ProtocolErr {
     match err {
-        ThreadStoreError::ThreadNotFound { thread_id } => CodexErr::ThreadNotFound(thread_id),
-        ThreadStoreError::InvalidRequest { message } => CodexErr::InvalidRequest(message),
-        err => CodexErr::Fatal(format!("failed to read thread by rollout path: {err}")),
+        ThreadStoreError::ThreadNotFound { thread_id } => ProtocolErr::ThreadNotFound(thread_id),
+        ThreadStoreError::InvalidRequest { message } => ProtocolErr::InvalidRequest(message),
+        err => ProtocolErr::Fatal(format!("failed to read thread by rollout path: {err}")),
     }
 }
 
-fn thread_store_metadata_update_error(thread_id: ThreadId, err: ThreadStoreError) -> CodexErr {
+fn thread_store_metadata_update_error(thread_id: ThreadId, err: ThreadStoreError) -> ProtocolErr {
     match err {
-        ThreadStoreError::ThreadNotFound { thread_id } => CodexErr::ThreadNotFound(thread_id),
-        ThreadStoreError::InvalidRequest { message } => CodexErr::InvalidRequest(message),
-        ThreadStoreError::Unsupported { operation } => CodexErr::UnsupportedOperation(format!(
+        ThreadStoreError::ThreadNotFound { thread_id } => ProtocolErr::ThreadNotFound(thread_id),
+        ThreadStoreError::InvalidRequest { message } => ProtocolErr::InvalidRequest(message),
+        ThreadStoreError::Unsupported { operation } => ProtocolErr::UnsupportedOperation(format!(
             "thread metadata update is not supported by this store: {operation}"
         )),
-        err => CodexErr::Fatal(format!(
+        err => ProtocolErr::Fatal(format!(
             "failed to update thread metadata {thread_id}: {err}"
         )),
     }

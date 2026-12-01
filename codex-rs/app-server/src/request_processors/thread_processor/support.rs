@@ -418,13 +418,13 @@ pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCEr
     }
 }
 
-pub(super) fn core_thread_write_error(operation: &str, err: CodexErr) -> JSONRPCErrorError {
+pub(super) fn core_thread_write_error(operation: &str, err: ProtocolErr) -> JSONRPCErrorError {
     match err {
-        CodexErr::ThreadNotFound(thread_id) => {
+        ProtocolErr::ThreadNotFound(thread_id) => {
             invalid_request(format!("thread not found: {thread_id}"))
         }
-        CodexErr::InvalidRequest(message) => invalid_request(message),
-        CodexErr::UnsupportedOperation(message) => method_not_found(message),
+        ProtocolErr::InvalidRequest(message) => invalid_request(message),
+        ProtocolErr::UnsupportedOperation(message) => method_not_found(message),
         err => internal_error(format!("failed to {operation}: {err}")),
     }
 }

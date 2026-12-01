@@ -396,8 +396,8 @@ mod tests {
     use super::usage_snapshot_for_rollout;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
-    use protocol::error::CodexErr;
-    use protocol::error::Result as CodexResult;
+    use protocol::error::ProtocolErr;
+    use protocol::error::ProtocolResult;
     use protocol::protocol::AgentMessageEvent;
     use protocol::protocol::CompactedItem;
     use protocol::protocol::EventMsg;
@@ -428,7 +428,7 @@ mod tests {
             &'a self,
             thread_id: ThreadId,
             context_usage_mode: LiveThreadContextUsageMode,
-        ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadUsageSnapshot>> {
+        ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadUsageSnapshot>> {
             self.thread_ids
                 .lock()
                 .expect("thread id requests")
@@ -439,7 +439,7 @@ mod tests {
                 .push(context_usage_mode);
             Box::pin(async move {
                 if self.fail_reads {
-                    Err(CodexErr::InternalServerError)
+                    Err(ProtocolErr::InternalServerError)
                 } else {
                     Ok(self.snapshot.clone().unwrap_or_default())
                 }

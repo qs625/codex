@@ -298,7 +298,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
                 .expect("test fetch gate should stay open");
         }
         if self.fail {
-            return Err(protocol::error::CodexErr::UnsupportedOperation(
+            return Err(protocol::error::ProtocolErr::UnsupportedOperation(
                 "test endpoint failure".to_string(),
             ));
         }
@@ -329,7 +329,7 @@ impl ModelsEndpointClient for FailingModelsEndpoint {
         &self,
         _client_version: Option<&str>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
-        Err(protocol::error::CodexErr::UnsupportedOperation(
+        Err(protocol::error::ProtocolErr::UnsupportedOperation(
             "models endpoint unavailable".to_string(),
         ))
     }

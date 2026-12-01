@@ -132,8 +132,8 @@ use model_service_api::extract_response_debug_context_from_api_error;
 use model_service_api::map_api_error;
 use model_service_api::telemetry_api_error_message;
 use model_service_api::telemetry_transport_error_message;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 
 pub use attestation::AttestationContext;
 pub use attestation::AttestationProvider;

@@ -5,7 +5,7 @@ use sandboxing_api::get_platform_sandbox;
 use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecApprovalRequirement;
 use protocol::config_types::WindowsSandboxLevel;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::PermissionProfile;
 use protocol::permissions::FileSystemSandboxPolicy;
@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[derive(Debug)]
 pub(crate) enum ToolError {
     Rejected(String),
-    Codex(CodexErr),
+    Codex(ProtocolErr),
 }
 
 pub(crate) struct ApplyPatchRequest {

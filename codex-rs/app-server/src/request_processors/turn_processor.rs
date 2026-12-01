@@ -862,7 +862,7 @@ impl TurnRequestProcessor {
                     .live_thread_snapshot(thread_id)
                     .await
                     .map_err(|err| match err {
-                        CodexErr::ThreadNotFound(thread_id) => {
+                        ProtocolErr::ThreadNotFound(thread_id) => {
                             invalid_request(format!("thread not found: {thread_id}"))
                         }
                         err => internal_error(format!("failed to load thread snapshot: {err}")),
@@ -1003,10 +1003,10 @@ impl TurnRequestProcessor {
                 )
                 .await
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
-                    CodexErr::InvalidRequest(message) => invalid_request(message),
+                    ProtocolErr::InvalidRequest(message) => invalid_request(message),
                     err => {
                         internal_error(format!("failed to validate turn context override: {err}"))
                     }
@@ -1070,7 +1070,7 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| {
                 let error = match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => internal_error(format!("failed to start turn: {err}")),
@@ -1090,7 +1090,7 @@ impl TurnRequestProcessor {
                 .live_thread_snapshot(thread_id)
                 .await
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => internal_error(format!("failed to load thread snapshot: {err}")),
@@ -1101,7 +1101,7 @@ impl TurnRequestProcessor {
                 .live_thread_memory_startup_config(thread_id)
                 .await
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => internal_error(format!("failed to load thread config: {err}")),
@@ -1329,7 +1329,7 @@ impl TurnRequestProcessor {
         let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
             match self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id).await {
                 Ok(snapshot) => Some(snapshot),
-                Err(CodexErr::ThreadNotFound(_)) if projected => return Ok(false),
+                Err(ProtocolErr::ThreadNotFound(_)) if projected => return Ok(false),
                 Err(err) => return Err(internal_error(format!("failed to read live config for thread {thread_id}: {err}"))),
             }
         } else {
@@ -1382,15 +1382,15 @@ impl TurnRequestProcessor {
                 )
                 .await;
             mark(&mut phases.resume.lap, &mut phases.resume.apply_metadata);
-            if projected && matches!(repaired, Err(CodexErr::ThreadNotFound(_))) {
+            if projected && matches!(repaired, Err(ProtocolErr::ThreadNotFound(_))) {
                 return Ok(false);
             }
             repaired
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
-                    CodexErr::InvalidRequest(message) => invalid_request(message),
+                    ProtocolErr::InvalidRequest(message) => invalid_request(message),
                     err => internal_error(format!(
                         "failed to repair live thread resume metadata: {err}"
                     )),
@@ -1581,10 +1581,10 @@ impl TurnRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
-                CodexErr::InvalidRequest(message) => invalid_request(message),
+                ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!("failed to record client recovery: {err}")),
             })?;
         Ok(ThreadClientRecoveryRecordResponse { recorded })
@@ -1611,7 +1611,7 @@ impl TurnRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("failed to set app server client info: {err}")),
@@ -1660,7 +1660,7 @@ impl TurnRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("failed to steer turn: {err}")),
@@ -1753,7 +1753,7 @@ impl TurnRequestProcessor {
             .live_thread_feature_enabled(thread_id, Feature::RealtimeConversation)
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("failed to read thread feature state: {err}")),
@@ -1940,7 +1940,7 @@ impl TurnRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("failed to start review: {err}")),
@@ -1972,7 +1972,7 @@ impl TurnRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("error creating detached review thread: {err}")),
@@ -2100,7 +2100,7 @@ impl TurnRequestProcessor {
                     .live_thread_agent_status(thread_uuid)
                     .await
                     .map_err(|err| match err {
-                        CodexErr::ThreadNotFound(thread_id) => {
+                        ProtocolErr::ThreadNotFound(thread_id) => {
                             invalid_request(format!("thread not found: {thread_id}"))
                         }
                         err => internal_error(format!("failed to read thread status: {err}")),
@@ -2142,7 +2142,7 @@ impl TurnRequestProcessor {
         {
             Ok(_) if is_startup_interrupt => Ok(Some(TurnInterruptResponse {})),
             Ok(_) => Ok(None),
-            Err(CodexErr::ThreadNotFound(thread_id)) => {
+            Err(ProtocolErr::ThreadNotFound(thread_id)) => {
                 if !is_startup_interrupt {
                     let thread_state = self.thread_state_manager.thread_state(thread_uuid).await;
                     let mut thread_state = thread_state.lock().await;
@@ -2213,12 +2213,12 @@ impl TurnRequestProcessor {
 /// `None` means the thread unloaded after the owner check, which must fall back
 /// to the full read instead of trusting the stale projection.
 fn projected_resume_live_config(
-    result: Result<thread_service_api::ThreadConfigSnapshot, CodexErr>,
+    result: Result<thread_service_api::ThreadConfigSnapshot, ProtocolErr>,
     thread_id: ThreadId,
 ) -> Result<Option<thread_service_api::ThreadConfigSnapshot>, JSONRPCErrorError> {
     match result {
         Ok(live_config) => Ok(Some(live_config)),
-        Err(CodexErr::ThreadNotFound(_)) => Ok(None),
+        Err(ProtocolErr::ThreadNotFound(_)) => Ok(None),
         Err(err) => Err(internal_error(format!(
             "failed to read live config for thread {thread_id}: {err}"
         ))),
@@ -2240,7 +2240,7 @@ fn xcode_26_4_mcp_elicitations_auto_deny(
 mod tests {
     use super::TurnRequestProcessor;
     use app_server_protocol::UserInput;
-    use protocol::error::CodexErr;
+    use protocol::error::ProtocolErr;
     use protocol::user_input::ConversationAnnotationSelection;
     use protocol::user_input::ConversationAnnotationSource;
 
@@ -2543,7 +2543,7 @@ mod tests {
         let thread_id = protocol::ThreadId::new();
 
         let declined = super::projected_resume_live_config(
-            Err(CodexErr::ThreadNotFound(thread_id)),
+            Err(ProtocolErr::ThreadNotFound(thread_id)),
             thread_id,
         )
         .expect("an unloaded thread declines instead of failing");
@@ -2558,7 +2558,7 @@ mod tests {
         let thread_id = protocol::ThreadId::new();
 
         let error = super::projected_resume_live_config(
-            Err(CodexErr::Fatal("live config unavailable".to_string())),
+            Err(ProtocolErr::Fatal("live config unavailable".to_string())),
             thread_id,
         )
         .expect_err("unexpected errors must surface");

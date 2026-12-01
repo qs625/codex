@@ -364,7 +364,7 @@ async fn normal_done_cell_output_automatically_starts_a_fresh_model_turn_inner()
                 _ => {}
             }
         }
-        Ok::<_, protocol::error::CodexErr>(())
+        Ok::<_, protocol::error::ProtocolErr>(())
     }).await??;
     assert!(cell_origin.is_some());
     assert!(saw_cell_text);

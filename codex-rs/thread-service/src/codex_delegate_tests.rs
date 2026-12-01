@@ -176,7 +176,7 @@ async fn run_codex_thread_interactive_respects_pre_cancelled_spawn() {
     .await
     .expect("cancelled delegate spawn should not hang");
 
-    assert!(matches!(result, Err(CodexErr::TurnAborted)));
+    assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
 }
 
 #[tokio::test]

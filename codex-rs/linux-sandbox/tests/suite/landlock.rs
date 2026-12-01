@@ -8,8 +8,8 @@ use command_service::process_exec_tool_call;
 use pretty_assertions::assert_eq;
 use protocol::config_types::ShellEnvironmentPolicy;
 use protocol::config_types::WindowsSandboxLevel;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 use protocol::error::SandboxErr;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;
@@ -221,12 +221,12 @@ async fn should_skip_bwrap_tests() -> bool {
     .await
     {
         Ok(output) => is_bwrap_unavailable_output(&output),
-        Err(CodexErr::Sandbox(SandboxErr::Denied { output, .. })) => {
+        Err(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. })) => {
             is_bwrap_unavailable_output(&output)
         }
         // Probe timeouts are not actionable for the bwrap-specific assertions below;
         // skip rather than fail the whole suite.
-        Err(CodexErr::Sandbox(SandboxErr::Timeout { .. })) => true,
+        Err(ProtocolErr::Sandbox(SandboxErr::Timeout { .. })) => true,
         Err(err) => panic!("bwrap availability probe failed unexpectedly: {err:?}"),
     }
 }
@@ -240,7 +240,7 @@ fn expect_denied(
             assert_ne!(output.exit_code, 0, "{context}: expected nonzero exit code");
             output
         }
-        Err(CodexErr::Sandbox(SandboxErr::Denied { output, .. })) => *output,
+        Err(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. })) => *output,
         Err(err) => panic!("{context}: {err:?}"),
     }
 }
@@ -460,7 +460,7 @@ async fn assert_network_blocked(cmd: &[&str]) {
 
     let output = match result {
         Ok(output) => output,
-        Err(CodexErr::Sandbox(SandboxErr::Denied { output, .. })) => *output,
+        Err(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. })) => *output,
         _ => {
             panic!("expected sandbox denied error, got: {result:?}");
         }
@@ -616,7 +616,7 @@ async fn sandbox_reports_codex_symlink_build_failure_without_panicking() {
     )
     .await
     {
-        Err(CodexErr::Sandbox(SandboxErr::Denied { output, .. })) => *output,
+        Err(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. })) => *output,
         result => panic!(".morpheus symlink build failure should deny: {result:?}"),
     };
 

@@ -6,7 +6,7 @@ use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::thread::ThreadService;
 use agent_runtime::SpawnAgentProvider;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::models::ResponseItem;
 use thread_service_api::AgentDirectoryListRequest;
 use thread_service_api::AgentDirectoryListResult;
@@ -225,7 +225,7 @@ impl ThreadLifecycleRuntime for ThreadService {
     fn shutdown_live_thread<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, protocol::error::Result<String>> {
+    ) -> ThreadServiceFuture<'a, protocol::error::ProtocolResult<String>> {
         Box::pin(ThreadService::shutdown_live_thread(self, thread_id))
     }
 
@@ -243,14 +243,14 @@ impl ThreadLifecycleRuntime for ThreadService {
     fn live_thread_agent_status<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, protocol::error::Result<protocol::protocol::AgentStatus>> {
+    ) -> ThreadServiceFuture<'a, protocol::error::ProtocolResult<protocol::protocol::AgentStatus>> {
         Box::pin(ThreadService::live_thread_agent_status(self, thread_id))
     }
 
     fn live_thread_runtime_status<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, protocol::error::Result<thread_service_api::ThreadRuntimeStatus>>
+    ) -> ThreadServiceFuture<'a, protocol::error::ProtocolResult<thread_service_api::ThreadRuntimeStatus>>
     {
         Box::pin(ThreadService::live_thread_runtime_status(self, thread_id))
     }
@@ -260,7 +260,7 @@ impl ThreadLifecycleRuntime for ThreadService {
         thread_id: protocol::ThreadId,
     ) -> ThreadServiceFuture<
         'a,
-        protocol::error::Result<tokio::sync::watch::Receiver<protocol::protocol::AgentStatus>>,
+        protocol::error::ProtocolResult<tokio::sync::watch::Receiver<protocol::protocol::AgentStatus>>,
     > {
         Box::pin(ThreadService::subscribe_live_thread_status(self, thread_id))
     }
@@ -403,14 +403,14 @@ impl ThreadAgentDirectoryRuntime for ThreadService {
     fn list_agent_directory<'a>(
         &'a self,
         request: AgentDirectoryListRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<AgentDirectoryListResult>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentDirectoryListResult>> {
         Box::pin(async move { self.agent_control().list_agent_directory(request).await })
     }
 
     fn resolve_agent_reference_in_directory<'a>(
         &'a self,
         request: AgentReferenceResolutionRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<AgentReferenceResolution>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentReferenceResolution>> {
         Box::pin(async move {
             self.agent_control()
                 .resolve_agent_reference_in_directory(request)
@@ -421,7 +421,7 @@ impl ThreadAgentDirectoryRuntime for ThreadService {
     fn list_agent_subtree_thread_ids<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Vec<protocol::ThreadId>>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<protocol::ThreadId>>> {
         Box::pin(async move {
             self.agent_control()
                 .list_agent_subtree_thread_ids(thread_id)
@@ -432,7 +432,7 @@ impl ThreadAgentDirectoryRuntime for ThreadService {
     fn thread_directory_metadata<'a>(
         &'a self,
         thread_ids: Vec<protocol::ThreadId>,
-    ) -> ThreadServiceFuture<'a, CodexResult<Vec<thread_service_api::ThreadDirectoryMetadata>>>
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<thread_service_api::ThreadDirectoryMetadata>>>
     {
         Box::pin(async move {
             self.agent_control()
@@ -446,7 +446,7 @@ impl ThreadAgentDeletionRuntime for ThreadService {
     fn delete_agent_subtree<'a>(
         &'a self,
         thread_id: protocol::ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<thread_service_api::AgentSubtreeDeleteResult>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<thread_service_api::AgentSubtreeDeleteResult>> {
         Box::pin(async move { self.agent_control().delete_agent_subtree(thread_id).await })
     }
 }
@@ -458,7 +458,7 @@ impl PersistedThreadMetadataRuntime for ThreadService {
         thread_id: protocol::ThreadId,
         patch: thread_store_api::ThreadMetadataPatch,
         include_archived: bool,
-    ) -> ThreadServiceFuture<'a, CodexResult<thread_store_api::StoredThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<thread_store_api::StoredThread>> {
         Box::pin(ThreadService::update_thread_metadata(
             self,
             thread_id,

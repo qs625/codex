@@ -61,7 +61,7 @@ fn usage_limit_reached_error_formats_plus_plan() {
 
 #[test]
 fn server_overloaded_maps_to_protocol() {
-    let err = CodexErr::ServerOverloaded;
+    let err = ProtocolErr::ServerOverloaded;
     assert_eq!(
         err.to_codex_protocol_error(),
         ErrorInfo::ServerOverloaded
@@ -78,7 +78,7 @@ fn sandbox_denied_uses_aggregated_output_when_stderr_empty() {
         duration: Duration::from_millis(10),
         timed_out: false,
     };
-    let err = CodexErr::Sandbox(SandboxErr::Denied {
+    let err = ProtocolErr::Sandbox(SandboxErr::Denied {
         output: Box::new(output),
         network_policy_decision: None,
     });
@@ -95,7 +95,7 @@ fn sandbox_denied_reports_both_streams_when_available() {
         duration: Duration::from_millis(10),
         timed_out: false,
     };
-    let err = CodexErr::Sandbox(SandboxErr::Denied {
+    let err = ProtocolErr::Sandbox(SandboxErr::Denied {
         output: Box::new(output),
         network_policy_decision: None,
     });
@@ -112,7 +112,7 @@ fn sandbox_denied_reports_stdout_when_no_stderr() {
         duration: Duration::from_millis(8),
         timed_out: false,
     };
-    let err = CodexErr::Sandbox(SandboxErr::Denied {
+    let err = ProtocolErr::Sandbox(SandboxErr::Denied {
         output: Box::new(output),
         network_policy_decision: None,
     });
@@ -121,7 +121,7 @@ fn sandbox_denied_reports_stdout_when_no_stderr() {
 
 #[test]
 fn to_error_event_handles_response_stream_failed() {
-    let err = CodexErr::ResponseStreamFailed(ResponseStreamFailed {
+    let err = ProtocolErr::ResponseStreamFailed(ResponseStreamFailed {
         message: "HTTP status client error (429 Too Many Requests) for url (http://example.com/)"
             .to_string(),
         status: Some(StatusCode::TOO_MANY_REQUESTS),
@@ -152,7 +152,7 @@ fn sandbox_denied_reports_exit_code_when_no_output_available() {
         duration: Duration::from_millis(5),
         timed_out: false,
     };
-    let err = CodexErr::Sandbox(SandboxErr::Denied {
+    let err = ProtocolErr::Sandbox(SandboxErr::Denied {
         output: Box::new(output),
         network_policy_decision: None,
     });
@@ -541,7 +541,7 @@ fn usage_limit_reached_with_promo_message() {
 #[test]
 fn unexpected_status_retryability_follows_http_semantics() {
     let unexpected = |status: u16, body: &str| {
-        CodexErr::UnexpectedStatus(UnexpectedResponseError {
+        ProtocolErr::UnexpectedStatus(UnexpectedResponseError {
             status: StatusCode::from_u16(status).expect("valid status"),
             body: body.to_string(),
             url: None,
@@ -570,7 +570,7 @@ fn unexpected_status_retryability_follows_http_semantics() {
 
 #[test]
 fn payload_too_large_message_names_status_and_is_actionable() {
-    let error = CodexErr::UnexpectedStatus(UnexpectedResponseError {
+    let error = ProtocolErr::UnexpectedStatus(UnexpectedResponseError {
         status: StatusCode::PAYLOAD_TOO_LARGE,
         body: r#"{"error":{"message":"request body exceeds the 10MB limit"}}"#.to_string(),
         url: None,
@@ -599,7 +599,7 @@ fn payload_too_large_message_names_status_and_is_actionable() {
 /// reduction rather than at compaction or a bigger model.
 #[test]
 fn local_proxy_body_limit_413_is_reported_as_a_proxy_size_problem() {
-    let error = CodexErr::UnexpectedStatus(UnexpectedResponseError {
+    let error = ProtocolErr::UnexpectedStatus(UnexpectedResponseError {
         status: StatusCode::PAYLOAD_TOO_LARGE,
         body: "Failed to buffer the request body: length limit exceeded".to_string(),
         url: Some("http://127.0.0.1:8766/v1/responses".to_string()),

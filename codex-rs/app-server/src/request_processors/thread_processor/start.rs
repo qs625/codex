@@ -1047,7 +1047,7 @@ impl ThreadRequestProcessor {
                 .live_thread_snapshot(existing_thread_id)
                 .await
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => internal_error(format!(
@@ -1061,7 +1061,7 @@ impl ThreadRequestProcessor {
                 .live_thread_display_snapshot(existing_thread_id)
                 .await
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => internal_error(format!(
@@ -1431,7 +1431,7 @@ impl ThreadRequestProcessor {
                     // The thread unloaded after the owner check; the caller
                     // falls back to the full read, which re-reads persisted
                     // history instead of trusting a stale live projection.
-                    Err(CodexErr::ThreadNotFound(_)) => {
+                    Err(ProtocolErr::ThreadNotFound(_)) => {
                         return Ok(NativeResumeOutcome::Declined);
                     }
                     Err(err) => {
@@ -1569,7 +1569,7 @@ impl ThreadRequestProcessor {
                 )
                 .await
                 .map_err(|err| match err {
-                    CodexErr::ThreadNotFound(thread_id) => {
+                    ProtocolErr::ThreadNotFound(thread_id) => {
                         invalid_request(format!("thread not found: {thread_id}"))
                     }
                     err => thread_materialization_error("repairing live resume metadata for", err),
@@ -2167,7 +2167,7 @@ impl ThreadRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::Io(_) | CodexErr::Json(_) => {
+                ProtocolErr::Io(_) | ProtocolErr::Json(_) => {
                     invalid_request(format!("failed to load thread {source_thread_id}: {err}"))
                 }
                 err => thread_materialization_error("forking", err),

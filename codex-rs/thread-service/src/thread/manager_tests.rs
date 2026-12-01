@@ -830,7 +830,7 @@ async fn runtime_restart_prepares_durable_snapshots_without_waiting_for_resource
         assert_ne!(submitted[0].0, submitted[1].0);
         assert!(manager.state.restart_prepare_gate.closed.load(Ordering::Acquire));
         assert!(matches!(manager.state.acquire_runtime_restart_permit().await,
-            Err(CodexErr::RuntimeRestartPreparing)));
+            Err(ProtocolErr::RuntimeRestartPreparing)));
         assert_eq!(manager.list_thread_ids().await.len(), 2);
         for (thread, turn) in &threads {
             assert!(futures::FutureExt::now_or_never(
@@ -1085,7 +1085,7 @@ async fn spawn_after_pending_restart_prepare_is_rejected_not_queued_ahead() {
     // pending drain.
     assert!(matches!(
         manager.state.acquire_runtime_restart_permit().await,
-        Err(CodexErr::RuntimeRestartPreparing)
+        Err(ProtocolErr::RuntimeRestartPreparing)
     ));
 
     // Release the read permit so prepare can drain and finish.
@@ -1385,7 +1385,7 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
     assert!(futures::poll!(&mut applying).is_pending());
     manager.state.threads.write().await.insert(id, replacement.thread.clone());
     drop(settings);
-    assert!(matches!(applying.await, Err(CodexErr::ThreadNotFound(found)) if found == id));
+    assert!(matches!(applying.await, Err(ProtocolErr::ThreadNotFound(found)) if found == id));
     original.thread.shutdown_and_wait().await?;
     replacement.thread.shutdown_and_wait().await?;
     Ok(())

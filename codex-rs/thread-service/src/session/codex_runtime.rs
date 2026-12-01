@@ -619,7 +619,7 @@ impl Drop for LiveThreadInitGuard {
 
 impl Codex {
     /// Spawn a new [`Codex`] and initialize the session.
-    pub(crate) async fn spawn(args: SpawnArgs) -> CodexResult<SpawnOk> {
+    pub(crate) async fn spawn(args: SpawnArgs) -> ProtocolResult<SpawnOk> {
         let parent_trace = match args.parent_trace {
             Some(trace) => {
                 if context_from_w3c_trace_context(&trace).is_some() {
@@ -648,7 +648,7 @@ impl Codex {
         .await
     }
 
-    async fn spawn_internal(args: SpawnArgs) -> CodexResult<SpawnOk> {
+    async fn spawn_internal(args: SpawnArgs) -> ProtocolResult<SpawnOk> {
         let SpawnArgs {
             mut config,
             installation_id,
@@ -768,7 +768,7 @@ impl Codex {
             Arc::new(
                 ExecPolicyManager::load(&config.config_layer_stack, exec_policy_loader.as_ref())
                     .await
-                    .map_err(|err| CodexErr::Fatal(format!("failed to load rules: {err}")))?,
+                    .map_err(|err| ProtocolErr::Fatal(format!("failed to load rules: {err}")))?,
             )
         };
         spawn_phases.mark(SpawnPhase::ExecPolicy);
@@ -822,7 +822,7 @@ impl Codex {
         // Emit before surfacing the error so a failed lookup is attributable too.
         catalog_timing.emit(&config.model_provider_id, refresh, resolved_model.is_ok());
         let model = resolved_model
-            .map_err(|err| CodexErr::Fatal(format!("failed to resolve default model: {err}")))?
+            .map_err(|err| ProtocolErr::Fatal(format!("failed to resolve default model: {err}")))?
             .map(|preset| preset.model)
             .unwrap_or_else(|| config.model.clone().unwrap_or_default());
 
@@ -833,7 +833,7 @@ impl Codex {
         let model_info = model_service
             .get_model_info(model.as_str())
             .await
-            .map_err(|err| CodexErr::Fatal(format!("failed to resolve model info: {err}")))?;
+            .map_err(|err| ProtocolErr::Fatal(format!("failed to resolve model info: {err}")))?;
         let base_instructions = config
             .base_instructions
             .clone()
@@ -1033,7 +1033,7 @@ impl Codex {
     }
 
     /// Submit the `op` wrapped in a `Submission` with a unique ID.
-    pub async fn submit(&self, op: Op) -> CodexResult<String> {
+    pub async fn submit(&self, op: Op) -> ProtocolResult<String> {
         self.submit_with_trace(op, /*trace*/ None).await
     }
 
@@ -1041,7 +1041,7 @@ impl Codex {
         &self,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let id = Uuid::now_v7().to_string();
         let sub = Submission {
             id: id.clone(),
@@ -1054,14 +1054,14 @@ impl Codex {
 
     /// Use sparingly: prefer `submit()` so Codex is responsible for generating
     /// unique IDs for each submission.
-    pub async fn submit_with_id(&self, mut sub: Submission) -> CodexResult<()> {
+    pub async fn submit_with_id(&self, mut sub: Submission) -> ProtocolResult<()> {
         if sub.trace.is_none() {
             sub.trace = current_span_w3c_trace_context();
         }
         self.tx_sub
             .send(QueuedSubmission::new(sub, &self.session))
             .await
-            .map_err(|_| CodexErr::InternalAgentDied)?;
+            .map_err(|_| ProtocolErr::InternalAgentDied)?;
         Ok(())
     }
 
@@ -1076,22 +1076,22 @@ impl Codex {
         handlers::persist_thread_memory_mode_update(&self.session, mode).await
     }
 
-    pub async fn shutdown_and_wait(&self) -> CodexResult<()> {
+    pub async fn shutdown_and_wait(&self) -> ProtocolResult<()> {
         let session_loop_termination = self.session_loop_termination.clone();
         match self.submit(Op::Shutdown).await {
             Ok(_) => {}
-            Err(CodexErr::InternalAgentDied) => {}
+            Err(ProtocolErr::InternalAgentDied) => {}
             Err(err) => return Err(err),
         }
         session_loop_termination.await;
         Ok(())
     }
 
-    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> CodexResult<()> {
+    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> ProtocolResult<()> {
         let turn_id = self.session.active_turn_id().await.unwrap_or_default();
         match self.submit(Op::RuntimeRestartPrepare { turn_id }).await {
             Ok(_) => {}
-            Err(CodexErr::InternalAgentDied) => {}
+            Err(ProtocolErr::InternalAgentDied) => {}
             Err(err) => return Err(err),
         }
         // This explicit shutdown helper is separate from persistence-only
@@ -1099,12 +1099,12 @@ impl Codex {
         self.shutdown_and_wait().await
     }
 
-    pub async fn next_event(&self) -> CodexResult<Event> {
+    pub async fn next_event(&self) -> ProtocolResult<Event> {
         let event = self
             .rx_event
             .recv()
             .await
-            .map_err(|_| CodexErr::InternalAgentDied)?;
+            .map_err(|_| ProtocolErr::InternalAgentDied)?;
         Ok(event)
     }
 
@@ -1165,7 +1165,7 @@ impl thread_service_api::SessionCommandHandle for Codex {
     fn submit_op(
         &self,
         op: Op,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         self.submit(op)
     }
 
@@ -1173,25 +1173,25 @@ impl thread_service_api::SessionCommandHandle for Codex {
         &self,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         self.submit_with_trace(op, trace)
     }
 
     fn submit_with_id(
         &self,
         submission: Submission,
-    ) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         Codex::submit_with_id(self, submission)
     }
 
-    fn shutdown(&self) -> impl std::future::Future<Output = CodexResult<()>> + Send + '_ {
+    fn shutdown(&self) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         self.shutdown_and_wait()
     }
 
     fn append_conversation_item(
         &self,
         item: ResponseItem,
-    ) -> impl std::future::Future<Output = CodexResult<String>> + Send + '_ {
+    ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         async move {
             let submission_id = uuid::Uuid::new_v4().to_string();
             let should_start_turn = {

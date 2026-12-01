@@ -12,8 +12,8 @@ use model_service_api::AuthProvider;
 use model_service_api::AuthProviderFuture;
 use model_service_api::ModelProviderAwsAuthInfo;
 use model_service_api::SharedAuthProvider;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 
 use crate::BearerAuthProvider;
 
@@ -66,7 +66,7 @@ fn bearer_token_from_env() -> Option<String> {
 
 fn bearer_token_region_from_config(aws: &ModelProviderAwsAuthInfo) -> Result<String> {
     region_from_config(aws).ok_or_else(|| {
-        CodexErr::Fatal(
+        ProtocolErr::Fatal(
             "Amazon Bedrock bearer token auth requires \
 `model_providers.amazon-bedrock.aws.region`"
                 .to_string(),
@@ -74,8 +74,8 @@ fn bearer_token_region_from_config(aws: &ModelProviderAwsAuthInfo) -> Result<Str
     })
 }
 
-fn aws_auth_error_to_codex_error(error: AwsAuthError) -> CodexErr {
-    CodexErr::Fatal(format!("failed to resolve Amazon Bedrock auth: {error}"))
+fn aws_auth_error_to_codex_error(error: AwsAuthError) -> ProtocolErr {
+    ProtocolErr::Fatal(format!("failed to resolve Amazon Bedrock auth: {error}"))
 }
 
 fn aws_auth_error_to_auth_error(error: AwsAuthError) -> AuthError {

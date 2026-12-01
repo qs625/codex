@@ -299,7 +299,7 @@ impl Session {
     }
 
     #[expect(clippy::await_holding_invalid_type, reason = "the joining guard plus the wake/handle locks are held across the joins so a continuation is joined exactly once")]
-    pub(crate) async fn join_code_mode_continuations(&self) -> protocol::error::Result<()> {
+    pub(crate) async fn join_code_mode_continuations(&self) -> protocol::error::ProtocolResult<()> {
         let joining = Arc::clone(&self.code_mode_continuations.lock().await.joining);
         let _joining = joining.lock().await;
         let wake = self.code_mode_continuations.lock().await.wake.clone();
@@ -318,7 +318,7 @@ impl Session {
                 let queue = self.code_mode_continuations.lock().await;
                 let Some(execution) = queue.running.first() else {
                     return match &queue.error {
-                        Some(error) => Err(protocol::error::CodexErr::Fatal(error.to_string())),
+                        Some(error) => Err(protocol::error::ProtocolErr::Fatal(error.to_string())),
                         None => Ok(()),
                     };
                 };

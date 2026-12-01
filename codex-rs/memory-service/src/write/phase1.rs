@@ -10,7 +10,7 @@ use futures::StreamExt;
 use memory_service_api::MemoryStartupSettings;
 use memory_service_api::StageOnePromptRequest;
 use memory_service_api::StageOneRequestContext;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::models::BaseInstructions;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
@@ -404,7 +404,7 @@ mod job {
     /// Serializes filtered stage-1 memory items for prompt inclusion.
     pub(super) fn serialize_filtered_rollout_response_items(
         items: Vec<RolloutItem>,
-    ) -> protocol::error::Result<String> {
+    ) -> protocol::error::ProtocolResult<String> {
         let filtered = items
             .into_iter()
             .filter_map(|item| {
@@ -416,7 +416,7 @@ mod job {
             })
             .collect::<Vec<_>>();
         let serialized = serde_json::to_string(&filtered).map_err(|err| {
-            CodexErr::InvalidRequest(format!("failed to serialize rollout memory: {err}"))
+            ProtocolErr::InvalidRequest(format!("failed to serialize rollout memory: {err}"))
         })?;
         Ok(redact_secrets(serialized))
     }

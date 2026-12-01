@@ -25,10 +25,10 @@ use utils_image::decode_base64_image_bytes;
 use futures::Future;
 use memory_service_api::citations::parse_memory_citation;
 use memory_service_api::citations::thread_ids_from_memory_citation;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::ModelContextQuarantineReference;
 use protocol::error::ModelInputItemKind;
-use protocol::error::Result;
+use protocol::error::ProtocolResult as Result;
 use protocol::memory_citation::MemoryCitation;
 use protocol::models::ResponseItem;
 use protocol::models::model_context_item_fingerprint;
@@ -77,7 +77,7 @@ async fn save_image_generation_result(
     result: &str,
 ) -> Result<AbsolutePathBuf> {
     let bytes = decode_base64_image_bytes(result.trim().as_bytes()).map_err(|err| {
-        CodexErr::InvalidRequest(format!("invalid image generation payload: {err}"))
+        ProtocolErr::InvalidRequest(format!("invalid image generation payload: {err}"))
     })?;
     let path = image_generation_artifact_path(codex_home, session_id, call_id);
     if let Some(parent) = path.parent() {
@@ -430,7 +430,7 @@ pub(crate) async fn handle_output_item_done_observed(
                     cancellation_token,
                 )
                 .await
-                .map_err(|err| CodexErr::AmbiguousToolExecution {
+                .map_err(|err| ProtocolErr::AmbiguousToolExecution {
                     call_id: ambiguous_call_id,
                     reason: err.to_string(),
                 })
@@ -532,7 +532,7 @@ pub(crate) async fn handle_output_item_done_observed(
             let Some(target) =
                 local_model_context_quarantine_reference(ctx.sess.as_ref(), &item).await
             else {
-                return Err(CodexErr::InvalidRequest(
+                return Err(ProtocolErr::InvalidRequest(
                     "Morpheus could not uniquely isolate a malformed structured tool call"
                         .to_string(),
                 ));
@@ -563,19 +563,19 @@ pub(crate) async fn handle_output_item_done_observed(
         }
         // A fatal error occurred; surface it back into history.
         Err(FunctionCallError::Fatal(message)) => {
-            return Err(CodexErr::Fatal(message));
+            return Err(ProtocolErr::Fatal(message));
         }
         Err(FunctionCallError::AmbiguousToolExecution(reason)) => {
             let call_id = match &item {
                 ResponseItem::FunctionCall { call_id, .. }
                 | ResponseItem::CustomToolCall { call_id, .. } => call_id.clone(),
                 _ => {
-                    return Err(CodexErr::Fatal(format!(
+                    return Err(ProtocolErr::Fatal(format!(
                         "ambiguous tool execution without tool call identity: {reason}"
                     )));
                 }
             };
-            return Err(CodexErr::AmbiguousToolExecution { call_id, reason });
+            return Err(ProtocolErr::AmbiguousToolExecution { call_id, reason });
         }
     }
 

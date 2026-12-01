@@ -7,8 +7,8 @@ use model_service_api::Provider as ApiProvider;
 use model_service_api::RealtimeEventParser;
 use model_service_api::RealtimeSessionConfig;
 use model_service_api::RealtimeSessionMode;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 use protocol::protocol::ErrorInfo;
 use protocol::protocol::ConversationAudioParams;
 use protocol::protocol::ConversationStartParams;
@@ -57,7 +57,7 @@ pub(crate) async fn handle_start(
     sess: &Arc<Session>,
     sub_id: String,
     params: ConversationStartParams,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     let prepared_start = match prepare_realtime_start(sess, params).await {
         Ok(prepared_start) => prepared_start,
         Err(err) => {
@@ -100,7 +100,7 @@ struct PreparedRealtimeConversationStart {
 async fn prepare_realtime_start(
     sess: &Arc<Session>,
     params: ConversationStartParams,
-) -> CodexResult<PreparedRealtimeConversationStart> {
+) -> ProtocolResult<PreparedRealtimeConversationStart> {
     let config = sess.get_config().await;
     let transport = params
         .transport
@@ -124,7 +124,7 @@ async fn prepare_realtime_start(
             include_api_key_header: matches!(transport, ConversationStartTransport::Websocket),
         })
         .await
-        .map_err(|err| CodexErr::InvalidRequest(err.to_string()))?;
+        .map_err(|err| ProtocolErr::InvalidRequest(err.to_string()))?;
     Ok(PreparedRealtimeConversationStart {
         api_provider: prepared_transport.api_provider,
         extra_headers: prepared_transport.extra_headers,
@@ -141,7 +141,7 @@ pub(crate) async fn build_realtime_session_config(
     realtime_session_id: Option<String>,
     output_modality: RealtimeOutputModality,
     voice: Option<RealtimeVoice>,
-) -> CodexResult<RealtimeSessionConfig> {
+) -> ProtocolResult<RealtimeSessionConfig> {
     let config = sess.get_config().await;
     let prompt = prepare_realtime_backend_prompt(
         prompt,
@@ -174,7 +174,7 @@ pub(crate) async fn build_realtime_session_config(
     if config.realtime.version == RealtimeWsVersion::V1
         && matches!(output_modality, RealtimeOutputModality::Text)
     {
-        return Err(CodexErr::InvalidRequest(
+        return Err(ProtocolErr::InvalidRequest(
             "text realtime output modality requires realtime v2".to_string(),
         ));
     }
@@ -201,7 +201,7 @@ async fn handle_start_inner(
     sess: &Arc<Session>,
     sub_id: &str,
     prepared_start: PreparedRealtimeConversationStart,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     let PreparedRealtimeConversationStart {
         api_provider,
         extra_headers,

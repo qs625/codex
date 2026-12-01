@@ -1,7 +1,7 @@
 use analytics_api::CompactionPhase;
 use analytics_api::CompactionReason;
 use protocol::config_types::WebSearchMode;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::items::TurnItem;
 use protocol::openai_models::ModelInfo;
 use protocol::protocol::ErrorInfo;
@@ -135,7 +135,7 @@ async fn prepared_dispatch_combined_recovery_preserves_selection_and_complete_re
     names.insert(names.len() - 1, "missing-later.jsonl".into());
     tokio::fs::write(&manifest, write_manifest(names)).await.unwrap();
     assert!(matches!(session.prepared_dispatch_display_facts(&initialization.id).await,
-        Err(CodexErr::DurableCheckpointFailed(message))
+        Err(ProtocolErr::DurableCheckpointFailed(message))
             if message.contains("complete rollout lineage segment")
                 && message.contains("missing-later.jsonl")));
 }
@@ -186,7 +186,7 @@ async fn prepared_dispatch_lineage_read_does_not_stop_at_first_match() {
 
     assert!(
         matches!(session.prepared_dispatch_display_facts(&initialization.id).await,
-            Err(CodexErr::DurableCheckpointFailed(message))
+            Err(ProtocolErr::DurableCheckpointFailed(message))
                 if message.contains("complete rollout lineage segment")
                     && message.contains("lineage-missing-later.jsonl")),
         "a matching fact in an earlier segment must not short-circuit reading later segments"
@@ -1346,7 +1346,7 @@ async fn pre_turn_compact_quarantines_invalid_model_input_before_retrying() {
             }
             let attempt = compact_attempts_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
             if attempt == 0 {
-                return Some(Err(CodexErr::InvalidModelInput(
+                return Some(Err(ProtocolErr::InvalidModelInput(
                     protocol::error::InvalidModelInputError {
                         message: "invalid structured history".to_string(),
                         error_type: Some("invalid_request_error".to_string()),
@@ -1751,7 +1751,7 @@ async fn invalid_model_input_quarantine_cap_is_shared_across_compact_and_samplin
             }
             let attempt = compact_attempts_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
             if attempt == 0 {
-                return Some(Err(CodexErr::InvalidModelInput(
+                return Some(Err(ProtocolErr::InvalidModelInput(
                     protocol::error::InvalidModelInputError {
                         message: "invalid compact history".to_string(),
                         error_type: Some("invalid_request_error".to_string()),
@@ -2208,7 +2208,7 @@ async fn suffix_compact_quarantines_invalid_model_input_and_retries_same_plan() 
             }
             let attempt = compact_attempts_for_hook.fetch_add(1, AtomicOrdering::SeqCst);
             if attempt == 0 {
-                return Some(Err(CodexErr::InvalidModelInput(
+                return Some(Err(ProtocolErr::InvalidModelInput(
                     protocol::error::InvalidModelInputError {
                         message: "invalid suffix compact input".to_string(),
                         error_type: Some("invalid_request_error".to_string()),
@@ -2343,7 +2343,7 @@ async fn shutdown_drops_completed_prewarm_and_can_repeat() {
         let result = if ready_client {
             Ok(session.services.model_client_api.create_turn_client().await.unwrap())
         } else {
-            Err(CodexErr::Fatal("completed prewarm failure".into()))
+            Err(ProtocolErr::Fatal("completed prewarm failure".into()))
         };
         let task = tokio::spawn(async move { result });
         while !task.is_finished() {
@@ -2392,7 +2392,7 @@ async fn install_session_owning_startup_prewarm(
         let _ = entered_tx.send(());
         let _ = release_rx.await;
         drop(owner); // Must retain the real Session across the blocked await.
-        Err(CodexErr::Fatal("synthetic prewarm released".into()))
+        Err(ProtocolErr::Fatal("synthetic prewarm released".into()))
     });
     let cleanup = StartupPrewarmFixtureCleanup {
         abort: task.abort_handle(),
@@ -2420,7 +2420,7 @@ async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
         model_client_api
             .create_turn_client()
             .await
-            .map_err(|err| protocol::error::CodexErr::Fatal(err.to_string()))
+            .map_err(|err| protocol::error::ProtocolErr::Fatal(err.to_string()))
     });
 
     sess.set_session_startup_prewarm(
@@ -2676,7 +2676,7 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
         model_client_api
             .create_turn_client()
             .await
-            .map_err(|err| protocol::error::CodexErr::Fatal(err.to_string()))
+            .map_err(|err| protocol::error::ProtocolErr::Fatal(err.to_string()))
     });
 
     sess.set_session_startup_prewarm(
@@ -3593,7 +3593,7 @@ async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
             if matches!(reason, CompactionReason::ContextLimit)
                 && matches!(phase, CompactionPhase::PreTurn)
             {
-                Some(Err(CodexErr::RequestBodyTooLarge {
+                Some(Err(ProtocolErr::RequestBodyTooLarge {
                     bytes: 9_000_000,
                     limit: 8_000_000,
                 }))
@@ -3670,7 +3670,7 @@ async fn provider_context_window_compact_cancellation_does_not_emit_terminal_err
             if matches!(reason, CompactionReason::ContextLimit)
                 && matches!(phase, CompactionPhase::MidTurn)
             {
-                Some(Err(CodexErr::TurnAborted))
+                Some(Err(ProtocolErr::TurnAborted))
             } else {
                 Some(Ok(false))
             }
@@ -3761,7 +3761,7 @@ async fn provider_context_window_trims_suffix_when_compact_attempt_overflows() {
                 let attempt =
                     compact_attempt_count_for_hook.fetch_add(1, AtomicOrdering::SeqCst) + 1;
                 if attempt == 1 {
-                    Some(Err(CodexErr::ContextWindowExceeded))
+                    Some(Err(ProtocolErr::ContextWindowExceeded))
                 } else {
                     session
                         .state
@@ -3874,7 +3874,7 @@ async fn provider_context_window_trims_suffix_tail_until_compact_succeeds() {
                 let attempt =
                     compact_attempt_count_for_hook.fetch_add(1, AtomicOrdering::SeqCst) + 1;
                 if attempt < 3 {
-                    Some(Err(CodexErr::ContextWindowExceeded))
+                    Some(Err(ProtocolErr::ContextWindowExceeded))
                 } else {
                     session
                         .state
@@ -4421,7 +4421,7 @@ async fn provider_context_window_full_compact_failure_emits_one_controlled_error
                 if attempt == 1 {
                     Some(Ok(true))
                 } else {
-                    Some(Err(CodexErr::ContextWindowExceeded))
+                    Some(Err(ProtocolErr::ContextWindowExceeded))
                 }
             } else {
                 Some(Ok(false))
@@ -4761,7 +4761,7 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
                         model_service_api::ModelResponseEvent::ServerReasoningIncluded { included: true },
                     )]).chain(futures::stream::once(async move {
                         token.cancel();
-                        Err(model_service_api::ModelRequestError::from_codex_err(CodexErr::TurnAborted))
+                        Err(model_service_api::ModelRequestError::from_codex_err(ProtocolErr::TurnAborted))
                     }));
                     Ok(Box::pin(stream) as model_service_api::ModelResponseStream)
                 }
@@ -4770,12 +4770,12 @@ impl model_service_api::ModelTurnClientApi for ScriptedTurnClient {
                 }
                 ScriptedTurnResponse::RequestBodyTooLarge { bytes, limit } => {
                     Err(model_service_api::ModelRequestError::from_codex_err(
-                        CodexErr::RequestBodyTooLarge { bytes, limit },
+                        ProtocolErr::RequestBodyTooLarge { bytes, limit },
                     ))
                 }
                 ScriptedTurnResponse::InvalidModelInput(error) => {
                     Err(model_service_api::ModelRequestError::from_codex_err(
-                        CodexErr::InvalidModelInput(error),
+                        ProtocolErr::InvalidModelInput(error),
                     ))
                 }
                 ScriptedTurnResponse::Completed => Ok(Box::pin(futures::stream::iter(vec![Ok(
@@ -4996,7 +4996,7 @@ async fn sampling_request_preserves_context_window_error_from_stream_start() {
         })
         .await;
 
-    assert!(matches!(result, Err(CodexErr::ContextWindowExceeded)));
+    assert!(matches!(result, Err(ProtocolErr::ContextWindowExceeded)));
 }
 
 #[tokio::test]
@@ -5231,7 +5231,7 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
     .await
     .expect("cancellation should interrupt retry backoff");
 
-    assert!(matches!(result, Err(CodexErr::TurnAborted)));
+    assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
     assert_eq!(request_count.load(AtomicOrdering::SeqCst), 3);
     assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
     assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
@@ -5269,7 +5269,7 @@ async fn sampling_request_preserves_context_window_error_from_stream_event() {
         })
         .await;
 
-    assert!(matches!(result, Err(CodexErr::ContextWindowExceeded)));
+    assert!(matches!(result, Err(ProtocolErr::ContextWindowExceeded)));
 }
 
 #[tokio::test]
@@ -5351,7 +5351,7 @@ async fn startup_prewarm_rejects_explicit_unsupported_hosted_web_search_before_t
         assert!(
             matches!(
                 result,
-                Err(CodexErr::UnsupportedOperation(message))
+                Err(ProtocolErr::UnsupportedOperation(message))
                     if message.contains("hosted web_search")
                         && message.contains(&mode.to_string())
             ),
@@ -5827,7 +5827,7 @@ async fn assert_retraction_persistence_failure(
 
     assert!(matches!(
         result,
-        Err(CodexErr::DurableCheckpointFailed(message))
+        Err(ProtocolErr::DurableCheckpointFailed(message))
             if message.contains(expected_error)
     ));
     assert_eq!(
@@ -5928,7 +5928,7 @@ async fn sampling_request_does_not_continue_from_non_durable_done_item() {
         })
         .await;
 
-    assert!(matches!(result, Err(CodexErr::StreamAfterPartialOutput(_))));
+    assert!(matches!(result, Err(ProtocolErr::StreamAfterPartialOutput(_))));
     assert_eq!(
         request_count.load(AtomicOrdering::SeqCst),
         1,
@@ -6038,7 +6038,7 @@ async fn live_backend_tools_audit_append_failure_still_errors() {
         .await;
 
     assert!(
-        matches!(&result, Err(CodexErr::DurableCheckpointFailed(message))
+        matches!(&result, Err(ProtocolErr::DurableCheckpointFailed(message))
             if message.contains("failed to append prepared-context tool audit")),
         "a live backend audit append failure must still surface: {result:?}"
     );
@@ -6076,7 +6076,7 @@ async fn isolated_compact_does_not_replay_after_partial_business_output() {
     )
     .await;
 
-    assert!(matches!(result, Err(CodexErr::StreamAfterPartialOutput(_))));
+    assert!(matches!(result, Err(ProtocolErr::StreamAfterPartialOutput(_))));
     assert!(!session.state.lock().await.server_reasoning_included());
     assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
 }
@@ -7638,7 +7638,7 @@ async fn initial_tools_fail_closed_on_conflicting_same_id_pre_tools_fact() {
 
     assert!(matches!(
         error,
-        CodexErr::DurableCheckpointFailed(message)
+        ProtocolErr::DurableCheckpointFailed(message)
             if message.contains("conflicts with its canonical pre-Tools baseline")
     ));
 }
@@ -7923,7 +7923,7 @@ async fn embedded_compaction_tools_fail_closed_when_sections_are_duplicated() {
 
     assert!(matches!(
         error,
-        CodexErr::DurableCheckpointFailed(message)
+        ProtocolErr::DurableCheckpointFailed(message)
             if message.contains("duplicate Tools sections")
     ));
 }
@@ -7994,7 +7994,7 @@ async fn embedded_compaction_tools_fail_closed_when_boundary_reason_is_invalid()
 
     assert!(matches!(
         error,
-        CodexErr::DurableCheckpointFailed(message)
+        ProtocolErr::DurableCheckpointFailed(message)
             if message.contains("invalid canonical audit metadata")
     ));
 }
@@ -8060,7 +8060,7 @@ async fn prepared_compaction_boundary_tools_fail_closed_when_reason_is_invalid()
 
     assert!(matches!(
         error,
-        CodexErr::DurableCheckpointFailed(message)
+        ProtocolErr::DurableCheckpointFailed(message)
             if message.contains("invalid canonical audit metadata")
     ));
 }
@@ -8132,7 +8132,7 @@ async fn prepared_compaction_boundary_tools_fail_closed_when_matching_fact_is_ma
 
     assert!(matches!(
         error,
-        CodexErr::DurableCheckpointFailed(message)
+        ProtocolErr::DurableCheckpointFailed(message)
             if message.contains("invalid canonical Tools audit data")
     ));
 }
@@ -8200,7 +8200,7 @@ async fn post_compact_tools_fail_closed_when_rollout_lineage_is_incomplete() {
 
     assert!(matches!(
         error,
-        CodexErr::DurableCheckpointFailed(message)
+        ProtocolErr::DurableCheckpointFailed(message)
             if message.contains("complete rollout lineage segment")
                 && message.contains("missing-segment.jsonl")
     ));
@@ -9208,7 +9208,7 @@ async fn reasoning_header_failed_and_cancelled_attempts_preserve_local_baseline(
                     },
                 )).await;
                 if cancelled {
-                    assert!(matches!(result, Err(CodexErr::TurnAborted)), "{result:?}");
+                    assert!(matches!(result, Err(ProtocolErr::TurnAborted)), "{result:?}");
                 } else {
                     assert!(result.is_ok(), "{result:?}");
                 }
@@ -9710,7 +9710,7 @@ async fn run_retry_budget_sampling(
     stream_max_retries: u64,
     switch_on_attempt: Option<usize>,
 ) -> (
-    CodexResult<crate::session::turn::SamplingRequestResult>,
+    ProtocolResult<crate::session::turn::SamplingRequestResult>,
     usize,
     usize,
 ) {
@@ -9768,7 +9768,7 @@ async fn sampling_request_stops_at_stream_max_retries() {
     let (result, attempts, fallback_activations) =
         run_retry_budget_sampling(/*stream_max_retries*/ 2, None).await;
     assert!(
-        matches!(result, Err(CodexErr::RetryLimit(_))),
+        matches!(result, Err(ProtocolErr::RetryLimit(_))),
         "expected RetryLimit, got {result:?}"
     );
     // One initial attempt plus exactly two retries.
@@ -9785,7 +9785,7 @@ async fn sampling_request_retry_budget_survives_transport_switch_reset() {
     let (result, attempts, fallback_activations) =
         run_retry_budget_sampling(/*stream_max_retries*/ 2, Some(2)).await;
     assert!(
-        matches!(result, Err(CodexErr::RetryLimit(_))),
+        matches!(result, Err(ProtocolErr::RetryLimit(_))),
         "expected RetryLimit, got {result:?}"
     );
     assert_eq!(attempts, 3);

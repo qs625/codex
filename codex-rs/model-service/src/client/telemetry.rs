@@ -54,7 +54,7 @@ fn emit_feedback_auth_recovery_tags(
 /// Handles a 401 response by optionally refreshing ChatGPT tokens once.
 ///
 /// When refresh succeeds, the caller should retry the API call; otherwise
-/// the mapped `CodexErr` is returned to the caller.
+/// the mapped `ProtocolErr` is returned to the caller.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct UnauthorizedRecoveryExecution {
     pub(super) mode: &'static str,
@@ -167,7 +167,7 @@ pub(super) async fn handle_unauthorized(
                     debug.auth_error.as_deref(),
                     debug.auth_error_code.as_deref(),
                 );
-                Err(CodexErr::RefreshTokenFailed(failed))
+                Err(ProtocolErr::RefreshTokenFailed(failed))
             }
             Err(ModelProviderAuthRecoveryError::Transient(other)) => {
                 session_telemetry.record_auth_recovery(
@@ -190,7 +190,7 @@ pub(super) async fn handle_unauthorized(
                     debug.auth_error.as_deref(),
                     debug.auth_error_code.as_deref(),
                 );
-                Err(CodexErr::Io(other))
+                Err(ProtocolErr::Io(other))
             }
         };
     }

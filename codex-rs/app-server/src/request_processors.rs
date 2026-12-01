@@ -355,7 +355,7 @@ use protocol::config_types::Personality;
 use protocol::config_types::TrustLevel;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::dynamic_tools::DynamicToolSpec as CoreDynamicToolSpec;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
@@ -500,7 +500,7 @@ mod environment_selection_tests {
     #[derive(Default)]
     struct EnvironmentRuntime {
         calls: Mutex<Vec<Vec<TurnEnvironmentSelection>>>,
-        error: Mutex<Option<CodexErr>>,
+        error: Mutex<Option<ProtocolErr>>,
     }
 
     impl NativeThreadEnvironmentRuntime for EnvironmentRuntime {
@@ -514,7 +514,7 @@ mod environment_selection_tests {
         fn validate_environment_selections(
             &self,
             environments: &[TurnEnvironmentSelection],
-        ) -> protocol::error::Result<()> {
+        ) -> protocol::error::ProtocolResult<()> {
             self.calls.lock().unwrap().push(environments.to_vec());
             match self.error.lock().unwrap().take() {
                 Some(error) => Err(error),
@@ -560,11 +560,11 @@ mod environment_selection_tests {
     fn environment_selection_adapter_preserves_rpc_errors() {
         for (error, expected_message) in [
             (
-                CodexErr::InvalidRequest("literal invalid environment".to_string()),
+                ProtocolErr::InvalidRequest("literal invalid environment".to_string()),
                 "literal invalid environment",
             ),
             (
-                CodexErr::UnsupportedOperation("literal unsupported environment".to_string()),
+                ProtocolErr::UnsupportedOperation("literal unsupported environment".to_string()),
                 "unsupported operation: literal unsupported environment",
             ),
         ] {
@@ -621,20 +621,20 @@ use context_usage_replay::send_thread_context_usage_update_to_connection;
 use token_usage_replay::latest_token_usage_turn_id_from_rollout_items;
 use token_usage_replay::send_thread_token_usage_update_to_connection;
 
-pub(super) fn thread_materialization_error(action: &str, err: CodexErr) -> JSONRPCErrorError {
+pub(super) fn thread_materialization_error(action: &str, err: ProtocolErr) -> JSONRPCErrorError {
     match err {
-        CodexErr::InvalidRequest(message) => invalid_request(message),
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::InvalidRequest(message) => invalid_request(message),
+        ProtocolErr::AgentPathAmbiguous {
             agent_path,
             thread_ids,
         } => invalid_request(
-            CodexErr::AgentPathAmbiguous {
+            ProtocolErr::AgentPathAmbiguous {
                 agent_path,
                 thread_ids,
             }
             .to_string(),
         ),
-        CodexErr::UnsupportedOperation(message)
+        ProtocolErr::UnsupportedOperation(message)
             if message.contains("agent path") && message.contains("already exists") =>
         {
             invalid_request(message)
@@ -3183,7 +3183,7 @@ async fn workspace_codex_plugins_enabled(
 }
 
 #[cfg(test)]
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 
 #[cfg(test)]
 mod workspace_plugin_gate_tests {

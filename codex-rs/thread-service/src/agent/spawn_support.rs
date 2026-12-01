@@ -9,7 +9,7 @@ use git_info::resolve_root_git_project_for_trust;
 use config_service::LocalConfigLayerLoader;
 use protocol::AgentPath;
 use protocol::ThreadId;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::models::BaseInstructions;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
@@ -21,28 +21,28 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use tool_service_api::FunctionCallError;
 
-pub(crate) fn collab_spawn_error(err: CodexErr) -> FunctionCallError {
+pub(crate) fn collab_spawn_error(err: ProtocolErr) -> FunctionCallError {
     match err {
-        CodexErr::UnsupportedOperation(message) if message == "thread manager dropped" => {
+        ProtocolErr::UnsupportedOperation(message) if message == "thread manager dropped" => {
             FunctionCallError::RespondToModel("collab manager unavailable".to_string())
         }
-        CodexErr::UnsupportedOperation(message) => FunctionCallError::RespondToModel(message),
-        CodexErr::AgentLimitReached { max_threads } => FunctionCallError::RespondToModel(format!(
+        ProtocolErr::UnsupportedOperation(message) => FunctionCallError::RespondToModel(message),
+        ProtocolErr::AgentLimitReached { max_threads } => FunctionCallError::RespondToModel(format!(
             "agent thread limit reached; configured agents.max_threads is {max_threads}"
         )),
         err => FunctionCallError::RespondToModel(format!("collab spawn failed: {err}")),
     }
 }
 
-pub(crate) fn collab_agent_error(agent_id: ThreadId, err: CodexErr) -> FunctionCallError {
+pub(crate) fn collab_agent_error(agent_id: ThreadId, err: ProtocolErr) -> FunctionCallError {
     match err {
-        CodexErr::ThreadNotFound(id) => {
+        ProtocolErr::ThreadNotFound(id) => {
             FunctionCallError::RespondToModel(format!("agent with id {id} not found"))
         }
-        CodexErr::InternalAgentDied => {
+        ProtocolErr::InternalAgentDied => {
             FunctionCallError::RespondToModel(format!("agent with id {agent_id} is closed"))
         }
-        CodexErr::UnsupportedOperation(_) => {
+        ProtocolErr::UnsupportedOperation(_) => {
             FunctionCallError::RespondToModel("collab manager unavailable".to_string())
         }
         err => FunctionCallError::RespondToModel(format!("collab tool failed: {err}")),

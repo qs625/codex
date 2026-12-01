@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use protocol::ThreadId;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::user_input::UserInput;
 use thread_service_api::ThreadServiceFuture;
 
@@ -16,7 +16,7 @@ pub trait NativeThreadSteerRuntime: Send + Sync {
         input: Vec<UserInput>,
         expected_turn_id: Option<String>,
         responsesapi_client_metadata: Option<HashMap<String, String>>,
-    ) -> ThreadServiceFuture<'a, CodexResult<Result<String, SteerInputError>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Result<String, SteerInputError>>>;
 }
 
 impl NativeThreadSteerRuntime for ThreadService {
@@ -26,7 +26,7 @@ impl NativeThreadSteerRuntime for ThreadService {
         input: Vec<UserInput>,
         expected_turn_id: Option<String>,
         responsesapi_client_metadata: Option<HashMap<String, String>>,
-    ) -> ThreadServiceFuture<'a, CodexResult<Result<String, SteerInputError>>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Result<String, SteerInputError>>> {
         Box::pin(async move {
             ThreadService::steer_thread_input(
                 self,

@@ -183,7 +183,7 @@ pub(crate) async fn close_agent_tool(
         .resolve_open_agent_target_for_close(turn.as_ref(), &target)
         .await
         .map_err(|err| match err {
-            protocol::error::CodexErr::UnsupportedOperation(message) => {
+            protocol::error::ProtocolErr::UnsupportedOperation(message) => {
                 FunctionCallError::RespondToModel(message)
             }
             other => FunctionCallError::RespondToModel(other.to_string()),
@@ -317,7 +317,7 @@ pub(crate) async fn read_agent_tool(
                 .resolve_agent_reference_for_read(turn.as_ref(), &target)
                 .await
                 .map_err(|err| match err {
-                    protocol::error::CodexErr::UnsupportedOperation(message) => {
+                    protocol::error::ProtocolErr::UnsupportedOperation(message) => {
                         FunctionCallError::RespondToModel(message)
                     }
                     other => FunctionCallError::RespondToModel(other.to_string()),

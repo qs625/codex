@@ -7,7 +7,7 @@ use permissions_service_api::Policy;
 use permissions_service_api::RuleMatch;
 use permissions_service::InterceptedExecPolicyContext;
 use permissions_service::evaluate_intercepted_exec_policy;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::SandboxErr;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
@@ -361,7 +361,7 @@ pub fn extract_shell_script(command: &[String]) -> anyhow::Result<ParsedShellCom
 pub fn map_exec_result(
     sandbox: SandboxType,
     result: ExecResult,
-) -> Result<ExecToolCallOutput, CodexErr> {
+) -> Result<ExecToolCallOutput, ProtocolErr> {
     let output = ExecToolCallOutput {
         exit_code: result.exit_code,
         stdout: StreamOutput::new(result.stdout.clone()),
@@ -372,13 +372,13 @@ pub fn map_exec_result(
     };
 
     if result.timed_out {
-        return Err(CodexErr::Sandbox(SandboxErr::Timeout {
+        return Err(ProtocolErr::Sandbox(SandboxErr::Timeout {
             output: Box::new(output),
         }));
     }
 
     if is_likely_sandbox_denied(sandbox, &output) {
-        return Err(CodexErr::Sandbox(SandboxErr::Denied {
+        return Err(ProtocolErr::Sandbox(SandboxErr::Denied {
             output: Box::new(output),
             network_policy_decision: None,
         }));

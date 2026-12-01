@@ -5,7 +5,7 @@ use thread_service_api::ThreadTurnCapability;
 
 #[derive(Default)]
 pub(crate) struct CodeModeCommitState {
-    task: Option<tokio::task::JoinHandle<CodexResult<()>>>,
+    task: Option<tokio::task::JoinHandle<ProtocolResult<()>>>,
     // Retained after failure for diagnosis, never resubmitted.
     notification: Option<Arc<CodeModePendingNotification>>,
     initial: Option<Arc<CodeModeInitialOutput>>,
@@ -22,16 +22,16 @@ impl Session {
         &self,
         origin: Arc<TurnContext>,
         item: ResponseItem,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let mut state = self.code_mode_output_commit.lock().await;
         self.settle_code_mode_commit_locked(&mut state).await?;
         if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
-            return Err(CodexErr::DurableCheckpointFailed(error.clone()));
+            return Err(ProtocolErr::DurableCheckpointFailed(error.clone()));
         }
         let operation = Arc::new(CodeModeInitialOutput { origin, item });
         state.initial = Some(Arc::clone(&operation));
         let session = self.self_weak.get().and_then(Weak::upgrade)
-            .ok_or_else(|| CodexErr::DurableCheckpointFailed("exec Session is unavailable".into()))?;
+            .ok_or_else(|| ProtocolErr::DurableCheckpointFailed("exec Session is unavailable".into()))?;
         state.task = Some(tokio::spawn(async move {
             let result = super::turn::record_durable_tool_output(
                 operation.item.clone(), session.as_ref(), operation.origin.as_ref(),
@@ -109,7 +109,7 @@ impl Session {
     pub(crate) async fn commit_code_mode_notification(
         &self,
         notification: Arc<CodeModePendingNotification>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let mut state = self.code_mode_output_commit.lock().await;
         if state.task.is_some() {
             let same_operation = state.notification.as_ref()
@@ -130,13 +130,13 @@ impl Session {
             self.requeue_code_mode_uninspected_input(vec![
                 PendingInputItem::CodeModeNotification(notification),
             ]).await;
-            return Err(CodexErr::DurableCheckpointFailed(error.clone()));
+            return Err(ProtocolErr::DurableCheckpointFailed(error.clone()));
         }
         state.notification = Some(Arc::clone(&notification));
         let Some(session) = self.self_weak.get().and_then(Weak::upgrade) else {
             let message = "code-mode Session is unavailable".to_string();
             *self.code_mode_output_error.lock().await = Some(message.clone());
-            return Err(CodexErr::DurableCheckpointFailed(message));
+            return Err(ProtocolErr::DurableCheckpointFailed(message));
         };
         state.task = Some(tokio::spawn(async move {
             session.commit_code_mode_notification_owned(notification).await
@@ -144,13 +144,13 @@ impl Session {
         self.settle_code_mode_commit_locked(&mut state).await
     }
 
-    async fn settle_code_mode_commit_locked(&self, state: &mut CodeModeCommitState) -> CodexResult<()> {
+    async fn settle_code_mode_commit_locked(&self, state: &mut CodeModeCommitState) -> ProtocolResult<()> {
         let Some(task) = state.task.as_mut() else { return Ok(()) };
         // Await by mutable reference: cancelling this waiter leaves the actual
         // commit and its owned notification in Session state.
         let result = match task.await {
             Ok(result) => result,
-            Err(error) => Err(CodexErr::DurableCheckpointFailed(
+            Err(error) => Err(ProtocolErr::DurableCheckpointFailed(
                 format!("code-mode commit owner failed: {error}"),
             )),
         };
@@ -171,15 +171,15 @@ impl Session {
     async fn commit_code_mode_notification_owned(
         &self,
         notification: Arc<CodeModePendingNotification>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let mut failure = self.code_mode_output_error.lock().await;
         if let Some(error) = failure.as_ref() {
-            return Err(CodexErr::DurableCheckpointFailed(error.clone()));
+            return Err(ProtocolErr::DurableCheckpointFailed(error.clone()));
         }
         let result = async {
             let origin = ThreadTurnCapability::as_any(notification.origin())
                 .downcast_ref::<TurnContext>()
-                .ok_or_else(|| CodexErr::DurableCheckpointFailed(
+                .ok_or_else(|| ProtocolErr::DurableCheckpointFailed(
                     "code-mode notification has an invalid origin capability".into(),
                 ))?;
             let belongs_to_session = self.self_weak.get()
@@ -191,7 +191,7 @@ impl Session {
                 } if origin_turn_id == &origin.sub_id
             );
             if !belongs_to_session || !valid_item {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "code-mode notification origin or identity mismatch".into(),
                 ));
             }
@@ -205,17 +205,17 @@ impl Session {
     }
 
     #[expect(clippy::await_holding_invalid_type, reason = "the commit lock is held across the join so the commit completes exactly once")]
-    pub(crate) async fn join_code_mode_output_commit(&self) -> CodexResult<()> {
+    pub(crate) async fn join_code_mode_output_commit(&self) -> ProtocolResult<()> {
         let mut state = self.code_mode_output_commit.lock().await;
         self.settle_code_mode_commit_locked(&mut state).await?;
         if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
-            return Err(CodexErr::DurableCheckpointFailed(error.clone()));
+            return Err(ProtocolErr::DurableCheckpointFailed(error.clone()));
         }
         Ok(())
     }
 
     #[expect(clippy::await_holding_invalid_type, reason = "the wake lock is held across the join so the wake completes exactly once")]
-    pub(crate) async fn join_code_mode_output_wake(&self) -> CodexResult<()> {
+    pub(crate) async fn join_code_mode_output_wake(&self) -> ProtocolResult<()> {
         // Cancellation only affects the wait for admission. A wake that has
         // acquired admission must finish reserve/start before this join returns.
         self.code_mode_output_wake_cancellation.cancel();
@@ -228,7 +228,7 @@ impl Session {
             if let Err(error) = result {
                 let message = format!("code-mode output wake failed: {error}");
                 *self.code_mode_output_error.lock().await = Some(message.clone());
-                return Err(CodexErr::DurableCheckpointFailed(message));
+                return Err(ProtocolErr::DurableCheckpointFailed(message));
             }
         }
         Ok(())
@@ -237,13 +237,13 @@ impl Session {
     /// Called after producers and normal pending consumers have settled.
     /// Other pending input remains in its original queue.
     #[expect(clippy::await_holding_invalid_type, reason = "commit/scheduler/active_turn/idle locks are held in fixed order during shutdown drain so notifications settle atomically")]
-    pub(crate) async fn drain_code_mode_notifications_for_shutdown(&self) -> CodexResult<()> {
+    pub(crate) async fn drain_code_mode_notifications_for_shutdown(&self) -> ProtocolResult<()> {
         self.join_code_mode_output_wake().await?;
         let mut state = self.code_mode_output_commit.lock().await;
         loop {
             self.settle_code_mode_commit_locked(&mut state).await?;
             if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
-                return Err(CodexErr::DurableCheckpointFailed(error.clone()));
+                return Err(ProtocolErr::DurableCheckpointFailed(error.clone()));
             }
             // Keep commit -> scheduler order (also used by failed commits).
             // Nothing leaves its Session-owned queue until all lock waits have
@@ -267,7 +267,7 @@ impl Session {
                 return Ok(());
             }
             let session = self.self_weak.get().and_then(Weak::upgrade)
-                .ok_or_else(|| CodexErr::DurableCheckpointFailed("exec Session is unavailable".into()))?;
+                .ok_or_else(|| ProtocolErr::DurableCheckpointFailed("exec Session is unavailable".into()))?;
             let mut selected = false;
             let mut first_notification = |item: &PendingInputItem| {
                 if !selected && matches!(item, PendingInputItem::CodeModeNotification(_)) {

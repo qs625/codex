@@ -775,7 +775,7 @@ mod tests {
             assert_eq!(error.error.code, crate::error_code::INTERNAL_ERROR_CODE);
             assert_eq!(
                 error.error.message,
-                protocol::error::CodexErr::ThreadNotFound(thread_id).to_string()
+                protocol::error::ProtocolErr::ThreadNotFound(thread_id).to_string()
             );
             assert_eq!(error.error.data, None);
         }
@@ -903,7 +903,7 @@ mod tests {
             _uri: &'a str,
         ) -> BoxFuture<'a, anyhow::Result<serde_json::Value>> {
             Box::pin(
-                async move { Err(protocol::error::CodexErr::ThreadNotFound(thread_id).into()) },
+                async move { Err(protocol::error::ProtocolErr::ThreadNotFound(thread_id).into()) },
             )
         }
 
@@ -916,7 +916,7 @@ mod tests {
             _meta: Option<serde_json::Value>,
         ) -> BoxFuture<'a, anyhow::Result<CallToolResult>> {
             Box::pin(
-                async move { Err(protocol::error::CodexErr::ThreadNotFound(thread_id).into()) },
+                async move { Err(protocol::error::ProtocolErr::ThreadNotFound(thread_id).into()) },
             )
         }
     }

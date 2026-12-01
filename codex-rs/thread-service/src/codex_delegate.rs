@@ -49,7 +49,7 @@ use mcp_types::MCP_TOOL_APPROVAL_ACCEPT_FOR_SESSION;
 use mcp_types::MCP_TOOL_APPROVAL_DECLINE_SYNTHETIC;
 use mcp_types::is_mcp_tool_approval_question_id;
 use model_service_api::SharedModelProviderAuthManager;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::protocol::InitialHistory;
 
 #[cfg(test)]
@@ -70,7 +70,7 @@ pub(crate) async fn run_codex_thread_interactive(
     cancel_token: CancellationToken,
     subagent_source: SubAgentSource,
     initial_history: Option<InitialHistory>,
-) -> Result<Codex, CodexErr> {
+) -> Result<Codex, ProtocolErr> {
     let (tx_sub, rx_sub) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
     let (tx_ops, rx_ops) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
     let terminal_type = parent_session.terminal_type().await;
@@ -140,7 +140,7 @@ pub(crate) async fn run_codex_thread_interactive(
     }))
     .or_cancel(&cancel_token)
     .await
-    .map_err(|_| CodexErr::TurnAborted)??;
+    .map_err(|_| ProtocolErr::TurnAborted)??;
     let thread_config = codex.thread_config_snapshot().await;
     let client_metadata = parent_session.app_server_client_metadata().await;
     emit_subagent_session_started(
@@ -209,7 +209,7 @@ pub(crate) async fn run_codex_thread_one_shot(
     subagent_source: SubAgentSource,
     final_output_json_schema: Option<Value>,
     initial_history: Option<InitialHistory>,
-) -> Result<Codex, CodexErr> {
+) -> Result<Codex, ProtocolErr> {
     // Use a child token so we can stop the delegate after completion without
     // requiring the caller to cancel the parent token.
     let child_cancel = cancel_token.child_token();

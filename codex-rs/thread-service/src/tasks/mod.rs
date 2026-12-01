@@ -75,7 +75,7 @@ const SHUTDOWN_SETTLE_TIMEOUT_MS: u64 = 100;
 /// The task retains both real joins across cancellation of a shutdown waiter.
 pub(crate) enum ShutdownTaskSettlement {
     Execution,
-    AbortCommit(tokio::task::JoinHandle<protocol::error::Result<()>>),
+    AbortCommit(tokio::task::JoinHandle<protocol::error::ProtocolResult<()>>),
     Failed(String),
 }
 
@@ -786,9 +786,9 @@ impl Session {
     pub(crate) async fn settle_all_tasks_for_code_mode_shutdown(
         self: &Arc<Self>,
         reason: TurnAbortReason,
-    ) -> protocol::error::Result<()> {
+    ) -> protocol::error::ProtocolResult<()> {
         if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
-            return Err(protocol::error::CodexErr::Fatal(error.clone()));
+            return Err(protocol::error::ProtocolErr::Fatal(error.clone()));
         }
         let mut tasks = self.code_mode_shutdown_tasks.lock().await;
         {
@@ -894,14 +894,14 @@ impl Session {
                     }
                 }
                 ShutdownTaskSettlement::Failed(message) => {
-                    return Err(protocol::error::CodexErr::DurableCheckpointFailed(message.clone()));
+                    return Err(protocol::error::ProtocolErr::DurableCheckpointFailed(message.clone()));
                 }
             }
             self.emit_turn_abort_lifecycle(reason.clone(), task.turn_context.extension_data.as_ref());
             tasks.remove(0);
         }
         if let Some(error) = self.code_mode_output_error.lock().await.as_ref() {
-            return Err(protocol::error::CodexErr::Fatal(error.clone()));
+            return Err(protocol::error::ProtocolErr::Fatal(error.clone()));
         }
         Ok(())
     }
@@ -910,21 +910,21 @@ impl Session {
         &self,
         turn: Arc<TurnContext>,
         reason: TurnAbortReason,
-    ) -> protocol::error::Result<()> {
+    ) -> protocol::error::ProtocolResult<()> {
         let (completed_at, duration_ms) = turn.turn_timing_state.completed_at_and_duration_ms().await;
         let event = EventMsg::TurnAborted(TurnAbortedEvent {
             turn_id: Some(turn.sub_id.clone()), reason, completed_at, duration_ms,
         });
         let items = [RolloutItem::EventMsg(event.clone())];
         if let Some(writer) = self.live_thread() {
-            writer.append_items(&items).await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
+            writer.append_items(&items).await.map_err(|error| protocol::error::ProtocolErr::DurableCheckpointFailed(
                 format!("failed to append shutdown turn abort: {error}"),
             ))?;
-            writer.flush().await.map_err(|error| protocol::error::CodexErr::DurableCheckpointFailed(
+            writer.flush().await.map_err(|error| protocol::error::ProtocolErr::DurableCheckpointFailed(
                 format!("failed to flush shutdown turn abort: {error}"),
             ))?;
         } else if !turn.config.ephemeral {
-            return Err(protocol::error::CodexErr::DurableCheckpointFailed(
+            return Err(protocol::error::ProtocolErr::DurableCheckpointFailed(
                 "shutdown turn abort requires thread persistence".into(),
             ));
         }
