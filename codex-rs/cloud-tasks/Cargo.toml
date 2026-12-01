@@ -25,7 +25,7 @@ thread-service = { workspace = true }
 git-info = { workspace = true }
 login = { path = "../login" }
 model-service-api = { workspace = true }
-codex-tui = { workspace = true }
+tui = { workspace = true }
 utils-cli = { workspace = true }
 crossterm = { workspace = true, features = ["event-stream"] }
 owo-colors = { workspace = true, features = ["supports-colors"] }

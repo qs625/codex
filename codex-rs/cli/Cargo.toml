@@ -68,7 +68,7 @@ thread-service-api = { workspace = true }
 thread-store = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
-codex-tui = { workspace = true }
+tui = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-path = { workspace = true }
 workflow = { workspace = true }

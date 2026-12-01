@@ -47,7 +47,7 @@ use terminal_detection::Multiplexer;
 use terminal_detection::TerminalInfo;
 use terminal_detection::TerminalName;
 use terminal_detection::terminal_info;
-use codex_tui::Cli as TuiCli;
+use tui::Cli as TuiCli;
 use utils_cli::CliConfigOverrides;
 use http::HeaderMap;
 use http::HeaderValue;

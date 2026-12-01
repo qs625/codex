@@ -305,7 +305,7 @@ tool-config = { path = "tool-config" }
 tool-service-api = { path = "tool-service-api" }
 tool-service = { path = "tool-service" }
 tool-types = { path = "tool-types" }
-codex-tui = { path = "tui" }
+tui = { path = "tui" }
 turn-items = { path = "turn-items" }
 turn-metadata = { path = "turn-metadata" }
 uds = { path = "uds" }

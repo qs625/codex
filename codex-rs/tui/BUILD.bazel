@@ -3,7 +3,7 @@ load("//:defs.bzl", "MACOS_WEBRTC_RUSTC_LINK_FLAGS", "codex_rust_crate")
 codex_rust_crate(
     fixture_test_support = True,
     name = "tui",
-    crate_name = "codex_tui",
+    crate_name = "tui",
     compile_data = glob(
         include = ["**"],
         exclude = [

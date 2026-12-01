@@ -1,5 +1,5 @@
 [package]
-name = "codex-tui"
+name = "tui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,7 +14,7 @@ name = "md-events"
 path = "src/bin/md-events.rs"
 
 [lib]
-name = "codex_tui"
+name = "tui"
 path = "src/lib.rs"
 doctest = false
 

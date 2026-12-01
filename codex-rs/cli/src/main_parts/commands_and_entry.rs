@@ -222,7 +222,7 @@ async fn run_interactive_tui(
 
     let mut remote_endpoint = remote
         .as_deref()
-        .map(codex_tui::resolve_remote_addr)
+        .map(tui::resolve_remote_addr)
         .transpose()
         .map_err(std::io::Error::other)?;
     if let Some(remote_auth_token_env) = remote_auth_token_env {
@@ -231,14 +231,14 @@ async fn run_interactive_tui(
                 "`--remote-auth-token-env` requires `--remote`.",
             ));
         };
-        if !codex_tui::remote_addr_supports_auth_token(endpoint) {
+        if !tui::remote_addr_supports_auth_token(endpoint) {
             return Ok(AppExitInfo::fatal(
                 "`--remote-auth-token-env` requires a `wss://` or loopback `ws://` remote.",
             ));
         }
         let auth_token = read_remote_auth_token_from_env_var(&remote_auth_token_env)
             .map_err(std::io::Error::other)?;
-        let codex_tui::RemoteAppServerEndpoint::WebSocket {
+        let tui::RemoteAppServerEndpoint::WebSocket {
             auth_token: slot, ..
         } = endpoint
         else {
@@ -249,7 +249,7 @@ async fn run_interactive_tui(
         *slot = Some(auth_token);
     }
     let start_tui = || {
-        codex_tui::run_main(
+        tui::run_main(
             interactive.clone(),
             arg0_paths.clone(),
             LoaderOverrides::default(),
@@ -400,7 +400,7 @@ fn print_completion(cmd: CompletionCommand) {
 mod tests {
     use super::*;
     use assert_matches::assert_matches;
-    use codex_tui::TokenUsage;
+    use tui::TokenUsage;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
 

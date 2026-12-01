@@ -3,7 +3,7 @@
 //! This keeps user-facing repair and lock-contention handling out of the main
 //! CLI dispatch path while preserving the TUI startup error as the boundary type.
 
-use codex_tui::LocalStateDbStartupError;
+use tui::LocalStateDbStartupError;
 use std::path::PathBuf;
 
 pub(crate) fn startup_error(err: &std::io::Error) -> Option<&LocalStateDbStartupError> {
