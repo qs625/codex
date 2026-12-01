@@ -1,8 +1,8 @@
-# codex-exec-server
+# exec-server
 
-`codex-exec-server` is the library backing `codex exec-server`, a small
+`exec-server` is the library backing `codex exec-server`, a small
 JSON-RPC server for spawning and controlling subprocesses through
-`codex-utils-pty`.
+`utils-pty`.
 
 It provides:
 
@@ -161,7 +161,7 @@ Field definitions:
 - `env`: environment variables passed to the child process.
 - `tty`: when `true`, spawn a PTY-backed interactive process.
 - `pipeStdin`: when `true`, keep non-PTY stdin writable via `process/write`.
-- `arg0`: optional argv0 override forwarded to `codex-utils-pty`.
+- `arg0`: optional argv0 override forwarded to `utils-pty`.
 
 Response:
 

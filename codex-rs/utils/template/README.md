@@ -1,4 +1,4 @@
-# codex-utils-template
+# utils-template
 
 Small, strict string templating for prompt and text assets.
 
