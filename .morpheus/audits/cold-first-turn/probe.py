@@ -146,6 +146,16 @@ def fields(body: str):
 def main():
     HOME.mkdir(parents=True, exist_ok=True)
     (HOME / "diagnostics").mkdir(exist_ok=True)
+    # Diagnostics are split across two independent gates since the
+    # provider-phase/timings split:
+    #   - performance-timings.flag: cheap clock laps + the INFO events they
+    #     feed (`turn_start_phases`, `thread_read_completed`, spawn/archive laps).
+    #   - provider-phase-trace.flag: the expensive provider items (JSON body
+    #     size walks, RSS probes, token estimates).
+    # This probe records every event it sees and cannot tell which ones are
+    # "expensive", so enable both: otherwise enabling only the provider flag
+    # silently drops the cheap timing events this audit is built to capture.
+    (HOME / "diagnostics" / "performance-timings.flag").write_text("1")
     (HOME / "diagnostics" / "provider-phase-trace.flag").write_text("1")
     (HOME / "tmp").mkdir(exist_ok=True)
 

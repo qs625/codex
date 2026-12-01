@@ -256,9 +256,12 @@ async fn build_metadata_only_thread(
 
 /// Opt-in bucket timing for [`read_loaded_resume_thread`].
 ///
-/// Guarded by the injected provider-phase gate, so a normal install pays one
-/// relaxed atomic load and no clock reads. Buckets are sequential laps, so they
-/// sum to the total.
+/// Guarded by the injected performance-timings gate, so a normal install pays
+/// one relaxed atomic load and no clock reads. Buckets are sequential laps, so
+/// they sum to the total. When enabled this probe is not *only* clock laps: it
+/// also does one extra `tokio::fs::metadata` on the rollout segment plus a
+/// `path.display().to_string()` to record `snapshot_bytes` / `segment_path`
+/// (see the `probe.enabled()` block in `read_loaded_resume_thread`).
 struct ResumeReadProbe {
     lap: Option<std::time::Instant>,
     rollout_path: Option<std::time::Duration>,
