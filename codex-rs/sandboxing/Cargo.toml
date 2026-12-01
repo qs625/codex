@@ -35,7 +35,7 @@ url = { workspace = true }
 which = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
+windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
 async-trait = { workspace = true }

@@ -1468,7 +1468,7 @@ impl UnifiedExecProcessManager {
                 .and_then(|overrides| overrides.write_roots_override.clone());
             let spawned = match request.windows_sandbox_level {
                 protocol::config_types::WindowsSandboxLevel::Elevated => {
-                    codex_windows_sandbox::spawn_windows_sandbox_session_elevated(
+                    windows_sandbox::spawn_windows_sandbox_session_elevated(
                         policy_json.as_str(),
                         request.windows_sandbox_policy_cwd.as_path(),
                         codex_home.as_ref(),
@@ -1489,7 +1489,7 @@ impl UnifiedExecProcessManager {
                 }
                 protocol::config_types::WindowsSandboxLevel::RestrictedToken
                 | protocol::config_types::WindowsSandboxLevel::Disabled => {
-                    codex_windows_sandbox::spawn_windows_sandbox_session_legacy(
+                    windows_sandbox::spawn_windows_sandbox_session_legacy(
                         policy_json.as_str(),
                         request.windows_sandbox_policy_cwd.as_path(),
                         codex_home.as_ref(),

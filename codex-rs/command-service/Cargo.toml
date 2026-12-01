@@ -56,4 +56,4 @@ pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
+windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs", default-features = false }

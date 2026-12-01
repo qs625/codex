@@ -12,8 +12,8 @@
 use clap::Parser;
 use arg0::Arg0DispatchPaths;
 use arg0::arg0_dispatch_or_else;
-use codex_exec::Cli;
-use codex_exec::run_main;
+use exec::Cli;
+use exec::run_main;
 use utils_cli::CliConfigOverrides;
 
 #[derive(Parser, Debug)]

@@ -2,11 +2,11 @@
 build = "build.rs"
 edition.workspace = true
 license.workspace = true
-name = "codex-windows-sandbox"
+name = "windows-sandbox"
 version.workspace = true
 
 [lib]
-name = "codex_windows_sandbox"
+name = "windows_sandbox"
 path = "src/lib.rs"
 doctest = false
 

@@ -527,7 +527,7 @@ fn serve(codex_bin: &Path, config_overrides: &[String], listen: &str, kill: bool
         .with_context(|| format!("failed to clone log file handle {}", log_path.display()))?;
 
     let mut cmdline = format!(
-        "tail -f /dev/null | RUST_BACKTRACE=full RUST_LOG=warn,codex_=trace {}",
+        "tail -f /dev/null | RUST_BACKTRACE=full RUST_LOG=warn,app_server=trace,app_server_protocol=trace,thread_service=trace,tool_service=trace {}",
         shell_quote(&codex_bin.display().to_string())
     );
     for override_kv in config_overrides {

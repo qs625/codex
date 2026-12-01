@@ -3,11 +3,11 @@ use std::env;
 use std::path::Path;
 use std::path::PathBuf;
 
-use codex_mcp_server::CodexToolCallParam;
-use codex_mcp_server::ExecApprovalElicitRequestParams;
-use codex_mcp_server::ExecApprovalResponse;
-use codex_mcp_server::PatchApprovalElicitRequestParams;
-use codex_mcp_server::PatchApprovalResponse;
+use mcp_server::CodexToolCallParam;
+use mcp_server::ExecApprovalElicitRequestParams;
+use mcp_server::ExecApprovalResponse;
+use mcp_server::PatchApprovalElicitRequestParams;
+use mcp_server::PatchApprovalResponse;
 use shell_utils::parse_command;
 use pretty_assertions::assert_eq;
 use protocol::protocol::FileChange;

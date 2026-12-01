@@ -148,7 +148,7 @@ openssl-sys = { workspace = true, features = ["vendored"] }
 openssl-sys = { workspace = true, features = ["vendored"] }
 
 [target.'cfg(windows)'.dependencies]
-codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
+windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
 git-info = { workspace = true, features = ["collect-counter"] }

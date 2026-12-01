@@ -23,7 +23,7 @@ use crate::app::AttemptView;
 use crate::util::format_relative_time_now;
 use cloud_tasks_client::AttemptStatus;
 use cloud_tasks_client::TaskStatus;
-use codex_tui::render_markdown_text;
+use tui::render_markdown_text;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let area = frame.area();

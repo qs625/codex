@@ -915,10 +915,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "apply-patch",
- "codex-linux-sandbox",
  "command-service",
  "dotenvy",
  "exec-server",
+ "linux-sandbox",
  "sandboxing",
  "tempfile",
  "tokio",
@@ -2238,6 +2238,88 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a822ea5bc7590f9d40f1ba12c0dc3c2760f3482c6984db1573ad11031420831"
 
 [[package]]
+name = "cli"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "app-server",
+ "app-server-daemon",
+ "app-server-protocol",
+ "app-server-test-client",
+ "approval-service",
+ "arg0",
+ "assert_cmd",
+ "assert_matches",
+ "auth-types",
+ "chatgpt",
+ "clap",
+ "clap_complete",
+ "cloud-tasks",
+ "command-service",
+ "config-service",
+ "config-types",
+ "crossterm",
+ "exec",
+ "exec-server",
+ "exec-server-api",
+ "features",
+ "goal-service",
+ "http 1.4.0",
+ "install-context",
+ "libc",
+ "login",
+ "mcp-server",
+ "mcp-service",
+ "mcp-service-api",
+ "mcp-types",
+ "memory-service",
+ "model-service",
+ "model-service-api",
+ "network-proxy",
+ "owo-colors",
+ "permissions-service",
+ "permissions-service-api",
+ "plugin-service",
+ "plugin-service-api",
+ "predicates",
+ "pretty_assertions",
+ "protocol",
+ "regex-lite",
+ "responses-api-proxy",
+ "rmcp-client",
+ "rollout",
+ "rollout-trace",
+ "sandboxing",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "state",
+ "state-api",
+ "stdio-to-uds",
+ "supports-color 3.0.2",
+ "tempfile",
+ "terminal-detection",
+ "thread-service",
+ "thread-service-api",
+ "thread-store",
+ "tokio",
+ "toml 0.9.11+spec-1.1.0",
+ "tool-config",
+ "tool-service",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "tui",
+ "url",
+ "utils-absolute-path",
+ "utils-cargo-bin",
+ "utils-cli",
+ "utils-path",
+ "windows-sandbox",
+ "workflow",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2282,7 +2364,6 @@ dependencies = [
  "clap",
  "cloud-tasks-client",
  "cloud-tasks-mock-client",
- "codex-tui",
  "crossterm",
  "git-info",
  "login",
@@ -2301,6 +2382,7 @@ dependencies = [
  "tracing-subscriber",
  "transport-client",
  "transport-client-types",
+ "tui",
  "unicode-width 0.2.1",
  "utils-cli",
 ]
@@ -2393,423 +2475,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-cli"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server",
- "app-server-daemon",
- "app-server-protocol",
- "app-server-test-client",
- "approval-service",
- "arg0",
- "assert_cmd",
- "assert_matches",
- "auth-types",
- "chatgpt",
- "clap",
- "clap_complete",
- "cloud-tasks",
- "codex-exec",
- "codex-mcp-server",
- "codex-responses-api-proxy",
- "codex-stdio-to-uds",
- "codex-tui",
- "codex-windows-sandbox",
- "command-service",
- "config-service",
- "config-types",
- "crossterm",
- "exec-server",
- "exec-server-api",
- "features",
- "goal-service",
- "http 1.4.0",
- "install-context",
- "libc",
- "login",
- "mcp-service",
- "mcp-service-api",
- "mcp-types",
- "memory-service",
- "model-service",
- "model-service-api",
- "network-proxy",
- "owo-colors",
- "permissions-service",
- "permissions-service-api",
- "plugin-service",
- "plugin-service-api",
- "predicates",
- "pretty_assertions",
- "protocol",
- "regex-lite",
- "rmcp-client",
- "rollout",
- "rollout-trace",
- "sandboxing",
- "serde",
- "serde_json",
- "sqlx",
- "state",
- "state-api",
- "supports-color 3.0.2",
- "tempfile",
- "terminal-detection",
- "thread-service",
- "thread-service-api",
- "thread-store",
- "tokio",
- "toml 0.9.11+spec-1.1.0",
- "tool-config",
- "tool-service",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "url",
- "utils-absolute-path",
- "utils-cargo-bin",
- "utils-cli",
- "utils-path",
- "workflow",
-]
-
-[[package]]
-name = "codex-config-schema"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "config-toml",
-]
-
-[[package]]
-name = "codex-debug-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server-protocol",
- "clap",
- "pretty_assertions",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "codex-exec"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server-client",
- "app-server-protocol",
- "apply-patch",
- "arg0",
- "assert_cmd",
- "clap",
- "cloud-requirements",
- "command-service",
- "config-service",
- "core_test_support",
- "features",
- "feedback",
- "git-info",
- "libc",
- "login",
- "model-service-api",
- "opentelemetry",
- "opentelemetry_sdk",
- "otel",
- "otel-init",
- "owo-colors",
- "permissions-service",
- "predicates",
- "pretty_assertions",
- "protocol",
- "rollout",
- "sandboxing",
- "serde",
- "serde_json",
- "supports-color 3.0.2",
- "tempfile",
- "thread-service",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "ts-rs",
- "utils-absolute-path",
- "utils-cargo-bin",
- "utils-cli",
- "utils-oss",
- "utils-sandbox-summary",
- "uuid",
- "walkdir",
- "wiremock",
-]
-
-[[package]]
-name = "codex-file-search-cli"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "file-search",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "codex-linux-sandbox"
-version = "0.0.0"
-dependencies = [
- "clap",
- "command-service",
- "globset",
- "landlock",
- "libc",
- "pretty_assertions",
- "process-hardening",
- "protocol",
- "sandboxing",
- "seccompiler",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thread-service",
- "tokio",
- "url",
- "utils-absolute-path",
-]
-
-[[package]]
-name = "codex-mcp-server"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "approval-service",
- "arg0",
- "code-mode",
- "command-service",
- "config-types",
- "core_test_support",
- "exec-server",
- "extension-api",
- "features",
- "goal-service",
- "hooks",
- "login",
- "mcp-service",
- "mcp_test_support",
- "memory-service",
- "model-service",
- "network-proxy",
- "openai-files",
- "otel",
- "otel-init",
- "permissions-service",
- "plugin-service",
- "pretty_assertions",
- "protocol",
- "rmcp",
- "rollout",
- "sandboxing",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "shell-utils",
- "shlex",
- "skill-service",
- "state-api",
- "tempfile",
- "terminal-detection",
- "thread-service",
- "thread-store",
- "tokio",
- "tool-config",
- "tool-service",
- "tracing",
- "tracing-subscriber",
- "utils-absolute-path",
- "utils-cli",
- "utils-json-to-toml",
- "wiremock",
- "workflow",
-]
-
-[[package]]
-name = "codex-responses-api-proxy"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "clap",
- "ctor 0.6.3",
- "libc",
- "pretty_assertions",
- "process-hardening",
- "reqwest",
- "serde",
- "serde_json",
- "tiny_http",
- "zeroize",
-]
-
-[[package]]
-name = "codex-stdio-to-uds"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "pretty_assertions",
- "tempfile",
- "tokio",
- "uds",
- "utils-cargo-bin",
-]
-
-[[package]]
-name = "codex-tui"
-version = "0.0.0"
-dependencies = [
- "ansi-escape",
- "anyhow",
- "app-server-client",
- "app-server-protocol",
- "arboard",
- "arg0",
- "assert_matches",
- "auth-types",
- "base64 0.22.1",
- "chatgpt",
- "chrono",
- "clap",
- "cloud-requirements",
- "codex-cli",
- "codex-windows-sandbox",
- "color-eyre",
- "config-service",
- "config-types",
- "connectors",
- "core_test_support",
- "cpal",
- "crossterm",
- "derive_more 2.1.1",
- "diffy",
- "dirs",
- "dunce",
- "exec-server",
- "features",
- "feedback",
- "file-search",
- "git-info",
- "image",
- "insta",
- "install-context",
- "itertools 0.14.0",
- "lazy_static",
- "libc",
- "login",
- "mcp-service",
- "message-history",
- "metrics-api",
- "model-service",
- "model-service-api",
- "otel",
- "otel-init",
- "pathdiff",
- "plugin-service",
- "plugin-service-api",
- "pretty_assertions",
- "protocol",
- "pulldown-cmark",
- "rand 0.9.3",
- "ratatui",
- "ratatui-macros",
- "realtime-webrtc",
- "regex-lite",
- "reqwest",
- "rmcp",
- "rollout",
- "sandboxing",
- "serde",
- "serde_json",
- "serial_test",
- "sha2",
- "shell-utils",
- "shlex",
- "skill-service",
- "state",
- "state-api",
- "strum 0.27.2",
- "strum_macros 0.28.0",
- "supports-color 3.0.2",
- "syntect",
- "tempfile",
- "terminal-detection",
- "textwrap 0.16.2",
- "thiserror 2.0.18",
- "thread-store",
- "tokio",
- "tokio-stream",
- "tokio-util",
- "toml 0.9.11+spec-1.1.0",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "two-face",
- "unicode-segmentation",
- "unicode-width 0.2.1",
- "url",
- "urlencoding",
- "utils-absolute-path",
- "utils-approval-presets",
- "utils-cargo-bin",
- "utils-cli",
- "utils-elapsed",
- "utils-fuzzy-match",
- "utils-home-dir",
- "utils-oss",
- "utils-path",
- "utils-sandbox-summary",
- "utils-sleep-inhibitor",
- "utils-string",
- "uuid",
- "vt100",
- "webbrowser",
- "which 8.0.0",
- "windows-sys 0.52.0",
- "winsplit",
- "wiremock",
-]
-
-[[package]]
-name = "codex-windows-sandbox"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "dirs-next",
- "dunce",
- "glob",
- "metrics-api",
- "otel",
- "pretty_assertions",
- "protocol",
- "rand 0.8.5",
- "sandboxing-api",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "utils-absolute-path",
- "utils-pty",
- "utils-string",
- "windows 0.58.0",
- "windows-sys 0.52.0",
- "winres",
-]
-
-[[package]]
 name = "collaboration-mode-templates"
 version = "0.0.0"
 
@@ -2869,7 +2534,6 @@ dependencies = [
  "anyhow",
  "approval-service-api",
  "async-channel",
- "codex-windows-sandbox",
  "command-service-api",
  "exec-server-api",
  "exec-server-protocol",
@@ -2904,6 +2568,7 @@ dependencies = [
  "utils-path",
  "utils-pty",
  "uuid",
+ "windows-sandbox",
 ]
 
 [[package]]
@@ -2981,6 +2646,15 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "utils-absolute-path",
  "wildmatch",
+]
+
+[[package]]
+name = "config-schema"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "config-toml",
 ]
 
 [[package]]
@@ -3876,6 +3550,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
 
 [[package]]
+name = "debug-client"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "app-server-protocol",
+ "clap",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "debugid"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4472,6 +4158,58 @@ dependencies = [
 ]
 
 [[package]]
+name = "exec"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "app-server-client",
+ "app-server-protocol",
+ "apply-patch",
+ "arg0",
+ "assert_cmd",
+ "clap",
+ "cloud-requirements",
+ "command-service",
+ "config-service",
+ "core_test_support",
+ "features",
+ "feedback",
+ "git-info",
+ "libc",
+ "login",
+ "model-service-api",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "otel",
+ "otel-init",
+ "owo-colors",
+ "permissions-service",
+ "predicates",
+ "pretty_assertions",
+ "protocol",
+ "rollout",
+ "sandboxing",
+ "serde",
+ "serde_json",
+ "supports-color 3.0.2",
+ "tempfile",
+ "thread-service",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "ts-rs",
+ "utils-absolute-path",
+ "utils-cargo-bin",
+ "utils-cli",
+ "utils-oss",
+ "utils-sandbox-summary",
+ "uuid",
+ "walkdir",
+ "wiremock",
+]
+
+[[package]]
 name = "exec-server"
 version = "0.0.0"
 dependencies = [
@@ -4712,6 +4450,17 @@ dependencies = [
  "pretty_assertions",
  "serde",
  "tempfile",
+]
+
+[[package]]
+name = "file-search-cli"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "file-search",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -7595,6 +7344,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "linux-sandbox"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "command-service",
+ "globset",
+ "landlock",
+ "libc",
+ "pretty_assertions",
+ "process-hardening",
+ "protocol",
+ "sandboxing",
+ "seccompiler",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thread-service",
+ "tokio",
+ "url",
+ "utils-absolute-path",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7851,6 +7624,61 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcp-server"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "approval-service",
+ "arg0",
+ "code-mode",
+ "command-service",
+ "config-types",
+ "core_test_support",
+ "exec-server",
+ "extension-api",
+ "features",
+ "goal-service",
+ "hooks",
+ "login",
+ "mcp-service",
+ "mcp_test_support",
+ "memory-service",
+ "model-service",
+ "network-proxy",
+ "openai-files",
+ "otel",
+ "otel-init",
+ "permissions-service",
+ "plugin-service",
+ "pretty_assertions",
+ "protocol",
+ "rmcp",
+ "rollout",
+ "sandboxing",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "shell-utils",
+ "shlex",
+ "skill-service",
+ "state-api",
+ "tempfile",
+ "terminal-detection",
+ "thread-service",
+ "thread-store",
+ "tokio",
+ "tool-config",
+ "tool-service",
+ "tracing",
+ "tracing-subscriber",
+ "utils-absolute-path",
+ "utils-cli",
+ "utils-json-to-toml",
+ "wiremock",
+ "workflow",
+]
+
+[[package]]
 name = "mcp-service"
 version = "0.0.0"
 dependencies = [
@@ -7956,9 +7784,9 @@ name = "mcp_test_support"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-mcp-server",
  "core_test_support",
  "login",
+ "mcp-server",
  "os_info",
  "pretty_assertions",
  "rmcp",
@@ -10800,6 +10628,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e061d1b48cb8d38042de4ae0a7a6401009d6143dc80d2e2d6f31f0bdd6470c7"
 
 [[package]]
+name = "responses-api-proxy"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ctor 0.6.3",
+ "libc",
+ "pretty_assertions",
+ "process-hardening",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tiny_http",
+ "zeroize",
+]
+
+[[package]]
 name = "rfc6979"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11232,7 +11077,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "codex-windows-sandbox",
  "config-service",
  "config-toml",
  "config-types",
@@ -11255,6 +11099,7 @@ dependencies = [
  "utils-absolute-path",
  "utils-string",
  "which 8.0.0",
+ "windows-sandbox",
 ]
 
 [[package]]
@@ -12562,6 +12407,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "stdio-to-uds"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "pretty_assertions",
+ "tempfile",
+ "tokio",
+ "uds",
+ "utils-cargo-bin",
+]
+
+[[package]]
 name = "strck"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13058,7 +12915,6 @@ dependencies = [
  "clap",
  "code-mode",
  "code-mode-api",
- "codex-windows-sandbox",
  "command-service",
  "command-service-api",
  "compact-service-api",
@@ -13176,6 +13032,7 @@ dependencies = [
  "uuid",
  "walkdir",
  "which 8.0.0",
+ "windows-sandbox",
  "wiremock",
  "workflow",
  "workflow-api",
@@ -14003,6 +13860,121 @@ dependencies = [
  "quote",
  "syn 2.0.114",
  "termcolor",
+]
+
+[[package]]
+name = "tui"
+version = "0.0.0"
+dependencies = [
+ "ansi-escape",
+ "anyhow",
+ "app-server-client",
+ "app-server-protocol",
+ "arboard",
+ "arg0",
+ "assert_matches",
+ "auth-types",
+ "base64 0.22.1",
+ "chatgpt",
+ "chrono",
+ "clap",
+ "cli",
+ "cloud-requirements",
+ "color-eyre",
+ "config-service",
+ "config-types",
+ "connectors",
+ "core_test_support",
+ "cpal",
+ "crossterm",
+ "derive_more 2.1.1",
+ "diffy",
+ "dirs",
+ "dunce",
+ "exec-server",
+ "features",
+ "feedback",
+ "file-search",
+ "git-info",
+ "image",
+ "insta",
+ "install-context",
+ "itertools 0.14.0",
+ "lazy_static",
+ "libc",
+ "login",
+ "mcp-service",
+ "message-history",
+ "metrics-api",
+ "model-service",
+ "model-service-api",
+ "otel",
+ "otel-init",
+ "pathdiff",
+ "plugin-service",
+ "plugin-service-api",
+ "pretty_assertions",
+ "protocol",
+ "pulldown-cmark",
+ "rand 0.9.3",
+ "ratatui",
+ "ratatui-macros",
+ "realtime-webrtc",
+ "regex-lite",
+ "reqwest",
+ "rmcp",
+ "rollout",
+ "sandboxing",
+ "serde",
+ "serde_json",
+ "serial_test",
+ "sha2",
+ "shell-utils",
+ "shlex",
+ "skill-service",
+ "state",
+ "state-api",
+ "strum 0.27.2",
+ "strum_macros 0.28.0",
+ "supports-color 3.0.2",
+ "syntect",
+ "tempfile",
+ "terminal-detection",
+ "textwrap 0.16.2",
+ "thiserror 2.0.18",
+ "thread-store",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "toml 0.9.11+spec-1.1.0",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "two-face",
+ "unicode-segmentation",
+ "unicode-width 0.2.1",
+ "url",
+ "urlencoding",
+ "utils-absolute-path",
+ "utils-approval-presets",
+ "utils-cargo-bin",
+ "utils-cli",
+ "utils-elapsed",
+ "utils-fuzzy-match",
+ "utils-home-dir",
+ "utils-oss",
+ "utils-path",
+ "utils-sandbox-summary",
+ "utils-sleep-inhibitor",
+ "utils-string",
+ "uuid",
+ "vt100",
+ "webbrowser",
+ "which 8.0.0",
+ "windows-sandbox",
+ "windows-sys 0.52.0",
+ "winsplit",
+ "wiremock",
 ]
 
 [[package]]
@@ -15164,6 +15136,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
 dependencies = [
  "windows-link",
+]
+
+[[package]]
+name = "windows-sandbox"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "dirs-next",
+ "dunce",
+ "glob",
+ "metrics-api",
+ "otel",
+ "pretty_assertions",
+ "protocol",
+ "rand 0.8.5",
+ "sandboxing-api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "utils-absolute-path",
+ "utils-pty",
+ "utils-string",
+ "windows 0.58.0",
+ "windows-sys 0.52.0",
+ "winres",
 ]
 
 [[package]]

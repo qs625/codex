@@ -2,5 +2,5 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "stdio-to-uds",
-    crate_name = "codex_stdio_to_uds",
+    crate_name = "stdio_to_uds",
 )

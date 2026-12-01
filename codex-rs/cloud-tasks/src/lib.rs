@@ -929,7 +929,7 @@ pub async fn run_main(cli: Cli, _codex_linux_sandbox_exe: Option<PathBuf>) -> an
                     if page.composer.flush_paste_burst_if_due() { needs_redraw = true; }
                     if page.composer.is_in_paste_burst() {
                         let _ = frame_tx
-                            .send(Instant::now() + codex_tui::ComposerInput::recommended_flush_delay());
+                            .send(Instant::now() + tui::ComposerInput::recommended_flush_delay());
                     }
                 }
                 // Keep spinner pulsing only while loading.
@@ -1490,7 +1490,7 @@ pub async fn run_main(cli: Cli, _codex_linux_sandbox_exe: Option<PathBuf>) -> an
                                 _ => {
                                     if page.submitting {
                                         // Ignore input while submitting
-                                    } else if let codex_tui::ComposerAction::Submitted(text) =
+                                    } else if let tui::ComposerAction::Submitted(text) =
                                         page.composer.input(key)
                                     {
                                             // Submit only if we have an env id
@@ -1524,7 +1524,7 @@ pub async fn run_main(cli: Cli, _codex_linux_sandbox_exe: Option<PathBuf>) -> an
                                     if page.composer.is_in_paste_burst() {
                                         let _ = frame_tx.send(
                                             Instant::now()
-                                                + codex_tui::ComposerInput::recommended_flush_delay(),
+                                                + tui::ComposerInput::recommended_flush_delay(),
                                         );
                                     }
                                     // Always schedule an immediate redraw for key edits in the composer.
@@ -2134,8 +2134,8 @@ mod tests {
     use cloud_tasks_client::TaskStatus;
     use cloud_tasks_client::TaskSummary;
     use cloud_tasks_mock_client::MockClient;
-    use codex_tui::ComposerAction;
-    use codex_tui::ComposerInput;
+    use tui::ComposerAction;
+    use tui::ComposerInput;
     use crossterm::event::KeyCode;
     use crossterm::event::KeyEvent;
     use crossterm::event::KeyModifiers;

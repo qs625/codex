@@ -57,10 +57,10 @@ Example monitor commands:\n\
 - File watch with debounce: `while inotifywait -qq -e close_write src/lib.rs; do now=$(date \
 +%s); if [ \"${last:-0}\" -ne \"$now\" ]; then last=$now; echo \"src/lib.rs changed\"; fi; \
 done`\n\
-- Long command exit with status + summary: `log=$(mktemp); cargo test -p codex-tui >\"$log\" \
+- Long command exit with status + summary: `log=$(mktemp); cargo test -p tui >\"$log\" \
 2>&1; status=$?; tail -n 20 \"$log\"; echo \"EXIT:$status\"`\n\
 - Long command with heartbeat + exit summary: `log=$(mktemp); (while sleep 30; do echo \
-\"heartbeat: cargo test still running\"; done) & hb=$!; cargo test -p codex-tui >\"$log\" 2>&1; \
+\"heartbeat: cargo test still running\"; done) & hb=$!; cargo test -p tui >\"$log\" 2>&1; \
 status=$?; kill \"$hb\"; tail -n 20 \"$log\"; echo \"EXIT:$status\"`\n\
 - Server readiness/error watcher: `npm run dev 2>&1 | while IFS= read -r line; do case \"$line\" \
 in *\"ready\"*|*\"ERROR\"*|*\"panic\"*|*\"crash\"*) echo \"$line\";; esac; done`\n\

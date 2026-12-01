@@ -1,6 +1,6 @@
 use arg0::Arg0DispatchPaths;
 use arg0::arg0_dispatch_or_else;
-use codex_mcp_server::run_main;
+use mcp_server::run_main;
 use utils_cli::CliConfigOverrides;
 
 fn main() -> anyhow::Result<()> {

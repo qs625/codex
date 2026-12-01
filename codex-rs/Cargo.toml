@@ -203,7 +203,7 @@ async-utils = { path = "async-utils" }
 auth-types = { path = "auth-types" }
 openai-backend-client = { path = "openai-backend-client" }
 chatgpt = { path = "chatgpt" }
-codex-cli = { path = "cli" }
+cli = { path = "cli" }
 transport-client = { path = "transport-client" }
 transport-client-types = { path = "client-types" }
 collaboration-mode-templates = { path = "collaboration-mode-templates" }
@@ -230,7 +230,7 @@ plugin-service = { path = "plugin-service" }
 plugin-service-api = { path = "plugin-service-api" }
 skill-service-api = { path = "skill-service-api" }
 skill-service = { path = "skill-service" }
-codex-exec = { path = "exec" }
+exec = { path = "exec" }
 file-system = { path = "file-system" }
 goal-service = { path = "goal-service" }
 goal-service-api = { path = "goal-service-api" }
@@ -255,7 +255,7 @@ git-info = { path = "git-info" }
 hooks-api = { path = "hooks-api" }
 hooks = { path = "hooks" }
 keyring-store = { path = "keyring-store" }
-codex-linux-sandbox = { path = "linux-sandbox" }
+linux-sandbox = { path = "linux-sandbox" }
 lmstudio = { path = "lmstudio" }
 login = { path = "login" }
 message-history = { path = "message-history" }
@@ -263,7 +263,7 @@ memory-service-api = { path = "memory-service-api" }
 memory-service = { path = "memory-service" }
 model-service = { path = "model-service" }
 model-service-api = { path = "model-service-api" }
-codex-mcp-server = { path = "mcp-server" }
+mcp-server = { path = "mcp-server" }
 mcp-service = { path = "mcp-service" }
 mcp-service-api = { path = "mcp-service-api" }
 mcp-types = { path = "mcp-types" }
@@ -280,7 +280,7 @@ process-hardening = { path = "process-hardening" }
 protocol = { path = "protocol" }
 realtime = { path = "realtime" }
 realtime-webrtc = { path = "realtime-webrtc" }
-codex-responses-api-proxy = { path = "responses-api-proxy" }
+responses-api-proxy = { path = "responses-api-proxy" }
 rmcp-client = { path = "rmcp-client" }
 rollout = { path = "rollout" }
 rollout-api = { path = "rollout-api" }
@@ -295,7 +295,7 @@ thread-service = { path = "thread-service" }
 session-telemetry-api = { path = "session-telemetry-api" }
 skills = { path = "skills" }
 state = { path = "state" }
-codex-stdio-to-uds = { path = "stdio-to-uds" }
+stdio-to-uds = { path = "stdio-to-uds" }
 terminal-detection = { path = "terminal-detection" }
 test-binary-support = { path = "test-binary-support" }
 thread-service-api = { path = "thread-service-api" }
@@ -305,7 +305,7 @@ tool-config = { path = "tool-config" }
 tool-service-api = { path = "tool-service-api" }
 tool-service = { path = "tool-service" }
 tool-types = { path = "tool-types" }
-codex-tui = { path = "tui" }
+tui = { path = "tui" }
 turn-items = { path = "turn-items" }
 turn-metadata = { path = "turn-metadata" }
 uds = { path = "uds" }
@@ -331,7 +331,7 @@ utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 utils-stream-parser = { path = "utils/stream-parser" }
 utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }
-codex-windows-sandbox = { path = "windows-sandbox-rs" }
+windows-sandbox = { path = "windows-sandbox-rs" }
 workflow = { path = "workflow" }
 core_test_support = { path = "core-test-support" }
 mcp_test_support = { path = "mcp-server/tests/common" }
