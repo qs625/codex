@@ -14,10 +14,10 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 codex-mcp-server = { workspace = true }
 terminal-detection = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 rmcp = { workspace = true }
 os_info = { workspace = true }
 pretty_assertions = { workspace = true }

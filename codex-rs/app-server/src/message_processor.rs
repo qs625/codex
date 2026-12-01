@@ -71,18 +71,18 @@ use async_trait::async_trait;
 use analytics::AnalyticsEventsClient;
 use analytics::AppServerRpcTransport;
 use arg0::Arg0DispatchPaths;
-use codex_auth_types::AuthMode as LoginAuthMode;
+use auth_types::AuthMode as LoginAuthMode;
 use chatgpt::workspace_settings;
 use exec_server::EnvironmentManager;
 use feedback::CodexFeedback;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::auth::ExternalAuth;
-use codex_login::auth::ExternalAuthRefreshContext;
-use codex_login::auth::ExternalAuthRefreshError;
-use codex_login::auth::ExternalAuthRefreshReason;
-use codex_login::auth::ExternalAuthTokens;
-use codex_login::model_provider_auth_manager;
+use login::AuthManager;
+use login::CodexAuth;
+use login::auth::ExternalAuth;
+use login::auth::ExternalAuthRefreshContext;
+use login::auth::ExternalAuthRefreshError;
+use login::auth::ExternalAuthRefreshReason;
+use login::auth::ExternalAuthTokens;
+use login::model_provider_auth_manager;
 use terminal_detection::user_agent;
 use exec_server_api::ExecEnvironmentProvider;
 use plugin_service::PluginAnalyticsEventSink;
@@ -633,8 +633,8 @@ impl MessageProcessor {
                     Arc::new(permissions_service::StarlarkExecPolicyLoader),
                     Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                     Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
-                    Arc::new(codex_sandboxing::SandboxManager::new()),
-                    Arc::new(codex_otel::OtelSessionTelemetryFactory),
+                    Arc::new(sandboxing::SandboxManager::new()),
+                    Arc::new(otel::OtelSessionTelemetryFactory),
                     Arc::new(hooks::HooksRuntimeFactory),
                     Arc::new(memory_service::FsMemoryToolDeveloperInstructionsProvider),
                     Arc::new(skill_service::SkillService::new_with_restriction_product(
@@ -713,7 +713,7 @@ impl MessageProcessor {
             arg0_paths.clone(),
             Arc::clone(&config),
             outgoing.clone(),
-            Arc::new(codex_sandboxing::SandboxManager::new()),
+            Arc::new(sandboxing::SandboxManager::new()),
             Arc::clone(&thread_service),
         );
         let process_exec_processor = ProcessExecRequestProcessor::new(outgoing.clone());
@@ -2122,7 +2122,7 @@ mod external_auth_refresh_error_classification_tests {
         };
         assert_eq!(
             error.reason,
-            codex_login::auth::RefreshTokenFailedReason::Other
+            login::auth::RefreshTokenFailedReason::Other
         );
         assert_eq!(error.to_string(), "client rejected refresh");
     }

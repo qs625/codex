@@ -8,7 +8,7 @@
 use serde::Serialize;
 use std::time::Duration;
 
-use codex_auth_types::AuthMode as ApiAuthMode;
+use auth_types::AuthMode as ApiAuthMode;
 use transport_client::CodexHttpClient;
 
 use super::manager::CLIENT_ID;

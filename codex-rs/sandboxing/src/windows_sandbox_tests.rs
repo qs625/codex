@@ -1,7 +1,7 @@
 use super::*;
 use config_service::types::WindowsToml;
-use codex_features::Features;
-use codex_features::FeaturesToml;
+use features::Features;
+use features::FeaturesToml;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 

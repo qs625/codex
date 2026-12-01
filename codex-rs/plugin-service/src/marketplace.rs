@@ -1,6 +1,6 @@
 use crate::manifest::PluginManifestInterface;
 use crate::manifest::load_plugin_manifest;
-use codex_git_info::get_git_repo_root;
+use git_info::get_git_repo_root;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginAuthPolicy;
 use plugin_service_api::PluginId;

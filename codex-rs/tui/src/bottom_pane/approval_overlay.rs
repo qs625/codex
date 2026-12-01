@@ -50,7 +50,7 @@ use app_server_protocol::NetworkApprovalContext;
 use app_server_protocol::NetworkApprovalProtocol;
 use app_server_protocol::NetworkPolicyRuleAction;
 use app_server_protocol::RequestId;
-use codex_features::Features;
+use features::Features;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;

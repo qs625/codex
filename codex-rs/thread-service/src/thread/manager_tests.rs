@@ -10,7 +10,7 @@ use crate::tasks::SessionTask;
 use crate::tasks::SessionTaskContext;
 use agent_runtime::AgentMetadata;
 use extension_api::empty_extension_registry;
-use codex_features::Feature;
+use features::Feature;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use core_test_support::responses::mount_models_once;

@@ -347,7 +347,7 @@ impl ModelClient {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 PendingUnauthorizedRetry::default(),
             ),
@@ -439,7 +439,7 @@ impl ModelClient {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 PendingUnauthorizedRetry::default(),
             ),
@@ -583,7 +583,7 @@ impl ModelClient {
 
     pub(super) fn responses_transport_binding_for(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> ResponsesTransportBinding {
         self.state.provider_transport_states.binding_for_auth(
             &self.state.provider_identity,
@@ -632,14 +632,14 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use async_trait::async_trait;
-    use codex_auth_types::AuthMode;
-    use codex_auth_types::BearerRequestAuthSnapshot;
-    use codex_auth_types::RequestAuthSnapshot;
-    use codex_login::CodexAuth;
-    use codex_login::ExternalAuth;
-    use codex_login::ExternalAuthRefreshContext;
-    use codex_login::ExternalAuthRefreshError;
-    use codex_login::ExternalAuthTokens;
+    use auth_types::AuthMode;
+    use auth_types::BearerRequestAuthSnapshot;
+    use auth_types::RequestAuthSnapshot;
+    use login::CodexAuth;
+    use login::ExternalAuth;
+    use login::ExternalAuthRefreshContext;
+    use login::ExternalAuthRefreshError;
+    use login::ExternalAuthTokens;
     use model_service_api::DisabledApiRuntimeFactory;
     use model_service_api::ModelProviderAuthFuture;
     use model_service_api::ModelProviderAuthManager;
@@ -900,7 +900,7 @@ mod tests {
 
     #[tokio::test]
     async fn prepared_external_api_key_drives_schema_and_first_request_from_one_snapshot() {
-        let auth_manager = codex_login::AuthManager::from_auth_for_testing(
+        let auth_manager = login::AuthManager::from_auth_for_testing(
             CodexAuth::create_dummy_chatgpt_auth_for_testing(),
         );
         let external_auth = Arc::new(ApiKeyThenUnavailableExternalAuth {
@@ -933,7 +933,7 @@ mod tests {
         assert_eq!(external_auth.resolve_calls.load(Ordering::Relaxed), 1);
 
         let model_provider_auth_manager =
-            codex_login::model_provider_auth_manager(Some(auth_manager.clone()));
+            login::model_provider_auth_manager(Some(auth_manager.clone()));
         let client = ModelClient::new(
             model_provider_auth_manager,
             SessionId::new(),

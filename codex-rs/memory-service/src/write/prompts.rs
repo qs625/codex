@@ -1,6 +1,6 @@
 use crate::memory_extensions_root;
-use codex_utils_output_truncation::TruncationPolicy;
-use codex_utils_output_truncation::truncate_text;
+use utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::truncate_text;
 use utils_template::Template;
 use protocol::openai_models::ModelInfo;
 use std::path::Path;

@@ -79,7 +79,7 @@ impl ModelProvider for AmazonBedrockModelProvider {
         None
     }
 
-    fn auth(&self) -> ModelProviderFuture<'_, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth(&self) -> ModelProviderFuture<'_, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async { None })
     }
 

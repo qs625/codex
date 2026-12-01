@@ -267,35 +267,35 @@ use analytics::AnalyticsJsonRpcError;
 use analytics::InputError;
 use analytics::TurnSteerRequestError;
 use arg0::Arg0DispatchPaths;
-use codex_auth_types::AuthMode;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::AuthMode;
+use auth_types::RequestAuthSnapshot;
 use chatgpt::connectors as chatgpt_connectors;
 use chatgpt::workspace_settings;
 use codex_config_types::McpServerTransportConfig;
 use exec_server::EnvironmentManager;
 use exec_server::LOCAL_FS;
-use codex_features::FEATURES;
-use codex_features::Feature;
-use codex_features::Stage;
+use features::FEATURES;
+use features::Feature;
+use features::Stage;
 use feedback::CodexFeedback;
 use feedback::FeedbackAttachmentPath;
 use feedback::FeedbackUploadOptions;
-use codex_git_info::resolve_root_git_project_for_trust;
-use codex_login::AuthManager;
-use codex_login::CLIENT_ID;
-use codex_login::CodexAuth;
-use codex_login::ServerOptions as LoginServerOptions;
-use codex_login::ShutdownHandle;
-use codex_login::auth::login_with_chatgpt_auth_tokens;
-use codex_login::complete_device_code_login;
-use codex_login::login_with_api_key;
-use codex_login::request_device_code;
-use codex_login::run_login_server;
+use git_info::resolve_root_git_project_for_trust;
+use login::AuthManager;
+use login::CLIENT_ID;
+use login::CodexAuth;
+use login::ServerOptions as LoginServerOptions;
+use login::ShutdownHandle;
+use login::auth::login_with_chatgpt_auth_tokens;
+use login::complete_device_code_login;
+use login::login_with_api_key;
+use login::request_device_code;
+use login::run_login_server;
 use rmcp_client::perform_oauth_login_return_url;
-use codex_sandboxing::WindowsSandboxLevelExt;
-use codex_sandboxing::WindowsSandboxSetupMode as CoreWindowsSandboxSetupMode;
-use codex_sandboxing::WindowsSandboxSetupRequest;
-use codex_sandboxing::sandbox_setup_is_complete;
+use sandboxing::WindowsSandboxLevelExt;
+use sandboxing::WindowsSandboxSetupMode as CoreWindowsSandboxSetupMode;
+use sandboxing::WindowsSandboxSetupRequest;
+use sandboxing::sandbox_setup_is_complete;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
 use command_service::create_env;
@@ -3190,10 +3190,10 @@ mod workspace_plugin_gate_tests {
     use super::*;
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use codex_login::AuthCredentialsStoreMode;
-    use codex_login::AuthDotJson;
-    use codex_login::TokenData;
-    use codex_login::token_data::parse_chatgpt_jwt_claims;
+    use login::AuthCredentialsStoreMode;
+    use login::AuthDotJson;
+    use login::TokenData;
+    use login::token_data::parse_chatgpt_jwt_claims;
     use thread_service::config::ConfigBuilder;
     use wiremock::Mock;
     use wiremock::MockServer;
@@ -3226,7 +3226,7 @@ mod workspace_plugin_gate_tests {
                 URL_SAFE_NO_PAD.encode(b"{}"),
                 URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims)?)
             );
-            codex_login::save_auth(
+            login::save_auth(
                 home.path(),
                 &AuthDotJson {
                     auth_mode: Some(AuthMode::Chatgpt),

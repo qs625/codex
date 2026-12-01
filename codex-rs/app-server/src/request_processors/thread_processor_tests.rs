@@ -125,7 +125,7 @@ mod thread_processor_behavior_tests {
     use app_server_protocol::ToolRequestUserInputParams;
     use chrono::DateTime;
     use chrono::Utc;
-    use codex_git_info::GitSha;
+    use git_info::GitSha;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
     use config_service::CloudRequirementsLoader;
@@ -492,7 +492,7 @@ mod thread_processor_behavior_tests {
 
         assert_eq!(config.model_provider_id, "openai");
         assert!(
-            !config.features.enabled(codex_features::Feature::Plugins),
+            !config.features.enabled(features::Feature::Plugins),
             "the fallback reload must still retain caller live layers"
         );
         assert!(
@@ -1270,7 +1270,7 @@ mod thread_processor_behavior_tests {
             Some(home.path().to_path_buf()), Some("live_role"), true, /*persisted_model_provider_override*/ false, Some(&layers),
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(!refreshed.include_skill_instructions);
-        assert!(!refreshed.features.enabled(codex_features::Feature::Plugins));
+        assert!(!refreshed.features.enabled(features::Feature::Plugins));
         assert!(!refreshed.include_environment_context, "fresh unoverridden home field");
         assert_eq!(refreshed.developer_instructions.as_deref(), Some("fresh role"));
         assert_eq!(refreshed.model.as_deref(), Some("durable-model"));
@@ -1281,7 +1281,7 @@ mod thread_processor_behavior_tests {
             Some(home.path().to_path_buf()), None, true, /*persisted_model_provider_override*/ false, None,
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(default.include_skill_instructions);
-        assert!(default.features.enabled(codex_features::Feature::Plugins));
+        assert!(default.features.enabled(features::Feature::Plugins));
         tokio::fs::write(&role_path,
             "[skills]\ninclude_instructions = true\n[features]\nplugins = true\n").await?;
         let role_enabled = load_resume_config_for_agent_role_with_live_layers(
@@ -1289,7 +1289,7 @@ mod thread_processor_behavior_tests {
             Some(home.path().to_path_buf()), Some("live_role"), true, /*persisted_model_provider_override*/ false, Some(&layers),
         ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(role_enabled.include_skill_instructions);
-        assert!(role_enabled.features.enabled(codex_features::Feature::Plugins));
+        assert!(role_enabled.features.enabled(features::Feature::Plugins));
         Ok(())
     }
 

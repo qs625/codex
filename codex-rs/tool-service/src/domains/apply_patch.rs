@@ -21,17 +21,17 @@ use approval_service_api::ApplyPatchApprovalRequest;
 use approval_service_api::ApprovalServiceApi;
 use approval_service_api::ApprovalSessionCapability;
 use approval_service_api::PermissionRequestPayload;
-use codex_sandboxing_api::ApplyPatchEnvironment;
-use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
-use codex_sandboxing_api::SandboxOverride;
-use codex_sandboxing_api::SandboxType;
-use codex_sandboxing_api::SandboxablePreference;
-use codex_sandboxing_api::ToolSandboxContext;
-use codex_sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
-use codex_sandboxing_api::policy_transforms::effective_permission_profile;
-use codex_sandboxing_api::policy_transforms::merge_permission_profiles;
-use codex_sandboxing_api::policy_transforms::normalize_additional_permissions;
-use codex_sandboxing_api::sandbox_override_for_first_attempt;
+use sandboxing_api::ApplyPatchEnvironment;
+use sandboxing_api::ResolvedApplyPatchEnvironment;
+use sandboxing_api::SandboxOverride;
+use sandboxing_api::SandboxType;
+use sandboxing_api::SandboxablePreference;
+use sandboxing_api::ToolSandboxContext;
+use sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
+use sandboxing_api::policy_transforms::effective_permission_profile;
+use sandboxing_api::policy_transforms::merge_permission_profiles;
+use sandboxing_api::policy_transforms::normalize_additional_permissions;
+use sandboxing_api::sandbox_override_for_first_attempt;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::is_likely_sandbox_denied;
 use protocol::error::CodexErr;
@@ -88,7 +88,7 @@ impl ApplyPatchEnvironment for RuntimeApplyPatchEnvironmentAdapter {
         self.inner.environment_id()
     }
 
-    fn filesystem(&self) -> Arc<dyn codex_file_system::ExecutorFileSystem> {
+    fn filesystem(&self) -> Arc<dyn file_system::ExecutorFileSystem> {
         self.inner.filesystem()
     }
 }
@@ -122,7 +122,7 @@ impl ToolEventHost for SessionToolEventHost<'_> {
         self.turn.runtime_turn_id_str()
     }
 
-    fn truncation_policy(&self) -> codex_utils_output_truncation::TruncationPolicy {
+    fn truncation_policy(&self) -> utils_output_truncation::TruncationPolicy {
         ThreadTurnCapability::truncation_policy(self.turn)
     }
 
@@ -719,7 +719,7 @@ fn file_system_sandbox_context_for_attempt(
     req: &ApplyPatchRequest,
     sandbox: SandboxType,
     tool_sandbox_context: &ToolSandboxContext,
-) -> Option<codex_file_system::FileSystemSandboxContext> {
+) -> Option<file_system::FileSystemSandboxContext> {
     if sandbox == SandboxType::None {
         return None;
     }
@@ -728,7 +728,7 @@ fn file_system_sandbox_context_for_attempt(
         &tool_sandbox_context.permission_profile,
         req.additional_permissions.as_ref(),
     );
-    Some(codex_file_system::FileSystemSandboxContext {
+    Some(file_system::FileSystemSandboxContext {
         permissions,
         cwd: Some(req.action.cwd.clone()),
         windows_sandbox_level: tool_sandbox_context.windows_sandbox_level,
@@ -1007,12 +1007,12 @@ fn permissions_are_preapproved(
     cwd: &Path,
 ) -> bool {
     let materialized_effective_permissions =
-        codex_sandboxing_api::policy_transforms::intersect_permission_profiles(
+        sandboxing_api::policy_transforms::intersect_permission_profiles(
             effective_permissions.clone(),
             effective_permissions.clone(),
             cwd,
         );
-    codex_sandboxing_api::policy_transforms::intersect_permission_profiles(
+    sandboxing_api::policy_transforms::intersect_permission_profiles(
         effective_permissions.clone(),
         granted_permissions,
         cwd,

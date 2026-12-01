@@ -2,7 +2,7 @@
 
 use arg0::Arg0DispatchPaths;
 use codex_config_types::ConfigLayerSource;
-use codex_login::AuthManager;
+use login::AuthManager;
 use utils_cli::CliConfigOverrides;
 use config_service::ConfigLayerStackOrdering;
 use config_service::ConfigLoadError;
@@ -563,7 +563,7 @@ pub async fn run_main_with_transport_options(
             analytics_enabled: config.analytics_enabled,
             runtime_metrics_enabled: config
                 .features
-                .enabled(codex_features::Feature::RuntimeMetrics),
+                .enabled(features::Feature::RuntimeMetrics),
         },
         env!("CARGO_PKG_VERSION"),
         Some(OTEL_SERVICE_NAME),
@@ -653,7 +653,7 @@ pub async fn run_main_with_transport_options(
         });
     }
     if let Some(warning) =
-        codex_sandboxing::system_bwrap_warning(config.permissions.permission_profile())
+        sandboxing::system_bwrap_warning(config.permissions.permission_profile())
     {
         config_warnings.push(ConfigWarningNotification {
             summary: warning,

@@ -1,18 +1,18 @@
 use std::collections::HashMap;
 
 #[cfg(target_os = "macos")]
-use codex_network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
-use codex_network_proxy_api::PROXY_ACTIVE_ENV_KEY;
-use codex_network_proxy_api::PROXY_ENV_KEYS;
+use network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
+use network_proxy_api::PROXY_ACTIVE_ENV_KEY;
+use network_proxy_api::PROXY_ENV_KEYS;
 #[cfg(target_os = "macos")]
-use codex_network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
+use network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
 use command_service_api::RuntimeShell;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::SandboxPermissions;
 use protocol::shell_environment::CODEX_THREAD_ID_ENV_VAR;
-use codex_sandboxing_api::SandboxCommand;
-use codex_sandboxing_api::SandboxType;
+use sandboxing_api::SandboxCommand;
+use sandboxing_api::SandboxType;
 use tool_config::ToolUserShellType;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_path::paths_match_after_normalization;

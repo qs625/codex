@@ -15,9 +15,9 @@ workspace = true
 [dependencies]
 base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 http = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

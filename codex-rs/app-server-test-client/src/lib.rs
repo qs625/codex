@@ -67,8 +67,8 @@ use app_server_protocol::UserInput as V2UserInput;
 use clap::ArgAction;
 use clap::Parser;
 use clap::Subcommand;
-use codex_otel::OtelProvider;
-use codex_otel::current_span_w3c_trace_context;
+use otel::OtelProvider;
+use otel::current_span_w3c_trace_context;
 use utils_cli::CliConfigOverrides;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::W3cTraceContext;
@@ -2142,7 +2142,7 @@ impl TestClientTracing {
                 analytics_enabled: config.analytics_enabled,
                 runtime_metrics_enabled: config
                     .features
-                    .enabled(codex_features::Feature::RuntimeMetrics),
+                    .enabled(features::Feature::RuntimeMetrics),
             },
             env!("CARGO_PKG_VERSION"),
             Some(OTEL_SERVICE_NAME),

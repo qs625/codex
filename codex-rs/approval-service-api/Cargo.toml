@@ -17,7 +17,7 @@ analytics-api = { workspace = true }
 permissions-service-api = { workspace = true }
 guardian = { workspace = true }
 hooks-api = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 thread-service-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }

@@ -2,7 +2,7 @@ use super::protocol::EnrollRemoteServerRequest;
 use super::protocol::EnrollRemoteServerResponse;
 use super::protocol::RemoteControlTarget;
 use axum::http::HeaderMap;
-use codex_login::default_client::build_reqwest_client;
+use login::default_client::build_reqwest_client;
 use gethostname::gethostname;
 use model_service_api::SharedAuthProvider;
 use state_api::RemoteControlEnrollmentRecord;

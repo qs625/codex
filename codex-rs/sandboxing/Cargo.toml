@@ -1,11 +1,11 @@
 [package]
-name = "codex-sandboxing"
+name = "sandboxing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_sandboxing"
+name = "sandboxing"
 path = "src/lib.rs"
 doctest = false
 
@@ -18,13 +18,13 @@ transport-client-identity = { workspace = true }
 config-service = { workspace = true }
 config-toml = { workspace = true }
 codex-config-types = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 metrics-api = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 dunce = { workspace = true }
 libc = { workspace = true }
 serde_json = { workspace = true }

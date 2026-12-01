@@ -19,16 +19,16 @@ config-state = { workspace = true }
 code-mode-api = { workspace = true }
 apply-patch = { workspace = true }
 agent-roles = { workspace = true }
-codex-auth-types = { workspace = true }
-codex-connectors-api = { workspace = true }
+auth-types = { workspace = true }
+connectors-api = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-features = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+features = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 mcp-types = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 protocol = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 session-telemetry-api = { workspace = true }
 skill-service-api = { workspace = true }
 state-api = { workspace = true }
@@ -36,7 +36,7 @@ thread-store-api = { workspace = true }
 tool-config = { workspace = true }
 tool-types = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["sync"] }

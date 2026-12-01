@@ -1,12 +1,12 @@
 [package]
-name = "codex-otel"
+name = "otel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
 doctest = false
-name = "codex_otel"
+name = "otel"
 path = "src/lib.rs"
 
 [lints]
@@ -15,8 +15,8 @@ workspace = true
 [dependencies]
 chrono = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-string = { workspace = true }
-codex-auth-types = { workspace = true }
+utils-string = { workspace = true }
+auth-types = { workspace = true }
 codex-config-types = { workspace = true }
 metrics-api = { workspace = true }
 model-service-api = { workspace = true }

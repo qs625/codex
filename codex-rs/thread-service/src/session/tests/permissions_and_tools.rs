@@ -1289,8 +1289,8 @@ async fn spawn_task_turn_span_inherits_dispatch_trace_context() {
         .clone()
         .expect("turn task should capture the current span trace context");
     let submission_context =
-        codex_otel::context_from_w3c_trace_context(&submission_trace).expect("submission");
-    let task_context = codex_otel::context_from_w3c_trace_context(&task_trace).expect("task trace");
+        otel::context_from_w3c_trace_context(&submission_trace).expect("submission");
+    let task_context = otel::context_from_w3c_trace_context(&task_trace).expect("task trace");
 
     assert_eq!(
         task_context.span().span_context().trace_id(),
@@ -2075,7 +2075,7 @@ where
     session_extension_data.insert(command_service_state.manager_handle());
     let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
-        codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
+        login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory::default());
@@ -2177,12 +2177,12 @@ where
         model_transport_state,
         model_provider_factory,
         api_runtime_factory,
-        session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        session_telemetry_factory: Arc::new(otel::OtelSessionTelemetryFactory),
         memory_tool_developer_instructions_provider: Arc::new(
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),
         model_service,
-        sandbox_runtime: Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        sandbox_runtime: Arc::new(sandboxing_api::DisabledSandboxRuntime),
         session_telemetry: session_telemetry.clone(),
         tool_approvals: Mutex::new(ApprovalStore::default()),
         guardian_rejections: Mutex::new(std::collections::HashMap::new()),
@@ -2235,12 +2235,12 @@ where
         .try_list_models()
         .expect("available models for tests");
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let turn_context = Session::make_turn_context(
         thread_id,
         SessionId::from(thread_id),
         Some(auth_runtime),
-        codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
+        login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
         services.model_provider_factory.as_ref(),
         &session_telemetry,
         session_configuration.provider.clone(),

@@ -4,7 +4,7 @@ use crate::CHATGPT_CODEX_BASE_URL;
 use crate::ModelProviderInfo;
 use crate::Provider;
 use crate::RetryConfig;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use http::HeaderMap;
 use http::header::HeaderName;
 use http::header::HeaderValue;

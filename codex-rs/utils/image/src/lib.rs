@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use codex_utils_string::approx_bytes_for_tokens;
+use utils_string::approx_bytes_for_tokens;
 use image::ColorType;
 use image::DynamicImage;
 use image::GenericImageView;

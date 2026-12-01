@@ -16,7 +16,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         &self,
         environment_id: Option<&str>,
     ) -> Result<
-        Option<codex_sandboxing_api::ResolvedApplyPatchEnvironment>,
+        Option<sandboxing_api::ResolvedApplyPatchEnvironment>,
         tool_service_api::FunctionCallError,
     > {
         self.resolve_apply_patch_environment(environment_id)
@@ -26,7 +26,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         &self,
         additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
         cwd: &codex_utils_absolute_path::AbsolutePathBuf,
-    ) -> codex_file_system::FileSystemSandboxContext {
+    ) -> file_system::FileSystemSandboxContext {
         TurnContext::file_system_sandbox_context(self, additional_permissions, cwd)
     }
 
@@ -71,12 +71,12 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
 
     fn exec_permission_approvals_enabled(&self) -> bool {
         self.session_arc()
-            .enabled(codex_features::Feature::ExecPermissionApprovals)
+            .enabled(features::Feature::ExecPermissionApprovals)
     }
 
     fn request_permissions_tool_enabled(&self) -> bool {
         self.session_arc()
-            .enabled(codex_features::Feature::RequestPermissionsTool)
+            .enabled(features::Feature::RequestPermissionsTool)
     }
 
     fn resolve_model_shell(&self, shell: &std::path::Path) -> thread_service_api::RuntimeShell {
@@ -189,7 +189,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         self.allow_login_shell()
     }
 
-    fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime> {
+    fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime> {
         self.managed_network()
     }
 
@@ -202,7 +202,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         environment_id: Option<&str>,
         workdir: Option<&str>,
     ) -> Result<
-        Option<codex_sandboxing_api::ResolvedExecCommandEnvironment>,
+        Option<sandboxing_api::ResolvedExecCommandEnvironment>,
         tool_service_api::FunctionCallError,
     > {
         self.resolve_exec_command_environment(environment_id, workdir)

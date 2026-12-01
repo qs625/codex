@@ -15,4 +15,4 @@ workspace = true
 
 [dependencies]
 protocol = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }

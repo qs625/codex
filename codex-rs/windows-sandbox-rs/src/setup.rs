@@ -780,7 +780,7 @@ pub fn run_elevated_setup(
 
 #[cfg(feature = "wfp-otel")]
 fn global_statsig_metrics_settings() -> Option<StatsigMetricsSettings> {
-    codex_otel::global_statsig_metrics_settings()
+    otel::global_statsig_metrics_settings()
 }
 
 #[cfg(not(feature = "wfp-otel"))]

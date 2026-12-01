@@ -1,6 +1,6 @@
 use crate::rollout_protocol::EventMsg;
 use crate::rollout_protocol::RolloutItem;
-use codex_utils_string::truncate_middle_chars;
+use utils_string::truncate_middle_chars;
 use protocol::models::ResponseItem;
 
 const PERSISTED_EXEC_AGGREGATED_OUTPUT_MAX_BYTES: usize = 10_000;
@@ -296,7 +296,7 @@ fn event_msg_persistence_mode(ev: &EventMsg) -> Option<EventPersistenceMode> {
 
 #[cfg(test)]
 mod tests {
-    use codex_utils_string::truncate_middle_chars;
+    use utils_string::truncate_middle_chars;
     use pretty_assertions::assert_eq;
 
     use super::EventPersistenceMode;

@@ -1,5 +1,5 @@
-use codex_utils_output_truncation::TruncationPolicy;
-use codex_utils_output_truncation::formatted_truncate_text;
+use utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::formatted_truncate_text;
 use protocol::exec_output::ExecToolCallOutput;
 
 pub(crate) fn format_exec_output_str(

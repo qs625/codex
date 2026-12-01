@@ -87,7 +87,7 @@ enabled = false
     let outcome = skill_service
         .skills_for_config(
             &skills_input,
-            Some(Arc::clone(&codex_file_system::LOCAL_FS)),
+            Some(Arc::clone(&file_system::LOCAL_FS)),
         )
         .await;
     let skill = outcome

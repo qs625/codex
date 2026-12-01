@@ -1,4 +1,4 @@
-use codex_auth_types::AuthEnvTelemetryMetadata;
+use auth_types::AuthEnvTelemetryMetadata;
 
 const FEEDBACK_TAGS_TARGET: &str = "feedback_tags";
 

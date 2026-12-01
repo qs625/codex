@@ -5,10 +5,10 @@ use std::sync::Weak;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
 use extension_api::empty_extension_registry;
-use codex_login::AuthManager;
-use codex_login::default_client::USER_AGENT_SUFFIX;
-use codex_login::default_client::get_codex_user_agent;
-use codex_login::model_provider_auth_manager;
+use login::AuthManager;
+use login::default_client::USER_AGENT_SUFFIX;
+use login::default_client::get_codex_user_agent;
+use login::model_provider_auth_manager;
 use terminal_detection::user_agent;
 use protocol::ThreadId;
 use protocol::protocol::SessionSource;
@@ -132,8 +132,8 @@ impl MessageProcessor {
                 Arc::new(permissions_service::StarlarkExecPolicyLoader),
                 Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                 Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
-                Arc::new(codex_sandboxing::SandboxManager::new()),
-                Arc::new(codex_otel::OtelSessionTelemetryFactory),
+                Arc::new(sandboxing::SandboxManager::new()),
+                Arc::new(otel::OtelSessionTelemetryFactory),
                 Arc::new(hooks::HooksRuntimeFactory),
                 Arc::new(memory_service::FsMemoryToolDeveloperInstructionsProvider),
                 Arc::new(skill_service::SkillService::new_with_restriction_product(

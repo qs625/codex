@@ -507,7 +507,7 @@ mod tests {
     use crate::runtime::ConfigState;
     use crate::state::build_config_state;
     use async_trait::async_trait;
-    use codex_network_proxy_api::NetworkProxyConstraints;
+    use network_proxy_api::NetworkProxyConstraints;
     use pretty_assertions::assert_eq;
     use rama_core::extensions::Extensions;
     use rama_core::extensions::ExtensionsMut;

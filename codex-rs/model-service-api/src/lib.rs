@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use transport_client_types::Request;
 use transport_client_types::Response;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use futures::Stream;
 use http::HeaderMap;
 use protocol::config_types::CollaborationModeMask;

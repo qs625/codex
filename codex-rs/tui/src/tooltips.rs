@@ -1,4 +1,4 @@
-use codex_features::FEATURES;
+use features::FEATURES;
 use lazy_static::lazy_static;
 use protocol::account::PlanType;
 use rand::Rng;

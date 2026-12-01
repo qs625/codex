@@ -30,7 +30,7 @@ clap = { workspace = true, features = ["derive"] }
 ansi-escape = { workspace = true }
 app-server-client = { workspace = true }
 app-server-protocol = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 arg0 = { workspace = true }
 install-context = { workspace = true }
 chatgpt = { workspace = true }
@@ -40,23 +40,23 @@ connectors = { workspace = true }
 plugin-service = { workspace = true }
 skill-service = { workspace = true }
 exec-server = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 feedback = { workspace = true }
 file-search = { workspace = true }
-codex-git-info = { workspace = true }
-codex-login = { workspace = true }
+git-info = { workspace = true }
+login = { workspace = true }
 message-history = { workspace = true }
 metrics-api = { workspace = true }
 mcp-service = { workspace = true }
 model-service = { workspace = true }
 model-service-api = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 realtime-webrtc = { workspace = true }
 rollout = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 shell-utils = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
@@ -67,12 +67,12 @@ codex-utils-absolute-path = { workspace = true }
 utils-cli = { workspace = true }
 utils-elapsed = { workspace = true }
 utils-fuzzy-match = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-oss = { workspace = true }
 utils-path = { workspace = true }
 utils-sandbox-summary = { workspace = true }
 utils-sleep-inhibitor = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 color-eyre = { workspace = true }
 crossterm = { workspace = true, features = ["bracketed-paste", "event-stream"] }
 derive_more = { workspace = true, features = ["is_variant"] }
@@ -160,7 +160,7 @@ arboard = { workspace = true }
 app-server-client = { workspace = true, features = ["test-support"] }
 codex-cli = { workspace = true }
 core_test_support = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 assert_matches = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 insta = { workspace = true }

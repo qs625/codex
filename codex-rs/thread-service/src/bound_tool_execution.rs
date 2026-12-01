@@ -2,9 +2,9 @@
 use std::sync::Arc;
 
 use crate::session::turn_context::TurnContext;
-use codex_sandboxing_api::{ResolvedApplyPatchEnvironment, ToolSandboxContext};
+use sandboxing_api::{ResolvedApplyPatchEnvironment, ToolSandboxContext};
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use protocol::config_types::{ApprovalsReviewer, ModeKind, WindowsSandboxLevel};
 use protocol::models::{PermissionProfile, AdditionalPermissionProfile};
 use protocol::permissions::FileSystemSandboxPolicy;
@@ -114,10 +114,10 @@ impl ThreadTurnCapability for BoundTurnCapabilities {
         fn refresh_accessible_connectors_cache_from_mcp_tools(&self, auth: Option<&mcp_types::CodexAppsAuthContext>, tools: &[mcp_types::ToolInfo]) -> ();
         fn codex_app_tool_policy(&self, metadata: Option<&mcp_types::McpToolApprovalMetadata>, tool_name: &str) -> ThreadAppToolPolicy;
     }
-    fn auth_snapshot<'a>(&'a self) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth_snapshot<'a>(&'a self) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         ThreadTurnCapability::auth_snapshot(self.authority.as_ref())
     }
-    fn cached_accessible_connectors_from_mcp_tools<'a>(&'a self, auth: Option<&'a codex_auth_types::RequestAuthSnapshot>) -> SessionCapabilityFuture<'a, Option<Vec<codex_connectors_api::AppInfo>>> {
+    fn cached_accessible_connectors_from_mcp_tools<'a>(&'a self, auth: Option<&'a auth_types::RequestAuthSnapshot>) -> SessionCapabilityFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
         ThreadTurnCapability::cached_accessible_connectors_from_mcp_tools(self.authority.as_ref(), auth)
     }
     fn session_collaboration_mode<'a>(&'a self) -> SessionCapabilityFuture<'a, ModeKind> {
@@ -160,7 +160,7 @@ impl ThreadRuntimeCapability for BoundTurnCapabilities {
     authority! { ThreadRuntimeCapability;
         fn can_request_original_image_detail(&self) -> bool;
         fn resolve_environment(&self, id: Option<&str>) -> Result<Option<ResolvedApplyPatchEnvironment>, FunctionCallError>;
-        fn file_system_sandbox_context(&self, additional: Option<AdditionalPermissionProfile>, cwd: &AbsolutePathBuf) -> codex_file_system::FileSystemSandboxContext;
+        fn file_system_sandbox_context(&self, additional: Option<AdditionalPermissionProfile>, cwd: &AbsolutePathBuf) -> file_system::FileSystemSandboxContext;
         fn routes_approval_to_guardian(&self) -> bool;
         fn current_exec_policy(&self) -> Arc<permissions_service_api::Policy>;
         fn shell_environment_policy(&self) -> protocol::config_types::ShellEnvironmentPolicy;
@@ -176,9 +176,9 @@ impl ThreadRuntimeCapability for BoundTurnCapabilities {
         fn resolve_turn_path(&self, path: Option<String>) -> AbsolutePathBuf;
         fn unified_exec_shell_mode(&self) -> tool_config::UnifiedExecShellMode;
         fn allow_login_shell(&self) -> bool;
-        fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime>;
+        fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime>;
         fn emit_unified_exec_tty_metric(&self, tty: bool) -> ();
-        fn resolve_exec_command_environment(&self, id: Option<&str>, workdir: Option<&str>) -> Result<Option<codex_sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>;
+        fn resolve_exec_command_environment(&self, id: Option<&str>, workdir: Option<&str>) -> Result<Option<sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>;
     }
     fn maybe_emit_implicit_skill_invocation<'a>(&'a self, command: &'a str, workdir: &'a AbsolutePathBuf) -> SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {

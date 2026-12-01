@@ -1,11 +1,11 @@
 [package]
-name = "codex-sandboxing-api"
+name = "sandboxing-api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_sandboxing_api"
+name = "sandboxing_api"
 path = "src/lib.rs"
 doctest = false
 
@@ -16,8 +16,8 @@ workspace = true
 anyhow = { workspace = true }
 exec-server-api = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-file-system = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+file-system = { workspace = true }
+network-proxy-api = { workspace = true }
 permissions-service = { workspace = true }
 protocol = { workspace = true }
 session-telemetry-api = { workspace = true }

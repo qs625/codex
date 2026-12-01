@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use codex_network_proxy_api::NetworkDomainPermission as ProxyNetworkDomainPermission;
-use codex_network_proxy_api::NetworkMode;
-use codex_network_proxy_api::NetworkProxyConfig;
-use codex_network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
-use codex_network_proxy_api::normalize_host;
+use network_proxy_api::NetworkDomainPermission as ProxyNetworkDomainPermission;
+use network_proxy_api::NetworkMode;
+use network_proxy_api::NetworkProxyConfig;
+use network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
+use network_proxy_api::normalize_host;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::permissions::FileSystemAccessMode;
 use schemars::JsonSchema;

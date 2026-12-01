@@ -3,7 +3,7 @@
 use anyhow::Context as _;
 use anyhow::ensure;
 use arg0::Arg0PathEntryGuard;
-use codex_utils_cargo_bin::CargoBinError;
+use utils_cargo_bin::CargoBinError;
 use ctor::ctor;
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -68,7 +68,7 @@ fn configure_insta_workspace_root_for_snapshot_tests() {
         return;
     }
 
-    let workspace_root = codex_utils_cargo_bin::repo_root()
+    let workspace_root = utils_cargo_bin::repo_root()
         .ok()
         .map(|root| root.join("codex-rs"));
 
@@ -250,7 +250,7 @@ pub fn find_codex_linux_sandbox_exe() -> Result<PathBuf, CargoBinError> {
         return Ok(path);
     }
 
-    codex_utils_cargo_bin::cargo_bin("codex-linux-sandbox")
+    utils_cargo_bin::cargo_bin("codex-linux-sandbox")
 }
 
 pub async fn wait_for_event<F>(codex: &CodexThread, predicate: F) -> protocol::protocol::EventMsg
@@ -348,7 +348,7 @@ pub fn format_with_current_shell_display_non_login(command: &str) -> String {
 }
 
 pub fn stdio_server_bin() -> Result<String, CargoBinError> {
-    codex_utils_cargo_bin::cargo_bin("test_stdio_server").map(|p| p.to_string_lossy().to_string())
+    utils_cargo_bin::cargo_bin("test_stdio_server").map(|p| p.to_string_lossy().to_string())
 }
 
 pub mod fs_wait {

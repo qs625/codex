@@ -62,7 +62,7 @@ pub enum NetworkApprovalMode {
 
 #[derive(Clone, Debug)]
 pub struct NetworkApprovalSpec<Trigger> {
-    pub network: Option<codex_network_proxy_api::SharedNetworkProxyRuntime>,
+    pub network: Option<network_proxy_api::SharedNetworkProxyRuntime>,
     pub mode: NetworkApprovalMode,
     pub trigger: Trigger,
     pub command: String,

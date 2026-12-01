@@ -4,12 +4,12 @@ use crate::state::NetworkProxyState;
 use anyhow::Result;
 use chrono::SecondsFormat;
 use chrono::Utc;
-pub use codex_network_proxy_api::NetworkDecision;
-pub use codex_network_proxy_api::NetworkDecisionSource;
-pub use codex_network_proxy_api::NetworkPolicyDecider;
-pub use codex_network_proxy_api::NetworkPolicyDecision;
-pub use codex_network_proxy_api::NetworkPolicyRequest;
-pub use codex_network_proxy_api::NetworkProtocol;
+pub use network_proxy_api::NetworkDecision;
+pub use network_proxy_api::NetworkDecisionSource;
+pub use network_proxy_api::NetworkPolicyDecider;
+pub use network_proxy_api::NetworkPolicyDecision;
+pub use network_proxy_api::NetworkPolicyRequest;
+pub use network_proxy_api::NetworkProtocol;
 use std::sync::Arc;
 
 const AUDIT_TARGET: &str = "codex_otel.network_proxy";
@@ -374,7 +374,7 @@ mod tests {
     use crate::state::build_config_state;
     use crate::state::network_proxy_state_for_policy;
     use async_trait::async_trait;
-    use codex_network_proxy_api::NetworkProxyConstraints;
+    use network_proxy_api::NetworkProxyConstraints;
     use pretty_assertions::assert_eq;
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;

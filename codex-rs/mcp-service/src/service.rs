@@ -193,7 +193,7 @@ impl McpServiceApi for McpService {
         &self,
         all_mcp_tools: &[ToolInfo],
         config: &config_service::Config,
-    ) -> Vec<codex_connectors_api::AppInfo> {
+    ) -> Vec<connectors_api::AppInfo> {
         crate::with_app_enabled_state(
             crate::accessible_connectors_from_mcp_tools(all_mcp_tools),
             config,
@@ -205,12 +205,12 @@ impl McpServiceApi for McpService {
         plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         all_mcp_tools: &'a [ToolInfo],
         config: &'a config_service::Config,
-    ) -> McpRuntimeFuture<'a, Vec<codex_connectors_api::AppInfo>> {
+    ) -> McpRuntimeFuture<'a, Vec<connectors_api::AppInfo>> {
         Box::pin(async move {
             let plugin_effective_apps = plugin_runtime
                 .effective_apps_for_config(&config.plugins_config_input())
                 .await;
-            let connectors = codex_connectors_api::merge::merge_plugin_connectors_with_accessible(
+            let connectors = connectors_api::merge::merge_plugin_connectors_with_accessible(
                 plugin_effective_apps
                     .into_iter()
                     .map(|connector_id| connector_id.0),
@@ -224,7 +224,7 @@ impl McpServiceApi for McpService {
         &self,
         turn: &'a dyn ThreadTurnCapability,
         plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
-        accessible_connectors: &'a [codex_connectors_api::AppInfo],
+        accessible_connectors: &'a [connectors_api::AppInfo],
         config: &'a config_service::Config,
         app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
@@ -257,8 +257,8 @@ impl McpServiceApi for McpService {
     fn build_tool_exposure(
         &self,
         all_mcp_tools: &[ToolInfo],
-        connectors: Option<&[codex_connectors_api::AppInfo]>,
-        explicitly_enabled_connectors: &[codex_connectors_api::AppInfo],
+        connectors: Option<&[connectors_api::AppInfo]>,
+        explicitly_enabled_connectors: &[connectors_api::AppInfo],
         config: &config_service::Config,
         tools_config: &tool_config::ToolsConfig,
     ) -> McpToolExposure {
@@ -346,7 +346,7 @@ impl McpServiceApi for McpService {
         &self,
         all_mcp_tools: &[ToolInfo],
         config: &config_service::Config,
-    ) -> Vec<codex_connectors_api::AppInfo> {
+    ) -> Vec<connectors_api::AppInfo> {
         crate::with_app_enabled_state(
             crate::accessible_connectors_from_mcp_tools(all_mcp_tools),
             config,
@@ -360,11 +360,11 @@ impl McpServiceApi for McpService {
         &self,
         plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
         environment_provider: &'a dyn exec_server_api::ExecEnvironmentProvider,
         mcp_auth_runtime: &'a dyn mcp_service_api::McpAuthRuntime,
         mcp_connection_runtime_factory: &'a dyn mcp_service_api::McpConnectionRuntimeFactory,
-    ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<codex_connectors_api::AppInfo>>> {
+    ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<connectors_api::AppInfo>>> {
         Box::pin(async move {
             crate::list_accessible_connectors_from_mcp_tools(
                 config,
@@ -400,8 +400,8 @@ impl McpServiceApi for McpService {
     fn list_cached_accessible_connectors<'a>(
         &self,
         config: &'a config_service::Config,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
-    ) -> McpRuntimeFuture<'a, Option<Vec<codex_connectors_api::AppInfo>>> {
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
+    ) -> McpRuntimeFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
         Box::pin(async move {
             crate::list_cached_accessible_connectors_from_mcp_tools(config, auth_snapshot).await
         })
@@ -422,21 +422,21 @@ impl McpServiceApi for McpService {
 
     fn codex_apps_auth_context(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<mcp_types::CodexAppsAuthContext> {
         crate::codex_apps_auth_context(auth)
     }
 
     fn codex_apps_auth_provider(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
         crate::codex_apps_auth_provider(auth)
     }
 
     fn live_codex_apps_auth_provider(
         &self,
-        auth_runtime: codex_auth_types::SharedAuthRuntime,
+        auth_runtime: auth_types::SharedAuthRuntime,
     ) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
         // Gate on the current snapshot exactly like the static variant so a
         // non-codex-backend (e.g. API-key) session never attaches a provider.
@@ -525,7 +525,7 @@ impl McpServiceApi for McpService {
     fn rewrite_tool_arguments_for_openai_files<'a>(
         &self,
         uploader: &'a dyn openai_files_api::OpenAiFileUploader,
-        auth: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&'a auth_types::RequestAuthSnapshot>,
         chatgpt_base_url: &'a str,
         turn: &'a dyn ThreadRuntimeCapability,
         arguments_value: Option<serde_json::Value>,
@@ -1000,14 +1000,14 @@ impl McpToolMetadataLookupHost for ServiceMcpHost {
         self.session.list_all_mcp_tools().await
     }
 
-    async fn codex_apps_auth_snapshot(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+    async fn codex_apps_auth_snapshot(&self) -> Option<auth_types::RequestAuthSnapshot> {
         self.turn_view().auth_snapshot().await
     }
 
     async fn cached_accessible_connectors<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
-    ) -> Option<Vec<codex_connectors_api::AppInfo>> {
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
+    ) -> Option<Vec<connectors_api::AppInfo>> {
         self.turn_view()
             .cached_accessible_connectors_from_mcp_tools(auth_snapshot)
             .await
@@ -1015,8 +1015,8 @@ impl McpToolMetadataLookupHost for ServiceMcpHost {
 
     async fn fetch_accessible_connectors<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
-    ) -> anyhow::Result<Vec<codex_connectors_api::AppInfo>> {
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
+    ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
         self.session
             .fetch_accessible_connectors_from_mcp_tools(self.turn_view(), auth_snapshot)
             .await

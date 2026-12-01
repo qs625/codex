@@ -1,5 +1,5 @@
-use codex_features::FEATURES;
-use codex_features::Feature;
+use features::FEATURES;
+use features::Feature;
 use std::collections::BTreeMap;
 use std::path::Path;
 

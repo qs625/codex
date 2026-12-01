@@ -38,7 +38,7 @@ use crate::bottom_pane::StatusLineItem;
 use crate::bottom_pane::TerminalTitleItem;
 use crate::chatwidget::UserMessage;
 use app_server_protocol::AskForApproval;
-use codex_features::Feature;
+use features::Feature;
 use realtime_webrtc::RealtimeWebrtcEvent;
 use realtime_webrtc::RealtimeWebrtcSessionHandle;
 use plugin_service_api::PluginCapabilitySummary;

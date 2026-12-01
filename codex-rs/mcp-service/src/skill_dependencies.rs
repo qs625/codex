@@ -114,7 +114,7 @@ pub async fn maybe_prompt_and_install_mcp_dependencies(
     if mentioned_skills.is_empty()
         || !config
             .features
-            .enabled(codex_features::Feature::SkillMcpDependencyInstall)
+            .enabled(features::Feature::SkillMcpDependencyInstall)
     {
         return;
     }
@@ -154,7 +154,7 @@ pub async fn maybe_install_mcp_dependencies(
     if mentioned_skills.is_empty()
         || !config
             .features
-            .enabled(codex_features::Feature::SkillMcpDependencyInstall)
+            .enabled(features::Feature::SkillMcpDependencyInstall)
     {
         return;
     }

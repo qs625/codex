@@ -10,11 +10,11 @@ use crate::state::NetworkProxyState;
 use crate::state::build_config_state;
 use anyhow::Context;
 use anyhow::Result;
-use codex_network_proxy_api::NetworkProxyAuditMetadata;
-use codex_network_proxy_api::NetworkProxyConstraints;
-use codex_network_proxy_api::NetworkProxyStartRequest;
-use codex_network_proxy_api::SharedNetworkProxyRuntime;
-use codex_network_proxy_api::SharedStartedNetworkProxyRuntime;
+use network_proxy_api::NetworkProxyAuditMetadata;
+use network_proxy_api::NetworkProxyConstraints;
+use network_proxy_api::NetworkProxyStartRequest;
+use network_proxy_api::SharedNetworkProxyRuntime;
+use network_proxy_api::SharedStartedNetworkProxyRuntime;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::net::TcpListener as StdTcpListener;
@@ -385,9 +385,9 @@ impl NetworkProxy {
         self.runtime_settings().dangerously_allow_all_unix_sockets
     }
 
-    pub fn runtime_snapshot(&self) -> codex_network_proxy_api::NetworkProxyRuntimeSnapshot {
+    pub fn runtime_snapshot(&self) -> network_proxy_api::NetworkProxyRuntimeSnapshot {
         let settings = self.runtime_settings();
-        codex_network_proxy_api::NetworkProxyRuntimeSnapshot {
+        network_proxy_api::NetworkProxyRuntimeSnapshot {
             http_addr: self.http_addr,
             socks_addr: self.socks_addr,
             socks_enabled: self.socks_enabled,
@@ -576,8 +576,8 @@ impl Drop for NetworkProxyHandle {
     }
 }
 
-impl codex_network_proxy_api::NetworkProxyRuntime for NetworkProxy {
-    fn runtime_snapshot(&self) -> codex_network_proxy_api::NetworkProxyRuntimeSnapshot {
+impl network_proxy_api::NetworkProxyRuntime for NetworkProxy {
+    fn runtime_snapshot(&self) -> network_proxy_api::NetworkProxyRuntimeSnapshot {
         NetworkProxy::runtime_snapshot(self)
     }
 
@@ -648,7 +648,7 @@ impl StartedNetworkProxy {
     }
 }
 
-impl codex_network_proxy_api::StartedNetworkProxyRuntime for StartedNetworkProxy {
+impl network_proxy_api::StartedNetworkProxyRuntime for StartedNetworkProxy {
     fn proxy(&self) -> SharedNetworkProxyRuntime {
         Arc::new(self.proxy.clone())
     }
@@ -683,7 +683,7 @@ impl DefaultNetworkProxyRuntimeFactory {
     }
 }
 
-impl codex_network_proxy_api::NetworkProxyRuntimeFactory for DefaultNetworkProxyRuntimeFactory {
+impl network_proxy_api::NetworkProxyRuntimeFactory for DefaultNetworkProxyRuntimeFactory {
     fn start(
         &self,
         request: NetworkProxyStartRequest,
@@ -720,13 +720,13 @@ mod tests {
     use super::*;
     use crate::config::NetworkProxySettings;
     use crate::state::network_proxy_state_for_policy;
-    use codex_network_proxy_api::ALLOW_LOCAL_BINDING_ENV_KEY;
-    use codex_network_proxy_api::DEFAULT_NO_PROXY_VALUE;
-    use codex_network_proxy_api::ELECTRON_GET_USE_PROXY_ENV_KEY;
-    use codex_network_proxy_api::NetworkProxyRuntimeSnapshot;
-    use codex_network_proxy_api::PROXY_ACTIVE_ENV_KEY;
-    use codex_network_proxy_api::has_proxy_url_env_vars;
-    use codex_network_proxy_api::proxy_url_env_value;
+    use network_proxy_api::ALLOW_LOCAL_BINDING_ENV_KEY;
+    use network_proxy_api::DEFAULT_NO_PROXY_VALUE;
+    use network_proxy_api::ELECTRON_GET_USE_PROXY_ENV_KEY;
+    use network_proxy_api::NetworkProxyRuntimeSnapshot;
+    use network_proxy_api::PROXY_ACTIVE_ENV_KEY;
+    use network_proxy_api::has_proxy_url_env_vars;
+    use network_proxy_api::proxy_url_env_value;
     use pretty_assertions::assert_eq;
     use std::net::IpAddr;
     use std::net::Ipv4Addr;
@@ -1029,7 +1029,7 @@ mod tests {
             let is_managed_git_ssh_key =
                 cfg!(target_os = "macos") && key == GIT_SSH_COMMAND_ENV_KEY;
             assert!(
-                codex_network_proxy_api::PROXY_ENV_KEYS.contains(&key.as_str())
+                network_proxy_api::PROXY_ENV_KEYS.contains(&key.as_str())
                     || is_managed_git_ssh_key,
                 "proxy env writer set unexpected key: {key}"
             );

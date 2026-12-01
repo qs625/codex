@@ -67,10 +67,10 @@ use state_db_recovery as local_state_db;
 
 use codex_config_types::CONFIG_TOML_FILE;
 use exec_server::EnvironmentManager;
-use codex_features::FEATURES;
-use codex_features::Stage;
-use codex_features::is_known_feature_key;
-use codex_login::AuthManager;
+use features::FEATURES;
+use features::Stage;
+use features::is_known_feature_key;
+use login::AuthManager;
 use terminal_detection::TerminalName;
 use config_service::LoaderOverrides;
 use config_service::LocalConfigLayerLoader;

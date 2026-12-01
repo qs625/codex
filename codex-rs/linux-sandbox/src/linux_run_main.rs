@@ -25,7 +25,7 @@ use crate::launcher::exec_bwrap;
 use crate::launcher::preferred_bwrap_supports_argv0;
 use crate::proxy_routing::activate_proxy_routes_in_netns;
 use crate::proxy_routing::prepare_host_proxy_route_spec;
-use codex_sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
+use sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
 use protocol::error::Result as CodexResult;
 use protocol::models::PermissionProfile;
 use protocol::protocol::FileSystemSandboxPolicy;

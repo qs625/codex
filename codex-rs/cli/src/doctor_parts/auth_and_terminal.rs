@@ -1,11 +1,11 @@
-fn stored_auth_mode_value(auth: &AuthDotJson) -> codex_auth_types::AuthMode {
+fn stored_auth_mode_value(auth: &AuthDotJson) -> auth_types::AuthMode {
     if let Some(mode) = auth.auth_mode {
         return mode;
     }
     if auth.openai_api_key.is_some() {
-        codex_auth_types::AuthMode::ApiKey
+        auth_types::AuthMode::ApiKey
     } else {
-        codex_auth_types::AuthMode::Chatgpt
+        auth_types::AuthMode::Chatgpt
     }
 }
 
@@ -15,7 +15,7 @@ fn stored_auth_issues(
 ) -> Vec<&'static str> {
     let mut issues = Vec::new();
     match stored_auth_mode_value(auth) {
-        codex_auth_types::AuthMode::ApiKey => {
+        auth_types::AuthMode::ApiKey => {
             let stored_key_present = auth
                 .openai_api_key
                 .as_deref()
@@ -26,7 +26,7 @@ fn stored_auth_issues(
                 issues.push("API key auth is missing an API key");
             }
         }
-        codex_auth_types::AuthMode::Chatgpt => {
+        auth_types::AuthMode::Chatgpt => {
             match auth.tokens.as_ref() {
                 Some(tokens) => {
                     if tokens.access_token.trim().is_empty() {
@@ -42,7 +42,7 @@ fn stored_auth_issues(
                 issues.push("ChatGPT auth is missing refresh metadata");
             }
         }
-        codex_auth_types::AuthMode::ChatgptAuthTokens => {
+        auth_types::AuthMode::ChatgptAuthTokens => {
             match auth.tokens.as_ref() {
                 Some(tokens) => {
                     if tokens.access_token.trim().is_empty() {
@@ -58,7 +58,7 @@ fn stored_auth_issues(
                 issues.push("external ChatGPT auth is missing refresh metadata");
             }
         }
-        codex_auth_types::AuthMode::AgentIdentity => {
+        auth_types::AuthMode::AgentIdentity => {
             if auth
                 .agent_identity
                 .as_deref()

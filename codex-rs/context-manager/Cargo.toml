@@ -14,7 +14,7 @@ doctest = false
 
 [dependencies]
 agent-roles = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }
 mcp-types = { workspace = true }
@@ -22,7 +22,7 @@ plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-image = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 utils-template = { workspace = true }
 workflow-api = { workspace = true }
 serde_json = { workspace = true }

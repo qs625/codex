@@ -4,7 +4,7 @@ use super::build_realtime_api_provider;
 use super::realtime_delegation_from_handoff;
 use super::wrap_realtime_delegation_input;
 use async_channel::bounded;
-use codex_login::CodexAuth;
+use login::CodexAuth;
 use model_service_api::CHATGPT_CODEX_BASE_URL;
 use model_service_api::ModelProviderInfo;
 use pretty_assertions::assert_eq;

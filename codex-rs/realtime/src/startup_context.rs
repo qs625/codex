@@ -1,11 +1,11 @@
 use chrono::Utc;
 use context_manager::is_contextual_user_message_content;
-use codex_file_system::LOCAL_FS;
-use codex_git_info::resolve_root_git_project_for_trust;
+use file_system::LOCAL_FS;
+use git_info::resolve_root_git_project_for_trust;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_home_dir::home_dir;
-use codex_utils_output_truncation::TruncationPolicy;
-use codex_utils_output_truncation::truncate_text;
+use utils_home_dir::home_dir;
+use utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::truncate_text;
 use protocol::models::ResponseItem;
 use protocol::models::content_items_to_text;
 use std::cmp::Reverse;

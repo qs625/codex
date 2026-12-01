@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 exec-server-protocol = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 futures = { workspace = true, default-features = false, features = ["std"] }
 thiserror = { workspace = true }

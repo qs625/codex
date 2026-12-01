@@ -29,7 +29,7 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::rollout_path;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
-use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
+use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use config_service::types::AuthCredentialsStoreMode;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;

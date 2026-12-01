@@ -51,30 +51,30 @@ use analytics_api::AppInvocation;
 use analytics_api::InvocationType;
 use analytics_api::SubAgentThreadStartedInput;
 use analytics_api::build_track_events_context;
-use codex_auth_types::AuthEnvTelemetryInput;
-use codex_auth_types::AuthRuntime;
-use codex_auth_types::SharedAuthRuntime;
-use codex_auth_types::collect_auth_env_telemetry;
+use auth_types::AuthEnvTelemetryInput;
+use auth_types::AuthRuntime;
+use auth_types::SharedAuthRuntime;
+use auth_types::collect_auth_env_telemetry;
 use code_mode_api::CodeModeRuntimeFactory;
 use code_mode_api::CodeModeRuntimeService;
 use code_mode_api::ExecuteRequest;
 use code_mode_api::RuntimeResponse;
 use extension_api::PromptSlot;
-use codex_features::FEATURES;
-use codex_features::Feature;
-use codex_features::unstable_features_warning_event;
-use codex_file_system::FileSystemSandboxContext;
-use codex_file_system::LOCAL_FS;
-use codex_network_proxy_api::BlockedRequestObserver;
-use codex_network_proxy_api::NetworkPolicyDecider;
-use codex_network_proxy_api::NetworkProxyAuditMetadata;
-use codex_network_proxy_api::NetworkProxyRuntimeFactory;
-use codex_network_proxy_api::SharedNetworkProxyRuntime;
-use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
+use features::FEATURES;
+use features::Feature;
+use features::unstable_features_warning_event;
+use file_system::FileSystemSandboxContext;
+use file_system::LOCAL_FS;
+use network_proxy_api::BlockedRequestObserver;
+use network_proxy_api::NetworkPolicyDecider;
+use network_proxy_api::NetworkProxyAuditMetadata;
+use network_proxy_api::NetworkProxyRuntimeFactory;
+use network_proxy_api::SharedNetworkProxyRuntime;
+use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::SharedOpenAiFileUploader;
-use codex_sandboxing_api::normalize_request_permissions_response;
+use sandboxing_api::normalize_request_permissions_response;
 use shell_utils::parse_command::parse_command;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use command_service_api::CommandSessionError;
 use command_service_api::CommandWaitOperation;
 use command_service_api::CommandWaitRequest;
@@ -347,7 +347,7 @@ use approval_service_api::GuardianReviewDispatch;
 use approval_service_api::execpolicy_network_rule_amendment;
 use approval_service_api::is_guardian_reviewer_source;
 use approval_service_api::routes_approval_to_guardian;
-use codex_auth_types::TelemetryAuthMode;
+use auth_types::TelemetryAuthMode;
 use context_manager::ApprovedCommandPrefixSaved;
 use context_manager::AppsInstructions;
 use context_manager::AvailableAgentsInstructions;
@@ -361,13 +361,13 @@ use context_manager::NetworkRuleSaved;
 use context_manager::PermissionsInstructions;
 use context_manager::PersonalitySpecInstructions;
 use context_manager::UserInstructions;
-use codex_git_info::get_git_repo_root;
-use codex_otel::context_from_w3c_trace_context;
-use codex_otel::current_span_trace_id;
-use codex_otel::current_span_w3c_trace_context;
-use codex_otel::set_parent_from_w3c_trace_context;
-use codex_sandboxing::WindowsSandboxLevelExt;
-use codex_sandboxing_api::SharedSandboxRuntime;
+use git_info::get_git_repo_root;
+use otel::context_from_w3c_trace_context;
+use otel::current_span_trace_id;
+use otel::current_span_w3c_trace_context;
+use otel::set_parent_from_w3c_trace_context;
+use sandboxing::WindowsSandboxLevelExt;
+use sandboxing_api::SharedSandboxRuntime;
 use turn_items::realtime_text_for_event;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecCommandRunOutput;
@@ -758,7 +758,7 @@ impl Session {
         self.user_shell().as_ref().to_runtime_shell()
     }
 
-    pub(crate) fn sandbox_runtime(&self) -> codex_sandboxing_api::SharedSandboxRuntime {
+    pub(crate) fn sandbox_runtime(&self) -> sandboxing_api::SharedSandboxRuntime {
         Arc::clone(&self.services.sandbox_runtime)
     }
 
@@ -1172,8 +1172,8 @@ impl Session {
     pub async fn fetch_accessible_connectors_from_mcp_tools(
         &self,
         turn: &TurnContext,
-        auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
-    ) -> anyhow::Result<Vec<codex_connectors_api::AppInfo>> {
+        auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
+    ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
         self.services
             .mcp_service
             .fetch_accessible_connectors(
@@ -3422,7 +3422,7 @@ async fn merge_plugin_agent_roles_for_config(
         .collect::<Vec<_>>();
     let mut warnings = Vec::new();
     if let Err(err) = config_service::agent_roles::merge_missing_agent_roles_from_plugin_dirs(
-        codex_file_system::LOCAL_FS.as_ref(),
+        file_system::LOCAL_FS.as_ref(),
         agent_roles,
         &plugin_agent_dirs,
         &mut warnings,

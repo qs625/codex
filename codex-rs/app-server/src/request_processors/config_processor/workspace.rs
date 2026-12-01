@@ -625,7 +625,7 @@ impl ConfigRequestProcessor {
                         cli_auth_credentials_store_mode: Config::discovery_auth_credentials_store_mode(
                             cfg.cli_auth_credentials_store.unwrap_or_default(),
                         ),
-                        forced_chatgpt_workspace_id: cfg.forced_chatgpt_workspace_id.map(codex_auth_types::ForcedChatgptWorkspaceIds::into_vec),
+                        forced_chatgpt_workspace_id: cfg.forced_chatgpt_workspace_id.map(auth_types::ForcedChatgptWorkspaceIds::into_vec),
                         chatgpt_base_url: input.chatgpt_base_url.clone(),
                         apps_feature_enabled: false,
                         plugins_config_input: input.clone(),

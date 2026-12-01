@@ -1,4 +1,4 @@
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use utils_path::normalize_for_path_comparison;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;

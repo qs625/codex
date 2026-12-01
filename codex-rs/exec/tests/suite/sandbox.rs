@@ -28,7 +28,7 @@ async fn spawn_command_under_sandbox(
     use std::process::Stdio;
 
     let codex_linux_sandbox_exe = None;
-    let sandbox_runtime = codex_sandboxing::SandboxManager::new();
+    let sandbox_runtime = sandboxing::SandboxManager::new();
     let exec_request = build_exec_request(
         ExecParams {
             command,
@@ -90,9 +90,9 @@ async fn spawn_command_under_sandbox(
     stdio_policy: StdioPolicy,
     env: HashMap<String, String>,
 ) -> std::io::Result<Child> {
-    use codex_sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
-    use codex_sandboxing::landlock::allow_network_for_proxy;
-    use codex_sandboxing::landlock::create_linux_sandbox_command_args_for_permission_profile;
+    use sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
+    use sandboxing::landlock::allow_network_for_proxy;
+    use sandboxing::landlock::create_linux_sandbox_command_args_for_permission_profile;
     use protocol::models::PermissionProfile;
     use std::process::Stdio;
 

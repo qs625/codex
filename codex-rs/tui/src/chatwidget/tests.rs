@@ -149,10 +149,10 @@ pub(super) use codex_config_types::Notifications;
 pub(super) use codex_config_types::RequirementSource;
 #[cfg(target_os = "windows")]
 pub(super) use codex_config_types::WindowsSandboxModeToml;
-pub(super) use codex_features::FEATURES;
-pub(super) use codex_features::Feature;
-pub(super) use codex_git_info::CommitLogEntry;
-pub(super) use codex_otel::SessionTelemetry;
+pub(super) use features::FEATURES;
+pub(super) use features::Feature;
+pub(super) use git_info::CommitLogEntry;
+pub(super) use otel::SessionTelemetry;
 pub(super) use terminal_detection::Multiplexer;
 pub(super) use terminal_detection::TerminalInfo;
 pub(super) use terminal_detection::TerminalName;
@@ -183,7 +183,7 @@ pub(super) use tokio::sync::mpsc::unbounded_channel;
 pub(super) use toml::Value as TomlValue;
 
 pub(super) fn chatwidget_snapshot_dir() -> PathBuf {
-    let snapshot_file = codex_utils_cargo_bin::find_resource!(
+    let snapshot_file = utils_cargo_bin::find_resource!(
         "src/chatwidget/snapshots/codex_tui__chatwidget__tests__chatwidget_tall.snap"
     )
     .expect("snapshot file");

@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 chrono = { workspace = true, features = ["serde"] }
-codex-git-info = { workspace = true }
+git-info = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
 rollout-api = { workspace = true }
@@ -27,7 +27,7 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-codex-git-info = { workspace = true, features = ["collect-counter"] }
+git-info = { workspace = true, features = ["collect-counter"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

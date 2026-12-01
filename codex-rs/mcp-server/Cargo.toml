@@ -26,20 +26,20 @@ skill-service = { workspace = true }
 exec-server = { workspace = true }
 permissions-service = { workspace = true }
 extension-api = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 hooks = { workspace = true }
 goal-service = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 mcp-service = { workspace = true }
 model-service = { workspace = true }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 shell-utils = { workspace = true }
 state-api = { workspace = true }
 command-service = { workspace = true }

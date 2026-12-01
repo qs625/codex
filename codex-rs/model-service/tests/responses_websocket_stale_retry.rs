@@ -7,9 +7,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use codex_auth_types::AuthMode;
-use codex_auth_types::BearerRequestAuthSnapshot;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::AuthMode;
+use auth_types::BearerRequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use futures::StreamExt;
 use model_service::DefaultModelProviderFactory;
 use model_service::ModelClient;

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use codex_auth_types::AuthEnvTelemetryMetadata;
-use codex_auth_types::TelemetryAuthMode;
+use auth_types::AuthEnvTelemetryMetadata;
+use auth_types::TelemetryAuthMode;
 use metrics_api::MetricsSink;
 use metrics_api::RuntimeMetricsSummary;
 use protocol::ThreadId;

@@ -1,6 +1,6 @@
 use openai_backend_client::Client as BackendClient;
-use codex_login::AuthManager;
-use codex_login::default_client::get_codex_user_agent;
+use login::AuthManager;
+use login::default_client::get_codex_user_agent;
 use memory_service_api::MemoryStartupSettings;
 use protocol::protocol::RateLimitSnapshot;
 use protocol::protocol::RateLimitWindow;

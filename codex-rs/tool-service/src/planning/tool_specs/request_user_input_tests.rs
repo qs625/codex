@@ -1,7 +1,7 @@
 use super::*;
 use crate::JsonSchema;
-use codex_features::Feature;
-use codex_features::Features;
+use features::Feature;
+use features::Features;
 use pretty_assertions::assert_eq;
 use protocol::config_types::ModeKind;
 use std::collections::BTreeMap;

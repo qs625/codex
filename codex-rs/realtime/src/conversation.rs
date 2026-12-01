@@ -3,8 +3,8 @@ use async_channel::Receiver;
 use async_channel::RecvError;
 use async_channel::Sender;
 use async_channel::TrySendError;
-use codex_auth_types::AuthMode;
-use codex_auth_types::read_openai_api_key_from_env;
+use auth_types::AuthMode;
+use auth_types::read_openai_api_key_from_env;
 use transport_client_identity::default_identity_headers;
 use http::HeaderMap;
 use http::HeaderValue;
@@ -556,11 +556,11 @@ async fn stop_conversation_state(
 
 pub fn build_realtime_api_provider(
     provider: &ModelProviderInfo,
-    auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+    auth: Option<&auth_types::RequestAuthSnapshot>,
     realtime_ws_base_url: Option<&str>,
 ) -> CodexResult<ApiProvider> {
     let mut api_provider = model_provider_info_to_api_provider(provider, Some(AuthMode::ApiKey));
-    if auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
+    if auth.is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend)
         && provider.is_openai()
         && provider
             .base_url
@@ -672,7 +672,7 @@ fn escape_xml_text(input: &str) -> Cow<'_, str> {
 }
 
 pub fn realtime_api_key(
-    auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+    auth: Option<&auth_types::RequestAuthSnapshot>,
     provider: &ModelProviderInfo,
 ) -> CodexResult<String> {
     if let Some(api_key) = provider.api_key()? {
@@ -683,7 +683,7 @@ pub fn realtime_api_key(
         return Ok(token);
     }
 
-    if let Some(codex_auth_types::RequestAuthSnapshot::Bearer(auth)) = auth
+    if let Some(auth_types::RequestAuthSnapshot::Bearer(auth)) = auth
         && auth.auth_mode == AuthMode::ApiKey
         && let Some(api_key) = auth.token.as_ref()
     {

@@ -22,7 +22,7 @@ test-support = [
     "approval-service",
     "config-service/test-support",
     "exec-server",
-    "codex-login",
+    "login",
     "network-proxy",
     "skill-service",
     "state",
@@ -43,7 +43,7 @@ agent-runtime = { workspace = true }
 agent-roles = { workspace = true }
 apply-patch = { workspace = true }
 async-utils = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 transport-client = { workspace = true }
 code-mode-api = { workspace = true }
 command-service = { workspace = true }
@@ -52,7 +52,7 @@ compact-service-api = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 config-service = { workspace = true }
-codex-connectors-api = { workspace = true }
+connectors-api = { workspace = true }
 config-permissions = { workspace = true }
 config-toml = { workspace = true }
 codex-config-types = { workspace = true }
@@ -65,10 +65,10 @@ exec-server-protocol = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true, optional = true }
 extension-api = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 feedback-api = { workspace = true }
 file-subscription = { workspace = true }
-codex-login = { workspace = true, optional = true, features = ["model-provider-auth"] }
+login = { workspace = true, optional = true, features = ["model-provider-auth"] }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
 mcp-service-api = { workspace = true }
@@ -79,8 +79,8 @@ model-service = { workspace = true }
 model-service-api = { workspace = true }
 shell-utils = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 guardian = { workspace = true }
 hooks = { workspace = true }
 hooks-api = { workspace = true }
@@ -88,9 +88,9 @@ goal-service = { workspace = true }
 goal-service-api = { workspace = true }
 state-api = { workspace = true }
 network-proxy = { workspace = true, optional = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 openai-files-api = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 permissions-service = { workspace = true }
 session-telemetry-api = { workspace = true }
 protocol = { workspace = true }
@@ -98,26 +98,26 @@ realtime = { workspace = true }
 rollout = { workspace = true }
 rollout-trace-api = { workspace = true }
 rollout-api = { workspace = true }
-codex-sandboxing = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing = { workspace = true }
+sandboxing-api = { workspace = true }
 reqwest = { workspace = true, features = ["json", "stream"] }
 state = { workspace = true, optional = true }
 thread-service-api = { workspace = true }
 thread-store-api = { workspace = true }
 thread-store = { workspace = true, optional = true }
 tool-config = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 turn-items = { workspace = true }
 turn-metadata = { workspace = true }
 user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
-codex-utils-home-dir = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-home-dir = { workspace = true }
+utils-output-truncation = { workspace = true }
 utils-path = { workspace = true }
 utils-pty = { workspace = true }
-codex-utils-string = { workspace = true }
+utils-string = { workspace = true }
 utils-stream-parser = { workspace = true }
 utils-template = { workspace = true }
 workflow-api = { workspace = true }
@@ -151,7 +151,7 @@ openssl-sys = { workspace = true, features = ["vendored"] }
 codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
-codex-git-info = { workspace = true, features = ["collect-counter"] }
+git-info = { workspace = true, features = ["collect-counter"] }
 code-mode = { workspace = true, features = ["test-support"] }
 approval-service = { workspace = true }
 assert_matches = { workspace = true }
@@ -163,14 +163,14 @@ skill-service = { workspace = true }
 permissions-service = { workspace = true }
 exec-server = { workspace = true }
 arg0 = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
 rollout-trace = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state = { workspace = true }
 thread-store = { workspace = true }
 tool-service = { workspace = true }

@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 codex-config-types = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

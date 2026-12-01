@@ -1,6 +1,6 @@
 use crate::can_request_original_image_detail;
-use codex_features::Feature;
-use codex_features::Features;
+use features::Feature;
+use features::Features;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use model_service_api::HostedWebSearchCapability;
 use model_service_api::ProviderCapabilities;

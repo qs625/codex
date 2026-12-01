@@ -9,7 +9,7 @@ use protocol::openai_models::TruncationPolicyConfig;
 use protocol::openai_models::WebSearchToolType;
 use protocol::openai_models::default_input_modalities;
 
-use codex_utils_output_truncation::approx_bytes_for_tokens;
+use utils_output_truncation::approx_bytes_for_tokens;
 use model_service_api::ModelsManagerConfig;
 use tracing::warn;
 

@@ -3,7 +3,7 @@ use std::path::Path;
 use codex_config_types::Constrained;
 use codex_config_types::ConstraintResult;
 use codex_config_types::WindowsSandboxModeToml;
-use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
+use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ShellEnvironmentPolicy;
 use protocol::models::ActivePermissionProfile;

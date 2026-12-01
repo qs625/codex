@@ -1,5 +1,5 @@
-use codex_utils_output_truncation::TruncationPolicy;
-use codex_utils_output_truncation::truncate_text;
+use utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::truncate_text;
 use protocol::ToolName;
 use protocol::mcp::CallToolResult;
 use serde::Deserialize;

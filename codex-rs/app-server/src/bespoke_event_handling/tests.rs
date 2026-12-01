@@ -11,7 +11,7 @@
     use app_server_protocol::GuardianApprovalReviewStatus;
     use app_server_protocol::JSONRPCErrorError;
     use chrono::Utc;
-    use codex_login::CodexAuth;
+    use login::CodexAuth;
     use codex_utils_absolute_path::test_support::PathBufExt;
     use codex_utils_absolute_path::test_support::test_path_buf;
     use core_test_support::load_default_config_for_test;

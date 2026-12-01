@@ -14,7 +14,7 @@ test-support = []
 anyhow = { workspace = true }
 base64 = { workspace = true }
 agent-roles = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 compact-service-api = { workspace = true }
 command-service-api = { workspace = true }
 config-permissions = { workspace = true }
@@ -25,9 +25,9 @@ codex-config-types = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-features = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+features = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 hooks-api = { workspace = true }
 dunce = { workspace = true }
 futures = { workspace = true, features = ["alloc", "std"] }
@@ -35,10 +35,10 @@ gethostname = { workspace = true }
 mcp-types = { workspace = true }
 memory-service-api = { workspace = true }
 model-service-api = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 rollout-api = { workspace = true }
-codex-sandboxing-api = { workspace = true }
+sandboxing-api = { workspace = true }
 serde_ignored = { workspace = true }
 serde_path_to_error = { workspace = true }
 state-api = { workspace = true }
@@ -47,7 +47,7 @@ toml_edit = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -75,7 +75,7 @@ windows-sys = { version = "0.52", features = [
 assert_matches = { workspace = true }
 permissions-service = { workspace = true }
 model-service = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 dirs = { workspace = true }
 pretty_assertions = { workspace = true }
 serde_json = { workspace = true }

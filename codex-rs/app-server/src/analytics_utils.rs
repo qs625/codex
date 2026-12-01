@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use analytics::AnalyticsEventsClient;
-use codex_login::AuthManager;
+use login::AuthManager;
 use thread_service::config::Config;
 
 pub(crate) fn analytics_events_client_from_config(

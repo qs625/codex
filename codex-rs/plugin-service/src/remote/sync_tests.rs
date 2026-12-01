@@ -5,7 +5,7 @@ use crate::PluginsManager;
 use crate::startup_sync::curated_plugins_repo_path;
 use crate::store::PluginStoreError;
 use config_service::CONFIG_TOML_FILE;
-use codex_login::CodexAuth;
+use login::CodexAuth;
 use pretty_assertions::assert_eq;
 use protocol::protocol::Product;
 use wiremock::Mock;

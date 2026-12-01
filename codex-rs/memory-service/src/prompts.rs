@@ -1,8 +1,8 @@
 use crate::MEMORY_TOOL_DEVELOPER_INSTRUCTIONS_SUMMARY_TOKEN_LIMIT;
 use crate::memory_root;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_output_truncation::TruncationPolicy;
-use codex_utils_output_truncation::truncate_text;
+use utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::truncate_text;
 use utils_template::Template;
 use memory_service_api::MemoryReadFuture;
 use memory_service_api::MemoryToolDeveloperInstructionsProvider;

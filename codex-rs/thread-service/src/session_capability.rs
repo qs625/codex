@@ -21,11 +21,11 @@ use approval_service_api::ToolPermissionGrants;
 use code_mode_api::ExecuteRequest;
 use code_mode_api::RuntimeResponse;
 use guardian::GuardianApprovalRequest;
-use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
-use codex_sandboxing_api::SharedSandboxRuntime;
-use codex_sandboxing_api::ToolSandboxContext;
+use sandboxing_api::ResolvedApplyPatchEnvironment;
+use sandboxing_api::SharedSandboxRuntime;
+use sandboxing_api::ToolSandboxContext;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use hooks::PreToolUseHookResult;
 use hooks::run_permission_request_hooks;
 use mcp_types::ElicitationResponse;
@@ -356,14 +356,14 @@ impl ThreadTurnCapability for TurnContext {
 
     fn auth_snapshot<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>> {
+    ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move { self.auth_snapshot().await })
     }
 
     fn cached_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, Option<Vec<codex_connectors_api::AppInfo>>> {
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
+    ) -> SessionCapabilityFuture<'a, Option<Vec<connectors_api::AppInfo>>> {
         Box::pin(async move {
             self.cached_accessible_connectors_from_mcp_tools(auth_snapshot)
                 .await
@@ -1277,8 +1277,8 @@ impl ThreadContextCapability for Session {
     fn fetch_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
-    ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<codex_connectors_api::AppInfo>>> {
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
+    ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<connectors_api::AppInfo>>> {
         Box::pin(async move {
             let Some(turn) = turn_context(turn) else {
                 return Err(anyhow::anyhow!(invalid_turn_message()));

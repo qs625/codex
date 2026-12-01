@@ -1,6 +1,6 @@
 use super::*;
 
-use codex_sandboxing_api::sandbox_tag;
+use sandboxing_api::sandbox_tag;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use pretty_assertions::assert_eq;

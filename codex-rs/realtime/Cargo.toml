@@ -14,18 +14,18 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 async-channel = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 transport-client-identity = { workspace = true }
 context-manager = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
 thread-store-api = { workspace = true }
 user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-home-dir = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-home-dir = { workspace = true }
+utils-output-truncation = { workspace = true }
 chrono = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
@@ -33,7 +33,7 @@ tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 tracing = { workspace = true, features = ["log"] }
 
 [dev-dependencies]
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 core_test_support = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }

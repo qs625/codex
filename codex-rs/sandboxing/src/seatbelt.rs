@@ -1,7 +1,7 @@
-use codex_network_proxy_api::NetworkProxyRuntimeSnapshot;
-use codex_network_proxy_api::PROXY_URL_ENV_KEYS;
-use codex_network_proxy_api::has_proxy_url_env_vars;
-use codex_network_proxy_api::proxy_url_env_value;
+use network_proxy_api::NetworkProxyRuntimeSnapshot;
+use network_proxy_api::PROXY_URL_ENV_KEYS;
+use network_proxy_api::has_proxy_url_env_vars;
+use network_proxy_api::proxy_url_env_value;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;

@@ -299,7 +299,7 @@ mod agent {
         selected_outputs: Vec<Stage1Output>,
         memory_root: codex_utils_absolute_path::AbsolutePathBuf,
         agent: Box<dyn MemoryConsolidationAgent>,
-        phase_two_e2e_timer: Option<codex_otel::Timer>,
+        phase_two_e2e_timer: Option<otel::Timer>,
     ) {
         let Some(db) = context.state_db() else {
             return;

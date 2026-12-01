@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codex_auth_types::RequestAuthSnapshot;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::RequestAuthSnapshot;
+use auth_types::SharedAuthRuntime;
 use exec_server_api::ExecEnvironment;
 use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeEnvironmentParams;

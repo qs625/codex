@@ -40,8 +40,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
-use codex_auth_types::AuthMode;
-use codex_otel::current_span_w3c_trace_context;
+use auth_types::AuthMode;
+use otel::current_span_w3c_trace_context;
 use model_service_api::ApiError;
 use model_service_api::AuthProvider;
 use model_service_api::ChatCompletionsPath as ApiChatCompletionsPath;
@@ -114,9 +114,9 @@ use tracing::debug;
 use tracing::instrument;
 use tracing::trace;
 
-use codex_auth_types::AuthEnvTelemetry;
-use codex_auth_types::AuthEnvTelemetryInput;
-use codex_auth_types::collect_auth_env_telemetry;
+use auth_types::AuthEnvTelemetry;
+use auth_types::AuthEnvTelemetryInput;
+use auth_types::collect_auth_env_telemetry;
 use feedback_api::FeedbackRequestTags;
 use feedback_api::emit_feedback_request_tags_with_auth_env;
 use model_service_api::ModelProviderAuthRecoveryError;
@@ -271,7 +271,7 @@ impl std::fmt::Debug for ModelClientState {
 /// share the same auth/provider setup flow.
 #[derive(Clone)]
 struct CurrentClientSetup {
-    auth: Option<codex_auth_types::RequestAuthSnapshot>,
+    auth: Option<auth_types::RequestAuthSnapshot>,
     auth_source: model_service_api::ModelProviderRequestAuthSource,
     api_provider: ApiProvider,
     api_auth: SharedAuthProvider,

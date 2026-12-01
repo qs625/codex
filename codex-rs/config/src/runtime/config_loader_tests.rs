@@ -5,7 +5,7 @@ use crate::config::ConstraintError;
 use crate::loader::ProjectConfig;
 use crate::local_loader::load_requirements_toml;
 use codex_config_types::ConfigLayerSource;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::CloudRequirementsLoadError;
 use config_service::CloudRequirementsLoader;

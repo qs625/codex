@@ -15,10 +15,10 @@ use std::time::Duration;
 #[cfg(any(test, feature = "test-support"))]
 use code_mode_api::DisabledCodeModeRuntimeFactory;
 #[cfg(any(test, feature = "test-support"))]
-use codex_features::Feature;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::model_provider_auth_manager;
+use features::Feature;
+use login::AuthManager;
+use login::CodexAuth;
+use login::model_provider_auth_manager;
 #[cfg(any(test, feature = "test-support"))]
 use config_service::ConfigBuilder;
 use exec_server_api::ExecEnvironmentProvider;
@@ -152,7 +152,7 @@ impl ModelProvider for TestModelProvider {
             .is_some_and(|auth| auth.is_chatgpt_auth())
     }
 
-    fn auth(&self) -> ModelProviderFuture<'_, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth(&self) -> ModelProviderFuture<'_, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move {
             match self.auth_manager.as_ref() {
                 Some(auth_manager) => auth_manager.auth().await,
@@ -224,7 +224,7 @@ struct TestModelsEndpoint {
 }
 
 impl TestModelsEndpoint {
-    async fn auth(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+    async fn auth(&self) -> Option<auth_types::RequestAuthSnapshot> {
         match self.auth_manager.as_ref() {
             Some(auth_manager) => auth_manager.auth().await,
             None => None,
@@ -248,7 +248,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
             self.auth()
                 .await
                 .as_ref()
-                .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
+                .is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend)
         })
     }
 
@@ -271,7 +271,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
             let auth = self.auth().await;
             let auth_mode = auth
                 .as_ref()
-                .map(codex_auth_types::RequestAuthSnapshot::auth_mode);
+                .map(auth_types::RequestAuthSnapshot::auth_mode);
             let api_provider = model_provider_info_to_api_provider(&self.provider_info, auth_mode);
             let api_auth = resolve_provider_auth(auth.as_ref(), &self.provider_info)?;
             let transport = ReqwestTransport::new(build_reqwest_client());
@@ -324,7 +324,7 @@ pub fn auth_manager_from_auth_with_home(auth: CodexAuth, codex_home: PathBuf) ->
 pub fn thread_auth_runtimes_from_auth_manager(
     auth_manager: Arc<AuthManager>,
 ) -> ThreadAuthRuntimes {
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     ThreadAuthRuntimes::from_auth_runtime(
         auth_runtime,
         model_provider_auth_manager(Some(auth_manager)),

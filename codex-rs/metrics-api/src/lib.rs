@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use std::time::Instant;
 
-use codex_utils_string::sanitize_metric_tag_value;
+use utils_string::sanitize_metric_tag_value;
 use serde::Deserialize;
 use serde::Serialize;
 

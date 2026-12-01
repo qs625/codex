@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 base64 = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

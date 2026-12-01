@@ -365,7 +365,7 @@ impl SessionTask for ContinuationTask {
                 active.as_mut().and_then(|a| a.tasks.get_mut(&owner.sub_id))
                     .and_then(|task| {
                         #[allow(deprecated)]
-                        let root = codex_git_info::get_git_repo_root(owner.cwd.as_path())
+                        let root = git_info::get_git_repo_root(owner.cwd.as_path())
                             .unwrap_or_else(|| owner.cwd.clone().into_path_buf());
                         let tracker = task.code_mode_tracker.get_or_insert_with(|| Arc::new(tokio::sync::Mutex::new(
                             thread_service_api::TurnDiffTracker::with_display_root(root),

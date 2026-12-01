@@ -47,7 +47,7 @@ async fn app_server_default_analytics_disabled_without_flag() -> Result<()> {
             analytics_enabled: config.analytics_enabled,
             runtime_metrics_enabled: config
                 .features
-                .enabled(codex_features::Feature::RuntimeMetrics),
+                .enabled(features::Feature::RuntimeMetrics),
         },
         SERVICE_VERSION,
         Some("app-server"),
@@ -79,7 +79,7 @@ async fn app_server_default_analytics_enabled_with_flag() -> Result<()> {
             analytics_enabled: config.analytics_enabled,
             runtime_metrics_enabled: config
                 .features
-                .enabled(codex_features::Feature::RuntimeMetrics),
+                .enabled(features::Feature::RuntimeMetrics),
         },
         SERVICE_VERSION,
         Some("app-server"),

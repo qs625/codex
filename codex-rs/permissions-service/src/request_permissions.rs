@@ -1,4 +1,4 @@
-use codex_network_proxy_api::normalize_host;
+use network_proxy_api::normalize_host;
 use protocol::approvals::NetworkApprovalContext;
 use protocol::approvals::NetworkPolicyAmendment;
 

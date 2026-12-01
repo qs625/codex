@@ -2574,7 +2574,7 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     });
     context.turn_skills = TurnSkillsContext::new(Arc::new(outcome.clone()));
     let startup = AgentsMdManager::new(&context.config)
-        .try_user_instruction_assembly_with_fs(codex_file_system::LOCAL_FS.as_ref())
+        .try_user_instruction_assembly_with_fs(file_system::LOCAL_FS.as_ref())
         .await
         .unwrap();
     {

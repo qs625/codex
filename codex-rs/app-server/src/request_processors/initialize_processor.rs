@@ -3,11 +3,11 @@ use std::sync::atomic::Ordering;
 
 use axum::http::HeaderValue;
 use analytics::AppServerRpcTransport;
-use codex_login::default_client::SetOriginatorError;
-use codex_login::default_client::USER_AGENT_SUFFIX;
-use codex_login::default_client::get_codex_user_agent;
-use codex_login::default_client::set_default_client_residency_requirement;
-use codex_login::default_client::set_default_originator;
+use login::default_client::SetOriginatorError;
+use login::default_client::USER_AGENT_SUFFIX;
+use login::default_client::get_codex_user_agent;
+use login::default_client::set_default_client_residency_requirement;
+use login::default_client::set_default_originator;
 
 use super::*;
 use crate::message_processor::ConnectionSessionState;

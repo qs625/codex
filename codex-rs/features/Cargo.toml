@@ -1,12 +1,12 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-features"
+name = "features"
 version.workspace = true
 
 [lib]
 doctest = false
-name = "codex_features"
+name = "features"
 path = "src/lib.rs"
 
 [lints]

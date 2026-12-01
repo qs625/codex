@@ -17,24 +17,24 @@ use agent_runtime::LiveAgentShutdownAction;
 use agent_runtime::live_agent_shutdown_action;
 use analytics_api::AnalyticsEventsClient;
 use approval_service_api::ApprovalServiceApi;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::SharedAuthRuntime;
 use code_mode_api::CodeModeRuntimeFactory;
 use extension_api::ExtensionRegistry;
 #[cfg(any(test, feature = "test-support"))]
 use extension_api::empty_extension_registry;
-use codex_features::Feature;
+use features::Feature;
 #[cfg(any(test, feature = "test-support"))]
-use codex_login::AuthManager;
+use login::AuthManager;
 #[cfg(any(test, feature = "test-support"))]
-use codex_login::CodexAuth;
+use login::CodexAuth;
 #[cfg(any(test, feature = "test-support"))]
-use codex_login::model_provider_auth_manager;
-use codex_network_proxy_api::DisabledNetworkProxyRuntimeFactory;
-use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
+use login::model_provider_auth_manager;
+use network_proxy_api::DisabledNetworkProxyRuntimeFactory;
+use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::DisabledOpenAiFileUploader;
 use openai_files_api::SharedOpenAiFileUploader;
-use codex_sandboxing_api::DisabledSandboxRuntime;
-use codex_sandboxing_api::SharedSandboxRuntime;
+use sandboxing_api::DisabledSandboxRuntime;
+use sandboxing_api::SharedSandboxRuntime;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use command_service_api::CommandServiceApi;
 use config_service::Config;

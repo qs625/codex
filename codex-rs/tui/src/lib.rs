@@ -36,17 +36,17 @@ use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use app_server_session::AppServerSession;
-use codex_auth_types::AuthMode as AppServerAuthMode;
+use auth_types::AuthMode as AppServerAuthMode;
 use cloud_requirements::cloud_requirements_loader_for_storage;
 use exec_server::EnvironmentManager;
 use exec_server::ExecServerRuntimePaths;
-use codex_login::AuthConfig;
-use codex_login::default_client::originator;
-use codex_login::default_client::set_default_client_residency_requirement;
-use codex_login::enforce_login_restrictions;
+use login::AuthConfig;
+use login::default_client::originator;
+use login::default_client::set_default_client_residency_requirement;
+use login::enforce_login_restrictions;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::canonicalize_existing_preserving_symlinks;
-use codex_utils_home_dir::find_codex_home;
+use utils_home_dir::find_codex_home;
 use utils_oss::ensure_oss_provider_ready;
 use utils_oss::get_default_model_for_oss_provider;
 use color_eyre::eyre::WrapErr;
@@ -995,7 +995,7 @@ pub async fn run_main(
                 analytics_enabled: config.analytics_enabled,
                 runtime_metrics_enabled: config
                     .features
-                    .enabled(codex_features::Feature::RuntimeMetrics),
+                    .enabled(features::Feature::RuntimeMetrics),
             },
             env!("CARGO_PKG_VERSION"),
             /*service_name_override*/ None,

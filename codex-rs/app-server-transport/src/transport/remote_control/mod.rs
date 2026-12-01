@@ -17,7 +17,7 @@ use super::TransportEvent;
 use super::next_connection_id;
 use app_server_protocol::RemoteControlConnectionStatus;
 use app_server_protocol::RemoteControlStatusChangedNotification;
-use codex_login::AuthManager;
+use login::AuthManager;
 use state_api::SharedStateDbRuntime;
 use std::error::Error;
 use std::fmt;

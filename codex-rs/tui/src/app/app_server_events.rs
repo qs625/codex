@@ -11,7 +11,7 @@ use crate::app_server_session::status_account_display_from_auth_mode;
 use app_server_client::AppServerEvent;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 
 impl App {
     fn refresh_mcp_startup_expected_servers_from_config(&mut self) {

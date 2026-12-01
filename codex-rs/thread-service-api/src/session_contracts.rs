@@ -21,14 +21,14 @@ use crate::ThreadRuntimeStatus;
 use crate::ThreadShutdownReport;
 use code_mode_api::ExecuteRequest;
 use code_mode_api::RuntimeResponse;
-use codex_connectors_api::AppInfo;
-use codex_file_system::FileSystemSandboxContext;
-use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
-use codex_sandboxing_api::ResolvedExecCommandEnvironment;
-use codex_sandboxing_api::SharedSandboxRuntime;
-use codex_sandboxing_api::ToolSandboxContext;
+use connectors_api::AppInfo;
+use file_system::FileSystemSandboxContext;
+use sandboxing_api::ResolvedApplyPatchEnvironment;
+use sandboxing_api::ResolvedExecCommandEnvironment;
+use sandboxing_api::SharedSandboxRuntime;
+use sandboxing_api::ToolSandboxContext;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use mcp_types::CodexAppsAuthContext;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
@@ -474,12 +474,12 @@ pub trait ThreadTurnCapability: Send + Sync + 'static {
     /// Auth snapshot visible to the active turn.
     fn auth_snapshot<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>>;
+    ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>>;
 
     /// Cached accessible connectors visible to the active turn.
     fn cached_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, Option<Vec<AppInfo>>>;
 
     /// Refresh the accessible connector cache derived from MCP tools.
@@ -645,13 +645,13 @@ where
 
     fn auth_snapshot<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>> {
+    ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         self.as_ref().auth_snapshot()
     }
 
     fn cached_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, Option<Vec<AppInfo>>> {
         self.as_ref()
             .cached_accessible_connectors_from_mcp_tools(auth_snapshot)
@@ -1575,7 +1575,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     fn fetch_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<AppInfo>>>;
 
     /// Persist approval for one Codex Apps tool and reload user config.
@@ -1790,7 +1790,7 @@ pub trait ThreadRuntimeCapability: ThreadCapability + ThreadTurnCapability {
     fn allow_login_shell(&self) -> bool;
 
     /// Active managed network runtime for this turn.
-    fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime>;
+    fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime>;
 
     /// Emit a unified exec tty metric for this turn.
     fn emit_unified_exec_tty_metric(&self, tty: bool);
@@ -1913,7 +1913,7 @@ where
         self.as_ref().allow_login_shell()
     }
 
-    fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime> {
+    fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime> {
         self.as_ref().active_network()
     }
 

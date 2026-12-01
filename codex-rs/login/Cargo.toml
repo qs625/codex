@@ -1,5 +1,5 @@
 [package]
-name = "codex-login"
+name = "login"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,7 +16,7 @@ async-trait = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 agent-identity = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 transport-client = { workspace = true }
 transport-client-identity = { workspace = true }
 codex-config-types = { workspace = true }

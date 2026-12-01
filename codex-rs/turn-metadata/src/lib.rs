@@ -6,16 +6,16 @@ use std::sync::RwLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
-use codex_utils_string::to_ascii_json_string;
+use utils_string::to_ascii_json_string;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::task::JoinHandle;
 
-use codex_git_info::get_git_remote_urls_assume_git_repo;
-use codex_git_info::get_git_repo_root;
-use codex_git_info::get_has_changes;
-use codex_git_info::get_head_commit_hash;
-use codex_sandboxing_api::permission_profile_sandbox_tag;
+use git_info::get_git_remote_urls_assume_git_repo;
+use git_info::get_git_repo_root;
+use git_info::get_has_changes;
+use git_info::get_head_commit_hash;
+use sandboxing_api::permission_profile_sandbox_tag;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;

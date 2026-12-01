@@ -12,7 +12,7 @@ path = "src/lib.rs"
 [dependencies]
 context-manager = { workspace = true }
 protocol = { workspace = true }
-codex-utils-output-truncation = { workspace = true }
+utils-output-truncation = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

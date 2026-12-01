@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
-use codex_file_system::CreateDirectoryOptions;
+use file_system::CreateDirectoryOptions;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_image::PromptImageMode;
 use utils_image::decode_base64_image_bytes;
 use utils_image::load_for_prompt_bytes;
-use codex_utils_string::truncate_middle_chars;
+use utils_string::truncate_middle_chars;
 use protocol::models::DEFAULT_IMAGE_DETAIL;
 use protocol::models::FunctionCallOutputBody;
 use protocol::models::FunctionCallOutputContentItem;
@@ -549,9 +549,9 @@ async fn save_generated_image(
 }
 
 async fn ensure_real_directory(
-    file_system: &dyn codex_file_system::ExecutorFileSystem,
+    file_system: &dyn file_system::ExecutorFileSystem,
     path: &AbsolutePathBuf,
-    sandbox: &codex_file_system::FileSystemSandboxContext,
+    sandbox: &file_system::FileSystemSandboxContext,
 ) -> std::io::Result<()> {
     match file_system.get_metadata(path, Some(sandbox)).await {
         Ok(metadata) => {

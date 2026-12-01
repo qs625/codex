@@ -13,7 +13,7 @@ use crate::store::PLUGINS_CACHE_DIR;
 use crate::store::PluginStore;
 use crate::store::PluginStoreError;
 use transport_client_types::Request;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use config_service::PluginConfigEdit;
 use config_service::apply_user_plugin_config_edits;
 use codex_utils_absolute_path::AbsolutePathBuf;

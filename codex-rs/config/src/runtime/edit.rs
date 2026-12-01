@@ -19,7 +19,7 @@ pub use crate::editing::terminal_title_items_edit;
 pub use crate::editing::tui_pet_edit;
 use codex_config_types::McpServerConfig;
 use codex_config_types::SessionPickerViewMode;
-use codex_features::FEATURES;
+use features::FEATURES;
 use protocol::config_types::Personality;
 use protocol::config_types::TrustLevel;
 use protocol::openai_models::ReasoningEffort;

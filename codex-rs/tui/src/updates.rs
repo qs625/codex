@@ -11,7 +11,7 @@ use crate::update_versions::is_source_build_version;
 use chrono::DateTime;
 use chrono::Duration;
 use chrono::Utc;
-use codex_login::default_client::create_client;
+use login::default_client::create_client;
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::Path;

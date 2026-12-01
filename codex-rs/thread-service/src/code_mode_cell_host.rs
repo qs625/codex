@@ -157,15 +157,15 @@ impl CodeModeTurnHost for CellHost {
                 ContentItem::InputImage { image_url, detail } =>
                     protocol::models::FunctionCallOutputContentItem::InputImage { image_url, detail },
             }).collect::<Vec<_>>();
-            let policy = codex_utils_output_truncation::TruncationPolicy::Tokens(self.max_output_tokens);
+            let policy = utils_output_truncation::TruncationPolicy::Tokens(self.max_output_tokens);
             let items = if items.iter().all(|item| matches!(
                 item, protocol::models::FunctionCallOutputContentItem::InputText { .. }
             )) {
-                codex_utils_output_truncation::formatted_truncate_text_content_items_with_policy(
+                utils_output_truncation::formatted_truncate_text_content_items_with_policy(
                     &items, policy,
                 ).0
             } else {
-                codex_utils_output_truncation::truncate_function_output_items_with_policy(&items, policy)
+                utils_output_truncation::truncate_function_output_items_with_policy(&items, policy)
             };
             let content = items.into_iter().map(|item| match item {
                 protocol::models::FunctionCallOutputContentItem::InputText { text } =>

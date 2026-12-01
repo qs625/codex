@@ -15,7 +15,7 @@ workspace = true
 [dependencies]
 codex-config-types = { workspace = true }
 transport-client-identity = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 rollout = { workspace = true }
 state = { workspace = true }
 tracing = { workspace = true }

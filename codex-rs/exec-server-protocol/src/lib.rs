@@ -12,9 +12,9 @@ use std::ops::Deref;
 use std::path::PathBuf;
 
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-pub use codex_file_system::FileMetadata as FsGetMetadataResponse;
-use codex_file_system::FileSystemSandboxContext;
-pub use codex_file_system::ReadDirectoryEntry as FsReadDirectoryEntry;
+pub use file_system::FileMetadata as FsGetMetadataResponse;
+use file_system::FileSystemSandboxContext;
+pub use file_system::ReadDirectoryEntry as FsReadDirectoryEntry;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ShellEnvironmentPolicyInherit;
 use serde::Deserialize;

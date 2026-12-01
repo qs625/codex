@@ -1,6 +1,6 @@
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::model_provider_auth_manager;
+use login::AuthManager;
+use login::CodexAuth;
+use login::model_provider_auth_manager;
 use model_service_api::ModelProviderInfo;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::auth_provider_from_auth_snapshot;

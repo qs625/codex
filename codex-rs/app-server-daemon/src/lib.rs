@@ -14,7 +14,7 @@ use anyhow::anyhow;
 use app_server_transport::app_server_control_socket_path;
 pub use backend::BackendKind;
 use backend::BackendPaths;
-use codex_utils_home_dir::find_codex_home;
+use utils_home_dir::find_codex_home;
 use managed_install::managed_codex_bin;
 #[cfg(unix)]
 use managed_install::managed_codex_version;

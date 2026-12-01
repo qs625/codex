@@ -53,13 +53,13 @@ pub use cli::ReviewArgs;
 use arg0::Arg0DispatchPaths;
 use cloud_requirements::cloud_requirements_loader_for_storage;
 use feedback::CodexFeedback;
-use codex_git_info::get_git_repo_root;
-use codex_login::AuthConfig;
-use codex_login::default_client::set_default_client_residency_requirement;
-use codex_login::default_client::set_default_originator;
-use codex_login::enforce_login_restrictions;
-use codex_otel::set_parent_from_context;
-use codex_otel::traceparent_context_from_env;
+use git_info::get_git_repo_root;
+use login::AuthConfig;
+use login::default_client::set_default_client_residency_requirement;
+use login::default_client::set_default_originator;
+use login::enforce_login_restrictions;
+use otel::set_parent_from_context;
+use otel::traceparent_context_from_env;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::canonicalize_existing_preserving_symlinks;
 use utils_cli::SharedCliOptions;
@@ -487,7 +487,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
                 analytics_enabled: config.analytics_enabled,
                 runtime_metrics_enabled: config
                     .features
-                    .enabled(codex_features::Feature::RuntimeMetrics),
+                    .enabled(features::Feature::RuntimeMetrics),
             },
             env!("CARGO_PKG_VERSION"),
             /*service_name_override*/ None,
@@ -784,7 +784,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
     event_processor.print_config_summary(&config, &prompt_summary, &session_configured);
     if !json_mode
         && let Some(message) =
-            codex_sandboxing::system_bwrap_warning(config.permissions.permission_profile())
+            sandboxing::system_bwrap_warning(config.permissions.permission_profile())
     {
         event_processor.process_warning(message);
     }

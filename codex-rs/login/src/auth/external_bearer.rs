@@ -3,7 +3,7 @@ use super::manager::ExternalAuthRefreshContext;
 use super::manager::ExternalAuthRefreshError;
 use super::manager::ExternalAuthTokens;
 use async_trait::async_trait;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use protocol::config_types::ModelProviderAuthInfo;
 use std::fmt;
 use std::io;

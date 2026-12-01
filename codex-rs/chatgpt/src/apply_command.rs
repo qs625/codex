@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use codex_git_info::ApplyGitRequest;
-use codex_git_info::apply_git_patch;
+use git_info::ApplyGitRequest;
+use git_info::apply_git_patch;
 use utils_cli::CliConfigOverrides;
 use thread_service::config::Config;
 

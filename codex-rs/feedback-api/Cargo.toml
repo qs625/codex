@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 tracing = { workspace = true }
 
 [lib]

@@ -57,7 +57,7 @@ pub use windows_filesystem_overrides::windows_sandbox_uses_elevated_backend;
 
 use exec_server_api::ExecEnvironment;
 use permissions_service_api::ExecApprovalRequirement;
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;

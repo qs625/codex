@@ -13,7 +13,10 @@ pub struct Timer {
 impl Drop for Timer {
     fn drop(&mut self) {
         if let Err(e) = self.record(&[]) {
-            tracing::error!("metrics client error: {}", e);
+            tracing::error!(
+                target: "codex_otel::metrics::timer",
+                "metrics client error: {}", e
+            );
         }
     }
 }

@@ -70,7 +70,7 @@ use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use app_server_protocol::UserInput as AppServerUserInput;
 use app_server_protocol::WarningNotification;
-use codex_otel::SessionTelemetry;
+use otel::SessionTelemetry;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyModifiers;
 use insta::assert_snapshot;

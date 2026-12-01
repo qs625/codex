@@ -6,7 +6,7 @@ pub(crate) struct CommandExecRequestProcessor {
     config: Arc<Config>,
     outgoing: Arc<OutgoingMessageSender>,
     command_exec_manager: CommandExecManager,
-    sandbox_runtime: codex_sandboxing_api::SharedSandboxRuntime,
+    sandbox_runtime: sandboxing_api::SharedSandboxRuntime,
     thread_service: Arc<ThreadService>,
 }
 
@@ -15,7 +15,7 @@ impl CommandExecRequestProcessor {
         arg0_paths: Arg0DispatchPaths,
         config: Arc<Config>,
         outgoing: Arc<OutgoingMessageSender>,
-        sandbox_runtime: codex_sandboxing_api::SharedSandboxRuntime,
+        sandbox_runtime: sandboxing_api::SharedSandboxRuntime,
         thread_service: Arc<ThreadService>,
     ) -> Self {
         Self {

@@ -6,12 +6,12 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::DateTime;
 use chrono::Utc;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
-use codex_login::AuthDotJson;
-use codex_login::save_auth;
-use codex_login::token_data::TokenData;
-use codex_login::token_data::parse_chatgpt_jwt_claims;
+use login::AuthDotJson;
+use login::save_auth;
+use login::token_data::TokenData;
+use login::token_data::parse_chatgpt_jwt_claims;
 use serde_json::json;
 
 /// Builder for writing a fake ChatGPT auth.json in tests.

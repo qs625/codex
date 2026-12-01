@@ -439,21 +439,21 @@ mod tests {
             Vec::new()
         }
 
-        async fn codex_apps_auth_snapshot(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+        async fn codex_apps_auth_snapshot(&self) -> Option<auth_types::RequestAuthSnapshot> {
             None
         }
 
         async fn cached_accessible_connectors(
             &self,
-            _auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
-        ) -> Option<Vec<codex_connectors_api::AppInfo>> {
+            _auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
+        ) -> Option<Vec<connectors_api::AppInfo>> {
             None
         }
 
         async fn fetch_accessible_connectors(
             &self,
-            _auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
-        ) -> anyhow::Result<Vec<codex_connectors_api::AppInfo>> {
+            _auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
+        ) -> anyhow::Result<Vec<connectors_api::AppInfo>> {
             Ok(Vec::new())
         }
     }

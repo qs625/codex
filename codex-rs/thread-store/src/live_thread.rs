@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codex_git_info::collect_git_info;
-use codex_git_info::get_git_repo_root;
+use git_info::collect_git_info;
+use git_info::get_git_repo_root;
 use protocol::ThreadId;
 use protocol::protocol::GitInfo;
 use protocol::protocol::RolloutItem;

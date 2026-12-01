@@ -1,7 +1,7 @@
 use super::*;
 use context_manager::build_compacted_history_with_limit;
 use context_manager::content_items_to_text;
-use codex_utils_output_truncation::TruncationPolicy;
+use utils_output_truncation::TruncationPolicy;
 use pretty_assertions::assert_eq;
 use protocol::AgentPath;
 use protocol::config_types::ModeKind;

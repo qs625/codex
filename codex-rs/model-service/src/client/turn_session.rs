@@ -14,10 +14,10 @@ pub(super) fn next_logical_request_id() -> u64 {
 fn apply_chatgpt_responses_compatibility_headers(
     headers: &mut ApiHeaderMap,
     is_openai_provider: bool,
-    auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+    auth: Option<&auth_types::RequestAuthSnapshot>,
 ) {
     if !is_openai_provider
-        || !auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
+        || !auth.is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend)
     {
         return;
     }
@@ -437,7 +437,7 @@ impl ModelClientSession {
         &self,
         turn_metadata_header: Option<&str>,
         compression: Compression,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
         max_request_bytes: Option<usize>,
     ) -> ApiResponsesOptions {
         let turn_metadata_header = parse_turn_metadata_header(turn_metadata_header);
@@ -472,7 +472,7 @@ impl ModelClientSession {
 
     fn responses_request_compression(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Compression {
         if !self.client.state.enable_request_compression {
             return Compression::None;
@@ -480,7 +480,7 @@ impl ModelClientSession {
         let provider = self.client.state.provider.info();
         // OpenAI / codex backend: always compress (unchanged behavior).
         let openai_or_codex_backend = provider.is_openai()
-            && auth.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend);
+            && auth.is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend);
         // Any other provider: compress only when its endpoint explicitly
         // declares it can decode `Content-Encoding: zstd`. Default is off, so a
         // server that does not decompress never receives a body it can't parse.
@@ -536,7 +536,7 @@ impl ModelClientSession {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 pending_retry,
             );
@@ -721,7 +721,7 @@ impl ModelClientSession {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 pending_retry,
             );
@@ -1450,8 +1450,8 @@ mod probe_lease_tests {
         println!("ownership owner=ws_last_request phase=actual_turn_drop counted_payload_cap=0");
     }
 
-    fn bearer_auth(mode: AuthMode) -> codex_auth_types::RequestAuthSnapshot {
-        codex_auth_types::RequestAuthSnapshot::Bearer(codex_auth_types::BearerRequestAuthSnapshot {
+    fn bearer_auth(mode: AuthMode) -> auth_types::RequestAuthSnapshot {
+        auth_types::RequestAuthSnapshot::Bearer(auth_types::BearerRequestAuthSnapshot {
             auth_mode: mode,
             token: Some("token".to_string()),
             account_id: Some("account".to_string()),
@@ -1678,7 +1678,7 @@ mod probe_lease_tests {
 #[cfg(test)]
 mod request_compression_gate_tests {
     use super::*;
-    use codex_auth_types::AuthMode;
+    use auth_types::AuthMode;
 
     fn client(provider: ModelProviderInfo, enable_request_compression: bool) -> ModelClient {
         ModelClient::new(
@@ -1699,9 +1699,9 @@ mod request_compression_gate_tests {
         )
     }
 
-    fn bearer(mode: AuthMode) -> codex_auth_types::RequestAuthSnapshot {
-        codex_auth_types::RequestAuthSnapshot::Bearer(
-            codex_auth_types::BearerRequestAuthSnapshot {
+    fn bearer(mode: AuthMode) -> auth_types::RequestAuthSnapshot {
+        auth_types::RequestAuthSnapshot::Bearer(
+            auth_types::BearerRequestAuthSnapshot {
                 auth_mode: mode,
                 token: Some("token".to_string()),
                 account_id: Some("account".to_string()),
@@ -1724,7 +1724,7 @@ mod request_compression_gate_tests {
     fn compression(
         provider: ModelProviderInfo,
         enable_request_compression: bool,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Compression {
         client(provider, enable_request_compression)
             .new_session()

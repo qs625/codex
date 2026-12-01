@@ -1789,7 +1789,7 @@ async fn new_default_turn_uses_config_aware_skills_for_role_overrides() {
         .environment_manager
         .default_environment()
         .map(|environment| environment.get_filesystem())
-        .unwrap_or_else(|| std::sync::Arc::clone(&codex_file_system::LOCAL_FS));
+        .unwrap_or_else(|| std::sync::Arc::clone(&file_system::LOCAL_FS));
     let parent_outcome = session
         .services
         .skill_service
@@ -2160,8 +2160,8 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         config.codex_home.clone(),
         /*bundled_skills_enabled*/ true,
     ));
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service = build_test_model_service_with_transport_state(
@@ -2192,11 +2192,11 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        Arc::new(otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
         Arc::new(hooks_api::DisabledHookRuntimeFactory),
-        Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        Arc::new(sandboxing_api::DisabledSandboxRuntime),
         Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
         Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
@@ -3126,7 +3126,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     session_extension_data.insert(command_service_state.manager_handle());
     let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
-        codex_login::model_provider_auth_manager(Some(auth_manager.clone()));
+        login::model_provider_auth_manager(Some(auth_manager.clone()));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory::default());
@@ -3228,12 +3228,12 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         model_transport_state,
         model_provider_factory,
         api_runtime_factory,
-        session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        session_telemetry_factory: Arc::new(otel::OtelSessionTelemetryFactory),
         memory_tool_developer_instructions_provider: Arc::new(
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),
         model_service,
-        sandbox_runtime: Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        sandbox_runtime: Arc::new(sandboxing_api::DisabledSandboxRuntime),
         session_telemetry: session_telemetry.clone(),
         tool_approvals: Mutex::new(ApprovalStore::default()),
         guardian_rejections: Mutex::new(std::collections::HashMap::new()),
@@ -3286,12 +3286,12 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         .try_list_models()
         .expect("available models for tests");
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let turn_context = Session::make_turn_context(
         thread_id,
         SessionId::from(thread_id),
         Some(auth_runtime),
-        codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
+        login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
         services.model_provider_factory.as_ref(),
         &session_telemetry,
         session_configuration.provider.clone(),
@@ -3492,8 +3492,8 @@ async fn make_session_with_shared_plugin_runtime(
         config.codex_home.clone(),
         /*bundled_skills_enabled*/ true,
     ));
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service = build_test_model_service_with_transport_state(
@@ -3527,11 +3527,11 @@ async fn make_session_with_shared_plugin_runtime(
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        Arc::new(otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
         Arc::new(hooks::HooksRuntimeFactory),
-        Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        Arc::new(sandboxing_api::DisabledSandboxRuntime),
         Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
         Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
@@ -3696,8 +3696,8 @@ async fn make_session_with_history_source_agent_control_and_timings(
             .await
             .expect("state db should initialize");
 
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service = build_test_model_service_with_transport_state(
@@ -3731,11 +3731,11 @@ async fn make_session_with_history_source_agent_control_and_timings(
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        Arc::new(otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
         Arc::new(hooks_api::DisabledHookRuntimeFactory),
-        Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
+        Arc::new(sandboxing_api::DisabledSandboxRuntime),
         Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
         Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
@@ -4348,7 +4348,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
             .skill_service
             .skills_for_config(
                 input,
-                Some(std::sync::Arc::clone(&codex_file_system::LOCAL_FS)),
+                Some(std::sync::Arc::clone(&file_system::LOCAL_FS)),
             )
             .await;
         outcome
@@ -5042,13 +5042,13 @@ async fn new_thread_collects_git_once_on_real_create_path() {
 
     let (mut session, _turn_context) = make_session_and_context_in_home(repo_home.path()).await;
 
-    codex_git_info::counter::reset_collect_git_info_call_count(repo_home.path());
+    git_info::counter::reset_collect_git_info_call_count(repo_home.path());
     // Attaching persistence calls `LiveThread::create` (collects git once and
     // seeds the recorder), then materializes + flushes the rollout, which writes
     // the first `session_meta` (must reuse the seeded snapshot).
     let rollout_path = attach_thread_persistence(&mut session).await;
 
-    let calls = codex_git_info::counter::collect_git_info_call_count(repo_home.path());
+    let calls = git_info::counter::collect_git_info_call_count(repo_home.path());
     assert_eq!(
         calls, 1,
         "git must be collected exactly once on the real create path, got {calls}"

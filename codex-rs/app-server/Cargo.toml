@@ -53,14 +53,14 @@ permissions-service = { workspace = true }
 extension-api = { workspace = true }
 external-agent-migration = { workspace = true }
 external-agent-sessions = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 file-subscription = { workspace = true }
 file-watcher = { workspace = true }
 guardian = { workspace = true }
-codex-git-info = { workspace = true }
+git-info = { workspace = true }
 goal-service = { workspace = true }
 hooks = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 shell-utils = { workspace = true }
 utils-cli = { workspace = true }
@@ -68,7 +68,7 @@ utils-pty = { workspace = true }
 openai-backend-client = { workspace = true }
 file-search = { workspace = true }
 chatgpt = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
@@ -82,13 +82,13 @@ protocol = { workspace = true }
 app-server-protocol = { workspace = true }
 thread-history = { workspace = true }
 app-server-transport = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 feedback = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
-codex-sandboxing-api = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing-api = { workspace = true }
+sandboxing = { workspace = true }
 state-api = { workspace = true }
 state = { workspace = true }
 thread-service-api = { workspace = true }
@@ -96,7 +96,7 @@ thread-store = { workspace = true }
 thread-store-api = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
-codex-tool-service-api = { workspace = true }
+tool-service-api = { workspace = true }
 turn-metadata = { workspace = true }
 terminal-detection = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
@@ -130,7 +130,7 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 app_test_support = { workspace = true }
 skill-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }
 flate2 = { workspace = true }
 hmac = { workspace = true }

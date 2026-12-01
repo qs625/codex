@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::sync::Weak;
 
 use approval_service_api::ApprovalSessionCapability;
-use codex_network_proxy_api::SharedNetworkProxyRuntime;
+use network_proxy_api::SharedNetworkProxyRuntime;
 use codex_utils_absolute_path::AbsolutePathBuf;
 pub(crate) use command_service_api::CommandNotificationFilter;
 pub(crate) use command_service_api::CommandNotificationKind;

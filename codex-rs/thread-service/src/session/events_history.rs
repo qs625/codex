@@ -1797,7 +1797,7 @@ impl Session {
         fallback: UserInstructionsAssembly,
     ) -> UserInstructionsAssembly {
         match AgentsMdManager::new(&turn_context.config)
-            .try_user_instruction_assembly_with_fs(codex_file_system::LOCAL_FS.as_ref())
+            .try_user_instruction_assembly_with_fs(file_system::LOCAL_FS.as_ref())
             .await
         {
             Ok(assembly) => assembly,
@@ -4537,7 +4537,7 @@ impl Session {
                 ))
             })?;
         let user_instructions = AgentsMdManager::new(&compact_config)
-            .try_user_instruction_assembly_with_fs(codex_file_system::LOCAL_FS.as_ref())
+            .try_user_instruction_assembly_with_fs(file_system::LOCAL_FS.as_ref())
             .await
             .map_err(|err| {
                 CodexErr::Fatal(format!(

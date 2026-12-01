@@ -27,7 +27,7 @@ use crate::state::ActiveTurn;
 use crate::state::RunningTask;
 use crate::state::TaskKind;
 use analytics_api::TurnTokenUsageFact;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::SharedAuthRuntime;
 use config_service::Config;
 use hooks::PendingInputHookDisposition;
 use hooks::inspect_pending_input;
@@ -51,7 +51,7 @@ use protocol::user_input::UserInput;
 pub(crate) use rollout_api::InterruptedTurnHistoryMarker;
 pub(crate) use rollout_api::interrupted_turn_history_marker;
 
-use codex_features::Feature;
+use features::Feature;
 pub(crate) use compact::CompactTask;
 #[cfg(test)]
 pub(crate) use compact::continue_compact_turn_after_success;

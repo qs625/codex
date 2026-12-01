@@ -376,10 +376,10 @@ async fn complete_request_plugin_install_if_ready(
 async fn refresh_missing_requested_connectors(
     session: &dyn ThreadContextCapability,
     turn: &dyn ThreadTurnCapability,
-    auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
+    auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
     expected_connector_ids: &[String],
     tool_id: &str,
-) -> Option<Vec<codex_connectors_api::AppInfo>> {
+) -> Option<Vec<connectors_api::AppInfo>> {
     if expected_connector_ids.is_empty() {
         return Some(Vec::new());
     }

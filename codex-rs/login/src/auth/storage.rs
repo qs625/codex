@@ -21,7 +21,7 @@ use tracing::warn;
 use crate::token_data::TokenData;
 use agent_identity::AgentIdentityJwtClaims;
 use agent_identity::decode_agent_identity_jwt;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
 use keyring_store::DefaultKeyringStore;
 use keyring_store::KeyringStore;

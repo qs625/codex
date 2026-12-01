@@ -20,10 +20,10 @@ use config_service::CloudRequirementsLoadErrorCode;
 use config_service::CloudRequirementsLoader;
 use config_service::ConfigRequirementsToml;
 use codex_config_types::AuthCredentialsStoreMode;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::RefreshTokenError;
-use codex_login::default_client::get_codex_user_agent;
+use login::AuthManager;
+use login::CodexAuth;
+use login::RefreshTokenError;
+use login::default_client::get_codex_user_agent;
 use utils_backoff::backoff;
 use hmac::Hmac;
 use hmac::Mac;
@@ -286,7 +286,7 @@ impl CloudRequirementsService {
         &self,
     ) -> Result<Option<ConfigRequirementsToml>, CloudRequirementsLoadError> {
         let _timer =
-            codex_otel::start_global_timer("codex.cloud_requirements.fetch.duration_ms", &[]);
+            otel::start_global_timer("codex.cloud_requirements.fetch.duration_ms", &[]);
         let started_at = Instant::now();
         let fetch_result = timeout(self.timeout, self.fetch())
             .await
@@ -820,7 +820,7 @@ fn status_code_tag(status_code: Option<u16>) -> String {
 }
 
 fn emit_metric(metric_name: &str, tags: Vec<(&str, String)>) {
-    if let Some(metrics) = codex_otel::global() {
+    if let Some(metrics) = otel::global() {
         let tag_refs = tags
             .iter()
             .map(|(key, value)| (*key, value.as_str()))
@@ -836,8 +836,8 @@ mod tests {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use codex_config_types::AppToolApproval;
     use codex_config_types::AuthCredentialsStoreMode;
-    use codex_login::auth::AgentIdentityAuth;
-    use codex_login::auth::AgentIdentityAuthRecord;
+    use login::auth::AgentIdentityAuth;
+    use login::auth::AgentIdentityAuthRecord;
     use pretty_assertions::assert_eq;
     use protocol::protocol::AskForApproval;
     use serde_json::json;

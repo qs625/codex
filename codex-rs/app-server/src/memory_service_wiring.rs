@@ -2,15 +2,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use codex_auth_types::TelemetryAuthMode;
+use auth_types::TelemetryAuthMode;
 use codex_config_types::Constrained;
-use codex_features::Feature;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::auth_env_telemetry::collect_auth_env_telemetry;
-use codex_login::default_client::originator;
-use codex_otel::SessionTelemetry;
-use codex_otel::Timer;
+use features::Feature;
+use login::AuthManager;
+use login::CodexAuth;
+use login::auth_env_telemetry::collect_auth_env_telemetry;
+use login::default_client::originator;
+use otel::SessionTelemetry;
+use otel::Timer;
 use terminal_detection::user_agent;
 use futures::StreamExt;
 use memory_service_api::MemoryConsolidationAgent;
@@ -424,7 +424,7 @@ impl MemoryStartupRuntime for AppServerMemoryStartupAdapter {
             let session_telemetry = Arc::new(self.session_telemetry.clone().with_model(
                 context.model_info.slug.as_str(),
                 context.model_info.slug.as_str(),
-            )) as codex_otel::SharedSessionTelemetry;
+            )) as otel::SharedSessionTelemetry;
             let _session_telemetry = session_telemetry;
             let mut stream = model_client
                 .stream_responses(

@@ -7,7 +7,7 @@ use apply_patch::AppliedPatchChange;
 use apply_patch::AppliedPatchDelta;
 use apply_patch::AppliedPatchFileChange;
 use apply_patch::unified_diff_from_texts;
-use codex_git_info::git_blob_oid;
+use git_info::git_blob_oid;
 
 const ZERO_OID: &str = "0000000000000000000000000000000000000000";
 const DEV_NULL: &str = "/dev/null";

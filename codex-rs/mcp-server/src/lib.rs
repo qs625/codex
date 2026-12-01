@@ -8,7 +8,7 @@ use std::sync::Arc;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
 use exec_server::ExecServerRuntimePaths;
-use codex_login::default_client::set_default_client_residency_requirement;
+use login::default_client::set_default_client_residency_requirement;
 use utils_cli::CliConfigOverrides;
 use thread_service::config::ConfigBuilder;
 use thread_service::resolve_installation_id;
@@ -85,7 +85,7 @@ pub async fn run_main(
             analytics_enabled: config.analytics_enabled,
             runtime_metrics_enabled: config
                 .features
-                .enabled(codex_features::Feature::RuntimeMetrics),
+                .enabled(features::Feature::RuntimeMetrics),
         },
         env!("CARGO_PKG_VERSION"),
         Some(OTEL_SERVICE_NAME),
@@ -247,7 +247,7 @@ mod tests {
                 analytics_enabled: config.analytics_enabled,
                 runtime_metrics_enabled: config
                     .features
-                    .enabled(codex_features::Feature::RuntimeMetrics),
+                    .enabled(features::Feature::RuntimeMetrics),
             },
             "0.0.0-test",
             Some(OTEL_SERVICE_NAME),

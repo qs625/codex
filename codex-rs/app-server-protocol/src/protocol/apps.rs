@@ -1,9 +1,9 @@
-pub use codex_connectors_api::AppBranding;
-pub use codex_connectors_api::AppInfo;
-pub use codex_connectors_api::AppMetadata;
-pub use codex_connectors_api::AppReview;
-pub use codex_connectors_api::AppScreenshot;
-pub use codex_connectors_api::AppSummary;
+pub use connectors_api::AppBranding;
+pub use connectors_api::AppInfo;
+pub use connectors_api::AppMetadata;
+pub use connectors_api::AppReview;
+pub use connectors_api::AppScreenshot;
+pub use connectors_api::AppSummary;
 #[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use schemars::JsonSchema;

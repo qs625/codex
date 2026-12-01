@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::model::SkillLoadOutcome;
 use crate::model::SkillMetadata;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_output_truncation::approx_token_count;
+use utils_output_truncation::approx_token_count;
 use metrics_api::MetricsSink;
 use metrics_api::THREAD_SKILLS_DESCRIPTION_TRUNCATED_CHARS_METRIC;
 use metrics_api::THREAD_SKILLS_ENABLED_TOTAL_METRIC;

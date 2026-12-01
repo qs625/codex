@@ -39,9 +39,9 @@ use codex_config_types::ManagedHooksRequirementsToml;
 use codex_config_types::MatcherGroup as CoreMatcherGroup;
 use codex_config_types::ResidencyRequirement as CoreResidencyRequirement;
 use exec_server::EnvironmentManager;
-use codex_features::canonical_feature_for_key;
-use codex_features::feature_for_key;
-use codex_login::AuthManager;
+use features::canonical_feature_for_key;
+use features::feature_for_key;
+use login::AuthManager;
 use config_service::ConfigRequirementsToml;
 use config_service::NetworkDomainPermissionToml;
 use config_service::NetworkDomainPermissionsToml;
@@ -299,10 +299,10 @@ impl ConfigRequestProcessor {
         let auth = self.auth_manager.auth().await;
         let auth_snapshot = auth
             .as_ref()
-            .map(codex_login::CodexAuth::request_auth_snapshot);
+            .map(login::CodexAuth::request_auth_snapshot);
         if !config.features.apps_enabled_for_auth(
             auth.as_ref()
-                .is_some_and(codex_login::CodexAuth::uses_codex_backend),
+                .is_some_and(login::CodexAuth::uses_codex_backend),
         ) {
             return;
         }
@@ -738,7 +738,7 @@ mod tests {
     use app_server_protocol::NetworkDomainPermission;
     use app_server_protocol::NetworkUnixSocketPermission;
     use app_server_protocol::WriteStatus;
-    use codex_login::CodexAuth;
+    use login::CodexAuth;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigRequirementsToml;
     use config_service::NetworkDomainPermissionToml;

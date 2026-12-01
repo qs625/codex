@@ -6,8 +6,8 @@ use crate::loader::ConfigLayerLoader;
 use crate::loader::NoopThreadConfigLoader;
 use crate::loader::ThreadConfigLoader;
 use crate::loader::build_cli_overrides_layer;
-use codex_auth_types::AuthManagerConfig;
-use codex_auth_types::ForcedChatgptWorkspaceIds;
+use auth_types::AuthManagerConfig;
+use auth_types::ForcedChatgptWorkspaceIds;
 use config_requirements::ConfigRequirements;
 use config_requirements::ConfigRequirementsToml;
 use config_requirements::ConstrainedWithSource;
@@ -45,18 +45,18 @@ use codex_config_types::ToolSuggestDisabledTool;
 use codex_config_types::ToolSuggestDiscoverable;
 use codex_config_types::UriBasedFileOpener;
 use codex_config_types::WindowsSandboxModeToml;
-use codex_features::AppsMcpPathOverrideConfigToml;
-use codex_features::Feature;
-use codex_features::FeatureConfigSource;
-use codex_features::FeatureOverrides;
-use codex_features::FeatureToml;
-use codex_features::Features;
-use codex_features::FeaturesToml;
-use codex_features::MultiAgentV2ConfigToml;
-use codex_features::NetworkProxyConfigToml;
-use codex_file_system::ExecutorFileSystem;
-use codex_file_system::LOCAL_FS;
-use codex_git_info::resolve_root_git_project_for_trust;
+use features::AppsMcpPathOverrideConfigToml;
+use features::Feature;
+use features::FeatureConfigSource;
+use features::FeatureOverrides;
+use features::FeatureToml;
+use features::Features;
+use features::FeaturesToml;
+use features::MultiAgentV2ConfigToml;
+use features::NetworkProxyConfigToml;
+use file_system::ExecutorFileSystem;
+use file_system::LOCAL_FS;
+use git_info::resolve_root_git_project_for_trust;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
@@ -98,8 +98,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codex_network_proxy_api::NetworkProxyConfig;
-use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
+use network_proxy_api::NetworkProxyConfig;
+use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use permissions::BUILT_IN_WORKSPACE_PROFILE;
 use permissions::apply_network_proxy_feature_config;
 use permissions::builtin_permission_profile;
@@ -149,7 +149,7 @@ pub use codex_config_types::CONFIG_TOML_FILE;
 pub use codex_config_types::Constrained;
 pub use codex_config_types::ConstraintError;
 pub use codex_config_types::ConstraintResult;
-pub use codex_network_proxy_api::NetworkProxyAuditMetadata;
+pub use network_proxy_api::NetworkProxyAuditMetadata;
 pub use layer_stacks::child_uses_parent_exec_policy;
 pub use layer_stacks::hook_config_layer_stack_from_config_layer_stack;
 pub use layer_stacks::plugin_config_layer_stack_from_config_layer_stack;
@@ -520,7 +520,7 @@ fn normalize_guardian_policy_config(value: Option<&str>) -> Option<String> {
 /// - If `MORPHEUS_HOME` is not set, this function does not verify that the
 ///   directory exists.
 pub fn find_codex_home() -> std::io::Result<AbsolutePathBuf> {
-    codex_utils_home_dir::find_codex_home()
+    utils_home_dir::find_codex_home()
 }
 
 /// Returns the path to the folder where Codex logs are stored. Does not verify

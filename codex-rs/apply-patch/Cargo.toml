@@ -18,7 +18,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 similar = { workspace = true }
 thiserror = { workspace = true }
@@ -29,6 +29,6 @@ tree-sitter-bash = { workspace = true }
 [dev-dependencies]
 assert_cmd = { workspace = true }
 assert_matches = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }

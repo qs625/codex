@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::RwLock;
 
 use async_utils::single_flight::SingleFlight;
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
 use protocol::protocol::Product;
@@ -826,7 +826,7 @@ impl RootScanCacheKey {
     /// those are cached too — the key still carries the repo path, so distinct
     /// repos never collide.
     fn cacheable(root: &SkillRoot) -> Option<Self> {
-        if !Arc::ptr_eq(&root.file_system, &codex_file_system::LOCAL_FS) {
+        if !Arc::ptr_eq(&root.file_system, &file_system::LOCAL_FS) {
             return None;
         }
         Some(Self {

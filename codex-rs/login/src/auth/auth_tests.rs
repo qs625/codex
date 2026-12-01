@@ -3,7 +3,7 @@ use crate::auth::storage::FileAuthStorage;
 use crate::auth::storage::get_auth_file;
 use crate::token_data::IdTokenInfo;
 use async_trait::async_trait;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use protocol::account::PlanType as AccountPlanType;
 use protocol::auth::KnownPlan as InternalKnownPlan;
 use protocol::auth::PlanType as InternalPlanType;
@@ -281,7 +281,7 @@ async fn request_auth_snapshot_includes_chatgpt_codex_apps_metadata() {
     assert_eq!(snapshot.account_id(), Option::<&str>::None);
     assert_eq!(snapshot.chatgpt_user_id(), Some("user-12345"));
     assert!(snapshot.is_workspace_account());
-    let codex_auth_types::RequestAuthSnapshot::Bearer(snapshot) = snapshot else {
+    let auth_types::RequestAuthSnapshot::Bearer(snapshot) = snapshot else {
         panic!("expected bearer auth snapshot");
     };
     assert_eq!(snapshot.chatgpt_user_id.as_deref(), Some("user-12345"));
@@ -322,7 +322,7 @@ async fn request_auth_snapshot_includes_agent_identity_codex_apps_metadata() {
     assert_eq!(snapshot.account_id(), Some(WORKSPACE_ID_ALLOWED));
     assert_eq!(snapshot.chatgpt_user_id(), Some("user-id"));
     assert!(snapshot.is_workspace_account());
-    let codex_auth_types::RequestAuthSnapshot::AgentIdentity(snapshot) = snapshot else {
+    let auth_types::RequestAuthSnapshot::AgentIdentity(snapshot) = snapshot else {
         panic!("expected agent identity auth snapshot");
     };
     assert_eq!(snapshot.account_id, WORKSPACE_ID_ALLOWED);
@@ -371,7 +371,7 @@ async fn auth_runtime_returns_request_and_telemetry_snapshots() {
         /*chatgpt_base_url*/ None,
     )
     .await;
-    let runtime: &dyn codex_auth_types::AuthRuntime = manager.as_ref();
+    let runtime: &dyn auth_types::AuthRuntime = manager.as_ref();
 
     let snapshot = runtime.auth().await.expect("auth snapshot should load");
     assert_eq!(snapshot.auth_mode(), AuthMode::ApiKey);

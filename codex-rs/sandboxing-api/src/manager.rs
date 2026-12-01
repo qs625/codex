@@ -1,4 +1,4 @@
-use codex_network_proxy_api::NetworkProxyRuntimeSnapshot;
+use network_proxy_api::NetworkProxyRuntimeSnapshot;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::PermissionProfile;

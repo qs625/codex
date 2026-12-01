@@ -72,7 +72,7 @@ impl Session {
         memory_tool_developer_instructions_provider: SharedMemoryToolDeveloperInstructionsProvider,
         model_service: SharedModelServiceApi,
         hook_runtime_factory: SharedHookRuntimeFactory,
-        sandbox_runtime: codex_sandboxing_api::SharedSandboxRuntime,
+        sandbox_runtime: sandboxing_api::SharedSandboxRuntime,
         network_proxy_runtime_factory: SharedNetworkProxyRuntimeFactory,
         command_service_api: Arc<dyn CommandServiceApi>,
         extensions: Arc<extension_api::ExtensionRegistry<config_service::Config>>,
@@ -1098,11 +1098,11 @@ fn initial_history_kind(history: &InitialHistory) -> &'static str {
 }
 
 fn emit_feature_metrics(
-    features: &codex_features::Features,
+    features: &features::Features,
     metrics: &dyn session_telemetry_api::SessionTelemetry,
 ) {
     for feature in FEATURES {
-        if matches!(feature.stage, codex_features::Stage::Removed) {
+        if matches!(feature.stage, features::Stage::Removed) {
             continue;
         }
         if features.enabled(feature.id) != feature.default_enabled {

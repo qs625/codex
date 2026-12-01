@@ -286,7 +286,7 @@ fn history_with_function_transaction(call_id: &str) -> context_manager::ContextM
     let mut history = context_manager::ContextManager::new();
     history.record_items(
         items.iter(),
-        codex_utils_output_truncation::TruncationPolicy::Tokens(10_000),
+        utils_output_truncation::TruncationPolicy::Tokens(10_000),
     );
     history
 }

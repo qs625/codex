@@ -31,7 +31,7 @@ use config_service::NoopThreadConfigLoader;
 use config_service::CloudRequirementsLoader;
 use exec_server::EnvironmentManager;
 use feedback::CodexFeedback;
-use codex_login::AuthManager;
+use login::AuthManager;
 use opentelemetry::global;
 use opentelemetry::trace::SpanId;
 use opentelemetry::trace::SpanKind;

@@ -17,7 +17,7 @@ use config_toml::config_toml::ConfigToml;
 use config_toml::deserialize_config_toml_with_base;
 use config_toml::resolve_relative_paths_in_config_toml;
 use codex_config_types::ConfigLayerSource;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use config_service::Config;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;

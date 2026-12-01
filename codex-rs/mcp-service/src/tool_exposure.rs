@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use codex_connectors_api::AppInfo;
-use codex_features::Feature;
+use connectors_api::AppInfo;
+use features::Feature;
 use config_service::Config;
 use mcp_service_api::McpToolExposure;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
@@ -71,7 +71,7 @@ fn filter_always_direct_mcp_tools(mcp_tools: &[McpToolInfo]) -> Vec<McpToolInfo>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_features::Features;
+    use features::Features;
     use config_service::ConfigBuilder;
     use mcp_types::McpTool;
     use model_service::test_support::construct_model_info_offline_for_tests;

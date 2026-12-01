@@ -4,9 +4,9 @@ use std::sync::Arc;
 use crate::manager::ModelCachePolicy;
 use crate::manager::OpenAiModelsManager;
 use crate::manager::StaticModelsManager;
-use codex_auth_types::AuthMode;
-use codex_login::AuthManager;
-use codex_login::model_provider_auth_manager;
+use auth_types::AuthMode;
+use login::AuthManager;
+use login::model_provider_auth_manager;
 use model_service_api::DEEPSEEK_PROVIDER_ID;
 use model_service_api::HostedWebSearchCapability;
 use model_service_api::TRAEX_PROVIDER_ID;
@@ -255,7 +255,7 @@ impl ModelProvider for ConfiguredModelProvider {
             .is_some_and(|auth| auth.is_chatgpt_auth())
     }
 
-    fn auth(&self) -> ModelProviderFuture<'_, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth(&self) -> ModelProviderFuture<'_, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move {
             match self.auth_manager.as_ref() {
                 Some(auth_manager) => auth_manager.auth().await,
@@ -505,11 +505,11 @@ mod tests {
     use std::num::NonZeroU64;
 
     use async_trait::async_trait;
-    use codex_login::CodexAuth;
-    use codex_login::ExternalAuth;
-    use codex_login::ExternalAuthRefreshContext;
-    use codex_login::ExternalAuthRefreshError;
-    use codex_login::ExternalAuthTokens;
+    use login::CodexAuth;
+    use login::ExternalAuth;
+    use login::ExternalAuthRefreshContext;
+    use login::ExternalAuthRefreshError;
+    use login::ExternalAuthTokens;
     use model_service_api::DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL;
     use model_service_api::ModelProviderAwsAuthInfo;
     use model_service_api::ProviderCapabilities;
@@ -903,7 +903,7 @@ mod tests {
             setup
                 .auth
                 .as_ref()
-                .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend),
+                .is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend),
             "the request setup should retain the independent ChatGPT snapshot"
         );
         let capabilities = provider.capabilities_for_request_setup(&setup);
@@ -1470,7 +1470,7 @@ mod tests {
             /*auth_manager*/ None
         ));
         // Ambient Codex backend auth alone triggers a refresh.
-        let ambient = codex_login::model_provider_auth_manager(Some(
+        let ambient = login::model_provider_auth_manager(Some(
             AuthManager::from_auth_for_testing(CodexAuth::create_dummy_chatgpt_auth_for_testing()),
         ));
         assert!(refreshes_provider_catalog(
@@ -1480,7 +1480,7 @@ mod tests {
         ));
         // An API-key auth manager exists but is not Codex backend auth, so it
         // must not be mistaken for "ambient Codex auth is present".
-        let api_key = codex_login::model_provider_auth_manager(Some(
+        let api_key = login::model_provider_auth_manager(Some(
             AuthManager::from_auth_for_testing(CodexAuth::from_api_key("sk-test")),
         ));
         assert!(!refreshes_provider_catalog(

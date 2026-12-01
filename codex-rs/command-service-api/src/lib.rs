@@ -69,10 +69,10 @@ use std::sync::Arc;
 
 use async_channel::Sender;
 use approval_service_api::ApprovalSessionCapability;
-pub use codex_sandboxing_api::ApplyPatchEnvironment;
-pub use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
-pub use codex_sandboxing_api::ResolvedExecCommandEnvironment;
-pub use codex_sandboxing_api::ToolSandboxContext;
+pub use sandboxing_api::ApplyPatchEnvironment;
+pub use sandboxing_api::ResolvedApplyPatchEnvironment;
+pub use sandboxing_api::ResolvedExecCommandEnvironment;
+pub use sandboxing_api::ToolSandboxContext;
 use protocol::ThreadId;
 use protocol::config_types::ShellEnvironmentPolicy;
 use protocol::config_types::WindowsSandboxLevel;

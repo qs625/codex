@@ -35,15 +35,15 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::ExecCommandOutputDeltaEvent;
 use protocol::protocol::ExecOutputStream;
 use protocol::protocol::SandboxPolicy;
-use codex_sandboxing_api::SandboxCommand;
-use codex_sandboxing_api::SandboxRuntime;
-use codex_sandboxing_api::SandboxTransformRequest;
-use codex_sandboxing_api::SandboxType;
-use codex_sandboxing_api::SandboxablePreference;
-use codex_sandboxing_api::WindowsSandboxFilesystemOverrides;
-use codex_sandboxing_api::resolve_windows_elevated_filesystem_overrides;
-use codex_sandboxing_api::resolve_windows_restricted_token_filesystem_overrides;
-use codex_sandboxing_api::windows_sandbox_uses_elevated_backend;
+use sandboxing_api::SandboxCommand;
+use sandboxing_api::SandboxRuntime;
+use sandboxing_api::SandboxTransformRequest;
+use sandboxing_api::SandboxType;
+use sandboxing_api::SandboxablePreference;
+use sandboxing_api::WindowsSandboxFilesystemOverrides;
+use sandboxing_api::resolve_windows_elevated_filesystem_overrides;
+use sandboxing_api::resolve_windows_restricted_token_filesystem_overrides;
+use sandboxing_api::windows_sandbox_uses_elevated_backend;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use tokio::task::JoinHandle;
 
@@ -343,7 +343,7 @@ async fn exec_windows_sandbox(
     sandbox_policy: &SandboxPolicy,
     windows_sandbox_filesystem_overrides: Option<&WindowsSandboxFilesystemOverrides>,
 ) -> Result<RawExecToolCallOutput> {
-    use codex_utils_home_dir::find_codex_home;
+    use utils_home_dir::find_codex_home;
     use codex_windows_sandbox::run_windows_sandbox_capture_elevated;
     use codex_windows_sandbox::run_windows_sandbox_capture_with_filesystem_overrides;
 

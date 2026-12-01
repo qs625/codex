@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use ::exec_server::CODEX_FS_HELPER_ARG1;
 use ::exec_server::ExecServerRuntimePaths;
-use codex_sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
+use sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
 use test_binary_support::TestBinaryDispatchGuard;
 use test_binary_support::TestBinaryDispatchMode;
 use test_binary_support::configure_test_binary_dispatch;

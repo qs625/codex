@@ -1,7 +1,7 @@
-use codex_network_proxy_api::BlockedRequest;
-use codex_network_proxy_api::NetworkDecision;
-use codex_network_proxy_api::NetworkPolicyDecision;
-use codex_network_proxy_api::NetworkPolicyRequest;
+use network_proxy_api::BlockedRequest;
+use network_proxy_api::NetworkDecision;
+use network_proxy_api::NetworkPolicyDecision;
+use network_proxy_api::NetworkPolicyRequest;
 use protocol::approvals::NetworkApprovalProtocol;
 use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
@@ -364,7 +364,7 @@ pub fn denied_network_policy_message(blocked: &BlockedRequest) -> Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_network_proxy_api::BlockedRequestArgs;
+    use network_proxy_api::BlockedRequestArgs;
     use pretty_assertions::assert_eq;
     use protocol::permissions::NetworkSandboxPolicy;
     use protocol::protocol::SandboxPolicy;

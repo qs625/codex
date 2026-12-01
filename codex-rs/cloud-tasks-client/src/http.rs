@@ -15,8 +15,8 @@ use chrono::DateTime;
 use chrono::Utc;
 use openai_backend_client as backend;
 use openai_backend_client::CodeTaskDetailsResponseExt;
-use codex_git_info::ApplyGitRequest;
-use codex_git_info::apply_git_patch;
+use git_info::ApplyGitRequest;
+use git_info::apply_git_patch;
 use model_service_api::SharedAuthProvider;
 
 #[derive(Clone)]

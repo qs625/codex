@@ -23,7 +23,7 @@ mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }
 protocol = { workspace = true }
 utils-pty = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 bytes = { workspace = true }
 futures = { workspace = true, default-features = false, features = ["std"] }
 keyring = { workspace = true, features = ["crypto-rust"] }
@@ -67,7 +67,7 @@ which = { workspace = true }
 
 [dev-dependencies]
 exec-server = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 plugin-service-api = { workspace = true }
 pretty_assertions = { workspace = true }
 serial_test = { workspace = true }

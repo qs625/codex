@@ -27,7 +27,7 @@ app-server = { workspace = true }
 app-server-daemon = { workspace = true }
 app-server-protocol = { workspace = true, features = ["schema-export"] }
 app-server-test-client = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 arg0 = { workspace = true }
 chatgpt = { workspace = true, features = ["apply-command"] }
 cloud-tasks = { path = "../cloud-tasks" }
@@ -40,10 +40,10 @@ codex-exec = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true }
 permissions-service = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 goal-service = { workspace = true }
 install-context = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 mcp-service = { workspace = true }
 mcp-service-api = { workspace = true }
@@ -59,7 +59,7 @@ codex-responses-api-proxy = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 codex-stdio-to-uds = { workspace = true }
@@ -102,7 +102,7 @@ codex_windows_sandbox = { package = "codex-windows-sandbox", path = "../windows-
 [dev-dependencies]
 assert_cmd = { workspace = true }
 assert_matches = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 predicates = { workspace = true }
 pretty_assertions = { workspace = true }
 sqlx = { workspace = true }

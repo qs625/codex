@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 use approval_service_api::is_guardian_reviewer_source;
-use codex_features::Feature;
+use features::Feature;
 use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_env_var_dependencies;
 use skill_service_api::collect_explicit_app_ids_from_messages;
@@ -65,13 +65,13 @@ use analytics_api::build_track_events_context;
 use async_utils::OrCancelExt;
 use context_manager::ContextualUserFragment;
 use context_manager::SkillInstructions;
-use codex_git_info::get_git_repo_root;
+use git_info::get_git_repo_root;
 use turn_items::AssistantMessageStreamParsers;
 use turn_items::ParsedAssistantTextDelta;
 use turn_items::PlanModeStreamAction;
 use turn_items::PlanModeStreamState;
 use turn_items::raw_assistant_output_text_from_item;
-use codex_utils_output_truncation::approx_token_count;
+use utils_output_truncation::approx_token_count;
 use compact_service_api::AutoCompactPolicy;
 use compact_service_api::AutoCompactTrigger;
 use futures::prelude::*;
@@ -2183,7 +2183,7 @@ mod recovery_snapshot_tests {
                     call_id: "recovery-poison".into(),
                     output: protocol::models::FunctionCallOutputPayload::from_text("fixture output".into()),
                 }],
-                codex_utils_output_truncation::TruncationPolicy::Bytes(4096),
+                utils_output_truncation::TruncationPolicy::Bytes(4096),
             );
         }
         let target = Arc::as_ptr(&session) as usize;

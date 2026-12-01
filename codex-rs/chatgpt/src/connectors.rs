@@ -9,10 +9,10 @@ use connectors::DirectoryListResponse;
 use connectors::filter::filter_disallowed_connectors;
 use connectors::merge::merge_connectors;
 use connectors::merge::merge_plugin_connectors;
-use codex_connectors_api::AppInfo;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::default_client::originator;
+use connectors_api::AppInfo;
+use login::AuthManager;
+use login::CodexAuth;
+use login::default_client::originator;
 use plugin_service::PluginsManager;
 use plugin_service_api::AppConnectorId;
 

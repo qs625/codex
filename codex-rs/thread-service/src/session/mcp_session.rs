@@ -29,8 +29,8 @@ use tokio_util::sync::CancellationToken;
 /// previous behavior in that case.
 pub(crate) fn live_codex_apps_auth_provider(
     mcp_service: &dyn mcp_service_api::McpServiceApi,
-    auth_runtime: Option<&codex_auth_types::SharedAuthRuntime>,
-    auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
+    auth_runtime: Option<&auth_types::SharedAuthRuntime>,
+    auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
 ) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
     match auth_runtime {
         Some(auth_runtime) => {

@@ -70,7 +70,7 @@ impl WindowsSandboxRequestProcessor {
             let setup_result = match derived_config {
                 Ok(config) => {
                     let setup_request = setup_plan.setup_request(&config, std::env::vars());
-                    codex_sandboxing::run_windows_sandbox_setup(setup_request).await
+                    sandboxing::run_windows_sandbox_setup(setup_request).await
                 }
                 Err(err) => Err(err.into()),
             };

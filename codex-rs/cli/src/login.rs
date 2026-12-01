@@ -7,16 +7,16 @@
 //! into a one-shot CLI command while still producing a durable `codex-login.log` artifact that
 //! support can request from users.
 
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
-use codex_login::CLIENT_ID;
-use codex_login::CodexAuth;
-use codex_login::ServerOptions;
-use codex_login::login_with_access_token;
-use codex_login::login_with_api_key;
-use codex_login::logout_with_revoke;
-use codex_login::run_device_code_login;
-use codex_login::run_login_server;
+use login::CLIENT_ID;
+use login::CodexAuth;
+use login::ServerOptions;
+use login::login_with_access_token;
+use login::login_with_api_key;
+use login::logout_with_revoke;
+use login::run_device_code_login;
+use login::run_login_server;
 use utils_cli::CliConfigOverrides;
 use protocol::config_types::ForcedLoginMethod;
 use std::fs::OpenOptions;
@@ -86,7 +86,7 @@ fn init_login_file_logging(config: &Config) -> Option<WorkerGuard> {
 
     let (non_blocking, guard) = non_blocking(log_file);
     let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("codex_cli=info,codex_core=info,codex_login=info"));
+        .unwrap_or_else(|_| EnvFilter::new("codex_cli=info,codex_core=info,login=info"));
     let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(non_blocking)
         .with_target(true)

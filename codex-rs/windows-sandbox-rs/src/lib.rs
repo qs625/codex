@@ -113,7 +113,7 @@ pub use cap::workspace_write_cap_sid_for_root;
 pub use cap::workspace_write_root_contains_path;
 #[cfg(target_os = "windows")]
 pub use cap::workspace_write_root_overlaps_path;
-pub use codex_sandboxing_api::resolve_windows_deny_read_paths;
+pub use sandboxing_api::resolve_windows_deny_read_paths;
 #[cfg(target_os = "windows")]
 pub use conpty::ConptyInstance;
 #[cfg(target_os = "windows")]

@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use config_service::LoaderOverrides;
-use codex_sandboxing::landlock::allow_network_for_proxy;
-use codex_sandboxing::landlock::create_linux_sandbox_command_args_for_permission_profile;
+use sandboxing::landlock::allow_network_for_proxy;
+use sandboxing::landlock::create_linux_sandbox_command_args_for_permission_profile;
 #[cfg(target_os = "macos")]
-use codex_sandboxing::seatbelt::CreateSeatbeltCommandArgsParams;
+use sandboxing::seatbelt::CreateSeatbeltCommandArgsParams;
 #[cfg(target_os = "macos")]
-use codex_sandboxing::seatbelt::create_seatbelt_command_args;
+use sandboxing::seatbelt::create_seatbelt_command_args;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use utils_cli::CliConfigOverrides;
 use command_service::create_env;
@@ -343,7 +343,7 @@ async fn run_command_under_windows_session(
     sandbox_policy_cwd: AbsolutePathBuf,
     env: std::collections::HashMap<String, String>,
 ) -> ! {
-    use codex_sandboxing::WindowsSandboxLevelExt;
+    use sandboxing::WindowsSandboxLevelExt;
     use codex_windows_sandbox::spawn_windows_sandbox_session_elevated;
     use codex_windows_sandbox::spawn_windows_sandbox_session_legacy;
     use protocol::config_types::WindowsSandboxLevel;

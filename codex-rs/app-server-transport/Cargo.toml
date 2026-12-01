@@ -23,15 +23,15 @@ axum = { workspace = true, default-features = false, features = [
 base64 = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 app-server-protocol = { workspace = true }
-codex-auth-types = { workspace = true }
-codex-login = { workspace = true }
+auth-types = { workspace = true }
+login = { workspace = true }
 model-service-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 uds = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
-codex-utils-home-dir = { workspace = true }
+utils-home-dir = { workspace = true }
 utils-rustls-provider = { workspace = true }
 constant_time_eq = { workspace = true }
 futures = { workspace = true }

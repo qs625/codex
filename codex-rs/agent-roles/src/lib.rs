@@ -4,7 +4,7 @@ use config_toml::config_toml::ConfigToml;
 use codex_config_types::AgentRoleToml;
 use codex_config_types::AgentsToml;
 use codex_config_types::PROJECT_CONFIG_DIR_NAME;
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
 use serde::Deserialize;

@@ -18,7 +18,7 @@ use analytics_api::CompactionStatus;
 use analytics_api::CompactionStrategy;
 use analytics_api::CompactionTrigger;
 use analytics_api::now_unix_seconds;
-use codex_features::Feature;
+use features::Feature;
 use turn_items::last_assistant_message_from_turn;
 #[cfg(test)]
 use turn_items::process_remote_compacted_history;

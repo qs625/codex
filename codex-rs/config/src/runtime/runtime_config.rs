@@ -383,7 +383,7 @@ pub struct Config {
     pub codex_self_exe: Option<PathBuf>,
 
     /// Path to the `codex-linux-sandbox` executable. This must be set if
-    /// [`codex_sandboxing_api::SandboxType::LinuxSeccomp`] is used. Note that this
+    /// [`sandboxing_api::SandboxType::LinuxSeccomp`] is used. Note that this
     /// cannot be set in the config file: it must be set in code via
     /// [`super::ConfigOverrides`].
     ///

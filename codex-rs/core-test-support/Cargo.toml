@@ -18,7 +18,7 @@ anyhow = { workspace = true }
 assert_cmd = { workspace = true }
 base64 = { workspace = true }
 arg0 = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
@@ -28,21 +28,21 @@ extension-api = { workspace = true }
 permissions-service = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 goal-service = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 hooks = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
 model-service-api = { workspace = true }
 model-service = { workspace = true }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
-codex-sandboxing = { workspace = true }
+sandboxing = { workspace = true }
 state-api = { workspace = true }
 thread-service-api = { workspace = true }
 thread-store = { workspace = true }
@@ -50,7 +50,7 @@ tool-config = { workspace = true }
 tool-service = { workspace = true }
 workflow = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 ctor = { workspace = true }
 futures = { workspace = true }
 notify = { workspace = true }
