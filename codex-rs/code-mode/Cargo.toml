@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [features]
 sandbox = ["v8/v8_enable_sandbox"]
+test-support = []
 
 [lints]
 workspace = true

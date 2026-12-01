@@ -2,77 +2,98 @@ mod runtime;
 mod service;
 mod background;
 
-// Production default is the fixed 10s. Tests may shrink the foreground handoff
-// via a thread-local override (this crate's current-thread unit tests) or a
-// process-wide override (downstream crates' multi-thread tests).
-static EXEC_YIELD_TIME_MS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(DEFAULT_EXEC_YIELD_TIME_MS);
-
-thread_local! {
-    static EXEC_YIELD_TIME_OVERRIDE: std::cell::Cell<Option<u64>> =
-        const { std::cell::Cell::new(None) };
-}
-
 /// Effective foreground-yield timeout for `exec`.
 ///
 /// Production always uses the fixed [`DEFAULT_EXEC_YIELD_TIME_MS`]; the model
-/// cannot influence it. A thread-local override (this crate's tests) or a
-/// process-wide override (downstream tests) may shrink it so timing-sensitive
-/// fixtures do not have to wait the full 10s to observe a background handoff.
+/// cannot influence it and there is no runtime override in production. Test
+/// builds (`cfg(test)` or the `test-support` feature) may shrink it via
+/// [`set_exec_yield_time_ms_for_test`] / [`set_thread_exec_yield_time_ms_for_test`]
+/// so timing-sensitive fixtures do not wait the full 10s.
 pub(crate) fn effective_exec_yield_time_ms() -> u64 {
-    if let Some(overridden) = EXEC_YIELD_TIME_OVERRIDE.with(std::cell::Cell::get) {
-        return overridden;
+    #[cfg(any(test, feature = "test-support"))]
+    {
+        if let Some(overridden) = exec_yield_override::thread_override() {
+            return overridden;
+        }
+        return exec_yield_override::process_override()
+            .unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
     }
-    EXEC_YIELD_TIME_MS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// RAII per-thread foreground-yield override (this crate's tests only).
-///
-/// Restores the previous thread-local value on drop so a reused test thread
-/// cannot leak a short yield into a later fixture.
-#[cfg(test)]
-pub(crate) struct ExecYieldThreadGuard(Option<u64>);
-
-#[cfg(test)]
-impl Drop for ExecYieldThreadGuard {
-    fn drop(&mut self) {
-        EXEC_YIELD_TIME_OVERRIDE.with(|cell| cell.set(self.0));
+    #[cfg(not(any(test, feature = "test-support")))]
+    {
+        DEFAULT_EXEC_YIELD_TIME_MS
     }
 }
 
-/// Set a per-thread foreground-yield override (this crate's tests only).
-#[cfg(test)]
-pub(crate) fn set_thread_exec_yield_time_ms_for_test(ms: u64) -> ExecYieldThreadGuard {
-    let previous = EXEC_YIELD_TIME_OVERRIDE.with(|cell| cell.replace(Some(ms)));
-    ExecYieldThreadGuard(previous)
+/// Test-only override machinery, compiled out of production builds.
+#[cfg(any(test, feature = "test-support"))]
+mod exec_yield_override {
+    static PROCESS_OVERRIDE: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0);
+
+    thread_local! {
+        static THREAD_OVERRIDE: std::cell::Cell<Option<u64>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    pub(super) fn thread_override() -> Option<u64> {
+        THREAD_OVERRIDE.with(std::cell::Cell::get)
+    }
+
+    pub(super) fn process_override() -> Option<u64> {
+        match PROCESS_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            value => Some(value),
+        }
+    }
+
+    /// RAII per-thread override; restores the previous thread-local on drop.
+    pub(crate) struct ExecYieldThreadGuard(Option<u64>);
+
+    impl Drop for ExecYieldThreadGuard {
+        fn drop(&mut self) {
+            THREAD_OVERRIDE.with(|cell| cell.set(self.0));
+        }
+    }
+
+    pub(crate) fn set_thread(ms: u64) -> ExecYieldThreadGuard {
+        let previous = THREAD_OVERRIDE.with(|cell| cell.replace(Some(ms)));
+        ExecYieldThreadGuard(previous)
+    }
+
+    /// RAII process-wide override; restores the previous value on drop. Tests
+    /// using this must serialize against each other (shared `serial_test` key).
+    pub struct ExecYieldTimeGuard(u64);
+
+    impl Drop for ExecYieldTimeGuard {
+        fn drop(&mut self) {
+            PROCESS_OVERRIDE.store(self.0, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn set_process(ms: u64) -> ExecYieldTimeGuard {
+        let previous = PROCESS_OVERRIDE.swap(ms, std::sync::atomic::Ordering::Relaxed);
+        ExecYieldTimeGuard(previous)
+    }
 }
 
-/// RAII process-wide override of the foreground-yield timeout, for tests only.
-///
-/// Restores the previous value on drop. Because the timeout is process-wide,
-/// tests that use this must serialize against each other (e.g. with
-/// `serial_test` under a shared key) so two fixtures cannot observe each
-/// other's value.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use exec_yield_override::ExecYieldThreadGuard;
+#[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
-pub struct ExecYieldTimeGuard(u64);
+pub use exec_yield_override::ExecYieldTimeGuard;
 
-impl Drop for ExecYieldTimeGuard {
-    fn drop(&mut self) {
-        EXEC_YIELD_TIME_MS.store(self.0, std::sync::atomic::Ordering::Relaxed);
-    }
+/// Set a per-thread foreground-yield override (tests only).
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn set_thread_exec_yield_time_ms_for_test(ms: u64) -> ExecYieldThreadGuard {
+    exec_yield_override::set_thread(ms)
 }
 
-/// Process-wide override of the foreground-yield timeout, for tests only.
-///
-/// Defaults to [`DEFAULT_EXEC_YIELD_TIME_MS`] and is never changed in
-/// production, so model-facing behavior is unaffected. Exposed as a
-/// `#[doc(hidden)]` hook so downstream crates' tests (e.g. `thread-service`)
-/// can shrink the yield without waiting the full 10s. Hold the returned guard
-/// for the fixture's lifetime to restore the previous value on drop.
+/// Set a process-wide foreground-yield override (tests only).
+#[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub fn set_exec_yield_time_ms_for_test(ms: u64) -> ExecYieldTimeGuard {
-    let previous = EXEC_YIELD_TIME_MS.swap(ms, std::sync::atomic::Ordering::Relaxed);
-    ExecYieldTimeGuard(previous)
+    exec_yield_override::set_process(ms)
 }
 
 pub use codex_code_mode_api::CODE_MODE_PRAGMA_PREFIX;

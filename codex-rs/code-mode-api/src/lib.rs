@@ -188,8 +188,8 @@ pub struct ToolNamespaceDescription {
 pub struct ExecuteRequest {
     /// Runtime cell id for this execution.
     ///
-    /// Callers allocate this before execution so tracing, waits, and nested tool
-    /// calls can refer to the cell as soon as JavaScript starts.
+    /// Callers allocate this before execution so tracing and nested tool calls
+    /// can refer to the cell as soon as JavaScript starts.
     pub cell_id: String,
     pub tool_call_id: String,
     pub enabled_tools: Vec<ToolDefinition>,

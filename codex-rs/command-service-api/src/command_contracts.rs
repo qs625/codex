@@ -57,6 +57,7 @@ pub struct ExecCommandArgs {
     pub prefix_rule: Option<Vec<String>>,
     /// Deprecated: `yield_time_ms` is no longer a model-settable parameter.
     /// Present only to reject it with a clear error; a missing field is fine.
+    #[doc(hidden)]
     #[serde(default, deserialize_with = "reject_yield_time_ms")]
     pub yield_time_ms: (),
 }

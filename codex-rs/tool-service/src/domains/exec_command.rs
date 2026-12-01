@@ -438,10 +438,20 @@ fn normalize_exec_command_arguments<'a>(
         })?;
         object.insert("cmd".to_string(), command);
     }
-    if !object.contains_key("initial_wait_ms")
-        && let Some(timeout_ms) = object.remove("timeout_ms")
-    {
-        object.insert("initial_wait_ms".to_string(), timeout_ms);
+    // Legacy `shell_command` callers used `timeout_ms` and, later, `yield_time_ms`
+    // to mean the initial wait. Translate either into `initial_wait_ms` (which
+    // the current `exec_command` schema accepts) so old aliases keep working
+    // instead of being rejected by the removed `yield_time_ms` field.
+    if !object.contains_key("initial_wait_ms") {
+        let legacy_wait = object
+            .remove("timeout_ms")
+            .or_else(|| object.remove("yield_time_ms"));
+        if let Some(legacy_wait) = legacy_wait {
+            object.insert("initial_wait_ms".to_string(), legacy_wait);
+        }
+    } else {
+        object.remove("timeout_ms");
+        object.remove("yield_time_ms");
     }
 
     serde_json::to_string(&value)
@@ -764,6 +774,20 @@ mod tests {
             err.to_string().contains("yield_time_ms"),
             "error should name the rejected field, got: {err}"
         );
+    }
+
+    #[test]
+    fn legacy_shell_command_yield_time_ms_translates_to_initial_wait_ms() {
+        let arguments = normalize_exec_command_arguments(
+            &ToolName::plain(LEGACY_SHELL_COMMAND_TOOL_NAME),
+            r#"{"command":"echo hi","yield_time_ms":4000}"#,
+        )
+        .expect("legacy shell arguments should normalize");
+        let arguments: serde_json::Value =
+            serde_json::from_str(&arguments).expect("normalized arguments should be JSON");
+        assert_eq!(arguments["cmd"], "echo hi");
+        assert_eq!(arguments["initial_wait_ms"], 4000);
+        assert!(arguments.get("yield_time_ms").is_none());
     }
 
     #[test]

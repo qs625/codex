@@ -498,7 +498,6 @@ mod tests {
         reason = "test asserts registry state under the same lock the production path holds across reap"
     )]
     async fn oversized_nested_input_is_rejected_and_fast_cell_retains_handoff_until_ready() {
-        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let (host, _updates, mut calls, _cancellations) = blocking_host();
@@ -516,7 +515,6 @@ mod tests {
 
     #[tokio::test]
     async fn text_image_notify_share_lifetime_byte_budget_without_splitting_image() {
-        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let service = CodeModeService::new();
         let (tx, _rx) = mpsc::unbounded_channel();
         let response = service.execute_background(
@@ -687,7 +685,6 @@ mod tests {
         reason = "test polls reap() under the registry lock, matching the production admission/shutdown discipline"
     )]
     async fn synchronous_initial_keeps_host_until_origin_ready_without_second_terminal() {
-        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let (tx, mut updates) = mpsc::unbounded_channel();
