@@ -31,8 +31,6 @@ pub(crate) use self::listing::project_thread_from_runtime_snapshots;
 use self::listing::ThreadListTimings;
 #[cfg(test)]
 pub(crate) use self::listing::runtime_restart_history;
-pub(super) use self::ops::external_thread_startup_config;
-pub(super) use self::ops::unsupported_external_root_active_op;
 pub(crate) use self::runtime::thread_processor_new_thread;
 use self::runtime::*;
 pub(crate) use self::support::apply_stored_agent_metadata_to_loaded_thread;
@@ -499,15 +497,7 @@ pub(super) fn native_agent_role_for_resume<'a>(
         agent_metadata.and_then(|metadata| metadata.agent_role.as_deref())
     }?;
 
-    if is_external_agent_provider_label(role) {
-        return None;
-    }
-
     Some(role)
-}
-
-fn is_external_agent_provider_label(label: &str) -> bool {
-    is_external_cli_thread_provider_id(label)
 }
 
 #[cfg(test)]
@@ -1835,7 +1825,6 @@ fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {
 #[derive(Clone)]
 pub(crate) struct ThreadRequestProcessor {
     pub(super) native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
-    pub(super) external_thread_runtime: Arc<dyn thread_service_api::ExternalThreadRuntime>,
     pub(super) thread_provider_catalog: Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
     pub(super) live_thread_listener: Arc<dyn LiveThreadListenerRuntime>,
@@ -1853,8 +1842,6 @@ pub(crate) struct ThreadRequestProcessor {
         Arc<dyn thread_service_api::ThreadAgentDirectoryRuntime>,
     pub(super) thread_agent_deletion_runtime:
         Arc<dyn thread_service_api::ThreadAgentDeletionRuntime>,
-    pub(super) persisted_thread_provider_facts_runtime:
-        Arc<dyn thread_service_api::PersistedThreadProviderFactsRuntime>,
     pub(super) thread_lifecycle_runtime: Arc<dyn thread_service_api::ThreadLifecycleRuntime>,
     pub(super) outgoing: Arc<OutgoingMessageSender>,
     pub(super) arg0_paths: Arg0DispatchPaths,
@@ -1895,7 +1882,6 @@ impl ThreadRequestProcessor {
     ) -> Self {
         Self {
             native_thread_creation: thread_service.clone(),
-            external_thread_runtime: thread_service.clone(),
             thread_provider_catalog: thread_service.clone(),
             environment_runtime: thread_service.clone(),
             live_thread_listener: thread_service.clone(),
@@ -1911,7 +1897,6 @@ impl ThreadRequestProcessor {
             persisted_thread_metadata_runtime: thread_service.clone(),
             thread_agent_directory_runtime: thread_service.clone(),
             thread_agent_deletion_runtime: thread_service.clone(),
-            persisted_thread_provider_facts_runtime: thread_service.clone(),
             thread_lifecycle_runtime: thread_service,
             outgoing,
             arg0_paths,
@@ -1930,15 +1915,7 @@ impl ThreadRequestProcessor {
     }
 
     fn default_thread_list_model_providers(&self) -> Vec<String> {
-        let mut providers = vec![self.config.model_provider_id.clone()];
-        for provider in self.thread_provider_catalog.list_thread_providers() {
-            if provider.kind == thread_service_api::ThreadProviderRuntimeKind::ExternalCli
-                && !providers.iter().any(|existing| existing == &provider.id)
-            {
-                providers.push(provider.id);
-            }
-        }
-        providers
+        vec![self.config.model_provider_id.clone()]
     }
 
     pub(crate) async fn thread_start(

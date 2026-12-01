@@ -185,66 +185,10 @@ fn resolve_root_thread_provider(
         })
 }
 
-fn reject_unsupported_external_root_thread_provider(
-    catalog_runtime: &dyn thread_service_api::ThreadProviderCatalogRuntime,
-    thread_provider: &str,
-    capability: thread_service_api::ThreadProviderRootCapability,
-) -> Result<(), JSONRPCErrorError> {
-    if is_external_cli_thread_provider_id(thread_provider) {
-        resolve_root_thread_provider(catalog_runtime, Some(thread_provider), capability)?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn validate_external_root_start_params(
-    approvals_reviewer: Option<app_server_protocol::ApprovalsReviewer>,
-    dynamic_tools: &Option<Vec<ApiDynamicToolSpec>>,
-    session_start_source: Option<app_server_protocol::ThreadStartSource>,
-    environments: &Option<Vec<app_server_protocol::TurnEnvironmentParams>>,
-    service_name: &Option<String>,
-) -> Result<(), JSONRPCErrorError> {
-    if approvals_reviewer.is_some() {
-        return Err(invalid_request(
-            "external root thread/start does not support approval reviewer overrides yet",
-        ));
-    }
-    if dynamic_tools
-        .as_ref()
-        .is_some_and(|dynamic_tools| !dynamic_tools.is_empty())
-    {
-        return Err(invalid_request(
-            "external root thread/start does not support dynamic tools yet",
-        ));
-    }
-    if matches!(
-        session_start_source,
-        Some(app_server_protocol::ThreadStartSource::Clear)
-    ) {
-        return Err(invalid_request(
-            "external root thread/start does not support clear history start yet",
-        ));
-    }
-    if environments.is_some() {
-        return Err(invalid_request(
-            "external root thread/start does not support environments yet",
-        ));
-    }
-    if service_name.is_some() {
-        return Err(invalid_request(
-            "external root thread/start does not support serviceName metrics override yet",
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod root_thread_provider_route_tests {
     use super::*;
     use crate::error_code::INVALID_REQUEST_ERROR_CODE;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use serde_json::json;
-    use thread_service_api::ThreadProviderCatalogRuntime;
 
     struct FakeThreadProviderCatalog;
 
@@ -252,44 +196,29 @@ mod root_thread_provider_route_tests {
         fn list_thread_providers(
             &self,
         ) -> Vec<thread_service_api::ThreadProviderRuntimeDescriptor> {
-            vec![
-                thread_service_api::ThreadProviderRuntimeDescriptor {
-                    id: "native".to_string(),
-                    display_name: "Morpheus".to_string(),
-                    description: "Native runtime".to_string(),
-                    kind: thread_service_api::ThreadProviderRuntimeKind::Native,
-                    external_root_provider: None,
-                    capabilities: thread_service_api::ThreadProviderRuntimeCapabilities {
-                        start_thread: true,
-                        send_input: true,
-                        close_thread: true,
-                        list_children: true,
-                        restore_thread: true,
-                        restore_snapshot: true,
-                        event_stream: true,
-                        spawn_child: true,
-                        compact: true,
-                        workflow: true,
-                        poll_event: true,
-                        command_session: true,
-                        permissions: true,
-                        dynamic_tools: true,
-                        fork_thread: true,
-                    },
+            vec![thread_service_api::ThreadProviderRuntimeDescriptor {
+                id: "native".to_string(),
+                display_name: "Morpheus".to_string(),
+                description: "Native runtime".to_string(),
+                kind: thread_service_api::ThreadProviderRuntimeKind::Native,
+                capabilities: thread_service_api::ThreadProviderRuntimeCapabilities {
+                    start_thread: true,
+                    send_input: true,
+                    close_thread: true,
+                    list_children: true,
+                    restore_thread: true,
+                    restore_snapshot: true,
+                    event_stream: true,
+                    spawn_child: true,
+                    compact: true,
+                    workflow: true,
+                    poll_event: true,
+                    command_session: true,
+                    permissions: true,
+                    dynamic_tools: true,
+                    fork_thread: true,
                 },
-                external_provider(
-                    thread_service_api::ExternalRootThreadProvider::ClaudeCli,
-                    "claude_cli",
-                ),
-                external_provider(
-                    thread_service_api::ExternalRootThreadProvider::Opencode,
-                    "opencode",
-                ),
-                external_provider(
-                    thread_service_api::ExternalRootThreadProvider::CodexCli,
-                    "codex_cli",
-                ),
-            ]
+            }]
         }
 
         fn resolve_root_thread_provider(
@@ -323,143 +252,23 @@ mod root_thread_provider_route_tests {
                     },
                 );
             }
-            Ok(match descriptor.external_root_provider {
-                Some(provider) => thread_service_api::RootThreadProviderRoute::External(provider),
-                None => thread_service_api::RootThreadProviderRoute::Native,
-            })
-        }
-    }
-
-    fn external_provider(
-        provider: thread_service_api::ExternalRootThreadProvider,
-        id: &str,
-    ) -> thread_service_api::ThreadProviderRuntimeDescriptor {
-        thread_service_api::ThreadProviderRuntimeDescriptor {
-            id: id.to_string(),
-            display_name: id.to_string(),
-            description: "External test provider".to_string(),
-            kind: thread_service_api::ThreadProviderRuntimeKind::ExternalCli,
-            external_root_provider: Some(provider),
-            capabilities: thread_service_api::ThreadProviderRuntimeCapabilities {
-                start_thread: true,
-                send_input: true,
-                close_thread: true,
-                list_children: true,
-                restore_thread: false,
-                restore_snapshot: true,
-                event_stream: true,
-                spawn_child: true,
-                compact: false,
-                workflow: false,
-                poll_event: true,
-                command_session: false,
-                permissions: false,
-                dynamic_tools: false,
-                fork_thread: false,
-            },
+            Ok(thread_service_api::RootThreadProviderRoute::Native)
         }
     }
 
     #[test]
     fn resolves_missing_and_native_provider_to_native_route() {
         let catalog = FakeThreadProviderCatalog;
-        assert_eq!(
-            resolve_root_thread_provider(
-                &catalog,
-                None,
-                thread_service_api::ThreadProviderRootCapability::StartThread,
-            )
-            .unwrap(),
-            thread_service_api::RootThreadProviderRoute::Native
-        );
-        assert_eq!(
-            resolve_root_thread_provider(
-                &catalog,
-                Some("native"),
-                thread_service_api::ThreadProviderRootCapability::StartThread,
-            )
-            .unwrap(),
-            thread_service_api::RootThreadProviderRoute::Native
-        );
-        assert_eq!(
-            resolve_root_thread_provider(
-                &catalog,
-                Some("native"),
-                thread_service_api::ThreadProviderRootCapability::RestoreSnapshot,
-            )
-            .unwrap(),
-            thread_service_api::RootThreadProviderRoute::Native
-        );
-    }
-
-    #[test]
-    fn resolves_advertised_external_provider_for_start_and_snapshot_restore_only() {
-        let catalog = FakeThreadProviderCatalog;
-        for (provider, expected_route) in [
-            (
-                "claude_cli",
-                thread_service_api::RootThreadProviderRoute::External(
-                    thread_service_api::ExternalRootThreadProvider::ClaudeCli,
-                ),
-            ),
-            (
-                "opencode",
-                thread_service_api::RootThreadProviderRoute::External(
-                    thread_service_api::ExternalRootThreadProvider::Opencode,
-                ),
-            ),
-            (
-                "codex_cli",
-                thread_service_api::RootThreadProviderRoute::External(
-                    thread_service_api::ExternalRootThreadProvider::CodexCli,
-                ),
-            ),
-        ] {
-            let capabilities = catalog
-                .list_thread_providers()
-                .into_iter()
-                .find(|descriptor| descriptor.id == provider)
-                .unwrap_or_else(|| panic!("{provider} should have shared capabilities"))
-                .capabilities;
-            assert!(capabilities.start_thread);
-            assert!(!capabilities.restore_thread);
-            assert!(capabilities.restore_snapshot);
-            assert!(!capabilities.fork_thread);
-            let start_route = resolve_root_thread_provider(
-                &catalog,
-                Some(provider),
-                thread_service_api::ThreadProviderRootCapability::StartThread,
-            )
-            .unwrap();
-            assert_eq!(start_route, expected_route);
-
-            let snapshot_route = resolve_root_thread_provider(
-                &catalog,
-                Some(provider),
-                thread_service_api::ThreadProviderRootCapability::RestoreSnapshot,
-            )
-            .unwrap();
-            assert_eq!(snapshot_route, expected_route);
-        }
-
-        for provider in ["claude_cli", "opencode", "codex_cli"] {
-            let resume_error = resolve_root_thread_provider(
-                &catalog,
-                Some(provider),
-                thread_service_api::ThreadProviderRootCapability::RestoreThread,
-            )
-            .unwrap_err();
-            assert_eq!(resume_error.code, INVALID_REQUEST_ERROR_CODE);
-            assert!(resume_error.message.contains("thread/resume"));
-
-            let fork_error = resolve_root_thread_provider(
-                &catalog,
-                Some(provider),
-                thread_service_api::ThreadProviderRootCapability::ForkThread,
-            )
-            .unwrap_err();
-            assert_eq!(fork_error.code, INVALID_REQUEST_ERROR_CODE);
-            assert!(fork_error.message.contains("thread/fork"));
+        for provider in [None, Some("native")] {
+            assert_eq!(
+                resolve_root_thread_provider(
+                    &catalog,
+                    provider,
+                    thread_service_api::ThreadProviderRootCapability::StartThread,
+                )
+                .unwrap(),
+                thread_service_api::RootThreadProviderRoute::Native
+            );
         }
     }
 
@@ -468,7 +277,7 @@ mod root_thread_provider_route_tests {
         let catalog = FakeThreadProviderCatalog;
         let error = resolve_root_thread_provider(
             &catalog,
-            Some("unknown_provider"),
+            Some("claude_cli"),
             thread_service_api::ThreadProviderRootCapability::StartThread,
         )
         .unwrap_err();
@@ -476,100 +285,8 @@ mod root_thread_provider_route_tests {
         assert_eq!(error.code, INVALID_REQUEST_ERROR_CODE);
         assert_eq!(
             error.message,
-            "unknown thread provider 'unknown_provider' for thread/start"
+            "unknown thread provider 'claude_cli' for thread/start"
         );
-    }
-
-    #[test]
-    fn allows_external_root_start_common_unified_params() {
-        validate_external_root_start_params(None, &None, None, &None, &None)
-            .expect("external root should accept common unified thread/start params");
-    }
-
-    #[test]
-    fn rejects_external_root_start_truly_unsupported_params() {
-        let dynamic_tool = ApiDynamicToolSpec {
-            namespace: None,
-            name: "demo_tool".to_string(),
-            description: "Demo tool".to_string(),
-            input_schema: json!({
-                "type": "object",
-                "properties": {},
-                "additionalProperties": false
-            }),
-            defer_loading: false,
-        };
-        let environment = app_server_protocol::TurnEnvironmentParams {
-            environment_id: "env".to_string(),
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
-        };
-
-        let cases = [
-            (
-                Some(app_server_protocol::ApprovalsReviewer::AutoReview),
-                None,
-                None,
-                None,
-                None,
-                "approval reviewer",
-            ),
-            (
-                None,
-                Some(vec![dynamic_tool]),
-                None,
-                None,
-                None,
-                "dynamic tools",
-            ),
-            (
-                None,
-                None,
-                Some(app_server_protocol::ThreadStartSource::Clear),
-                None,
-                None,
-                "clear history",
-            ),
-            (
-                None,
-                None,
-                None,
-                Some(vec![environment]),
-                None,
-                "environments",
-            ),
-            (
-                None,
-                None,
-                None,
-                None,
-                Some("metrics".to_string()),
-                "serviceName",
-            ),
-        ];
-
-        for (
-            approvals_reviewer,
-            dynamic_tools,
-            session_start_source,
-            environments,
-            service_name,
-            expected_message,
-        ) in cases
-        {
-            let error = validate_external_root_start_params(
-                approvals_reviewer,
-                &dynamic_tools,
-                session_start_source,
-                &environments,
-                &service_name,
-            )
-            .unwrap_err();
-            assert!(
-                error.message.contains(expected_message),
-                "expected `{expected_message}` in `{}`",
-                error.message
-            );
-        }
     }
 }
 
@@ -591,14 +308,14 @@ impl ThreadRequestProcessor {
             reasoning_effort,
             service_tier,
             cwd,
-            mut agent_path,
-            mut task_name,
+            agent_path,
+            task_name,
             agent_type,
             runtime_workspace_roots,
-            mut approval_policy,
+            approval_policy,
             approvals_reviewer,
-            mut sandbox,
-            mut permissions,
+            sandbox,
+            permissions,
             config: mut request_overrides,
             service_name,
             base_instructions,
@@ -608,19 +325,15 @@ impl ThreadRequestProcessor {
             personality,
             ephemeral,
             session_start_source,
-            mut thread_source,
+            thread_source,
             environments,
             persist_extended_history,
         } = params;
-        let root_thread_provider_route = resolve_root_thread_provider(
+        resolve_root_thread_provider(
             self.thread_provider_catalog.as_ref(),
             thread_provider.as_deref(),
             thread_service_api::ThreadProviderRootCapability::StartThread,
         )?;
-        let is_external_root_start = matches!(
-            root_thread_provider_route,
-            thread_service_api::RootThreadProviderRoute::External(_)
-        );
         let is_self_project = matches!(
             system_thread,
             Some(app_server_protocol::SystemThreadKind::SelfProject)
@@ -630,11 +343,6 @@ impl ThreadRequestProcessor {
             if !matches!(thread_mode, Some(app_server_protocol::ThreadMode::Project)) {
                 return Err(invalid_request(
                     "systemThread `selfProject` requires threadMode `project`",
-                ));
-            }
-            if is_external_root_start {
-                return Err(invalid_request(
-                    "systemThread `selfProject` requires the native thread provider",
                 ));
             }
             if task_name.is_some() {
@@ -653,19 +361,6 @@ impl ThreadRequestProcessor {
                 "threadMode `chat` cannot be combined with agentPath",
             ));
         }
-        if is_external_root_start {
-            validate_external_root_start_params(
-                approvals_reviewer,
-                &dynamic_tools,
-                session_start_source,
-                &environments,
-                &service_name,
-            )?;
-            approval_policy = None;
-            sandbox = None;
-            permissions = None;
-            thread_source = None;
-        }
         if sandbox.is_some() && permissions.is_some() {
             return Err(invalid_request(
                 "`permissions` cannot be combined with `sandbox`",
@@ -677,23 +372,11 @@ impl ThreadRequestProcessor {
         }
         let environment_selections =
             parse_environment_selections(environments, self.environment_runtime.as_ref())?;
-        let mut thread_start_agent = if is_external_root_start {
-            parse_thread_start_agent(
-                agent_path.take(),
-                if thread_mode.is_none() {
-                    task_name.take()
-                } else {
-                    None
-                },
-                None,
-            )?
-        } else {
-            parse_thread_start_agent(
-                agent_path,
-                if is_chat_thread { None } else { task_name },
-                agent_type,
-            )?
-        };
+        let mut thread_start_agent = parse_thread_start_agent(
+            agent_path,
+            if is_chat_thread { None } else { task_name },
+            agent_type,
+        )?;
         if is_chat_thread {
             let agent_path = thread_service_api::new_chat_root_agent_path();
             match thread_start_agent.as_mut() {
@@ -764,22 +447,15 @@ impl ThreadRequestProcessor {
         let request_trace = request_context.request_trace();
         let config_manager = self.config_manager.clone();
         let native_thread_creation = Arc::clone(&self.native_thread_creation);
-        let external_thread_runtime = Arc::clone(&self.external_thread_runtime);
         let environment_runtime = Arc::clone(&self.environment_runtime);
         let live_thread_command = Arc::clone(&self.live_thread_command);
         let thread_store = Arc::clone(&self.thread_store);
         let outgoing = Arc::clone(&listener_task_context.outgoing);
         let error_request_id = request_id.clone();
-        let external_root_provider = match root_thread_provider_route {
-            thread_service_api::RootThreadProviderRoute::Native => None,
-            thread_service_api::RootThreadProviderRoute::External(provider) => Some(provider),
-        };
         let thread_start_task = async move {
             if let Err(error) = Self::thread_start_task(
                 listener_task_context,
-                external_root_provider,
                 native_thread_creation,
-                external_thread_runtime,
                 environment_runtime,
                 live_thread_command,
                 thread_store,
@@ -957,42 +633,6 @@ impl ThreadRequestProcessor {
                     return Ok(());
                 }
             };
-            let external_root_facts = match self
-                .persisted_external_root_thread_facts_for_source(&source_thread, path.as_ref())
-                .await
-            {
-                Ok(facts) => facts,
-                Err(error) => {
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
-                }
-            };
-            if let Some(facts) = external_root_facts {
-                if let Err(error) = resolve_root_thread_provider(
-                    self.thread_provider_catalog.as_ref(),
-                    Some(facts.provider_id.as_str()),
-                    thread_service_api::ThreadProviderRootCapability::RestoreSnapshot,
-                ) {
-                    self.outgoing.send_error(request_id, error).await;
-                    return Ok(());
-                }
-                self.send_external_root_readonly_resume_response(
-                    request_id,
-                    source_thread.clone(),
-                    include_turns,
-                    redact_resume_payloads,
-                )
-                .await;
-                return Ok(());
-            }
-            if let Err(error) = reject_unsupported_external_root_thread_provider(
-                self.thread_provider_catalog.as_ref(),
-                source_thread.model_provider.as_str(),
-                thread_service_api::ThreadProviderRootCapability::RestoreThread,
-            ) {
-                self.outgoing.send_error(request_id, error).await;
-                return Ok(());
-            }
             match self.take_stored_thread_initial_history(&mut source_thread).await {
                 Ok(thread_history) => (thread_history, Some(source_thread)),
                 Err(error) => {
@@ -1393,26 +1033,9 @@ impl ThreadRequestProcessor {
         };
 
         if let Some(existing_thread_id) = running_thread_id {
-            let running_external = matches!(
-                self.external_thread_runtime
-                    .external_thread_input_route(existing_thread_id)
-                    .await
-                    .map_err(|err| {
-                        internal_error(format!("failed to inspect running thread provider: {err}"))
-                    })?,
-                thread_service_api::ExternalThreadInputRoute::LiveExternal { .. }
-            );
-            let listener_result = if running_external {
-                super::thread_lifecycle::ensure_external_root_unload_watcher(
-                    self.listener_task_context(),
-                    existing_thread_id,
-                    request_id.connection_id,
-                )
-                .await?
-            } else {
+            let listener_result =
                 self.ensure_conversation_listener(existing_thread_id, request_id.connection_id)
-                    .await?
-            };
+                    .await?;
             match listener_result {
                 EnsureConversationListenerResult::Attached => {}
                 EnsureConversationListenerResult::ConnectionClosed => {
@@ -1458,83 +1081,6 @@ impl ThreadRequestProcessor {
             let instruction_sources = self
                 .instruction_sources_for_live_thread(existing_thread_id)
                 .await;
-            if running_external {
-                let include_turns = !params.exclude_turns;
-                let mut thread = project_thread_from_runtime_snapshots(
-                    existing_thread_id,
-                    &live_snapshot,
-                    display_snapshot,
-                    include_turns,
-                );
-                let has_live_in_progress_turn = match self
-                    .thread_lifecycle_runtime
-                    .live_thread_agent_status(existing_thread_id)
-                    .await
-                {
-                    Ok(status) => matches!(status, AgentStatus::Running),
-                    Err(err) => {
-                        tracing::warn!(
-                            thread_id = %existing_thread_id,
-                            "failed to read external live thread agent status while composing resume response: {err}"
-                        );
-                        false
-                    }
-                };
-                let thread_status = self
-                    .thread_watch_manager
-                    .loaded_status_for_thread(&thread.id)
-                    .await;
-                set_thread_status_and_interrupt_stale_turns(
-                    &mut thread,
-                    thread_status,
-                    has_live_in_progress_turn,
-                );
-                thread.session_id = live_snapshot.info.session_id.to_string();
-                if redact_resume_payloads {
-                    redact_thread_resume_payloads(&mut thread);
-                }
-
-                let ThreadConfigSnapshot {
-                    model,
-                    model_provider_id,
-                    service_tier,
-                    approval_policy,
-                    approvals_reviewer,
-                    permission_profile,
-                    active_permission_profile,
-                    cwd,
-                    workspace_roots,
-                    reasoning_effort,
-                    ..
-                } = config_snapshot;
-                let sandbox = thread_response_sandbox_policy(&permission_profile, cwd.as_path());
-                let active_permission_profile =
-                    thread_response_active_permission_profile(active_permission_profile);
-                let response = ThreadResumeResponse {
-                    thread,
-                    model,
-                    model_provider: model_provider_id,
-                    service_tier,
-                    cwd,
-                    runtime_workspace_roots: workspace_roots,
-                    instruction_sources,
-                    approval_policy: approval_policy.into(),
-                    approvals_reviewer: approvals_reviewer.into(),
-                    sandbox,
-                    permission_profile: Some(permission_profile.into()),
-                    active_permission_profile,
-                    reasoning_effort,
-                };
-                let connection_id = request_id.connection_id;
-                self.outgoing
-                    .send_response(request_id.clone(), response)
-                    .await;
-                self.outgoing
-                    .replay_requests_to_connection_for_thread(connection_id, existing_thread_id)
-                    .await;
-                return Ok(true);
-            }
-
             self.set_app_server_client_info(
                 existing_thread_id,
                 app_server_client_name,
@@ -1824,24 +1370,6 @@ impl ThreadRequestProcessor {
                 "failed to normalize persisted cwd for thread {thread_id}: {err}"
             ))
         })?;
-        // This operation already obtained the authoritative persisted source.
-        // The old provider-facts request re-read that same history merely to
-        // classify it; its restore eligibility was not consumed on this path.
-        // Keep later native metadata/config repair and response reads intact.
-        if thread_store::persisted_external_provider_id(&stored_thread).is_some() {
-            return Ok(if projected {
-                NativeResumeOutcome::Declined
-            } else {
-                NativeResumeOutcome::Finished(Ok(run_config))
-            });
-        }
-        if let Err(error) = reject_unsupported_external_root_thread_provider(
-            self.thread_provider_catalog.as_ref(),
-            stored_thread.model_provider.as_str(),
-            thread_service_api::ThreadProviderRootCapability::RestoreThread,
-        ) {
-            return Err(error);
-        }
         let history = stored_thread.history.take().ok_or_else(|| {
             internal_error(format!("thread {thread_id} did not include persisted history"))
         })?;
@@ -2324,25 +1852,6 @@ impl ThreadRequestProcessor {
         result.map_err(thread_store_resume_read_error)
     }
 
-    pub(super) async fn persisted_external_root_thread_facts_for_source(
-        &self,
-        stored_thread: &StoredThread,
-        path: Option<&PathBuf>,
-    ) -> Result<Option<thread_service_api::PersistedExternalThreadFacts>, JSONRPCErrorError> {
-        let selector = match path {
-            Some(path) => {
-                thread_service_api::PersistedThreadProviderFactsSelector::RolloutPath(path.clone())
-            }
-            None => thread_service_api::PersistedThreadProviderFactsSelector::ThreadId(
-                stored_thread.thread_id,
-            ),
-        };
-        self.persisted_thread_provider_facts_runtime
-            .persisted_external_thread_facts(selector)
-            .await
-            .map_err(|err| internal_error(format!("failed to inspect thread provider: {err}")))
-    }
-
     pub(super) async fn take_stored_thread_initial_history(
         &self,
         stored_thread: &mut StoredThread,
@@ -2380,53 +1889,6 @@ impl ThreadRequestProcessor {
             );
         }
         thread
-    }
-
-    pub(super) async fn send_external_root_readonly_resume_response(
-        &self,
-        request_id: ConnectionRequestId,
-        stored_thread: StoredThread,
-        include_turns: bool,
-        redact_resume_payloads: bool,
-    ) {
-        let persisted_model = stored_thread.model.clone().unwrap_or_default();
-        let persisted_reasoning_effort = stored_thread.reasoning_effort;
-        let persisted_approval_mode = stored_thread.approval_mode;
-        let persisted_sandbox_policy = stored_thread.sandbox_policy.clone();
-        let fallback_provider = self.config.model_provider_id.as_str();
-        let mut thread =
-            self.stored_thread_to_api_thread(stored_thread, fallback_provider, include_turns);
-        set_thread_status_and_interrupt_stale_turns(
-            &mut thread,
-            ThreadLifecycleStatus::NotLoaded,
-            /*has_live_in_progress_turn*/ false,
-        );
-        let permission_profile =
-            protocol::models::PermissionProfile::from_legacy_sandbox_policy_for_cwd(
-                &persisted_sandbox_policy,
-                thread.cwd.as_path(),
-            );
-        let sandbox = thread_response_sandbox_policy(&permission_profile, thread.cwd.as_path());
-        let instruction_sources = self.instruction_sources_for_cwd(&thread.cwd).await;
-        if redact_resume_payloads {
-            redact_thread_resume_payloads(&mut thread);
-        }
-        let response = ThreadResumeResponse {
-            model: persisted_model,
-            model_provider: thread.model_provider.clone(),
-            service_tier: None,
-            cwd: thread.cwd.clone(),
-            runtime_workspace_roots: self.config.effective_workspace_roots(),
-            instruction_sources,
-            approval_policy: persisted_approval_mode.into(),
-            approvals_reviewer: self.config.approvals_reviewer.into(),
-            sandbox,
-            permission_profile: Some(permission_profile.into()),
-            active_permission_profile: None,
-            reasoning_effort: persisted_reasoning_effort,
-            thread,
-        };
-        self.outgoing.send_response(request_id, response).await;
     }
 
     pub(super) async fn read_stored_thread_for_new_fork(
@@ -2609,17 +2071,6 @@ impl ThreadRequestProcessor {
         let source_thread = self
             .read_stored_thread_for_resume(&thread_id, path.as_ref(), /*include_history*/ true)
             .await?;
-        if self
-            .persisted_external_root_thread_facts_for_source(&source_thread, path.as_ref())
-            .await?
-            .is_none()
-        {
-            reject_unsupported_external_root_thread_provider(
-                self.thread_provider_catalog.as_ref(),
-                source_thread.model_provider.as_str(),
-                thread_service_api::ThreadProviderRootCapability::ForkThread,
-            )?;
-        }
         let source_thread_id = source_thread.thread_id;
         let source_is_chat = !source_thread.source.is_non_root_agent()
             && (matches!(

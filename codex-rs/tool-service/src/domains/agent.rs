@@ -6,18 +6,11 @@ use crate::planning::SpawnAgentToolOptions;
 use crate::planning::ToolSpec;
 use crate::planning::create_agent_role_load_tool;
 use crate::planning::create_close_agent_tool_v2;
-use crate::planning::create_close_external_agent_tool;
-use crate::planning::create_followup_external_task_tool;
 use crate::planning::create_followup_task_tool;
 use crate::planning::create_list_agents_tool;
-use crate::planning::create_list_external_agents_tool;
 use crate::planning::create_poll_event_tool;
-use crate::planning::create_poll_external_event_tool;
 use crate::planning::create_read_agent_tool;
-use crate::planning::create_read_external_agent_tool;
 use crate::planning::create_spawn_agent_tool_v2;
-use crate::planning::create_spawn_external_agent_tool;
-use codex_agent_runtime::SpawnAgentProvider;
 use codex_agent_runtime::SpawnAgentToolRequest;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
@@ -35,7 +28,6 @@ use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
 use thread_service_api::ThreadAgentRoleLoadResult;
 use thread_service_api::ThreadCloseAgentResult;
-use thread_service_api::ThreadCollaborationRuntime;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadFollowupTaskInput;
 use thread_service_api::ThreadListAgentsResult;
@@ -47,7 +39,6 @@ use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadServiceFuture;
 use thread_service_api::ThreadSpawnAgentRequest;
 use thread_service_api::ThreadSpawnAgentResult;
-use thread_service_api::ThreadSpawnExternalAgentRequest;
 use thread_service_api::ThreadTurnCapability;
 use tool_service_api::AnyToolResult;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
@@ -65,12 +56,6 @@ const POLL_EVENT_TOOL_NAME: &str = "poll_event";
 const LIST_AGENTS_TOOL_NAME: &str = "list_agents";
 const READ_AGENT_TOOL_NAME: &str = "read_agent";
 const CLOSE_AGENT_TOOL_NAME: &str = "close_agent";
-const SPAWN_EXTERNAL_AGENT_TOOL_NAME: &str = "spawn_external_agent";
-const FOLLOWUP_EXTERNAL_TASK_TOOL_NAME: &str = "followup_external_task";
-const POLL_EXTERNAL_EVENT_TOOL_NAME: &str = "poll_external_event";
-const LIST_EXTERNAL_AGENTS_TOOL_NAME: &str = "list_external_agents";
-const READ_EXTERNAL_AGENT_TOOL_NAME: &str = "read_external_agent";
-const CLOSE_EXTERNAL_AGENT_TOOL_NAME: &str = "close_external_agent";
 const AGENT_ROLE_LOAD_TOOL_NAME: &str = "agent_role_load";
 const READ_AGENT_DISPLAY_TEXT_LIMIT: usize = 500;
 
@@ -197,42 +182,6 @@ pub trait AgentToolRuntime: Send + Sync + 'static {
         agent_type: String,
     ) -> ThreadServiceFuture<'a, Result<ThreadAgentRoleLoadResult, FunctionCallError>>;
 
-    fn spawn_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnExternalAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>>;
-
-    fn followup_external_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>>;
-
-    fn close_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>>;
-
-    fn list_external_agents<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        path_prefix: Option<String>,
-    ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>>;
-
-    fn read_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>>;
-
     fn poll_event<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
@@ -248,7 +197,7 @@ pub trait AgentToolRuntime: Send + Sync + 'static {
 
 impl<T> AgentToolRuntime for T
 where
-    T: NativeAgentRuntime + ThreadCollaborationRuntime + NativeTurnEventRuntime,
+    T: NativeAgentRuntime + NativeTurnEventRuntime,
 {
     fn spawn_agent<'a>(
         &'a self,
@@ -305,52 +254,6 @@ where
         NativeAgentRuntime::load_agent_role(self, turn, call_id, agent_type)
     }
 
-    fn spawn_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        request: ThreadSpawnExternalAgentRequest,
-    ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
-        ThreadCollaborationRuntime::spawn_external_agent(self, turn, call_id, request)
-    }
-
-    fn followup_external_task<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-        input: ThreadFollowupTaskInput,
-    ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
-        ThreadCollaborationRuntime::followup_external_task(self, turn, call_id, target, input)
-    }
-
-    fn close_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>> {
-        ThreadCollaborationRuntime::close_external_agent(self, turn, call_id, target)
-    }
-
-    fn list_external_agents<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        path_prefix: Option<String>,
-    ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>> {
-        ThreadCollaborationRuntime::list_external_agents(self, turn, call_id, path_prefix)
-    }
-
-    fn read_external_agent<'a>(
-        &'a self,
-        turn: Arc<dyn ThreadTurnCapability>,
-        call_id: String,
-        target: String,
-    ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>> {
-        ThreadCollaborationRuntime::read_external_agent(self, turn, call_id, target)
-    }
-
     fn poll_event<'a>(
         &'a self,
         turn: Arc<dyn ThreadTurnCapability>,
@@ -384,12 +287,6 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
         create_read_agent_tool(),
         create_close_agent_tool_v2(),
         create_agent_role_load_tool(),
-        create_spawn_external_agent_tool(),
-        create_followup_external_task_tool(),
-        create_poll_external_event_tool(),
-        create_list_external_agents_tool(),
-        create_read_external_agent_tool(),
-        create_close_external_agent_tool(),
     ]
 }
 
@@ -404,12 +301,6 @@ pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &To
                 | READ_AGENT_TOOL_NAME
                 | CLOSE_AGENT_TOOL_NAME
                 | AGENT_ROLE_LOAD_TOOL_NAME
-                | SPAWN_EXTERNAL_AGENT_TOOL_NAME
-                | FOLLOWUP_EXTERNAL_TASK_TOOL_NAME
-                | POLL_EXTERNAL_EVENT_TOOL_NAME
-                | LIST_EXTERNAL_AGENTS_TOOL_NAME
-                | READ_EXTERNAL_AGENT_TOOL_NAME
-                | CLOSE_EXTERNAL_AGENT_TOOL_NAME
         )
 }
 
@@ -455,124 +346,6 @@ pub(crate) async fn dispatch(
                 )
                 .await?;
             FunctionToolOutput::from_text(String::new(), Some(true))
-        }
-        SPAWN_EXTERNAL_AGENT_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            let args: SpawnExternalAgentArgs = parse_arguments_with_base_path(&arguments, None)?;
-            let result = agent_runtime
-                .spawn_external_agent(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    call.call_id.clone(),
-                    thread_service_api::ThreadSpawnExternalAgentRequest {
-                        message: args.message,
-                        task_name: args.task_name,
-                        provider: to_thread_spawn_provider(args.provider),
-                        cwd: args.cwd,
-                    },
-                )
-                .await?;
-            function_tool_json_output(&result, SPAWN_EXTERNAL_AGENT_TOOL_NAME)?
-        }
-        FOLLOWUP_EXTERNAL_TASK_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            let (target, input) = followup_task_from_arguments(&arguments)?;
-            agent_runtime
-                .followup_external_task(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    call.call_id.clone(),
-                    target,
-                    input,
-                )
-                .await?;
-            FunctionToolOutput::from_text(String::new(), Some(true))
-        }
-        POLL_EXTERNAL_EVENT_TOOL_NAME => {
-            let arguments = json!({});
-            let lifecycle = BuiltinToolDisplayLifecycle::new(
-                session_capability.as_ref(),
-                turn.as_ref(),
-                call.call_id.clone(),
-                POLL_EXTERNAL_EVENT_TOOL_NAME,
-                arguments.clone(),
-            );
-            let timeout_metadata = agent_runtime
-                .poll_event_timeout_metadata(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    thread_service_api::ThreadPollEventRequest {
-                        initial_timeout_ms: None,
-                        hard_cap_timeout_ms: None,
-                    },
-                )
-                .await;
-            let started_output = match timeout_metadata {
-                Ok(timeout_metadata) => Some(
-                    serde_json::to_value(&timeout_metadata)
-                        .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?,
-                ),
-                Err(_) => None,
-            };
-            lifecycle.started(started_output).await;
-            let result = agent_runtime
-                .poll_event(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    thread_service_api::ThreadPollEventRequest {
-                        initial_timeout_ms: None,
-                        hard_cap_timeout_ms: None,
-                    },
-                )
-                .await;
-            match result {
-                Ok(result) => {
-                    let output = serde_json::to_value(&result)
-                        .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))?;
-                    lifecycle.completed(Some(output)).await;
-                    function_tool_json_output(&result, POLL_EXTERNAL_EVENT_TOOL_NAME)?
-                }
-                Err(err) => {
-                    lifecycle
-                        .failed(json!({
-                            "error": err.to_string(),
-                        }))
-                        .await;
-                    return Err(err);
-                }
-            }
-        }
-        LIST_EXTERNAL_AGENTS_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            let args: ListAgentsArgs = parse_arguments(&arguments)?;
-            let result = agent_runtime
-                .list_external_agents(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    call.call_id.clone(),
-                    args.path_prefix,
-                )
-                .await?;
-            function_tool_json_output(&result, LIST_EXTERNAL_AGENTS_TOOL_NAME)?
-        }
-        READ_EXTERNAL_AGENT_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            let args: ReadAgentArgs = parse_arguments(&arguments)?;
-            let result = agent_runtime
-                .read_external_agent(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    call.call_id.clone(),
-                    args.target,
-                )
-                .await?;
-            function_tool_json_output(&result, READ_EXTERNAL_AGENT_TOOL_NAME)?
-        }
-        CLOSE_EXTERNAL_AGENT_TOOL_NAME => {
-            let arguments = function_arguments(&call)?;
-            let args: CloseAgentArgs = parse_arguments(&arguments)?;
-            let result = agent_runtime
-                .close_external_agent(
-                    Arc::clone(&turn) as Arc<dyn thread_service_api::ThreadTurnCapability>,
-                    call.call_id.clone(),
-                    args.target,
-                )
-                .await?;
-            function_tool_json_output(&result, CLOSE_EXTERNAL_AGENT_TOOL_NAME)?
         }
         POLL_EVENT_TOOL_NAME => {
             let arguments = json!({});
@@ -854,40 +627,12 @@ fn from_runtime_spawn_request(
             codex_agent_runtime::SpawnAgentProvider::Native => {
                 thread_service_api::ThreadSpawnAgentProvider::Native
             }
-            codex_agent_runtime::SpawnAgentProvider::CodexCli => {
-                thread_service_api::ThreadSpawnAgentProvider::CodexCli
-            }
-            codex_agent_runtime::SpawnAgentProvider::ClaudeCli => {
-                thread_service_api::ThreadSpawnAgentProvider::ClaudeCli
-            }
-            codex_agent_runtime::SpawnAgentProvider::Opencode => {
-                thread_service_api::ThreadSpawnAgentProvider::Opencode
-            }
         }),
         agent_type: request.agent_type,
         cwd: request.cwd,
         model: request.model,
         reasoning_effort: request.reasoning_effort,
         service_tier: request.service_tier,
-    }
-}
-
-fn to_thread_spawn_provider(
-    provider: SpawnAgentProvider,
-) -> thread_service_api::ThreadSpawnAgentProvider {
-    match provider {
-        codex_agent_runtime::SpawnAgentProvider::Native => {
-            thread_service_api::ThreadSpawnAgentProvider::Native
-        }
-        codex_agent_runtime::SpawnAgentProvider::CodexCli => {
-            thread_service_api::ThreadSpawnAgentProvider::CodexCli
-        }
-        codex_agent_runtime::SpawnAgentProvider::ClaudeCli => {
-            thread_service_api::ThreadSpawnAgentProvider::ClaudeCli
-        }
-        codex_agent_runtime::SpawnAgentProvider::Opencode => {
-            thread_service_api::ThreadSpawnAgentProvider::Opencode
-        }
     }
 }
 
@@ -916,15 +661,6 @@ impl SpawnAgentArgs {
             service_tier: self.service_tier,
         })
     }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SpawnExternalAgentArgs {
-    message: String,
-    task_name: String,
-    provider: SpawnAgentProvider,
-    cwd: AbsolutePathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1100,62 +836,6 @@ mod tests {
             Box::pin(async { unreachable!("load_agent_role should not be called in this test") })
         }
 
-        fn spawn_external_agent<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _call_id: String,
-            _request: ThreadSpawnExternalAgentRequest,
-        ) -> ThreadServiceFuture<'a, Result<ThreadSpawnAgentResult, FunctionCallError>> {
-            Box::pin(async {
-                unreachable!("spawn_external_agent should not be called in this test")
-            })
-        }
-
-        fn followup_external_task<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _call_id: String,
-            _target: String,
-            _input: ThreadFollowupTaskInput,
-        ) -> ThreadServiceFuture<'a, Result<(), FunctionCallError>> {
-            Box::pin(async {
-                unreachable!("followup_external_task should not be called in this test")
-            })
-        }
-
-        fn close_external_agent<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _call_id: String,
-            _target: String,
-        ) -> ThreadServiceFuture<'a, Result<ThreadCloseAgentResult, FunctionCallError>> {
-            Box::pin(async {
-                unreachable!("close_external_agent should not be called in this test")
-            })
-        }
-
-        fn list_external_agents<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _call_id: String,
-            _path_prefix: Option<String>,
-        ) -> ThreadServiceFuture<'a, Result<ThreadListAgentsResult, FunctionCallError>> {
-            Box::pin(async {
-                unreachable!("list_external_agents should not be called in this test")
-            })
-        }
-
-        fn read_external_agent<'a>(
-            &'a self,
-            _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
-            _call_id: String,
-            _target: String,
-        ) -> ThreadServiceFuture<'a, Result<ThreadReadAgentResult, FunctionCallError>> {
-            Box::pin(async {
-                unreachable!("read_external_agent should not be called in this test")
-            })
-        }
-
         fn poll_event<'a>(
             &'a self,
             _turn: Arc<dyn thread_service_api::ThreadTurnCapability>,
@@ -1193,9 +873,7 @@ mod tests {
         let agent_specs = specs(&request);
         for name in [
             "spawn_agent", "followup_task", "poll_event", "list_agents",
-            "read_agent", "close_agent", "agent_role_load", "spawn_external_agent",
-            "followup_external_task", "poll_external_event", "list_external_agents",
-            "read_external_agent", "close_external_agent",
+            "read_agent", "close_agent", "agent_role_load",
         ] {
             assert!(agent_specs.iter().any(|spec| spec.name() == name), "{name}");
             assert!(owns_tool_name(&request, &ToolName::plain(name)), "{name}");
@@ -1278,49 +956,6 @@ mod tests {
             display_event(&events[2]).0.output,
             Some(json!({"target": "/root/worker", "error": "missing"}))
         );
-    }
-
-    #[tokio::test]
-    async fn builtin_tool_display_lifecycle_keeps_poll_surfaces_distinct() {
-        let (session, turn) = test_support::make_session_and_context().await;
-
-        for tool in [POLL_EVENT_TOOL_NAME, POLL_EXTERNAL_EVENT_TOOL_NAME] {
-            let lifecycle = BuiltinToolDisplayLifecycle::generated(
-                session.as_ref(),
-                turn.as_ref(),
-                tool,
-                json!({}),
-            );
-            let started = lifecycle.event(
-                BuiltinToolCallStatus::InProgress,
-                Some(json!({"currentTimeoutMs": 60_000})),
-            );
-            let completed = lifecycle.event(
-                BuiltinToolCallStatus::Completed,
-                Some(json!({"timedOut": true, "sourceHint": "timeout"})),
-            );
-            let failed = lifecycle.event(
-                BuiltinToolCallStatus::Failed,
-                Some(json!({"error": "poll failed"})),
-            );
-            let started = display_event(&started).0;
-            let completed = display_event(&completed).0;
-            let failed = display_event(&failed).0;
-
-            assert!(started.id.starts_with("builtin-tool-"));
-            assert_eq!(started.id, completed.id);
-            assert_eq!(started.id, failed.id);
-            assert_eq!(started.tool, tool);
-            assert_eq!(completed.tool, tool);
-            assert_eq!(failed.tool, tool);
-            assert_eq!(started.arguments, json!({}));
-            assert_eq!(started.output, Some(json!({"currentTimeoutMs": 60_000})));
-            assert_eq!(
-                completed.output,
-                Some(json!({"timedOut": true, "sourceHint": "timeout"}))
-            );
-            assert_eq!(failed.output, Some(json!({"error": "poll failed"})));
-        }
     }
 
     #[tokio::test]

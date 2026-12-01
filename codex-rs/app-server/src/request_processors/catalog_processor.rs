@@ -186,10 +186,6 @@ struct ThreadProviderCatalogSnapshot {
 
 impl ThreadProviderCatalogSnapshot {
     fn into_response(self) -> ThreadProviderListResponse {
-        let external_model_selection = ThreadProviderModelSelection {
-            mode: ThreadProviderModelSelectionMode::ProviderDefault,
-            model_providers: Vec::new(),
-        };
         let native_model_selection = ThreadProviderModelSelection {
             mode: ThreadProviderModelSelectionMode::Catalog,
             model_providers: self.native_model_providers,
@@ -210,11 +206,7 @@ impl ThreadProviderCatalogSnapshot {
                     } else {
                         Vec::new()
                     },
-                    model_selection: if is_native {
-                        native_model_selection.clone()
-                    } else {
-                        external_model_selection.clone()
-                    },
+                    model_selection: native_model_selection.clone(),
                     capabilities: provider_capabilities_to_api(provider.capabilities),
                 }
             })
@@ -339,9 +331,6 @@ fn native_agent_types(config: &Config) -> Vec<AgentType> {
 fn provider_kind_to_api(kind: thread_service_api::ThreadProviderRuntimeKind) -> ThreadProviderKind {
     match kind {
         thread_service_api::ThreadProviderRuntimeKind::Native => ThreadProviderKind::Native,
-        thread_service_api::ThreadProviderRuntimeKind::ExternalCli => {
-            ThreadProviderKind::ExternalCli
-        }
     }
 }
 
@@ -945,7 +934,6 @@ mod tests {
             display_name: format!("{id} display"),
             description: format!("{id} description"),
             kind,
-            external_root_provider: None,
             capabilities: runtime_capabilities(),
         }
     }
@@ -1050,33 +1038,24 @@ mod tests {
     }
 
     #[test]
-    fn thread_provider_snapshot_preserves_native_and_external_projection() {
+    fn thread_provider_snapshot_projects_native_only() {
         let native_agent_types = vec![AgentType {
             name: "default".to_string(),
             description: Some("Default agent".to_string()),
             built_in: true,
         }];
         let snapshot = ThreadProviderCatalogSnapshot {
-            runtime_providers: vec![
-                runtime_provider(
-                    "native",
-                    thread_service_api::ThreadProviderRuntimeKind::Native,
-                ),
-                runtime_provider(
-                    "external",
-                    thread_service_api::ThreadProviderRuntimeKind::ExternalCli,
-                ),
-            ],
+            runtime_providers: vec![runtime_provider(
+                "native",
+                thread_service_api::ThreadProviderRuntimeKind::Native,
+            )],
             native_agent_types: native_agent_types.clone(),
             native_model_providers: vec!["corp".to_string(), "openai".to_string()],
         };
 
         let response = snapshot.into_response();
-        let native = response
-            .data
-            .iter()
-            .find(|provider| provider.id == "native")
-            .expect("native provider projected");
+        assert_eq!(response.data.len(), 1);
+        let native = &response.data[0];
         assert_eq!(native.kind, ThreadProviderKind::Native);
         assert_eq!(native.agent_types, native_agent_types);
         assert_eq!(
@@ -1087,20 +1066,5 @@ mod tests {
             native.model_selection.model_providers,
             vec!["corp".to_string(), "openai".to_string()]
         );
-
-        let external = response
-            .data
-            .iter()
-            .find(|provider| provider.id == "external")
-            .expect("external provider projected");
-        assert_eq!(external.kind, ThreadProviderKind::ExternalCli);
-        assert!(external.agent_types.is_empty());
-        assert_eq!(
-            external.model_selection.mode,
-            ThreadProviderModelSelectionMode::ProviderDefault
-        );
-        assert!(external.model_selection.model_providers.is_empty());
-        assert!(external.capabilities.start_thread);
-        assert!(!external.capabilities.restore_thread);
     }
 }
