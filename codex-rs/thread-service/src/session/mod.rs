@@ -200,7 +200,7 @@ use transport_client_identity::originator;
 use uuid::Uuid;
 
 use crate::thread::ThreadConfigSnapshot;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use context_manager::ContextManager;
 use context_manager::PreviousTurnSettingsView;
 use context_manager::SettingsUpdateInput;
@@ -1157,7 +1157,7 @@ impl Session {
         turn: &TurnContext,
         server: &str,
         tool_name: &str,
-    ) -> codex_config_types::AppToolApproval {
+    ) -> config_types::AppToolApproval {
         self.services
             .mcp_service
             .custom_tool_approval_mode(
@@ -1219,7 +1219,7 @@ impl Session {
     pub(crate) async fn configured_mcp_servers(
         &self,
         config: &Config,
-    ) -> HashMap<String, codex_config_types::McpServerConfig> {
+    ) -> HashMap<String, config_types::McpServerConfig> {
         self.services
             .mcp_service
             .configured_servers(self.services.plugins_manager.as_ref(), config)
@@ -1228,7 +1228,7 @@ impl Session {
 
     pub(crate) async fn mcp_oauth_login_support(
         &self,
-        transport: &codex_config_types::McpServerTransportConfig,
+        transport: &config_types::McpServerTransportConfig,
     ) -> mcp_types::McpOAuthLoginSupport {
         self.services
             .mcp_auth_runtime

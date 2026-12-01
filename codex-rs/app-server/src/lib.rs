@@ -1,7 +1,7 @@
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
 use arg0::Arg0DispatchPaths;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use login::AuthManager;
 use utils_cli::CliConfigOverrides;
 use config_service::ConfigLayerStackOrdering;

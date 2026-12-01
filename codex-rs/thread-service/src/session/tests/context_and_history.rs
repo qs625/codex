@@ -1585,7 +1585,7 @@ async fn project_config_reload_preserves_session_layer_instruction_files() {
         .cloned()
         .collect::<Vec<_>>();
     layers.push(config_service::ConfigLayerEntry::new(
-        codex_config_types::ConfigLayerSource::SessionFlags,
+        config_types::ConfigLayerSource::SessionFlags,
         toml::Value::try_from(ConfigToml {
             instruction_files: Some(vec![role_instruction.clone()]),
             ..Default::default()

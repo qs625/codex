@@ -16,7 +16,7 @@ workspace = true
 anyhow = { workspace = true }
 chrono = { workspace = true }
 openai-backend-client = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 extension-api = { workspace = true }
 git-baseline = { workspace = true }
 login = { workspace = true, features = ["model-provider-auth"] }

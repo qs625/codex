@@ -21,7 +21,7 @@ apply-patch = { workspace = true }
 auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service-api = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 connectors-api = { workspace = true }
 extension-api = { workspace = true }
 file-system = { workspace = true }

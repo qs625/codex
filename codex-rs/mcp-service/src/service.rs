@@ -100,7 +100,7 @@ impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
     fn configured_servers<'a>(
         &'a self,
         config: &'a config_service::Config,
-    ) -> McpRuntimeFuture<'a, HashMap<String, codex_config_types::McpServerConfig>> {
+    ) -> McpRuntimeFuture<'a, HashMap<String, config_types::McpServerConfig>> {
         let _ = config;
         self.session.configured_mcp_servers()
     }
@@ -138,7 +138,7 @@ impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
 
     fn oauth_login_support<'a>(
         &'a self,
-        transport: &'a codex_config_types::McpServerTransportConfig,
+        transport: &'a config_types::McpServerTransportConfig,
     ) -> McpRuntimeFuture<'a, mcp_types::McpOAuthLoginSupport> {
         self.session.mcp_oauth_login_support(transport)
     }
@@ -173,8 +173,8 @@ impl McpSkillDependencyHost for ServiceMcpSkillDependencyHost<'_> {
 
     fn refresh_mcp_servers_now<'a>(
         &'a self,
-        servers: HashMap<String, codex_config_types::McpServerConfig>,
-        store_mode: codex_config_types::OAuthCredentialsStoreMode,
+        servers: HashMap<String, config_types::McpServerConfig>,
+        store_mode: config_types::OAuthCredentialsStoreMode,
         elicitation_reviewer: Option<mcp_types::ElicitationReviewerHandle>,
     ) -> McpRuntimeFuture<'a, ()> {
         let refresh_config = protocol::protocol::McpServerRefreshConfig {
@@ -563,7 +563,7 @@ impl McpServiceApi for McpService {
         config: &'a config_service::Config,
         server: &'a str,
         tool_name: &'a str,
-    ) -> McpRuntimeFuture<'a, codex_config_types::AppToolApproval> {
+    ) -> McpRuntimeFuture<'a, config_types::AppToolApproval> {
         Box::pin(async move {
             crate::custom_mcp_tool_approval_mode(config, plugin_runtime, server, tool_name).await
         })
@@ -1167,7 +1167,7 @@ impl McpToolCallHost for ServiceMcpHost {
         &self,
         server: &str,
         tool_name: &str,
-    ) -> impl std::future::Future<Output = codex_config_types::AppToolApproval> + Send {
+    ) -> impl std::future::Future<Output = config_types::AppToolApproval> + Send {
         let session = Arc::clone(&self.session);
         let turn = Arc::clone(&self.turn);
         let server = server.to_string();
@@ -1194,7 +1194,7 @@ impl McpToolCallHost for ServiceMcpHost {
         invocation: &McpInvocation,
         hook_tool_name: &str,
         metadata: Option<&McpToolApprovalMetadata>,
-        approval_mode: codex_config_types::AppToolApproval,
+        approval_mode: config_types::AppToolApproval,
     ) -> impl std::future::Future<Output = Option<McpToolApprovalDecision>> + Send {
         let session = Arc::clone(&self.session);
         let approval_session = self.approval_session.clone();

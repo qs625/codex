@@ -13,7 +13,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 terminal-detection = { workspace = true }
 http = { workspace = true }
 os_info = { workspace = true }

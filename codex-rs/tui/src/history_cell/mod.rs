@@ -57,7 +57,7 @@ use app_server_protocol::ToolRequestUserInputAnswer;
 use app_server_protocol::ToolRequestUserInputQuestion;
 use app_server_protocol::WebSearchAction;
 use base64::Engine;
-use codex_config_types::McpServerTransportConfig;
+use config_types::McpServerTransportConfig;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_cli::format_env_display;
 use image::DynamicImage;

@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 
 use config_state::ConfigLayerEntry;
-use codex_config_types::ConstraintResult;
+use config_types::ConstraintResult;
 use features::Feature;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::SessionId;

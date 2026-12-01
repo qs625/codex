@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auth_types::TelemetryAuthMode;
-use codex_config_types::Constrained;
+use config_types::Constrained;
 use features::Feature;
 use login::AuthManager;
 use login::CodexAuth;

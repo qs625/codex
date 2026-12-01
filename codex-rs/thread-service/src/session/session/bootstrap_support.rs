@@ -374,8 +374,8 @@ mod tests {
     use super::*;
     use auth_types::AuthMode;
     use auth_types::BearerRequestAuthSnapshot;
-    use codex_config_types::McpServerConfig;
-    use codex_config_types::McpServerTransportConfig;
+    use config_types::McpServerConfig;
+    use config_types::McpServerTransportConfig;
     use features::Features;
 
     /// The split must be self-consistent: the await only pays what is left of

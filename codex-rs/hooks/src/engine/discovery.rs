@@ -3,13 +3,13 @@ use std::fs;
 use std::path::Path;
 
 use config_state::version_for_toml;
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::HookEventsToml;
-use codex_config_types::HookHandlerConfig;
-use codex_config_types::HookStateToml;
-use codex_config_types::ManagedHooksRequirementsToml;
-use codex_config_types::MatcherGroup;
-use codex_config_types::RequirementSource;
+use config_types::ConfigLayerSource;
+use config_types::HookEventsToml;
+use config_types::HookHandlerConfig;
+use config_types::HookStateToml;
+use config_types::ManagedHooksRequirementsToml;
+use config_types::MatcherGroup;
+use config_types::RequirementSource;
 use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginHookSource;
 use serde::Deserialize;
@@ -303,7 +303,7 @@ fn load_hooks_json(
 
     // Parse per-handler: one unsupported handler must not drop the supported
     // handlers in the same file. Only a JSON syntax error fails the whole file.
-    let parsed = match codex_config_types::HooksFileLenient::parse(&contents) {
+    let parsed = match config_types::HooksFileLenient::parse(&contents) {
         Ok(parsed) => parsed,
         Err(err) => {
             warnings.push(format!(
@@ -326,9 +326,9 @@ fn load_hooks_json(
         // the `node_repl` / `cua_repl` MCP connection), so skipping it is
         // correct, not a missing implementation. Log it quietly at DEBUG and
         // keep it out of the surfaced warnings; only genuinely unknown types
-        // warn. See `codex_config_types::is_host_owned_skipped_hook_handler`.
-        if codex_config_types::is_host_owned_skipped_hook_handler(&skipped.handler_type) {
-            codex_config_types::debug_skipped_hook_handler_once(&key, || {
+        // warn. See `config_types::is_host_owned_skipped_hook_handler`.
+        if config_types::is_host_owned_skipped_hook_handler(&skipped.handler_type) {
+            config_types::debug_skipped_hook_handler_once(&key, || {
                 format!(
                     "skipping host-owned {} hook handler in {} (event {}): {}",
                     skipped.handler_type,
@@ -348,7 +348,7 @@ fn load_hooks_json(
                 skipped.reason
             )
         };
-        if codex_config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
+        if config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
             warnings.push(message());
         }
     }

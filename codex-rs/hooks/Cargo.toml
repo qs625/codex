@@ -17,7 +17,7 @@ anyhow = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 analytics-api = { workspace = true }
 config-state = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 context-manager = { workspace = true }
 hooks-api = { workspace = true }
 plugin-service-api = { workspace = true }

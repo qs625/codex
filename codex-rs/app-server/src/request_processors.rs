@@ -271,7 +271,7 @@ use auth_types::AuthMode;
 use auth_types::RequestAuthSnapshot;
 use chatgpt::connectors as chatgpt_connectors;
 use chatgpt::workspace_settings;
-use codex_config_types::McpServerTransportConfig;
+use config_types::McpServerTransportConfig;
 use exec_server::EnvironmentManager;
 use exec_server::LOCAL_FS;
 use features::FEATURES;

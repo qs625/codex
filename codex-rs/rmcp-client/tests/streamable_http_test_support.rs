@@ -17,7 +17,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Context as _;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::OAuthCredentialsStoreMode;
 use exec_server::Environment;
 use exec_server::ExecServerClient;
 use exec_server::RemoteExecServerConnectArgs;

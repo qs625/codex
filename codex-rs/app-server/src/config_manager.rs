@@ -1,6 +1,6 @@
 use arg0::Arg0DispatchPaths;
 use cloud_requirements::cloud_requirements_loader;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use exec_server::LOCAL_FS;
 use features::feature_for_key;
 use login::AuthManager;

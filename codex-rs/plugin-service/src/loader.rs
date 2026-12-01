@@ -11,11 +11,11 @@ use crate::marketplace::load_marketplace;
 use crate::remote_state::RemoteInstalledPlugin;
 use crate::store::PluginStore;
 use crate::store::plugin_version_for_source;
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::McpServerConfig;
-use codex_config_types::PluginConfig;
-use codex_config_types::PluginMcpServerConfig;
-use codex_config_types::SkillsConfig;
+use config_types::ConfigLayerSource;
+use config_types::McpServerConfig;
+use config_types::PluginConfig;
+use config_types::PluginMcpServerConfig;
+use config_types::SkillsConfig;
 use file_system::LOCAL_FS;
 use utils_absolute_path::AbsolutePathBuf;
 use futures::StreamExt;
@@ -122,7 +122,7 @@ fn log_unavailable_marketplace_sources(config_layer_stack: &PluginConfigLayerSta
             "plugin-marketplace-unavailable|{marketplace_name}|{}",
             path.display()
         );
-        codex_config_types::warn_skipped_hook_handler_once(&key, || {
+        config_types::warn_skipped_hook_handler_once(&key, || {
             format!(
                 "configured plugin marketplace `{marketplace_name}` has no marketplace manifest at `{}`; its plugins cannot load",
                 path.display()
@@ -614,7 +614,7 @@ fn projected_skill_config_rules(config_layer_stack: &PluginConfigLayerStack) -> 
 
 /// Selector identity as the loader resolves it, or `None` when the loader drops
 /// the entry.
-fn projected_skill_selector(entry: &codex_config_types::SkillConfig) -> Option<(String, String)> {
+fn projected_skill_selector(entry: &config_types::SkillConfig) -> Option<(String, String)> {
     match (entry.path.as_ref(), entry.name.as_deref()) {
         (Some(path), None) => {
             let canonical = path.canonicalize().unwrap_or_else(|_| path.clone());
@@ -1082,7 +1082,7 @@ async fn append_plugin_hook_file(
     // Parse per-handler: an unsupported handler (for example an upstream
     // `mcp_tool`) must not drop the supported handlers in the same file. Only a
     // JSON syntax error fails the whole file.
-    let parsed = match codex_config_types::HooksFileLenient::parse(&contents) {
+    let parsed = match config_types::HooksFileLenient::parse(&contents) {
         Ok(parsed) => parsed,
         Err(err) => {
             warnings.push(format!(
@@ -1106,9 +1106,9 @@ async fn append_plugin_hook_file(
         // the `node_repl` / `cua_repl` MCP connection), so skipping it is
         // correct, not a missing implementation. Log it quietly at DEBUG and
         // keep it out of the surfaced warnings; only genuinely unknown types
-        // warn. See `codex_config_types::is_host_owned_skipped_hook_handler`.
-        if codex_config_types::is_host_owned_skipped_hook_handler(&skipped.handler_type) {
-            codex_config_types::debug_skipped_hook_handler_once(&key, || {
+        // warn. See `config_types::is_host_owned_skipped_hook_handler`.
+        if config_types::is_host_owned_skipped_hook_handler(&skipped.handler_type) {
+            config_types::debug_skipped_hook_handler_once(&key, || {
                 format!(
                     "skipping host-owned {} hook handler in {} (event {}): {}",
                     skipped.handler_type,
@@ -1128,7 +1128,7 @@ async fn append_plugin_hook_file(
                 skipped.reason
             )
         };
-        if codex_config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
+        if config_types::warn_skipped_hook_handler_once(&key, message.clone()) {
             warnings.push(message());
         }
     }
@@ -1530,8 +1530,8 @@ mod projection_tests;
 #[cfg(test)]
 mod configured_plugin_value_tests {
     use super::configured_plugins_from_user_config_value;
-    use codex_config_types::PluginConfig;
-    use codex_config_types::PluginMcpServerConfig;
+    use config_types::PluginConfig;
+    use config_types::PluginMcpServerConfig;
     use std::collections::HashMap;
 
     #[test]

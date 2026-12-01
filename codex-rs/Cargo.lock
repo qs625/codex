@@ -276,9 +276,9 @@ dependencies = [
 name = "agent-roles"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
  "config-state",
  "config-toml",
+ "config-types",
  "file-system",
  "serde",
  "serde_json",
@@ -295,9 +295,9 @@ dependencies = [
  "agent-roles",
  "anyhow",
  "chrono",
- "codex-config-types",
  "config-service",
  "config-toml",
+ "config-types",
  "file-system",
  "metrics-api",
  "pretty_assertions",
@@ -539,11 +539,11 @@ dependencies = [
  "clap",
  "cloud-requirements",
  "code-mode",
- "codex-config-types",
  "command-service",
  "command-service-api",
  "config-service",
  "config-toml",
+ "config-types",
  "core_test_support",
  "exec-server",
  "exec-server-api",
@@ -697,7 +697,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
- "codex-config-types",
+ "config-types",
  "connectors-api",
  "experimental-api-macros",
  "inventory",
@@ -753,7 +753,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
- "codex-config-types",
+ "config-types",
  "constant_time_eq 0.3.1",
  "futures",
  "gethostname",
@@ -793,7 +793,7 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "chrono",
- "codex-config-types",
+ "config-types",
  "core_test_support",
  "features",
  "login",
@@ -1219,7 +1219,7 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "auth-types"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
+ "config-types",
  "pretty_assertions",
  "schemars 0.8.22",
  "serde",
@@ -2117,7 +2117,7 @@ dependencies = [
  "anyhow",
  "auth-types",
  "clap",
- "codex-config-types",
+ "config-types",
  "connectors",
  "connectors-api",
  "git-info",
@@ -2253,8 +2253,8 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
- "codex-config-types",
  "config-service",
+ "config-types",
  "hmac",
  "login",
  "openai-backend-client",
@@ -2410,7 +2410,6 @@ dependencies = [
  "clap",
  "clap_complete",
  "cloud-tasks",
- "codex-config-types",
  "codex-exec",
  "codex-mcp-server",
  "codex-responses-api-proxy",
@@ -2419,6 +2418,7 @@ dependencies = [
  "codex-windows-sandbox",
  "command-service",
  "config-service",
+ "config-types",
  "crossterm",
  "exec-server",
  "exec-server-api",
@@ -2481,23 +2481,6 @@ dependencies = [
  "anyhow",
  "clap",
  "config-toml",
-]
-
-[[package]]
-name = "codex-config-types"
-version = "0.0.0"
-dependencies = [
- "pretty_assertions",
- "protocol",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.18",
- "toml 0.9.11+spec-1.1.0",
- "tracing",
- "ts-rs",
- "utils-absolute-path",
 ]
 
 [[package]]
@@ -2607,8 +2590,8 @@ dependencies = [
  "approval-service",
  "arg0",
  "code-mode",
- "codex-config-types",
  "command-service",
+ "config-types",
  "core_test_support",
  "exec-server",
  "extension-api",
@@ -2701,10 +2684,10 @@ dependencies = [
  "clap",
  "cloud-requirements",
  "codex-cli",
- "codex-config-types",
  "codex-windows-sandbox",
  "color-eyre",
  "config-service",
+ "config-types",
  "connectors",
  "core_test_support",
  "cpal",
@@ -2989,8 +2972,8 @@ name = "config-requirements"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-config-types",
  "config-permissions",
+ "config-types",
  "permissions-service-api",
  "pretty_assertions",
  "protocol",
@@ -3009,13 +2992,13 @@ dependencies = [
  "assert_matches",
  "auth-types",
  "base64 0.22.1",
- "codex-config-types",
  "command-service-api",
  "compact-service-api",
  "config-permissions",
  "config-requirements",
  "config-state",
  "config-toml",
+ "config-types",
  "core-foundation 0.9.4",
  "dirs",
  "dns-lookup",
@@ -3068,8 +3051,8 @@ dependencies = [
 name = "config-state"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
  "config-requirements",
+ "config-types",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -3089,8 +3072,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "auth-types",
- "codex-config-types",
  "config-permissions",
+ "config-types",
  "features",
  "model-service-api",
  "pretty_assertions",
@@ -3103,6 +3086,23 @@ dependencies = [
  "tracing",
  "utils-absolute-path",
  "utils-path",
+]
+
+[[package]]
+name = "config-types"
+version = "0.0.0"
+dependencies = [
+ "pretty_assertions",
+ "protocol",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "toml 0.9.11+spec-1.1.0",
+ "tracing",
+ "ts-rs",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -6451,9 +6451,9 @@ dependencies = [
  "analytics-api",
  "anyhow",
  "chrono",
- "codex-config-types",
  "config-service",
  "config-state",
+ "config-types",
  "context-manager",
  "futures",
  "hooks-api",
@@ -6480,7 +6480,7 @@ name = "hooks-api"
 version = "0.0.0"
 dependencies = [
  "chrono",
- "codex-config-types",
+ "config-types",
  "plugin-service-api",
  "pretty_assertions",
  "protocol",
@@ -7676,7 +7676,7 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "chrono",
- "codex-config-types",
+ "config-types",
  "core_test_support",
  "jsonwebtoken",
  "keyring",
@@ -7860,8 +7860,8 @@ dependencies = [
  "async-channel",
  "async-utils",
  "auth-types",
- "codex-config-types",
  "config-service",
+ "config-types",
  "connectors-api",
  "exec-server-api",
  "exec-server-protocol",
@@ -7915,8 +7915,8 @@ dependencies = [
  "approval-service-api",
  "async-channel",
  "auth-types",
- "codex-config-types",
  "config-service",
+ "config-types",
  "connectors-api",
  "exec-server-api",
  "http 1.4.0",
@@ -7937,7 +7937,7 @@ name = "mcp-types"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-config-types",
+ "config-types",
  "http 1.4.0",
  "plugin-service-api",
  "pretty_assertions",
@@ -8041,7 +8041,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "chrono",
- "codex-config-types",
+ "config-types",
  "core_test_support",
  "extension-api",
  "futures",
@@ -8082,7 +8082,7 @@ name = "memory-service-api"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-config-types",
+ "config-types",
  "otel",
  "protocol",
  "serde_json",
@@ -8094,7 +8094,7 @@ dependencies = [
 name = "message-history"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
+ "config-types",
  "pretty_assertions",
  "serde",
  "serde_json",
@@ -9192,7 +9192,7 @@ version = "0.0.0"
 dependencies = [
  "auth-types",
  "chrono",
- "codex-config-types",
+ "config-types",
  "gethostname",
  "http 1.4.0",
  "metrics-api",
@@ -9222,7 +9222,7 @@ dependencies = [
 name = "otel-init"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
+ "config-types",
  "otel",
  "rollout",
  "state",
@@ -9405,9 +9405,9 @@ name = "permissions-service"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-config-types",
  "config-requirements",
  "config-state",
+ "config-types",
  "globset",
  "multimap",
  "network-proxy-api",
@@ -9581,8 +9581,8 @@ dependencies = [
  "async-utils",
  "auth-types",
  "chrono",
- "codex-config-types",
  "config-service",
+ "config-types",
  "connectors-api",
  "context-manager",
  "dirs",
@@ -9626,7 +9626,7 @@ dependencies = [
 name = "plugin-service-api"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
+ "config-types",
  "file-system",
  "schemars 0.8.22",
  "serde",
@@ -10867,7 +10867,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "codex-config-types",
+ "config-types",
  "exec-server",
  "exec-server-api",
  "exec-server-protocol",
@@ -11232,10 +11232,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "codex-config-types",
  "codex-windows-sandbox",
  "config-service",
  "config-toml",
+ "config-types",
  "dunce",
  "features",
  "libc",
@@ -12073,8 +12073,8 @@ dependencies = [
  "anyhow",
  "async-utils",
  "auth-types",
- "codex-config-types",
  "config-service",
+ "config-types",
  "dunce",
  "file-system",
  "futures",
@@ -12102,7 +12102,7 @@ dependencies = [
 name = "skill-service-api"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
+ "config-types",
  "connectors-api",
  "file-system",
  "metrics-api",
@@ -13058,7 +13058,6 @@ dependencies = [
  "clap",
  "code-mode",
  "code-mode-api",
- "codex-config-types",
  "codex-windows-sandbox",
  "command-service",
  "command-service-api",
@@ -13066,6 +13065,7 @@ dependencies = [
  "config-permissions",
  "config-service",
  "config-toml",
+ "config-types",
  "connectors-api",
  "context-manager",
  "context-usage",
@@ -13191,8 +13191,8 @@ dependencies = [
  "apply-patch",
  "auth-types",
  "code-mode-api",
- "codex-config-types",
  "config-state",
+ "config-types",
  "connectors-api",
  "features",
  "file-system",
@@ -13618,10 +13618,10 @@ dependencies = [
  "auth-types",
  "chrono",
  "code-mode-api",
- "codex-config-types",
  "command-service",
  "command-service-api",
  "config-service",
+ "config-types",
  "connectors-api",
  "context-manager",
  "extension-api",
@@ -13912,7 +13912,7 @@ dependencies = [
 name = "transport-client-identity"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
+ "config-types",
  "http 1.4.0",
  "os_info",
  "pretty_assertions",
@@ -15608,8 +15608,8 @@ dependencies = [
 name = "workflow-api"
 version = "0.0.0"
 dependencies = [
- "codex-config-types",
  "config-state",
+ "config-types",
  "pretty_assertions",
  "protocol",
  "serde",

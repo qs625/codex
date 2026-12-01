@@ -1,3 +1,3 @@
-pub use codex_config_types::Constrained;
-pub use codex_config_types::ConstraintError;
-pub use codex_config_types::ConstraintResult;
+pub use config_types::Constrained;
+pub use config_types::ConstraintError;
+pub use config_types::ConstraintResult;

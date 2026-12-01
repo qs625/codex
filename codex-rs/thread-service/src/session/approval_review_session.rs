@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 use context_manager::ContextualUserFragment;
 use context_manager::GuardianFollowupReviewReminder;
 use features::Feature;

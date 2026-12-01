@@ -1,9 +1,9 @@
 use super::*;
-use codex_config_types::AppToolApproval;
-use codex_config_types::McpServerOAuthConfig;
-use codex_config_types::McpServerToolConfig;
-use codex_config_types::McpServerTransportConfig;
-use codex_config_types::SessionPickerViewMode;
+use config_types::AppToolApproval;
+use config_types::McpServerOAuthConfig;
+use config_types::McpServerToolConfig;
+use config_types::McpServerTransportConfig;
+use config_types::SessionPickerViewMode;
 use pretty_assertions::assert_eq;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;

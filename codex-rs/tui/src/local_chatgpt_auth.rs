@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::load_auth_dot_json;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -555,7 +555,7 @@ config_file = "./agents/researcher.toml"
     .expect("agent role layer config should parse");
     let config_layer_stack = config_service::ConfigLayerStack::new(
         vec![config_service::ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::User {
+            config_types::ConfigLayerSource::User {
                 file: codex_home.path().join(CONFIG_TOML_FILE).abs(),
                 profile: None,
             },

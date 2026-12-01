@@ -35,7 +35,7 @@ arg0 = { workspace = true }
 install-context = { workspace = true }
 chatgpt = { workspace = true }
 cloud-requirements = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 connectors = { workspace = true }
 plugin-service = { workspace = true }
 skill-service = { workspace = true }

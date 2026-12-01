@@ -5,7 +5,7 @@ use crate::ConfigLayerStack;
 use crate::ConfigLayerStackOrdering;
 use crate::ConfigError;
 use crate::config_error_from_typed_toml;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use utils_absolute_path::AbsolutePathBufGuard;
 use serde::de::DeserializeOwned;
 use std::io;

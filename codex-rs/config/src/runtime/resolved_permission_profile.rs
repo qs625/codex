@@ -1,5 +1,5 @@
-use codex_config_types::Constrained;
-use codex_config_types::ConstraintResult;
+use config_types::Constrained;
+use config_types::ConstraintResult;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;

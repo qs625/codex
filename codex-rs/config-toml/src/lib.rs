@@ -11,8 +11,8 @@ pub mod permissions_toml {
     pub use config_permissions::PermissionsToml;
 }
 
-pub use codex_config_types::Constrained;
-pub use codex_config_types::HooksToml;
+pub use config_types::Constrained;
+pub use config_types::HooksToml;
 pub use config_lock::CONFIG_LOCK_VERSION;
 pub use config_lock::ConfigLockReplayOptions;
 pub use config_lock::clear_config_lock_debug_controls;

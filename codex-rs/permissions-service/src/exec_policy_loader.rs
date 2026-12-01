@@ -6,7 +6,7 @@ use std::pin::Pin;
 
 use config_state::ConfigLayerStack;
 use config_state::ConfigLayerStackOrdering;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use crate::PolicyParser;
 use permissions_service_api::Policy;
 use crate::ExecPolicyLoadResult;

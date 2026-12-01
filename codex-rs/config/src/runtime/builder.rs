@@ -258,8 +258,8 @@ impl Config {
 
     /// Resolve credentials using the same build policy as runtime configuration.
     pub fn discovery_auth_credentials_store_mode(
-        configured: codex_config_types::AuthCredentialsStoreMode,
-    ) -> codex_config_types::AuthCredentialsStoreMode {
+        configured: config_types::AuthCredentialsStoreMode,
+    ) -> config_types::AuthCredentialsStoreMode {
         resolve_cli_auth_credentials_store_mode(configured, env!("CARGO_PKG_VERSION"))
     }
 

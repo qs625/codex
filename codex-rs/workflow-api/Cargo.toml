@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 config-state = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 protocol = { workspace = true }
 thread-service-api = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

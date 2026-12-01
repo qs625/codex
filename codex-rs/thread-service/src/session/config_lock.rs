@@ -8,7 +8,7 @@ use anyhow::Context;
 use config_toml::ConfigLockReplayOptions;
 use config_toml::config_toml::ConfigToml;
 use config_toml::validate_config_lock_replay;
-use codex_config_types::ConfigLockfileToml;
+use config_types::ConfigLockfileToml;
 use protocol::ThreadId;
 
 use super::SessionConfiguration;

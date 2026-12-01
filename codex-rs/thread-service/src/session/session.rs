@@ -23,7 +23,7 @@ use auth_types::RequestAuthSnapshot;
 use auth_types::SharedAuthRuntime;
 use code_mode_api::CodeModeRuntimeFactory;
 use code_mode_api::CodeModeRuntimeService;
-use codex_config_types::RequirementSource;
+use config_types::RequirementSource;
 use command_service_api::CommandServiceApi;
 use config_service::ConstraintError;
 use goal_service_api::GoalServiceApi;

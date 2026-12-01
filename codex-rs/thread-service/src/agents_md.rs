@@ -254,7 +254,7 @@ impl<'a> AgentsMdManager<'a> {
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ false,
         ) {
-            let codex_config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
+            let config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
             else {
                 continue;
             };
@@ -275,7 +275,7 @@ impl<'a> AgentsMdManager<'a> {
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ true,
         ) {
-            let codex_config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
+            let config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
             else {
                 continue;
             };
@@ -393,7 +393,7 @@ impl<'a> AgentsMdManager<'a> {
         ) {
             if matches!(
                 &layer.name,
-                codex_config_types::ConfigLayerSource::Project { .. }
+                config_types::ConfigLayerSource::Project { .. }
             ) {
                 continue;
             }

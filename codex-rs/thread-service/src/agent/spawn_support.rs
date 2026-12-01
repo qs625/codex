@@ -162,7 +162,7 @@ pub(crate) async fn refresh_spawn_cwd_agent_roles(
         config.codex_home.join("agents"),
         config
             .cwd
-            .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+            .join(config_types::PROJECT_CONFIG_DIR_NAME)
             .join("agents"),
     ] {
         if seen.insert(agents_dir.to_path_buf()) {
@@ -174,7 +174,7 @@ pub(crate) async fn refresh_spawn_cwd_agent_roles(
         resolve_root_git_project_for_trust(LOCAL_FS.as_ref(), &config.cwd).await
     {
         let repo_agents_dir = repo_root
-            .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+            .join(config_types::PROJECT_CONFIG_DIR_NAME)
             .join("agents");
         if seen.insert(repo_agents_dir.to_path_buf()) {
             agent_dirs.push(repo_agents_dir);
@@ -380,7 +380,7 @@ mod tests {
     use crate::AgentsMdManager;
     use crate::agent::role::apply_role_to_config;
     use crate::config::AgentRoleConfig;
-    use codex_config_types::ConfigLayerSource;
+    use config_types::ConfigLayerSource;
     use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigLayerStackOrdering;
     use model_service_api::ModelProviderInfo;

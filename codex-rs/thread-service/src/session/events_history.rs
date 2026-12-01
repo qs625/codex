@@ -1749,7 +1749,7 @@ impl Session {
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
             /*include_disabled*/ true,
         ) {
-            let codex_config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
+            let config_types::ConfigLayerSource::Project { dot_codex_folder } = &layer.name
             else {
                 continue;
             };

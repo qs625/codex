@@ -6,23 +6,23 @@ use std::sync::Arc;
 use config_state::ConfigLayerStack;
 use config_toml::config_toml::ConfigToml;
 use config_toml::config_toml::RealtimeConfig;
-use codex_config_types::AuthCredentialsStoreMode;
-use codex_config_types::ConfigLockfileToml;
-use codex_config_types::Constrained;
-use codex_config_types::History;
-use codex_config_types::McpServerConfig;
-use codex_config_types::MemoriesConfig;
-use codex_config_types::ModelAvailabilityNuxConfig;
-use codex_config_types::Notice;
-use codex_config_types::OAuthCredentialsStoreMode;
-use codex_config_types::OtelConfig;
-use codex_config_types::RealtimeAudioConfig;
-use codex_config_types::SessionPickerViewMode;
-use codex_config_types::ToolSuggestConfig;
-use codex_config_types::TuiKeymap;
-use codex_config_types::TuiNotificationSettings;
-use codex_config_types::TuiPetAnchor;
-use codex_config_types::UriBasedFileOpener;
+use config_types::AuthCredentialsStoreMode;
+use config_types::ConfigLockfileToml;
+use config_types::Constrained;
+use config_types::History;
+use config_types::McpServerConfig;
+use config_types::MemoriesConfig;
+use config_types::ModelAvailabilityNuxConfig;
+use config_types::Notice;
+use config_types::OAuthCredentialsStoreMode;
+use config_types::OtelConfig;
+use config_types::RealtimeAudioConfig;
+use config_types::SessionPickerViewMode;
+use config_types::ToolSuggestConfig;
+use config_types::TuiKeymap;
+use config_types::TuiNotificationSettings;
+use config_types::TuiPetAnchor;
+use config_types::UriBasedFileOpener;
 use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelOptionToml;
 use model_service_api::ModelProviderInfo;
@@ -108,7 +108,7 @@ pub struct Config {
     /// enforce_residency means web traffic cannot be routed outside of a
     /// particular geography. HTTP clients should direct their requests
     /// using backend-specific headers or URLs to enforce this.
-    pub enforce_residency: Constrained<Option<codex_config_types::ResidencyRequirement>>,
+    pub enforce_residency: Constrained<Option<config_types::ResidencyRequirement>>,
 
     /// When `true`, `AgentReasoning` events emitted by the backend will be
     /// suppressed from the frontend output. This can reduce visual noise when

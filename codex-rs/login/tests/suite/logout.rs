@@ -2,7 +2,7 @@ use anyhow::Context;
 use anyhow::Result;
 use base64::Engine;
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::AuthDotJson;
 use login::AuthManager;
 use login::CLIENT_ID;

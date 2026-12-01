@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use codex_config_types::McpServerConfig;
-use codex_config_types::McpServerTransportConfig;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::McpServerConfig;
+use config_types::McpServerTransportConfig;
+use config_types::OAuthCredentialsStoreMode;
 use rmcp_client::OAuthProviderError;
 use rmcp_client::determine_streamable_http_auth_status;
 use rmcp_client::discover_streamable_http_oauth;

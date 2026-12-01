@@ -39,7 +39,7 @@ cloud-requirements = { workspace = true }
 code-mode = { workspace = true }
 config-service = { workspace = true }
 config-toml = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 command-service = { workspace = true }
 command-service-api = { workspace = true }
 thread-service = { workspace = true }

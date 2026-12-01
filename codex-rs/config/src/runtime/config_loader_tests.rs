@@ -4,7 +4,7 @@ use crate::config::ConfigOverrides;
 use crate::config::ConstraintError;
 use crate::loader::ProjectConfig;
 use crate::local_loader::load_requirements_toml;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use file_system::LOCAL_FS;
 use utils_absolute_path::AbsolutePathBuf;
 use config_service::CloudRequirementsLoadError;
@@ -3164,7 +3164,7 @@ async fn project_root_markers_supports_alternate_markers() -> std::io::Result<()
 
 mod requirements_exec_policy_tests {
     use crate::exec_policy::load_exec_policy;
-    use codex_config_types::ConfigLayerSource;
+    use config_types::ConfigLayerSource;
     use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigLayerEntry;
     use config_service::ConfigLayerStack;

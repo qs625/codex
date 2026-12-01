@@ -13,7 +13,7 @@ base64 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 openai-backend-client = { workspace = true }
 config-service = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 login = { workspace = true }
 otel = { workspace = true }
 protocol = { workspace = true }

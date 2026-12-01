@@ -14,7 +14,7 @@ use config_permissions::NetworkUnixSocketPermissionsToml;
 use config_permissions::PermissionProfileToml;
 use config_permissions::PermissionsToml;
 use config_permissions::WorkspaceRootsToml;
-use codex_config_types::SandboxWorkspaceWrite;
+use config_types::SandboxWorkspaceWrite;
 use features::NetworkProxyConfigToml;
 use features::NetworkProxyDomainPermissionToml;
 use features::NetworkProxyModeToml;

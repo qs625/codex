@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use codex_config_types::RealtimeWsMode;
+use config_types::RealtimeWsMode;
 use http::HeaderMap;
 use model_service_api::Provider as ApiProvider;
 use model_service_api::RealtimeEventParser;

@@ -48,7 +48,7 @@ use config_service::clear_user_plugin;
 use config_service::set_user_plugin_enabled;
 use config_service::version_for_toml;
 use async_utils::single_flight::SingleFlight;
-use codex_config_types::PluginConfig;
+use config_types::PluginConfig;
 use utils_absolute_path::AbsolutePathBuf;
 use hooks_api::plugin_hook_declarations;
 use plugin_service_api::AppConnectorId;

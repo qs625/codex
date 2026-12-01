@@ -21,7 +21,7 @@ approval-service-api = { workspace = true }
 auth-types = { workspace = true }
 transport-client-identity = { workspace = true }
 config-service = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 plugin-service-api = { workspace = true }

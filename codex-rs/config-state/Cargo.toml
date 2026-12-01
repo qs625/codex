@@ -15,7 +15,7 @@ workspace = true
 
 [dependencies]
 config-requirements = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 utils-absolute-path = { workspace = true }
 serde = { workspace = true }
 serde_path_to_error = { workspace = true }

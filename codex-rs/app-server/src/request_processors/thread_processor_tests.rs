@@ -453,7 +453,7 @@ mod thread_processor_behavior_tests {
             .filter(|layer| {
                 matches!(
                     layer.name,
-                    codex_config_types::ConfigLayerSource::SessionFlags
+                    config_types::ConfigLayerSource::SessionFlags
                 )
             })
             .cloned()
@@ -1204,7 +1204,7 @@ mod thread_processor_behavior_tests {
         let raw = "model = 'discarded'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n";
         let hooks = AbsolutePathBuf::from_absolute_path(home.path())?;
         let caller = config_service::ConfigLayerEntry::new_with_raw_toml(
-            codex_config_types::ConfigLayerSource::SessionFlags,
+            config_types::ConfigLayerSource::SessionFlags,
             toml::from_str(raw)?, raw.into(),
         ).with_hooks_config_folder_override(Some(hooks));
         let mut disabled = caller.clone();
@@ -1251,7 +1251,7 @@ mod thread_processor_behavior_tests {
         let layers = initial.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
         ).into_iter().filter(|layer| matches!(layer.name,
-            codex_config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+            config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
         tokio::fs::write(&config_path,
             "include_environment_context = false\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
         tokio::fs::write(&role_path, "developer_instructions = \"fresh role\"\n").await?;
@@ -1316,7 +1316,7 @@ mod thread_processor_behavior_tests {
         let layers = initial.config_layer_stack.get_layers(
             config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
         ).into_iter().filter(|layer| matches!(layer.name,
-            codex_config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+            config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
         tokio::fs::write(&config_path, home_config("fresh-profile-model")).await?;
         let refreshed = load_resume_config_for_agent_role_with_live_layers(
             &manager, None, ConfigOverrides { model: Some("durable-model".into()), ..Default::default() },

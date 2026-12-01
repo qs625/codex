@@ -1,6 +1,6 @@
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::ManagedHooksRequirementsToml;
-use codex_config_types::RequirementSource;
+use config_types::ConfigLayerSource;
+use config_types::ManagedHooksRequirementsToml;
+use config_types::RequirementSource;
 use utils_absolute_path::AbsolutePathBuf;
 use toml::Value as TomlValue;
 

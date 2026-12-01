@@ -55,7 +55,7 @@ config-service = { workspace = true }
 connectors-api = { workspace = true }
 config-permissions = { workspace = true }
 config-toml = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 context-manager = { workspace = true }
 context-usage = { workspace = true }
 plugin-service-api = { workspace = true }

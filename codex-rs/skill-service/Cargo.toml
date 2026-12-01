@@ -30,7 +30,7 @@ async-utils = { workspace = true }
 auth-types = { workspace = true, optional = true }
 transport-client-types = { workspace = true, optional = true }
 skill-service-api = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 file-system = { workspace = true }
 http = { workspace = true, optional = true }
 model-service-api = { workspace = true, optional = true }

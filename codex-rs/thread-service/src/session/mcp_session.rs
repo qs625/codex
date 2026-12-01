@@ -1,6 +1,6 @@
 use super::*;
-use codex_config_types::McpServerConfig;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::McpServerConfig;
+use config_types::OAuthCredentialsStoreMode;
 use mcp_service_api::McpConnectionRuntimeStartRequest;
 use mcp_service_api::McpIdleReleasePolicy;
 use mcp_types::ElicitationAction;

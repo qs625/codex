@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use anyhow::anyhow;
-use codex_config_types::McpServerEnvVar;
+use config_types::McpServerEnvVar;
 use exec_server_protocol::ExecEnvPolicy;
 use exec_server_protocol::ExecParams;
 #[cfg(unix)]

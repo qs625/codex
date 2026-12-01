@@ -1,6 +1,6 @@
 use crate::system::system_cache_root_dir;
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::ConfigLayerSource;
+use config_types::PROJECT_CONFIG_DIR_NAME;
 use file_system::ExecutorFileSystem;
 use file_system::FileMetadata;
 use file_system::ReadDirectoryEntry;

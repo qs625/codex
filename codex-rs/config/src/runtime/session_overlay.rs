@@ -1,4 +1,4 @@
-use codex_config_types::Constrained;
+use config_types::Constrained;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::Personality;

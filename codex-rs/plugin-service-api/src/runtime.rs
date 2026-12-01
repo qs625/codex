@@ -3,7 +3,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 
 use crate::AppConnectorId;
 use crate::PluginAgentDir;

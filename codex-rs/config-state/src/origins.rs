@@ -1,4 +1,4 @@
-use codex_config_types::ConfigLayerMetadata;
+use config_types::ConfigLayerMetadata;
 use std::collections::HashMap;
 use toml::Value as TomlValue;
 

@@ -17,7 +17,7 @@ chrono = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-string = { workspace = true }
 auth-types = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 metrics-api = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }

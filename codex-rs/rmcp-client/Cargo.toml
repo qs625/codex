@@ -15,7 +15,7 @@ axum = { workspace = true, default-features = false, features = [
 ] }
 base64 = { workspace = true }
 transport-client = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server-protocol = { workspace = true }
 keyring-store = { workspace = true }

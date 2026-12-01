@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::SkillConfig;
-use codex_config_types::SkillsConfig;
+use config_types::ConfigLayerSource;
+use config_types::SkillConfig;
+use config_types::SkillsConfig;
 use utils_absolute_path::AbsolutePathBuf;
 use tracing::warn;
 

@@ -65,7 +65,7 @@ use crate::plugin_cmd::PluginSubcommand;
 use doctor::DoctorCommand;
 use state_db_recovery as local_state_db;
 
-use codex_config_types::CONFIG_TOML_FILE;
+use config_types::CONFIG_TOML_FILE;
 use exec_server::EnvironmentManager;
 use features::FEATURES;
 use features::Stage;

@@ -4,7 +4,7 @@ use crate::metrics::MEMORY_PHASE_ONE_JOBS;
 use crate::metrics::MEMORY_PHASE_ONE_OUTPUT;
 use crate::metrics::MEMORY_PHASE_ONE_TOKEN_USAGE;
 use crate::runtime::MemoryStartupContext;
-use codex_config_types::MemoriesConfig;
+use config_types::MemoriesConfig;
 use secrets::redact_secrets;
 use futures::StreamExt;
 use memory_service_api::MemoryStartupSettings;

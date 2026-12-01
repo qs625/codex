@@ -1,6 +1,6 @@
 //! Lightweight plugin metadata and policy types.
 
-use codex_config_types::HookEventsToml;
+use config_types::HookEventsToml;
 use utils_absolute_path::AbsolutePathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;

@@ -1,4 +1,4 @@
-use codex_config_types::McpServerTransportConfig;
+use config_types::McpServerTransportConfig;
 use mcp_types::EffectiveMcpServer;
 
 /// Transport origin retained for metrics and diagnostics after server launch.

@@ -253,7 +253,7 @@ mod tests {
             plugin_data_root: empty.root.join("data"),
             source_path: empty.root.join("hooks.json"),
             source_relative_path: "hooks.json".to_string(),
-            hooks: codex_config_types::HookEventsToml::default(),
+            hooks: config_types::HookEventsToml::default(),
         });
         empty.hook_load_warnings.push("retained warning".to_string());
         let mut inactive = skills.clone();

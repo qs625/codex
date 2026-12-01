@@ -1,7 +1,7 @@
 use anyhow::Context;
-use codex_config_types::McpServerConfig;
-use codex_config_types::SessionPickerViewMode;
-use codex_config_types::ToolSuggestDisabledTool;
+use config_types::McpServerConfig;
+use config_types::SessionPickerViewMode;
+use config_types::ToolSuggestDisabledTool;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_path::resolve_symlink_write_paths;
 use utils_path::write_atomically;
@@ -208,13 +208,13 @@ pub fn model_availability_nux_count_edits(shown_count: &HashMap<String, u32>) ->
 
 // TODO(jif) move to a dedicated file
 mod document_helpers {
-    use codex_config_types::AppToolApproval;
-    use codex_config_types::McpServerConfig;
-    use codex_config_types::McpServerEnvVar;
-    use codex_config_types::McpServerToolConfig;
-    use codex_config_types::McpServerTransportConfig;
-    use codex_config_types::ToolSuggestDisabledTool;
-    use codex_config_types::ToolSuggestDiscoverableType;
+    use config_types::AppToolApproval;
+    use config_types::McpServerConfig;
+    use config_types::McpServerEnvVar;
+    use config_types::McpServerToolConfig;
+    use config_types::McpServerTransportConfig;
+    use config_types::ToolSuggestDisabledTool;
+    use config_types::ToolSuggestDiscoverableType;
     use toml_edit::Array as TomlArray;
     use toml_edit::InlineTable;
     use toml_edit::Item as TomlItem;

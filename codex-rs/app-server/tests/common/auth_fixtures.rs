@@ -7,7 +7,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::DateTime;
 use chrono::Utc;
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::AuthDotJson;
 use login::save_auth;
 use login::token_data::TokenData;

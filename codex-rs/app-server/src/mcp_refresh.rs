@@ -1,5 +1,5 @@
 use crate::config_manager::ConfigManager;
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream;

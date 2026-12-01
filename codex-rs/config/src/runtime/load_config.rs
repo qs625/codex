@@ -1455,7 +1455,7 @@ impl Config {
         }
         if let Some(cwd) = cwd {
             let workspace_path = cwd
-                .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+                .join(config_types::PROJECT_CONFIG_DIR_NAME)
                 .join("compact")
                 .join("COMPACT.md");
             match Self::try_read_non_empty_file(
@@ -1577,7 +1577,7 @@ impl Config {
         }
         if let Some(cwd) = cwd {
             let workspace_path = cwd
-                .join(codex_config_types::PROJECT_CONFIG_DIR_NAME)
+                .join(config_types::PROJECT_CONFIG_DIR_NAME)
                 .join("goals")
                 .join(file_name);
             match Self::try_read_non_empty_file(

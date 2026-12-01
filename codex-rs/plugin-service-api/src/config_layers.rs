@@ -1,4 +1,4 @@
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use utils_absolute_path::AbsolutePathBuf;
 use toml::Value as TomlValue;
 

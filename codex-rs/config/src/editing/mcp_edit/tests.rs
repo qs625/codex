@@ -1,9 +1,9 @@
 use super::*;
 use crate::ConfigEditsBuilder;
-use codex_config_types::AppToolApproval;
-use codex_config_types::McpServerOAuthConfig;
-use codex_config_types::McpServerToolConfig;
-use codex_config_types::McpServerTransportConfig;
+use config_types::AppToolApproval;
+use config_types::McpServerOAuthConfig;
+use config_types::McpServerToolConfig;
+use config_types::McpServerTransportConfig;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use std::time::SystemTime;

@@ -10,7 +10,7 @@ use async_channel::unbounded;
 use auth_types::RequestAuthSnapshot;
 use transport_client_identity::originator;
 use config_service::Config;
-use codex_config_types::ToolSuggestDiscoverableType;
+use config_types::ToolSuggestDiscoverableType;
 use connectors_api::AppInfo;
 use connectors_api::ConnectorDirectoryCacheContext;
 use connectors_api::ConnectorDirectoryCacheKey;

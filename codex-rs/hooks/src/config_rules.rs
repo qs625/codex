@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
-use codex_config_types::ConfigLayerSource;
-use codex_config_types::HookStateToml;
+use config_types::ConfigLayerSource;
+use config_types::HookStateToml;
 use toml::Value as TomlValue;
 
 use hooks_api::HookConfigLayerStack;

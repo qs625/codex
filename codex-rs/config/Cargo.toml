@@ -21,7 +21,7 @@ config-permissions = { workspace = true }
 config-requirements = { workspace = true }
 config-state = { workspace = true }
 config-toml = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }

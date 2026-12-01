@@ -11,7 +11,7 @@ use crate::editing::load_global_mcp_servers;
 use crate::loader::ProjectConfig;
 use crate::local_loader::load_config_layers_state;
 use assert_matches::assert_matches;
-use codex_config_types::RealtimeAudioConfig;
+use config_types::RealtimeAudioConfig;
 use features::Feature;
 use features::FeaturesToml;
 use file_system::LOCAL_FS;
@@ -3717,7 +3717,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
     let refreshed_layer_stack = ConfigLayerStack::new(
         vec![
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::User {
+                config_types::ConfigLayerSource::User {
                     file: user_file.clone(),
                     profile: None,
                 },
@@ -3732,7 +3732,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
                 .into(),
             ),
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::Project {
+                config_types::ConfigLayerSource::Project {
                     dot_codex_folder: project_dot_codex.clone(),
                 },
                 toml::toml! {
@@ -3742,7 +3742,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
                 .into(),
             ),
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::LegacyManagedConfigTomlFromMdm,
+                config_types::ConfigLayerSource::LegacyManagedConfigTomlFromMdm,
                 toml::toml! {
                     [mcp_servers.managed_overrides_session]
                     command = "managed-command"
@@ -3772,7 +3772,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
     let thread_layer_stack = ConfigLayerStack::new(
         vec![
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::User {
+                config_types::ConfigLayerSource::User {
                     file: user_file.clone(),
                     profile: None,
                 },
@@ -3787,7 +3787,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
                 .into(),
             ),
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::Project {
+                config_types::ConfigLayerSource::Project {
                     dot_codex_folder: project_dot_codex,
                 },
                 toml::toml! {
@@ -3797,7 +3797,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
                 .into(),
             ),
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::SessionFlags,
+                config_types::ConfigLayerSource::SessionFlags,
                 toml::toml! {
                     [mcp_servers.session_overrides_user]
                     command = "session-command"
@@ -3809,7 +3809,7 @@ async fn rebuild_preserving_session_layers_refreshes_requirements() -> std::io::
                 .into(),
             ),
             ConfigLayerEntry::new(
-                codex_config_types::ConfigLayerSource::LegacyManagedConfigTomlFromMdm,
+                config_types::ConfigLayerSource::LegacyManagedConfigTomlFromMdm,
                 toml::toml! {
                     [mcp_servers.managed_overrides_session]
                     command = "old-managed-command"
@@ -3903,7 +3903,7 @@ async fn rebuild_preserving_session_layers_refreshes_plugin_derived_mcp_config()
     let user_file = AbsolutePathBuf::resolve_path_against_base(CONFIG_TOML_FILE, codex_home.path());
     let refreshed_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::User {
+            config_types::ConfigLayerSource::User {
                 file: user_file.clone(),
                 profile: None,
             },
@@ -3932,7 +3932,7 @@ async fn rebuild_preserving_session_layers_refreshes_plugin_derived_mcp_config()
     .await?;
     let thread_layer_stack = ConfigLayerStack::new(
         vec![ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::User {
+            config_types::ConfigLayerSource::User {
                 file: user_file,
                 profile: None,
             },
@@ -6592,7 +6592,7 @@ config_file = "./agents/researcher.toml"
     .expect("agent role layer config should parse");
     let config_layer_stack = config_service::ConfigLayerStack::new(
         vec![config_service::ConfigLayerEntry::new(
-            codex_config_types::ConfigLayerSource::User {
+            config_types::ConfigLayerSource::User {
                 file: codex_home.path().join(CONFIG_TOML_FILE).abs(),
                 profile: None,
             },

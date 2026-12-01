@@ -1,4 +1,4 @@
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 
 /// MCP server after runtime additions have been applied.
 #[derive(Debug, Clone)]

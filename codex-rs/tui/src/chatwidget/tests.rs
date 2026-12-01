@@ -145,10 +145,10 @@ pub(super) use app_server_protocol::UserInput;
 pub(super) use app_server_protocol::UserInput as AppServerUserInput;
 pub(super) use app_server_protocol::WarningNotification;
 pub(super) use assert_matches::assert_matches;
-pub(super) use codex_config_types::Notifications;
-pub(super) use codex_config_types::RequirementSource;
+pub(super) use config_types::Notifications;
+pub(super) use config_types::RequirementSource;
 #[cfg(target_os = "windows")]
-pub(super) use codex_config_types::WindowsSandboxModeToml;
+pub(super) use config_types::WindowsSandboxModeToml;
 pub(super) use features::FEATURES;
 pub(super) use features::Feature;
 pub(super) use git_info::CommitLogEntry;

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use codex_config_types::MemoriesConfig;
+use config_types::MemoriesConfig;
 use otel::Timer;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;

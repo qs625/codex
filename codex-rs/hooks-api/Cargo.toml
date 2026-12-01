@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 chrono = { workspace = true, features = ["serde"] }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 utils-absolute-path = { workspace = true }

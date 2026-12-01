@@ -1,7 +1,7 @@
 mod config_requirements;
 
-pub use codex_config_types::RequirementSource;
-pub use codex_config_types::ResidencyRequirement;
+pub use config_types::RequirementSource;
+pub use config_types::ResidencyRequirement;
 pub use config_requirements::AppRequirementToml;
 pub use config_requirements::AppToolRequirementToml;
 pub use config_requirements::AppToolsRequirementsToml;

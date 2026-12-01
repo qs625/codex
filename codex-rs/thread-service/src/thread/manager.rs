@@ -3771,7 +3771,7 @@ impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
                 .filter(|layer| {
                     matches!(
                         layer.name,
-                        codex_config_types::ConfigLayerSource::SessionFlags
+                        config_types::ConfigLayerSource::SessionFlags
                     )
                 })
                 .cloned()

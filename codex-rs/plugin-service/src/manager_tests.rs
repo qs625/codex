@@ -26,7 +26,7 @@ use config_service::McpServerConfig;
 use config_service::McpServerOAuthConfig;
 use config_service::McpServerToolConfig;
 use config_service::types::McpServerTransportConfig;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use utils_absolute_path::test_support::PathBufExt;
 use protocol::protocol::HookEventName;
 use protocol::protocol::Product;

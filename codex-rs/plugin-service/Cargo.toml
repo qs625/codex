@@ -21,7 +21,7 @@ auth-types = { workspace = true }
 connectors-api = { workspace = true }
 tool-service-api = { workspace = true }
 config-service = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 context-manager = { workspace = true }
 skill-service-api = { workspace = true }
 metrics-api = { workspace = true }

@@ -16,7 +16,7 @@ workspace = true
 [dependencies]
 config-state = { workspace = true }
 config-toml = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 file-system = { workspace = true }
 utils-absolute-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

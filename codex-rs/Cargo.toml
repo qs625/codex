@@ -221,7 +221,7 @@ config-permissions = { path = "config-permissions" }
 config-requirements = { path = "config-requirements" }
 config-state = { path = "config-state" }
 config-toml = { path = "config-toml" }
-codex-config-types = { path = "config-types" }
+config-types = { path = "config-types" }
 context-manager = { path = "context-manager" }
 context-usage = { path = "context-usage" }
 connectors = { path = "connectors" }

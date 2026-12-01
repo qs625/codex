@@ -4,7 +4,7 @@ use crate::installed_marketplaces::resolve_configured_marketplace_root;
 use crate::marketplace::validate_marketplace_root;
 use config_service::MarketplaceConfigUpdate;
 use config_service::record_user_marketplace;
-use codex_config_types::CONFIG_TOML_FILE;
+use config_types::CONFIG_TOML_FILE;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;

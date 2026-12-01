@@ -961,7 +961,7 @@ impl ThreadContextCapability for Session {
 
     fn configured_mcp_servers<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, HashMap<String, codex_config_types::McpServerConfig>> {
+    ) -> SessionCapabilityFuture<'a, HashMap<String, config_types::McpServerConfig>> {
         Box::pin(async move {
             self.configured_mcp_servers(self.get_config().await.as_ref())
                 .await
@@ -989,7 +989,7 @@ impl ThreadContextCapability for Session {
 
     fn mcp_oauth_login_support<'a>(
         &'a self,
-        transport: &'a codex_config_types::McpServerTransportConfig,
+        transport: &'a config_types::McpServerTransportConfig,
     ) -> SessionCapabilityFuture<'a, mcp_types::McpOAuthLoginSupport> {
         Box::pin(async move { self.mcp_oauth_login_support(transport).await })
     }
@@ -1263,11 +1263,11 @@ impl ThreadContextCapability for Session {
         turn: &'a dyn ThreadTurnCapability,
         server: &'a str,
         tool_name: &'a str,
-    ) -> SessionCapabilityFuture<'a, codex_config_types::AppToolApproval> {
+    ) -> SessionCapabilityFuture<'a, config_types::AppToolApproval> {
         Box::pin(async move {
             let Some(turn) = turn_context(turn) else {
                 tracing::warn!("{}", invalid_turn_message());
-                return codex_config_types::AppToolApproval::Prompt;
+                return config_types::AppToolApproval::Prompt;
             };
             self.custom_mcp_tool_approval_mode(turn, server, tool_name)
                 .await

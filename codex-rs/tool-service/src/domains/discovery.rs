@@ -18,7 +18,7 @@ use crate::planning::create_request_plugin_install_tool;
 use crate::planning::create_tool_search_tool;
 use crate::planning::dynamic_tool_to_responses_api_tool;
 use crate::planning::filter_request_plugin_install_discoverable_tools_for_client;
-use codex_config_types::ToolSuggestDisabledTool;
+use config_types::ToolSuggestDisabledTool;
 use config_service::ConfigEdit;
 use config_service::ConfigEditsBuilder;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;

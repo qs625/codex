@@ -13,7 +13,7 @@ use app_server_protocol::OverriddenMetadata;
 use app_server_protocol::WriteStatus;
 use config_toml::config_toml::ConfigToml;
 use config_toml::deserialize_config_toml_with_base;
-use codex_config_types::CONFIG_TOML_FILE;
+use config_types::CONFIG_TOML_FILE;
 use utils_absolute_path::AbsolutePathBuf;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;

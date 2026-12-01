@@ -16,7 +16,7 @@ use agent_roles::resolve_role_config;
 use config_toml::config_toml::ConfigToml;
 use config_toml::deserialize_config_toml_with_base;
 use config_toml::resolve_relative_paths_in_config_toml;
-use codex_config_types::ConfigLayerSource;
+use config_types::ConfigLayerSource;
 use file_system::LOCAL_FS;
 use config_service::Config;
 use config_service::ConfigLayerEntry;

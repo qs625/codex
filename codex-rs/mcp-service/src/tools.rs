@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-use codex_config_types::McpServerConfig;
+use config_types::McpServerConfig;
 use mcp_types::ToolInfo;
 use sha1::Digest;
 use sha1::Sha1;

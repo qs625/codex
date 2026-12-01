@@ -1,9 +1,9 @@
 use super::*;
-use codex_config_types::AppToolApproval;
-use codex_config_types::Constrained;
-use codex_config_types::McpServerConfig;
-use codex_config_types::McpServerTransportConfig;
-use codex_config_types::OAuthCredentialsStoreMode;
+use config_types::AppToolApproval;
+use config_types::Constrained;
+use config_types::McpServerConfig;
+use config_types::McpServerTransportConfig;
+use config_types::OAuthCredentialsStoreMode;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::CodexAppsAuthContext;
 use mcp_types::McpClientElicitationSupport;

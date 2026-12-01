@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 config-state = { workspace = true }
 code-mode-api = { workspace = true }
 apply-patch = { workspace = true }

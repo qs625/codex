@@ -33,7 +33,7 @@ chatgpt = { workspace = true, features = ["apply-command"] }
 cloud-tasks = { path = "../cloud-tasks" }
 utils-cli = { workspace = true }
 command-service = { workspace = true }
-codex-config-types = { workspace = true }
+config-types = { workspace = true }
 thread-service = { workspace = true }
 plugin-service = { workspace = true }
 codex-exec = { workspace = true }

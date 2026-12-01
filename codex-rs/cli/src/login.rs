@@ -8,7 +8,7 @@
 //! support can request from users.
 
 use auth_types::AuthMode;
-use codex_config_types::AuthCredentialsStoreMode;
+use config_types::AuthCredentialsStoreMode;
 use login::CLIENT_ID;
 use login::CodexAuth;
 use login::ServerOptions;

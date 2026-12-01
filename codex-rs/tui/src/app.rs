@@ -125,7 +125,7 @@ use app_server_protocol::TurnStatus;
 use ansi_escape::ansi_escape_line;
 use config_service::LoaderOverrides;
 use config_service::ConfigLayerStackOrdering;
-use codex_config_types::ModelAvailabilityNuxConfig;
+use config_types::ModelAvailabilityNuxConfig;
 use exec_server::EnvironmentManager;
 use features::Feature;
 use otel::SessionTelemetry;

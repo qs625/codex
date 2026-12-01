@@ -6,8 +6,8 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 use std::sync::RwLock;
 
-pub use codex_config_types::validate_otel_tracestate_entries as validate_tracestate_entries;
-pub use codex_config_types::validate_otel_tracestate_member as validate_tracestate_member;
+pub use config_types::validate_otel_tracestate_entries as validate_tracestate_entries;
+pub use config_types::validate_otel_tracestate_member as validate_tracestate_member;
 use opentelemetry::Context;
 use opentelemetry::propagation::TextMapPropagator;
 use opentelemetry::trace::TraceContextExt;

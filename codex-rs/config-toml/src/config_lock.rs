@@ -1,6 +1,6 @@
 use std::io;
 
-use codex_config_types::ConfigLockfileToml;
+use config_types::ConfigLockfileToml;
 use utils_absolute_path::AbsolutePathBuf;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

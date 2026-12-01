@@ -1,9 +1,9 @@
 use config_state::ConfigLayerStack;
 use config_state::ConfigLayerStackOrdering;
 use config_toml::config_toml::ConfigToml;
-use codex_config_types::AgentRoleToml;
-use codex_config_types::AgentsToml;
-use codex_config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::AgentRoleToml;
+use config_types::AgentsToml;
+use config_types::PROJECT_CONFIG_DIR_NAME;
 use file_system::ExecutorFileSystem;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::AbsolutePathBufGuard;
