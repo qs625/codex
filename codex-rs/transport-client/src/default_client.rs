@@ -18,47 +18,47 @@ use tracing::Span;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
 #[derive(Clone, Debug)]
-pub struct CodexHttpClient {
+pub struct TransportHttpClient {
     inner: reqwest::Client,
 }
 
-impl CodexHttpClient {
+impl TransportHttpClient {
     pub fn new(inner: reqwest::Client) -> Self {
         Self { inner }
     }
 
-    pub fn get<U>(&self, url: U) -> CodexRequestBuilder
+    pub fn get<U>(&self, url: U) -> TransportRequestBuilder
     where
         U: IntoUrl,
     {
         self.request(Method::GET, url)
     }
 
-    pub fn post<U>(&self, url: U) -> CodexRequestBuilder
+    pub fn post<U>(&self, url: U) -> TransportRequestBuilder
     where
         U: IntoUrl,
     {
         self.request(Method::POST, url)
     }
 
-    pub fn request<U>(&self, method: Method, url: U) -> CodexRequestBuilder
+    pub fn request<U>(&self, method: Method, url: U) -> TransportRequestBuilder
     where
         U: IntoUrl,
     {
         let url_str = url.as_str().to_string();
-        CodexRequestBuilder::new(self.inner.request(method.clone(), url), method, url_str)
+        TransportRequestBuilder::new(self.inner.request(method.clone(), url), method, url_str)
     }
 }
 
 #[must_use = "requests are not sent unless `send` is awaited"]
 #[derive(Debug)]
-pub struct CodexRequestBuilder {
+pub struct TransportRequestBuilder {
     builder: reqwest::RequestBuilder,
     method: Method,
     url: String,
 }
 
-impl CodexRequestBuilder {
+impl TransportRequestBuilder {
     fn new(builder: reqwest::RequestBuilder, method: Method, url: String) -> Self {
         Self {
             builder,
@@ -145,9 +145,9 @@ impl CodexRequestBuilder {
     }
 }
 
-pub fn create_client() -> CodexHttpClient {
+pub fn create_client() -> TransportHttpClient {
     let inner = build_reqwest_client();
-    CodexHttpClient::new(inner)
+    TransportHttpClient::new(inner)
 }
 
 pub fn build_reqwest_client() -> reqwest::Client {

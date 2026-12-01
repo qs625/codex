@@ -39,7 +39,7 @@ use protocol::protocol::TurnEnvironmentSelection;
 use protocol::user_input::UserInput;
 use serde_json::Value;
 use tempfile::TempDir;
-use thread_service::CodexThread;
+use thread_service::SessionThread;
 use thread_service::ThreadService;
 use thread_service::config::Config;
 use thread_service::resolve_installation_id;
@@ -667,7 +667,7 @@ fn ensure_test_model_catalog(config: &mut Config) -> Result<()> {
 pub struct TestCodex {
     pub home: Arc<TempDir>,
     pub cwd: Arc<TempDir>,
-    pub codex: Arc<CodexThread>,
+    pub codex: Arc<SessionThread>,
     pub session_configured: SessionConfiguredEvent,
     pub config: Config,
     pub auth_manager: Arc<AuthManager>,

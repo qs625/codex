@@ -144,7 +144,7 @@ pub(crate) struct AgentControl {
     session_id: SessionId,
     /// Weak handle back to the global thread registry/state.
     /// This is `Weak` to avoid reference cycles and shadow persistence of the form
-    /// `ThreadServiceState -> CodexThread -> Session -> SessionServices -> ThreadServiceState`.
+    /// `ThreadServiceState -> SessionThread -> Session -> SessionServices -> ThreadServiceState`.
     manager: Weak<ThreadServiceState>,
     state: Arc<AgentRegistry>,
     #[cfg(test)]

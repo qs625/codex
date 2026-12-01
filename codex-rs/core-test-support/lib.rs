@@ -19,7 +19,7 @@ use config_service::NetworkRequirementsToml;
 use regex_lite::Regex;
 use rollout::StateDbHandle;
 use std::path::PathBuf;
-use thread_service::CodexThread;
+use thread_service::SessionThread;
 use thread_service::config::Config;
 use thread_service::config::ConfigBuilder;
 use thread_service::config::ConfigOverrides;
@@ -253,7 +253,7 @@ pub fn find_codex_linux_sandbox_exe() -> Result<PathBuf, CargoBinError> {
     utils_cargo_bin::cargo_bin("codex-linux-sandbox")
 }
 
-pub async fn wait_for_event<F>(codex: &CodexThread, predicate: F) -> protocol::protocol::EventMsg
+pub async fn wait_for_event<F>(codex: &SessionThread, predicate: F) -> protocol::protocol::EventMsg
 where
     F: FnMut(&protocol::protocol::EventMsg) -> bool,
 {
@@ -261,7 +261,7 @@ where
     wait_for_event_with_timeout(codex, predicate, Duration::from_secs(1)).await
 }
 
-pub async fn wait_for_event_match<T, F>(codex: &CodexThread, matcher: F) -> T
+pub async fn wait_for_event_match<T, F>(codex: &SessionThread, matcher: F) -> T
 where
     F: Fn(&protocol::protocol::EventMsg) -> Option<T>,
 {
@@ -270,7 +270,7 @@ where
 }
 
 pub async fn wait_for_event_with_timeout<F>(
-    codex: &CodexThread,
+    codex: &SessionThread,
     mut predicate: F,
     wait_time: tokio::time::Duration,
 ) -> protocol::protocol::EventMsg

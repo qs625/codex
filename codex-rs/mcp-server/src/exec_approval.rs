@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
-use thread_service::CodexThread;
+use thread_service::SessionThread;
 use tracing::error;
 
 /// Conforms to the MCP elicitation request params shape, so it can be used as
@@ -52,7 +52,7 @@ pub(crate) async fn handle_exec_approval_request(
     command: Vec<String>,
     cwd: PathBuf,
     outgoing: Arc<crate::outgoing_message::OutgoingMessageSender>,
-    codex: Arc<CodexThread>,
+    codex: Arc<SessionThread>,
     request_id: RequestId,
     tool_call_id: String,
     event_id: String,
@@ -113,7 +113,7 @@ async fn on_exec_approval_response(
     approval_id: String,
     event_id: String,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
-    codex: Arc<CodexThread>,
+    codex: Arc<SessionThread>,
 ) {
     let response = receiver.await;
     let value = match response {

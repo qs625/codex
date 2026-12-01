@@ -48,7 +48,7 @@ use protocol::protocol::SessionSource;
 use protocol::user_input::UserInput;
 use rollout::StateDbHandle;
 use state_api::SharedStateDbRuntime;
-use thread_service::CodexThread;
+use thread_service::SessionThread;
 use thread_service::NewThread;
 use thread_service::ThreadAuthRuntimes;
 use thread_service::ThreadService;
@@ -356,7 +356,7 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
     Ok(config)
 }
 
-async fn run_turn(thread: &CodexThread, thread_id: &str, prompt: String) -> anyhow::Result<()> {
+async fn run_turn(thread: &SessionThread, thread_id: &str, prompt: String) -> anyhow::Result<()> {
     thread
         .submit(Op::UserInput {
             items: vec![UserInput::Text {

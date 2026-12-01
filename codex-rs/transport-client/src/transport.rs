@@ -1,5 +1,5 @@
-use crate::default_client::CodexHttpClient;
-use crate::default_client::CodexRequestBuilder;
+use crate::default_client::TransportHttpClient;
+use crate::default_client::TransportRequestBuilder;
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
@@ -31,13 +31,13 @@ pub trait HttpTransport: Send + Sync {
 
 #[derive(Clone, Debug)]
 pub struct ReqwestTransport {
-    client: CodexHttpClient,
+    client: TransportHttpClient,
 }
 
 impl ReqwestTransport {
     pub fn new(client: reqwest::Client) -> Self {
         Self {
-            client: CodexHttpClient::new(client),
+            client: TransportHttpClient::new(client),
         }
     }
 
@@ -45,7 +45,7 @@ impl ReqwestTransport {
         &self,
         req: Request,
         observe_json: impl FnOnce(&[u8]),
-    ) -> Result<CodexRequestBuilder, TransportError> {
+    ) -> Result<TransportRequestBuilder, TransportError> {
         let prepared = req
             .prepare_body_for_send_observing_json(observe_json)
             .map_err(TransportError::Build)?;

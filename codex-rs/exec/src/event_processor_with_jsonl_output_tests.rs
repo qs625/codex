@@ -24,7 +24,7 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
         },
     ));
 
-    assert_eq!(collected.status, CodexStatus::Running);
+    assert_eq!(collected.status, ExecStatus::Running);
     assert_eq!(processor.final_message(), Some("partial answer"));
 
     let status = processor.process_server_notification(ServerNotification::TurnCompleted(
@@ -47,7 +47,7 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
         },
     ));
 
-    assert_eq!(status, CodexStatus::InitiateShutdown);
+    assert_eq!(status, ExecStatus::InitiateShutdown);
     assert_eq!(processor.final_message(), None);
 
     EventProcessor::print_final_output(&mut processor);

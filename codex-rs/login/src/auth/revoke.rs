@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::time::Duration;
 
 use auth_types::AuthMode as ApiAuthMode;
-use transport_client::CodexHttpClient;
+use transport_client::TransportHttpClient;
 
 use super::manager::CLIENT_ID;
 use super::manager::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
@@ -111,7 +111,7 @@ fn resolved_auth_mode(auth_dot_json: &AuthDotJson) -> ApiAuthMode {
 }
 
 async fn revoke_oauth_token(
-    client: &CodexHttpClient,
+    client: &TransportHttpClient,
     endpoint: &str,
     token: &str,
     kind: RevokeTokenKind,
@@ -197,7 +197,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = CodexHttpClient::new(reqwest::Client::new());
+        let client = TransportHttpClient::new(reqwest::Client::new());
         let endpoint = format!("{}/oauth/revoke", server.uri());
         let error = revoke_oauth_token(
             &client,

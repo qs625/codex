@@ -10,7 +10,7 @@ use crate::session::SpawnOk;
 use crate::session::INITIAL_SUBMIT_ID;
 use crate::session::SteerInputError;
 use crate::tasks::interrupted_turn_history_marker_from_config;
-use crate::thread::CodexThread;
+use crate::thread::SessionThread;
 use agent_runtime::AgentMetadata;
 use agent_runtime::AgentRegistry;
 use agent_runtime::LiveAgentShutdownAction;
@@ -172,7 +172,7 @@ fn should_use_test_thread_service_behavior() -> bool {
 /// (which is [`EventMsg::SessionConfigured`]).
 pub struct NewThread {
     pub thread_id: ThreadId,
-    pub thread: Arc<CodexThread>,
+    pub thread: Arc<SessionThread>,
     pub session_configured: SessionConfiguredEvent,
 }
 
@@ -279,7 +279,7 @@ pub(crate) struct ResumeThreadWithHistoryOptions {
 /// function to require an `Arc<&Self>`.
 pub(crate) struct ThreadServiceState {
     restart_prepare_gate: Arc<RestartPrepareGate>,
-    threads: Arc<RwLock<HashMap<ThreadId, Arc<CodexThread>>>>,
+    threads: Arc<RwLock<HashMap<ThreadId, Arc<SessionThread>>>>,
     resumed_thread_materializations: std::sync::Mutex<HashSet<ThreadId>>,
     #[cfg(test)]
     resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
@@ -356,8 +356,8 @@ struct RestartPrepareGate {
     // by later readers (FIFO/write-preferring ordering), and independent
     // admissions still run concurrently.
     lock: Arc<RwLock<()>>,
-    pending_turns: Mutex<HashMap<ThreadId, (Arc<CodexThread>, String)>>,
-    accepted_operations: Mutex<HashMap<ThreadId, (Arc<CodexThread>, String)>>,
+    pending_turns: Mutex<HashMap<ThreadId, (Arc<SessionThread>, String)>>,
+    accepted_operations: Mutex<HashMap<ThreadId, (Arc<SessionThread>, String)>>,
     #[cfg(test)]
     fail_status_persistence_once: AtomicBool,
 }
@@ -1058,7 +1058,7 @@ impl ThreadService {
         self.state.thread_created_tx.subscribe()
     }
 
-    pub async fn get_thread(&self, thread_id: ThreadId) -> ProtocolResult<Arc<CodexThread>> {
+    pub async fn get_thread(&self, thread_id: ThreadId) -> ProtocolResult<Arc<SessionThread>> {
         self.state.get_thread(thread_id).await
     }
 
@@ -1198,7 +1198,7 @@ impl ThreadService {
 
     /// Updates metadata for loaded and cold threads through one entrypoint.
     ///
-    /// Loaded threads route through `CodexThread`/`LiveThread`, so metadata changes stay ordered
+    /// Loaded threads route through `SessionThread`/`LiveThread`, so metadata changes stay ordered
     /// with live rollout writes. Cold threads go directly to the store, which owns unloaded JSONL
     /// compatibility and SQLite metadata updates.
     pub async fn update_thread_metadata(
@@ -1788,9 +1788,9 @@ impl ThreadService {
     }
 
     /// Removes the thread from the manager's internal map, though the thread is stored
-    /// as `Arc<CodexThread>`, it is possible that other references to it exist elsewhere.
+    /// as `Arc<SessionThread>`, it is possible that other references to it exist elsewhere.
     /// Returns the thread if the thread was found and removed.
-    pub async fn remove_thread(&self, thread_id: &ThreadId) -> Option<Arc<CodexThread>> {
+    pub async fn remove_thread(&self, thread_id: &ThreadId) -> Option<Arc<SessionThread>> {
         let removed = self.state.threads.write().await.remove(thread_id);
         if removed.is_some() {
             self.state
@@ -2573,7 +2573,7 @@ impl ThreadServiceState {
     }
 
     /// Fetch a thread by ID or return ThreadNotFound.
-    pub(crate) async fn get_thread(&self, thread_id: ThreadId) -> ProtocolResult<Arc<CodexThread>> {
+    pub(crate) async fn get_thread(&self, thread_id: ThreadId) -> ProtocolResult<Arc<SessionThread>> {
         let threads = self.threads.read().await;
         match threads.get(&thread_id) {
             Some(thread) if !thread.session_source.is_internal() => Ok(thread.clone()),
@@ -3265,7 +3265,7 @@ impl ThreadServiceState {
         {
             let mut threads = self.threads.write().await;
             if let std::collections::hash_map::Entry::Vacant(e) = threads.entry(thread_id) {
-                let thread = Arc::new(CodexThread::new(
+                let thread = Arc::new(SessionThread::new(
                     codex,
                     session_configured.clone(),
                     session_configured.rollout_path.clone(),

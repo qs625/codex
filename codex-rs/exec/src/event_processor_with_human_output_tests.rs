@@ -327,7 +327,7 @@ fn turn_completed_recovers_final_message_from_turn_items() {
 
     assert_eq!(
         status,
-        crate::event_processor::CodexStatus::InitiateShutdown
+        crate::event_processor::ExecStatus::InitiateShutdown
     );
     assert_eq!(processor.final_message.as_deref(), Some("final answer"));
 }
@@ -375,7 +375,7 @@ fn turn_completed_overwrites_stale_final_message_from_turn_items() {
 
     assert_eq!(
         status,
-        crate::event_processor::CodexStatus::InitiateShutdown
+        crate::event_processor::ExecStatus::InitiateShutdown
     );
     assert_eq!(processor.final_message.as_deref(), Some("final answer"));
     assert!(!processor.final_message_rendered);
@@ -419,7 +419,7 @@ fn turn_completed_preserves_streamed_final_message_when_turn_items_are_empty() {
 
     assert_eq!(
         status,
-        crate::event_processor::CodexStatus::InitiateShutdown
+        crate::event_processor::ExecStatus::InitiateShutdown
     );
     assert_eq!(processor.final_message.as_deref(), Some("streamed answer"));
     assert!(processor.emit_final_message_on_shutdown);
@@ -463,7 +463,7 @@ fn turn_failed_clears_stale_final_message() {
 
     assert_eq!(
         status,
-        crate::event_processor::CodexStatus::InitiateShutdown
+        crate::event_processor::ExecStatus::InitiateShutdown
     );
     assert_eq!(processor.final_message, None);
     assert!(!processor.final_message_rendered);
@@ -508,7 +508,7 @@ fn turn_interrupted_clears_stale_final_message() {
 
     assert_eq!(
         status,
-        crate::event_processor::CodexStatus::InitiateShutdown
+        crate::event_processor::ExecStatus::InitiateShutdown
     );
     assert_eq!(processor.final_message, None);
     assert!(!processor.final_message_rendered);

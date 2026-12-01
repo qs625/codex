@@ -63,7 +63,7 @@ pub(crate) fn thread_config_snapshot_sandbox_policy(
     )
 }
 
-pub struct CodexThread {
+pub struct SessionThread {
     pub(crate) codex: Codex,
     pub(crate) session_source: SessionSource,
     session_configured: SessionConfiguredEvent,
@@ -75,7 +75,7 @@ pub struct CodexThread {
 /// Records a user-role session-prefix message without creating a new user turn boundary.
 #[cfg(test)]
 pub(crate) async fn inject_user_message_without_turn_for_test(
-    thread: &CodexThread,
+    thread: &SessionThread,
     message: String,
 ) {
     let content = vec![ContentItem::InputText { text: message }];
@@ -108,7 +108,7 @@ pub(crate) async fn inject_user_message_without_turn_for_test(
 
 /// Conduit for the bidirectional stream of messages that compose a thread
 /// (formerly called a conversation) in Codex.
-impl CodexThread {
+impl SessionThread {
     pub(crate) fn new(
         codex: Codex,
         session_configured: SessionConfiguredEvent,
@@ -768,7 +768,7 @@ impl CodexThread {
     }
 }
 
-impl thread_service_api::SessionCommandHandle for CodexThread {
+impl thread_service_api::SessionCommandHandle for SessionThread {
     fn submit_op(
         &self,
         op: Op,
@@ -788,7 +788,7 @@ impl thread_service_api::SessionCommandHandle for CodexThread {
         &self,
         submission: Submission,
     ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
-        CodexThread::submit_with_id(self, submission)
+        SessionThread::submit_with_id(self, submission)
     }
 
     fn shutdown(&self) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
@@ -804,13 +804,13 @@ impl thread_service_api::SessionCommandHandle for CodexThread {
 }
 
 #[allow(clippy::manual_async_fn)]
-impl thread_service_api::LiveThreadHandle for CodexThread {
+impl thread_service_api::LiveThreadHandle for SessionThread {
     fn session_configured(&self) -> SessionConfiguredEvent {
-        CodexThread::session_configured(self)
+        SessionThread::session_configured(self)
     }
 
     fn next_event(&self) -> impl std::future::Future<Output = ProtocolResult<Event>> + Send + '_ {
-        CodexThread::next_event(self)
+        SessionThread::next_event(self)
     }
 
     fn submit_thread_op(
@@ -821,36 +821,36 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
     }
 
     fn agent_status(&self) -> impl std::future::Future<Output = AgentStatus> + Send + '_ {
-        CodexThread::agent_status(self)
+        SessionThread::agent_status(self)
     }
 
     fn runtime_thread_status(
         &self,
     ) -> impl std::future::Future<Output = ThreadRuntimeStatus> + Send + '_ {
-        CodexThread::runtime_thread_status(self)
+        SessionThread::runtime_thread_status(self)
     }
 
     fn feature_enabled(&self, feature: Feature) -> bool {
-        CodexThread::enabled(self, feature)
+        SessionThread::enabled(self, feature)
     }
 
     fn config_snapshot(
         &self,
     ) -> impl std::future::Future<Output = ThreadConfigSnapshot> + Send + '_ {
-        CodexThread::config_snapshot(self)
+        SessionThread::config_snapshot(self)
     }
 
     fn guardian_trunk_rollout_path(
         &self,
     ) -> impl std::future::Future<Output = Option<PathBuf>> + Send + '_ {
-        CodexThread::guardian_trunk_rollout_path(self)
+        SessionThread::guardian_trunk_rollout_path(self)
     }
 
     fn set_app_server_client_info(
         &self,
         info: AppServerClientInfo,
     ) -> impl std::future::Future<Output = ConstraintResult<()>> + Send + '_ {
-        CodexThread::set_app_server_client_info(
+        SessionThread::set_app_server_client_info(
             self,
             info.app_server_client_name,
             info.app_server_client_version,
@@ -862,7 +862,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         &self,
         overrides: ThreadTurnContextOverrides,
     ) -> impl std::future::Future<Output = ConstraintResult<()>> + Send + '_ {
-        CodexThread::validate_turn_context_overrides(self, overrides)
+        SessionThread::validate_turn_context_overrides(self, overrides)
     }
 
     fn apply_persisted_resume_metadata(
@@ -884,7 +884,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
             });
         async move {
             let resume_config = resume_config?;
-            CodexThread::apply_persisted_resume_metadata(
+            SessionThread::apply_persisted_resume_metadata(
                 self,
                 resume_config,
                 cwd,
@@ -901,33 +901,33 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
     ) -> impl std::future::Future<Output = thread_service_api::LiveThreadUsageSnapshot> + Send + '_
     {
-        CodexThread::usage_snapshot(self, context_usage_mode)
+        SessionThread::usage_snapshot(self, context_usage_mode)
     }
 
     fn load_history(
         &self,
         include_archived: bool,
     ) -> impl std::future::Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_ {
-        CodexThread::load_history(self, include_archived)
+        SessionThread::load_history(self, include_archived)
     }
 
     fn shutdown_and_wait(&self) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
-        CodexThread::shutdown_and_wait(self)
+        SessionThread::shutdown_and_wait(self)
     }
 
     fn wait_until_terminated(&self) -> impl std::future::Future<Output = ()> + Send + '_ {
-        CodexThread::wait_until_terminated(self)
+        SessionThread::wait_until_terminated(self)
     }
 
     fn prepare_external_goal_mutation(&self) -> impl std::future::Future<Output = ()> + Send + '_ {
-        CodexThread::prepare_external_goal_mutation(self)
+        SessionThread::prepare_external_goal_mutation(self)
     }
 
     fn apply_goal_resume_runtime_effects(
         &self,
     ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         async move {
-            CodexThread::apply_goal_resume_runtime_effects(self)
+            SessionThread::apply_goal_resume_runtime_effects(self)
                 .await
                 .map_err(|err| ProtocolErr::Fatal(err.to_string()))
         }
@@ -937,7 +937,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         &self,
     ) -> impl std::future::Future<Output = ProtocolResult<()>> + Send + '_ {
         async move {
-            CodexThread::continue_active_goal_if_idle(self)
+            SessionThread::continue_active_goal_if_idle(self)
                 .await
                 .map_err(|err| ProtocolErr::Fatal(err.to_string()))
         }
@@ -947,22 +947,22 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
         &self,
         external_set: ExternalGoalSet,
     ) -> impl std::future::Future<Output = ()> + Send + '_ {
-        CodexThread::apply_external_goal_set(self, external_set)
+        SessionThread::apply_external_goal_set(self, external_set)
     }
 
     fn apply_external_goal_clear(&self) -> impl std::future::Future<Output = ()> + Send + '_ {
-        CodexThread::apply_external_goal_clear(self)
+        SessionThread::apply_external_goal_clear(self)
     }
 
     fn increment_out_of_band_elicitation_count(
         &self,
     ) -> impl std::future::Future<Output = ProtocolResult<u64>> + Send + '_ {
-        CodexThread::increment_out_of_band_elicitation_count(self)
+        SessionThread::increment_out_of_band_elicitation_count(self)
     }
 
     fn decrement_out_of_band_elicitation_count(
         &self,
     ) -> impl std::future::Future<Output = ProtocolResult<u64>> + Send + '_ {
-        CodexThread::decrement_out_of_band_elicitation_count(self)
+        SessionThread::decrement_out_of_band_elicitation_count(self)
     }
 }

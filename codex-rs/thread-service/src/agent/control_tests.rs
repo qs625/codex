@@ -1,5 +1,5 @@
 use super::*;
-use crate::CodexThread;
+use crate::SessionThread;
 use crate::PendingInputItem;
 use crate::StateDbHandle;
 use crate::ThreadService;
@@ -317,7 +317,7 @@ impl AgentControlHarness {
         }
     }
 
-    async fn start_thread(&self) -> (ThreadId, Arc<CodexThread>) {
+    async fn start_thread(&self) -> (ThreadId, Arc<SessionThread>) {
         let new_thread = self
             .manager
             .start_thread(self.config.clone())
@@ -415,7 +415,7 @@ fn history_contains_text(history_items: &[ResponseItem], needle: &str) -> bool {
     })
 }
 
-async fn no_subagent_notification(parent_thread: &Arc<CodexThread>) -> bool {
+async fn no_subagent_notification(parent_thread: &Arc<SessionThread>) -> bool {
     !timeout(Duration::from_millis(200), async {
         loop {
             let history_items = parent_thread
@@ -435,7 +435,7 @@ async fn no_subagent_notification(parent_thread: &Arc<CodexThread>) -> bool {
     .is_ok()
 }
 
-async fn persist_thread_for_tree_resume(thread: &Arc<CodexThread>, message: &str) {
+async fn persist_thread_for_tree_resume(thread: &Arc<SessionThread>, message: &str) {
     crate::thread::inject_user_message_without_turn_for_test(thread, message.to_string()).await;
     thread.codex.session.ensure_rollout_materialized().await;
     thread
@@ -520,7 +520,7 @@ async fn wait_for_live_thread_spawn_children(
 }
 
 async fn emit_turn_complete(
-    thread: &Arc<CodexThread>,
+    thread: &Arc<SessionThread>,
     last_agent_message: &str,
 ) -> Arc<TurnContext> {
     let turn = thread.codex.session.new_default_turn().await;
@@ -542,7 +542,7 @@ async fn emit_turn_complete(
     turn
 }
 
-async fn emit_system_error(thread: &Arc<CodexThread>, message: &str) -> Arc<TurnContext> {
+async fn emit_system_error(thread: &Arc<SessionThread>, message: &str) -> Arc<TurnContext> {
     let turn = thread.codex.session.new_default_turn().await;
     thread
         .codex
@@ -559,7 +559,7 @@ async fn emit_system_error(thread: &Arc<CodexThread>, message: &str) -> Arc<Turn
     turn
 }
 
-async fn emit_shutdown_complete(thread: &Arc<CodexThread>) -> Arc<TurnContext> {
+async fn emit_shutdown_complete(thread: &Arc<SessionThread>) -> Arc<TurnContext> {
     let turn = thread.codex.session.new_default_turn().await;
     thread
         .codex

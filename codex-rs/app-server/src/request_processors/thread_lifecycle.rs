@@ -1688,7 +1688,7 @@ mod tests {
             while weak.upgrade().is_some() {
                 tokio::task::yield_now().await;
             }
-        }).await.expect("real native CodexThread must lose its final strong owner");
+        }).await.expect("real native SessionThread must lose its final strong owner");
         assert!(!state.lock().await.listener_matches(session_id));
         assert_eq!(
             context.thread_state_manager.subscribed_connection_ids(thread_id).await,

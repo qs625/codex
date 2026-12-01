@@ -5,7 +5,7 @@ use protocol::protocol::SessionConfiguredEvent;
 use thread_service::config::Config;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CodexStatus {
+pub enum ExecStatus {
     Running,
     InitiateShutdown,
 }
@@ -20,10 +20,10 @@ pub(crate) trait EventProcessor {
     );
 
     /// Handle a single typed app-server notification emitted by the agent.
-    fn process_server_notification(&mut self, notification: ServerNotification) -> CodexStatus;
+    fn process_server_notification(&mut self, notification: ServerNotification) -> ExecStatus;
 
     /// Handle a local exec warning that is not represented as an app-server notification.
-    fn process_warning(&mut self, message: String) -> CodexStatus;
+    fn process_warning(&mut self, message: String) -> ExecStatus;
 
     fn print_final_output(&mut self) {}
 }
