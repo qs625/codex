@@ -41,7 +41,8 @@ use protocol::ThreadId;
 /// segments, the largest single segment projected to 143 events / 9.4KB, the
 /// median was 0 and the mean 3.4. Even if every one of the 256 retained threads
 /// held the observed maximum, 256 * 143 events * ~500B (event + `String` + `Vec`
-/// overhead) is under ~18MB, and the realistic total is ~256 * ~2KB ≈ 0.5MB.
+/// overhead) is under ~18MB; at the observed mean of 3.4 events/thread it is
+/// 256 * 3.4 * ~500B ≈ 0.44MB.
 const RETAINED_THREADS: usize = 256;
 
 /// Identity of the durable content a read would observe.
