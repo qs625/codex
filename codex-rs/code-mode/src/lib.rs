@@ -111,7 +111,6 @@ pub use codex_code_mode_api::CodeModeTurnWorker;
 pub use codex_code_mode_api::DEFAULT_EXEC_YIELD_TIME_MS;
 pub use codex_code_mode_api::DEFAULT_IMAGE_DETAIL;
 pub use codex_code_mode_api::DEFAULT_MAX_OUTPUT_TOKENS_PER_EXEC_CALL;
-pub use codex_code_mode_api::DEFAULT_WAIT_YIELD_TIME_MS;
 pub(crate) use codex_code_mode_api::EnabledToolMetadata;
 pub use codex_code_mode_api::ExecuteRequest;
 pub use codex_code_mode_api::FunctionCallOutputContentItem;

@@ -13,7 +13,6 @@ pub const PUBLIC_TOOL_NAME: &str = "exec";
 pub const CANCEL_TOOL_NAME: &str = "cancel_exec";
 pub const CODE_MODE_PRAGMA_PREFIX: &str = "// @exec:";
 pub const DEFAULT_EXEC_YIELD_TIME_MS: u64 = 10_000;
-pub const DEFAULT_WAIT_YIELD_TIME_MS: u64 = 10_000;
 pub const DEFAULT_MAX_OUTPUT_TOKENS_PER_EXEC_CALL: usize = 10_000;
 const MAX_JS_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 const DEFERRED_NESTED_TOOLS_GUIDANCE: &str = r#"Some nested MCP/app tools may be omitted from this description. They are still available on the global `tools` object and listed in `ALL_TOOLS`.

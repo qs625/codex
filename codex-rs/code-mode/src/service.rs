@@ -502,6 +502,11 @@ enum SessionControlCommand {
     PollToPending {
         response_tx: oneshot::Sender<ExecuteToPendingOutcome>,
     },
+    // Test-only: production terminates a live cell through the `cancellation`
+    // branch of `run_session_control`; the public cell-level `wait` that used to
+    // drive this command is gone. Kept under `cfg(test)` for fixtures that need
+    // to terminate and observe the `Terminated` response directly.
+    #[cfg(test)]
     Terminate {
         response_tx: oneshot::Sender<RuntimeResponse>,
     },
@@ -754,6 +759,7 @@ async fn run_session_control(
                             resume_paused_runtime(&runtime_control_tx, pending_mode);
                         }
                     }
+                    #[cfg(test)]
                     SessionControlCommand::Terminate { response_tx: next_response_tx } => {
                         cell_cancellation.cancel();
                         if let Some(result) = pending_result.take() {
