@@ -434,7 +434,10 @@ mod auth_failure_tests {
             json.get("authFailure").is_none(),
             "authFailure must be skipped when None: {json}"
         );
-        assert_eq!(json.get("requiresOpenaiAuth"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            json.get("requiresOpenaiAuth"),
+            Some(&serde_json::json!(true))
+        );
     }
 
     /// Every permanent reason maps to the login crate's snake_case spelling

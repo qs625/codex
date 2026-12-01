@@ -854,17 +854,14 @@ impl AccountRequestProcessor {
         // never surfaced here. This covers both the proactive
         // `refresh_token=true` path (the failure was just recorded above) and
         // the passive path where a prior turn already hit it.
-        let auth_failure = self
-            .auth_manager
-            .auth_cached()
-            .and_then(|auth| {
-                self.auth_manager
-                    .refresh_failure_for_auth(&auth)
-                    .map(|failure| AuthFailure {
-                        reason: failure.reason,
-                        message: failure.message,
-                    })
-            });
+        let auth_failure = self.auth_manager.auth_cached().and_then(|auth| {
+            self.auth_manager
+                .refresh_failure_for_auth(&auth)
+                .map(|failure| AuthFailure {
+                    reason: failure.reason,
+                    message: failure.message,
+                })
+        });
 
         Ok(GetAccountResponse {
             account,
