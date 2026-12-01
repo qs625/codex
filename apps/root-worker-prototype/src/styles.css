@@ -110,6 +110,47 @@ a,
   color: #92400e;
 }
 
+.error-banner.auth-failure-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-failure-banner-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.auth-failure-banner-text span {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-failure-banner-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.auth-failure-banner-actions button {
+  padding: 5px 10px;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #b42318;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-failure-banner-actions button:hover {
+  background: #fff;
+}
+
 .sidebar,
 .conversation-panel,
 .right-panel,

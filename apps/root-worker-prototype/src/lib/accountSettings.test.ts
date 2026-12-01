@@ -32,6 +32,61 @@ test("resolveOpenAiAuthState maps authenticated api key and chatgpt accounts", (
   assert.match(chatgpt.detail, /user@example.com/);
 });
 
+test("resolveOpenAiAuthState reports expired for every permanent auth failure reason", () => {
+  const reasons = ["expired", "exhausted", "revoked", "other"] as const;
+  for (const reason of reasons) {
+    for (const account of [
+      { type: "chatgpt" as const, email: "user@example.com", planType: "pro" },
+      { type: "apiKey" as const },
+    ]) {
+      const state = resolveOpenAiAuthState({
+        account,
+        requiresOpenaiAuth: true,
+        authFailure: { reason, message: "Your refresh token was already used." },
+      });
+      assert.equal(state.status, "expired", `${account.type}/${reason}`);
+      assert.equal(state.label, "Sign-in expired");
+      assert.match(state.detail, /refresh token was already used/);
+    }
+  }
+});
+
+test("resolveOpenAiAuthState falls back to a re-login hint when the failure message is blank", () => {
+  const state = resolveOpenAiAuthState({
+    account: { type: "chatgpt", email: "user@example.com", planType: "pro" },
+    requiresOpenaiAuth: true,
+    authFailure: { reason: "revoked", message: "   " },
+  });
+
+  assert.equal(state.status, "expired");
+  assert.equal(state.detail, "Sign in again to continue.");
+});
+
+test("resolveOpenAiAuthState keeps prior semantics when authFailure is absent or null", () => {
+  const absent = resolveOpenAiAuthState({
+    account: { type: "chatgpt", email: "user@example.com", planType: "pro" },
+    requiresOpenaiAuth: true,
+  });
+  const nulled = resolveOpenAiAuthState({
+    account: { type: "chatgpt", email: "user@example.com", planType: "pro" },
+    requiresOpenaiAuth: true,
+    authFailure: null,
+  });
+
+  assert.equal(absent.status, "authenticated");
+  assert.equal(nulled.status, "authenticated");
+});
+
+test("resolveOpenAiAuthState keeps notRequired when no OpenAI account is needed, even with a stale failure", () => {
+  const state = resolveOpenAiAuthState({
+    account: null,
+    requiresOpenaiAuth: false,
+    authFailure: { reason: "revoked", message: "stale" },
+  });
+
+  assert.equal(state.status, "notRequired");
+});
+
 test("resolveOpenAiAuthState maps provider states that do not require OpenAI", () => {
   const state = resolveOpenAiAuthState({
     account: null,

@@ -43,6 +43,7 @@ import {
 import { registerAppErrorDiagnosticContextProvider } from "./components/AppErrorBoundary";
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { AppPreferences } from "./components/AppPreferences";
+import { AuthFailureBanner } from "./components/AuthFailureBanner";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
@@ -151,6 +152,12 @@ import {
   submitThreadMessage,
 } from "./lib/sendMessageFlow";
 import type { ComposerSlashCommandId } from "./lib/slashMenu";
+import {
+  clearDismissedAuthFailureReason,
+  dismissAuthFailureNotice,
+  isAuthFailureNoticeVisible,
+  readDismissedAuthFailureReason,
+} from "./lib/authFailureNotice";
 import { isThreadNotFoundError, toErrorMessage, UiError } from "./lib/shared";
 import { maybeNotifyProjectThreadCompleted } from "./lib/systemNotification";
 import { isChatCompatCwd } from "./lib/chatCompat";
@@ -251,6 +258,7 @@ import type {
   BootstrapResponse,
   AppServerErrorNotification,
   AppServerRetryAttemptNotification,
+  AuthFailure,
   ComposerImage,
   ComposerFile,
   DraftSkill,
@@ -580,6 +588,12 @@ function App() {
   const [runtimeRestartProgress, setRuntimeRestartProgress] =
     useState<RuntimeRestartProgress | null>(null);
   const [isAppServerRestarting, setIsAppServerRestarting] = useState(false);
+  const [authFailure, setAuthFailure] = useState<AuthFailure | null>(null);
+  const authFailureRef = useRef<AuthFailure | null>(null);
+  const authFailureReadSequenceRef = useRef(0);
+  const [dismissedAuthFailureReason, setDismissedAuthFailureReason] = useState<
+    string | null
+  >(() => readDismissedAuthFailureReason(readSessionStorage()));
   const [isRightPanelCollapsed, setIsRightPanelCollapsed] = useState(false);
   const [browserNavigationRequest, setBrowserNavigationRequest] = useState<{
     disposition: "new-tab";
@@ -680,6 +694,10 @@ function App() {
 
   useEffect(() => {
     void loadBootstrap();
+  }, []);
+
+  useEffect(() => {
+    void refreshAuthFailure();
   }, []);
 
   useEffect(() => {
@@ -1504,6 +1522,48 @@ function App() {
     } catch (loadError) {
       setError(toErrorMessage(loadError));
     }
+  }
+
+  // Read the account only to learn about a permanent credential failure. The
+  // app shell does not otherwise track auth; Settings remains the authority for
+  // signing in. A failure that clears (successful re-login) drops the dismissal
+  // so a later invalidation surfaces again; staying signed in with no failure
+  // never touches the dismissal.
+  async function refreshAuthFailure() {
+    const sequence = ++authFailureReadSequenceRef.current;
+    try {
+      const response = (await window.codexDesktop.readAccount({
+        refreshToken: false,
+      })) as { authFailure?: AuthFailure | null } | null;
+      // Ignore a stale response (e.g. the mount read resolving after an
+      // `account/updated` read) so it cannot resurrect a cleared failure.
+      if (sequence !== authFailureReadSequenceRef.current) {
+        return;
+      }
+      const failure = response?.authFailure ?? null;
+      // A previously reported failure that has now cleared means the user
+      // signed in successfully; drop the dismissal so a later invalidation
+      // surfaces again. Staying signed in with no failure leaves it untouched.
+      if (!failure && authFailureRef.current) {
+        setDismissedAuthFailureReason(
+          clearDismissedAuthFailureReason(readSessionStorage()),
+        );
+      }
+      authFailureRef.current = failure;
+      setAuthFailure(failure);
+    } catch {
+      // A failed account read is not itself an auth failure; leave any prior
+      // state untouched rather than raising a spurious notice.
+    }
+  }
+
+  function dismissAuthNotice() {
+    if (!authFailure) {
+      return;
+    }
+    setDismissedAuthFailureReason(
+      dismissAuthFailureNotice(authFailure, readSessionStorage()),
+    );
   }
 
   function markThreadLoaded(threadId: string) {
@@ -3058,6 +3118,10 @@ function App() {
         case "thread/goal/cleared": {
           const notification = params as { threadId: string };
           handleThreadGoalCleared(notification.threadId);
+          break;
+        }
+        case "account/updated": {
+          void refreshAuthFailure();
           break;
         }
         case "error": {
@@ -4655,6 +4719,13 @@ function App() {
           {runtimeText()("appServerRestarting")}
         </div>
       ) : null}
+      {isAuthFailureNoticeVisible(authFailure, dismissedAuthFailureReason) ? (
+        <AuthFailureBanner
+          failure={authFailure}
+          onSignIn={openConfigWorkspace}
+          onDismiss={dismissAuthNotice}
+        />
+      ) : null}
       {error ? <div className="error-banner">{error}</div> : null}
 
       <main
@@ -5283,6 +5354,14 @@ export default App;
 function readStoredSelectedThreadId() {
   try {
     return window.localStorage.getItem(SELECTED_THREAD_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function readSessionStorage() {
+  try {
+    return window.sessionStorage;
   } catch {
     return null;
   }

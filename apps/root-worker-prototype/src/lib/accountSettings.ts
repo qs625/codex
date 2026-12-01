@@ -2,7 +2,7 @@ import { configT } from "../i18n/catalogs/config";
 import type { Account, GetAccountResponse, LoginAccountResponse } from "../types";
 
 type OpenAiAuthState = {
-  status: "authenticated" | "required" | "notRequired" | "unknown";
+  status: "authenticated" | "expired" | "required" | "notRequired" | "unknown";
   label: string;
   detail: string;
 };
@@ -27,6 +27,33 @@ export function resolveOpenAiAuthState(
   }
 
   const account = accountResponse.account;
+
+  // If the current provider does not need OpenAI auth and there is no OpenAI
+  // account, a stale cached OpenAI credential failure is irrelevant. Keep the
+  // existing `notRequired` semantics rather than surfacing a re-login prompt.
+  if (!accountResponse.requiresOpenaiAuth && !account) {
+    return {
+      status: "notRequired",
+      label: configT("notRequired"),
+      detail: configT("currentProviderCanRunWithoutOpenaiCredentials"),
+    };
+  }
+
+  // A permanent credential failure (expired / exhausted / revoked refresh
+  // token) means the cached credential can no longer be refreshed, even though
+  // the account still reports as a ChatGPT or API-key login. Surface that ahead
+  // of the "authenticated" branch so the user is not told they are signed in
+  // when every authenticated request will fail.
+  const authFailure = accountResponse.authFailure ?? null;
+  if (authFailure) {
+    const message = authFailure.message.trim();
+    return {
+      status: "expired",
+      label: configT("signInExpired"),
+      detail: message.length > 0 ? message : configT("signInAgain"),
+    };
+  }
+
   if (account?.type === "apiKey" || account?.type === "chatgpt") {
     return {
       status: "authenticated",
