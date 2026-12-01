@@ -15631,76 +15631,6 @@
         }
       ]
     },
-    "RetryAttemptNotification": {
-      "description": "Typed projection of an upcoming automatic retry, forwarded verbatim from the thread-service `RetryAttempt` event. The client retry card is driven solely by these fields.",
-      "properties": {
-        "attempt": {
-          "description": "1-based ordinal of the upcoming retry.",
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "baseDelayMs": {
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "delayMs": {
-          "description": "Planned wait before the next attempt, in milliseconds.",
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "limit": {
-          "description": "Configured retry limit; absent means no retry limit.",
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "maxDelayMs": {
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": "integer"
-        },
-        "nextAttemptAtMs": {
-          "description": "Unix timestamp (milliseconds) at which the next attempt will fire.",
-          "format": "int64",
-          "type": "integer"
-        },
-        "retryAfterMs": {
-          "format": "uint64",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "source": {
-          "description": "`backoff` or `retryAfter`.",
-          "type": "string"
-        },
-        "threadId": {
-          "type": "string"
-        },
-        "turnId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "attempt",
-        "baseDelayMs",
-        "delayMs",
-        "maxDelayMs",
-        "nextAttemptAtMs",
-        "source",
-        "threadId",
-        "turnId"
-      ],
-      "type": "object"
-    },
     "ReviewDelivery": {
       "enum": [
         "inline",
@@ -16074,27 +16004,6 @@
             "params"
           ],
           "title": "ErrorNotification",
-          "type": "object"
-        },
-        {
-          "description": "Typed projection of an upcoming automatic retry (drives the retry card).",
-          "properties": {
-            "method": {
-              "enum": [
-                "retry/attempt"
-              ],
-              "title": "Retry/attemptNotificationMethod",
-              "type": "string"
-            },
-            "params": {
-              "$ref": "#/definitions/RetryAttemptNotification"
-            }
-          },
-          "required": [
-            "method",
-            "params"
-          ],
-          "title": "Retry/attemptNotification",
           "type": "object"
         },
         {
