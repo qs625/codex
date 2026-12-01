@@ -483,6 +483,88 @@ async fn loaded_resume_fast_path_event_fallbacks_keep_parse_errors() -> std::io:
     Ok(())
 }
 
+/// A rollout written before the external-agent runtime was removed still
+/// contains `external_tool_call_started` / `external_tool_call_completed` /
+/// `external_terminal_status` events. Those discriminators no longer exist, so
+/// the typed parser must treat each as a recoverable parse error: count it in
+/// `parse_errors` without failing the whole load, and keep every other item in
+/// the same rollout readable.
+#[tokio::test]
+async fn removed_external_agent_events_are_skipped_but_other_items_stay_readable()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("removed-external-events.jsonl");
+    let timestamp = "2026-11-17T00:00:00Z";
+    let meta = serde_json::json!({
+        "timestamp": timestamp, "type": "session_meta",
+        "payload": {"id": "00000000-0000-4000-8000-000000000123",
+            "timestamp": timestamp, "cwd": "/first", "originator": "fixture",
+            "cli_version": "fixture", "source": "cli"}
+    })
+    .to_string();
+    let user = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "user_message", "message": "hi", "images": []}
+    })
+    .to_string();
+    let assistant = serde_json::json!({
+        "timestamp": timestamp, "type": "event_msg",
+        "payload": {"type": "agent_message", "message": "done", "phase": null}
+    })
+    .to_string();
+    let removed_events = [
+        format!("{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"external_tool_call_started\",\"thread_id\":\"00000000-0000-4000-8000-000000000123\",\"turn_id\":\"turn-1\",\"id\":\"external-1\",\"tool\":\"list_external_agents\",\"arguments\":{{}},\"status\":\"in_progress\",\"output\":null,\"lifecycle_at_ms\":1}}}}"),
+        format!("{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"external_tool_call_completed\",\"thread_id\":\"00000000-0000-4000-8000-000000000123\",\"turn_id\":\"turn-1\",\"id\":\"external-1\",\"tool\":\"list_external_agents\",\"arguments\":{{}},\"status\":\"completed\",\"output\":{{}},\"lifecycle_at_ms\":2}}}}"),
+        format!("{{\"timestamp\":\"{timestamp}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"external_terminal_status\",\"thread_id\":\"00000000-0000-4000-8000-000000000123\",\"turn_id\":\"turn-1\",\"status\":\"shutdown\",\"message\":null,\"terminal_at_ms\":3}}}}"),
+    ];
+    let mut lines = vec![meta, user];
+    lines.extend(removed_events);
+    lines.push(assistant);
+    fs::write(&path, lines.join("\n"))?;
+
+    let snapshot = RolloutRecorder::load_rollout_snapshot(&path).await?;
+    assert_eq!(
+        snapshot.parse_errors,
+        3,
+        "each removed external event must be counted as a recoverable parse error"
+    );
+    // The surviving items are exactly the session meta, the user message, and
+    // the trailing agent message; the removed events contribute no items.
+    assert_eq!(
+        snapshot
+            .items
+            .iter()
+            .filter(|item| matches!(item, RolloutItem::EventMsg(_)))
+            .count(),
+        2,
+        "user and agent messages must remain readable around the removed events"
+    );
+    assert!(
+        snapshot.items.iter().any(|item| matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::UserMessage(event))
+                if event.message == "hi"
+        )),
+        "the leading user message must survive"
+    );
+    assert!(
+        snapshot.items.iter().any(|item| matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::AgentMessage(event))
+                if event.message == "done"
+        )),
+        "the trailing agent message must survive"
+    );
+
+    let projected = RolloutRecorder::load_loaded_resume_snapshot(&path, true).await?;
+    assert_eq!(
+        projected.parse_errors, snapshot.parse_errors,
+        "the resume projection must agree on the recoverable parse-error count"
+    );
+    Ok(())
+}
+
+
 /// A duplicate `type` *inside* the payload whose later value is a valid
 /// `thread_run_config_updated`: the typed parser's DOM fallback is last-key-wins
 /// and would retain the run config, so the fast path must not drop it. This is
