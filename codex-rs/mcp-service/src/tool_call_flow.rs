@@ -14,7 +14,7 @@ use serde_json::Value as JsonValue;
 use tracing::error;
 
 use crate::AppToolPolicy;
-use crate::CodexAppsAuthElicitationContext;
+use crate::AppsAuthElicitationContext;
 use crate::McpApprovedToolCallLifecycleContext;
 use crate::McpApprovedToolCallLifecycleHost;
 use crate::McpToolMetadataLookupHost;
@@ -270,7 +270,7 @@ async fn handle_approved_tool_call(
             turn_metadata: context.turn_metadata,
             turn_metadata_header_name: context.turn_metadata_header_name,
             supports_image_input: context.supports_image_input,
-            auth_elicitation_context: CodexAppsAuthElicitationContext {
+            auth_elicitation_context: AppsAuthElicitationContext {
                 is_host_owned_codex_apps_server,
                 auth_elicitation_enabled: context.auth_elicitation_enabled,
                 approval_policy: context.approval_policy,
@@ -353,7 +353,7 @@ mod tests {
         tagged_metrics: Arc<Mutex<Vec<(String, String)>>>,
     }
 
-    impl crate::CodexAppsAuthElicitationHost for FakeTopLevelHost {
+    impl crate::AppsAuthElicitationHost for FakeTopLevelHost {
         async fn request_codex_apps_auth_elicitation(
             &self,
             _request_id: protocol::mcp::RequestId,

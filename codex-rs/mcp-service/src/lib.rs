@@ -8,7 +8,7 @@ use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeEnvironmentParams;
 use mcp_service_api::SharedMcpAuthHeaderProvider;
 use mcp_service_api::StaticMcpAuthHeaderProvider;
-use mcp_types::CodexAppsAuthContext;
+use mcp_types::AppsAuthContext;
 use mcp_types::McpAuthStatusEntry;
 use model_service_api::auth_provider_from_auth_snapshot;
 
@@ -115,9 +115,9 @@ pub use tool_call_display::mcp_call_metric_tags;
 pub use tool_call_display::mcp_tool_call_span;
 pub use tool_call_display::record_mcp_result_span_telemetry;
 pub use tool_call_execution::ApprovedMcpToolCallOutcome;
-pub use tool_call_execution::CodexAppsAuthElicitationContext;
-pub use tool_call_execution::CodexAppsAuthElicitationHost;
-pub use tool_call_execution::CodexAppsAuthElicitationRequest;
+pub use tool_call_execution::AppsAuthElicitationContext;
+pub use tool_call_execution::AppsAuthElicitationHost;
+pub use tool_call_execution::AppsAuthElicitationRequest;
 pub use tool_call_execution::McpApprovedToolCallLifecycleContext;
 pub use tool_call_execution::McpApprovedToolCallLifecycleHost;
 pub use tool_call_execution::McpToolExecutionContext;
@@ -182,8 +182,8 @@ impl mcp_service_api::McpAuthHeaderProvider for LiveMcpAuthHeaderProvider {
     }
 }
 
-pub fn codex_apps_auth_context(auth: Option<&RequestAuthSnapshot>) -> Option<CodexAppsAuthContext> {
-    auth.map(|auth| CodexAppsAuthContext {
+pub fn codex_apps_auth_context(auth: Option<&RequestAuthSnapshot>) -> Option<AppsAuthContext> {
+    auth.map(|auth| AppsAuthContext {
         uses_codex_backend: auth.uses_codex_backend(),
         account_id: auth.account_id().map(ToOwned::to_owned),
         chatgpt_user_id: auth.chatgpt_user_id().map(ToOwned::to_owned),

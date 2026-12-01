@@ -415,7 +415,7 @@ use thread_service::config::edit::ConfigEdit;
 use thread_service::config::edit::ConfigEditsBuilder;
 use thread_service::path_utils;
 use thread_service_api::AppServerClientInfo;
-use thread_service_api::CodexThreadTurnContextOverrides;
+use thread_service_api::ThreadTurnContextOverrides;
 use thread_service_api::LiveThreadSnapshot;
 use thread_service_api::ThreadConfigSnapshot;
 use thread_service_api::ThreadCreatedEvent;

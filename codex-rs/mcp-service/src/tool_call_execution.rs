@@ -1,5 +1,5 @@
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-use mcp_types::CodexAppsConnectorAuthFailure;
+use mcp_types::AppsConnectorAuthFailure;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use mcp_types::MCP_SANDBOX_STATE_META_CAPABILITY;
@@ -38,7 +38,7 @@ const MCP_TOOL_CALL_EVENT_RESULT_MAX_BYTES: usize = 1024 * 1024;
 /// Implementations should dispatch the elicitation through the embedding
 /// runtime and refresh Codex Apps connector/tool state after an accepted
 /// browser auth flow.
-pub trait CodexAppsAuthElicitationHost {
+pub trait AppsAuthElicitationHost {
     fn request_codex_apps_auth_elicitation(
         &self,
         request_id: RequestId,
@@ -51,7 +51,7 @@ pub trait CodexAppsAuthElicitationHost {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct CodexAppsAuthElicitationContext<'a> {
+pub struct AppsAuthElicitationContext<'a> {
     pub is_host_owned_codex_apps_server: bool,
     pub auth_elicitation_enabled: bool,
     pub approval_policy: AskForApproval,
@@ -62,10 +62,10 @@ pub struct CodexAppsAuthElicitationContext<'a> {
 }
 
 #[derive(Debug, Clone)]
-pub struct CodexAppsAuthElicitationRequest {
+pub struct AppsAuthElicitationRequest {
     pub request_id: RequestId,
     pub params: McpServerElicitationRequestParams,
-    pub auth_failure: CodexAppsConnectorAuthFailure,
+    pub auth_failure: AppsConnectorAuthFailure,
 }
 
 /// Host capabilities needed for one approved MCP tool execution.
@@ -73,7 +73,7 @@ pub struct CodexAppsAuthElicitationRequest {
 /// Implementations own concrete MCP manager access, rollout trace mutation,
 /// sandbox metadata lookup, and Codex Apps auth elicitation transport. The MCP
 /// runtime owns request metadata sequencing and result shaping.
-pub trait McpToolExecutionHost: CodexAppsAuthElicitationHost {
+pub trait McpToolExecutionHost: AppsAuthElicitationHost {
     fn augment_mcp_tool_request_meta_with_sandbox_state(
         &self,
         server: &str,
@@ -148,7 +148,7 @@ pub struct McpToolExecutionContext<'a> {
     pub turn_metadata: Option<JsonValue>,
     pub turn_metadata_header_name: &'a str,
     pub supports_image_input: bool,
-    pub auth_elicitation_context: CodexAppsAuthElicitationContext<'a>,
+    pub auth_elicitation_context: AppsAuthElicitationContext<'a>,
 }
 
 #[derive(Debug, Clone)]
@@ -162,7 +162,7 @@ pub struct McpApprovedToolCallLifecycleContext<'a> {
     pub turn_metadata: Option<JsonValue>,
     pub turn_metadata_header_name: &'a str,
     pub supports_image_input: bool,
-    pub auth_elicitation_context: CodexAppsAuthElicitationContext<'a>,
+    pub auth_elicitation_context: AppsAuthElicitationContext<'a>,
 }
 
 #[derive(Debug, Clone)]
@@ -296,7 +296,7 @@ pub fn build_codex_apps_auth_elicitation_request(
     call_id: &str,
     metadata: Option<&McpToolApprovalMetadata>,
     result: &CallToolResult,
-) -> Option<CodexAppsAuthElicitationRequest> {
+) -> Option<AppsAuthElicitationRequest> {
     let connector_id = metadata.and_then(|metadata| metadata.connector_id.as_deref());
     let connector_name = metadata.and_then(|metadata| metadata.connector_name.as_deref());
     let install_url = connector_id.map(|connector_id| {
@@ -320,7 +320,7 @@ pub fn build_codex_apps_auth_elicitation_request(
         },
     };
 
-    Some(CodexAppsAuthElicitationRequest {
+    Some(AppsAuthElicitationRequest {
         request_id,
         params,
         auth_failure: plan.auth_failure,
@@ -328,8 +328,8 @@ pub fn build_codex_apps_auth_elicitation_request(
 }
 
 pub async fn maybe_request_codex_apps_auth_elicitation(
-    host: &impl CodexAppsAuthElicitationHost,
-    context: CodexAppsAuthElicitationContext<'_>,
+    host: &impl AppsAuthElicitationHost,
+    context: AppsAuthElicitationContext<'_>,
     result: CallToolResult,
 ) -> CallToolResult {
     if !context.is_host_owned_codex_apps_server {
@@ -488,7 +488,7 @@ mod tests {
         }
     }
 
-    impl CodexAppsAuthElicitationHost for FakeAuthElicitationHost {
+    impl AppsAuthElicitationHost for FakeAuthElicitationHost {
         async fn request_codex_apps_auth_elicitation(
             &self,
             request_id: RequestId,
@@ -543,7 +543,7 @@ mod tests {
         }
     }
 
-    impl CodexAppsAuthElicitationHost for FakeExecutionHost {
+    impl AppsAuthElicitationHost for FakeExecutionHost {
         async fn request_codex_apps_auth_elicitation(
             &self,
             _request_id: RequestId,
@@ -638,8 +638,8 @@ mod tests {
 
     fn auth_context<'a>(
         metadata: &'a McpToolApprovalMetadata,
-    ) -> CodexAppsAuthElicitationContext<'a> {
-        CodexAppsAuthElicitationContext {
+    ) -> AppsAuthElicitationContext<'a> {
+        AppsAuthElicitationContext {
             is_host_owned_codex_apps_server: true,
             auth_elicitation_enabled: true,
             approval_policy: AskForApproval::OnRequest,
@@ -839,7 +839,7 @@ mod tests {
             meta: None,
         }));
 
-        let disabled_context = CodexAppsAuthElicitationContext {
+        let disabled_context = AppsAuthElicitationContext {
             auth_elicitation_enabled: false,
             ..auth_context(&metadata)
         };
@@ -849,7 +849,7 @@ mod tests {
             result
         );
 
-        let non_host_owned_context = CodexAppsAuthElicitationContext {
+        let non_host_owned_context = AppsAuthElicitationContext {
             is_host_owned_codex_apps_server: false,
             ..auth_context(&metadata)
         };
@@ -863,7 +863,7 @@ mod tests {
             result
         );
 
-        let approval_never_context = CodexAppsAuthElicitationContext {
+        let approval_never_context = AppsAuthElicitationContext {
             approval_policy: AskForApproval::Never,
             ..auth_context(&metadata)
         };
@@ -877,7 +877,7 @@ mod tests {
             result
         );
 
-        let granular_denied_context = CodexAppsAuthElicitationContext {
+        let granular_denied_context = AppsAuthElicitationContext {
             approval_policy: AskForApproval::Granular(GranularApprovalConfig {
                 sandbox_approval: true,
                 rules: true,

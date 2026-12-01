@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use thread_service_api::AppServerClientInfo;
-use thread_service_api::CodexThreadTurnContextOverrides;
+use thread_service_api::ThreadTurnContextOverrides;
 use thread_service_api::ThreadConfigSnapshot;
 use thread_service_api::ThreadRuntimeStatus;
 use thread_store_api::StoredThread;
@@ -361,9 +361,9 @@ impl CodexThread {
     /// Validate persistent turn context overrides without committing them.
     pub async fn validate_turn_context_overrides(
         &self,
-        overrides: CodexThreadTurnContextOverrides,
+        overrides: ThreadTurnContextOverrides,
     ) -> ConstraintResult<()> {
-        let CodexThreadTurnContextOverrides {
+        let ThreadTurnContextOverrides {
             cwd,
             workspace_roots,
             profile_workspace_roots,
@@ -860,7 +860,7 @@ impl thread_service_api::LiveThreadHandle for CodexThread {
 
     fn validate_turn_context_overrides(
         &self,
-        overrides: CodexThreadTurnContextOverrides,
+        overrides: ThreadTurnContextOverrides,
     ) -> impl std::future::Future<Output = ConstraintResult<()>> + Send + '_ {
         CodexThread::validate_turn_context_overrides(self, overrides)
     }

@@ -22,7 +22,7 @@ use mcp_service_api::McpConnectionRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpConnectionRuntimeStartRequest;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-use mcp_types::CodexAppsAuthContext;
+use mcp_types::AppsAuthContext;
 use mcp_types::ToolInfo;
 use mcp_types::ToolPluginProvenance;
 use mcp_types::codex_apps_tools_cache_key;
@@ -91,7 +91,7 @@ pub async fn list_accessible_connectors_from_mcp_tools(
 pub async fn list_tool_suggest_discoverable_tools_with_auth(
     config: &Config,
     plugin_runtime: &dyn PluginRuntime,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
     accessible_connectors: &[AppInfo],
 ) -> anyhow::Result<Vec<DiscoverableTool>> {
     let connector_ids = tool_suggest_connector_ids(config, plugin_runtime).await;
@@ -173,7 +173,7 @@ pub async fn list_cached_accessible_connectors_from_mcp_tools(
 
 pub fn refresh_accessible_connectors_cache_from_mcp_tools(
     config: &Config,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
     mcp_tools: &[ToolInfo],
 ) {
     if !config.features.enabled(Feature::Apps) {
@@ -358,7 +358,7 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
 
 fn accessible_connectors_cache_key(
     config: &Config,
-    auth: Option<&CodexAppsAuthContext>,
+    auth: Option<&AppsAuthContext>,
 ) -> AccessibleConnectorsCacheKey {
     let account_id = auth.and_then(|auth| auth.account_id.clone());
     let chatgpt_user_id = auth.and_then(|auth| auth.chatgpt_user_id.clone());
@@ -400,7 +400,7 @@ async fn tool_suggest_connector_ids(
 
 async fn cached_directory_connectors_for_tool_suggest_with_auth(
     config: &Config,
-    auth_context: Option<&CodexAppsAuthContext>,
+    auth_context: Option<&AppsAuthContext>,
 ) -> Vec<AppInfo> {
     if !config.features.enabled(Feature::Apps) {
         return Vec::new();
@@ -497,7 +497,7 @@ mod tests {
     use connectors_api::metadata::connector_install_url;
     use connectors_api::metadata::sanitize_name;
     use features::Feature;
-    use mcp_types::CodexAppsAuthContext;
+    use mcp_types::AppsAuthContext;
     use mcp_types::McpTool;
     use mcp_types::ToolAnnotations;
     use plugin_service_api::DisabledPluginRuntime;
@@ -812,7 +812,7 @@ discoverables = [
             .build()
             .await
             .expect("config should load");
-        let auth_context = CodexAppsAuthContext {
+        let auth_context = AppsAuthContext {
             uses_codex_backend: true,
             account_id: Some("account".to_string()),
             chatgpt_user_id: None,

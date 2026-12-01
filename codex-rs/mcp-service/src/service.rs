@@ -40,7 +40,7 @@ use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadTurnCapability;
 
 use crate::AppToolPolicy;
-use crate::CodexAppsAuthElicitationHost;
+use crate::AppsAuthElicitationHost;
 use crate::MCP_CALL_COUNT_METRIC;
 use crate::MCP_CALL_DURATION_METRIC;
 use crate::McpApprovedToolCallLifecycleHost;
@@ -323,7 +323,7 @@ impl McpServiceApi for McpService {
         &self,
         plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         config: &'a config_service::Config,
-        auth_context: Option<&'a mcp_types::CodexAppsAuthContext>,
+        auth_context: Option<&'a mcp_types::AppsAuthContext>,
     ) -> McpRuntimeFuture<'a, HashMap<String, mcp_types::EffectiveMcpServer>> {
         Box::pin(async move {
             let mcp_config = config.to_mcp_config(plugin_runtime).await;
@@ -410,7 +410,7 @@ impl McpServiceApi for McpService {
     fn refresh_accessible_connectors_cache(
         &self,
         config: &config_service::Config,
-        connector_auth_context: Option<&mcp_types::CodexAppsAuthContext>,
+        connector_auth_context: Option<&mcp_types::AppsAuthContext>,
         mcp_tools: &[ToolInfo],
     ) {
         crate::refresh_accessible_connectors_cache_from_mcp_tools(
@@ -423,7 +423,7 @@ impl McpServiceApi for McpService {
     fn codex_apps_auth_context(
         &self,
         auth: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> Option<mcp_types::CodexAppsAuthContext> {
+    ) -> Option<mcp_types::AppsAuthContext> {
         crate::codex_apps_auth_context(auth)
     }
 
@@ -867,7 +867,7 @@ impl McpServiceApi for McpService {
     }
 }
 
-impl CodexAppsAuthElicitationHost for ServiceMcpHost {
+impl AppsAuthElicitationHost for ServiceMcpHost {
     async fn request_codex_apps_auth_elicitation(
         &self,
         request_id: RequestId,

@@ -33,8 +33,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
 use crate::session::Codex;
-use crate::session::CodexSpawnArgs;
-use crate::session::CodexSpawnOk;
+use crate::session::SpawnArgs;
+use crate::session::SpawnOk;
 use crate::session::SUBMISSION_CHANNEL_CAPACITY;
 use crate::session::QueuedSubmission;
 use crate::session::SubmissionReceiver;
@@ -74,7 +74,7 @@ pub(crate) async fn run_codex_thread_interactive(
     let (tx_sub, rx_sub) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
     let (tx_ops, rx_ops) = async_channel::bounded(SUBMISSION_CHANNEL_CAPACITY);
     let terminal_type = parent_session.terminal_type().await;
-    let CodexSpawnOk { codex, .. } = Box::pin(Codex::spawn(CodexSpawnArgs {
+    let SpawnOk { codex, .. } = Box::pin(Codex::spawn(SpawnArgs {
         config,
         installation_id: parent_session.installation_id.clone(),
         terminal_type,

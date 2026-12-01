@@ -482,12 +482,12 @@ pub(crate) type SessionLoopTermination = Shared<BoxFuture<'static, ()>>;
 
 /// Wrapper returned by [`Codex::spawn`] containing the spawned [`Codex`] and
 /// the unique session id.
-pub struct CodexSpawnOk {
+pub struct SpawnOk {
     pub codex: Codex,
     pub thread_id: ThreadId,
 }
 
-pub(crate) struct CodexSpawnArgs {
+pub(crate) struct SpawnArgs {
     pub(crate) config: Config,
     pub(crate) installation_id: String,
     pub(crate) terminal_type: String,
@@ -619,7 +619,7 @@ impl Drop for LiveThreadInitGuard {
 
 impl Codex {
     /// Spawn a new [`Codex`] and initialize the session.
-    pub(crate) async fn spawn(args: CodexSpawnArgs) -> CodexResult<CodexSpawnOk> {
+    pub(crate) async fn spawn(args: SpawnArgs) -> CodexResult<SpawnOk> {
         let parent_trace = match args.parent_trace {
             Some(trace) => {
                 if context_from_w3c_trace_context(&trace).is_some() {
@@ -635,11 +635,11 @@ impl Codex {
         if let Some(trace) = parent_trace.as_ref() {
             let _ = set_parent_from_w3c_trace_context(&thread_spawn_span, trace);
         }
-        // The spawn future carries large locals (Config, Session, CodexSpawnArgs),
+        // The spawn future carries large locals (Config, Session, SpawnArgs),
         // so keep it off the caller's stack instead of inlining it into every
         // caller's state machine.
         Box::pin(
-            Self::spawn_internal(CodexSpawnArgs {
+            Self::spawn_internal(SpawnArgs {
                 parent_trace,
                 ..args
             })
@@ -648,8 +648,8 @@ impl Codex {
         .await
     }
 
-    async fn spawn_internal(args: CodexSpawnArgs) -> CodexResult<CodexSpawnOk> {
-        let CodexSpawnArgs {
+    async fn spawn_internal(args: SpawnArgs) -> CodexResult<SpawnOk> {
+        let SpawnArgs {
             mut config,
             installation_id,
             terminal_type,
@@ -1029,7 +1029,7 @@ impl Codex {
             session_loop_termination: session_loop_termination_from_handle(session_loop_handle),
         };
 
-        Ok(CodexSpawnOk { codex, thread_id })
+        Ok(SpawnOk { codex, thread_id })
     }
 
     /// Submit the `op` wrapped in a `Submission` with a unique ID.

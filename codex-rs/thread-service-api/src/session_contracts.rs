@@ -29,7 +29,7 @@ use sandboxing_api::SharedSandboxRuntime;
 use sandboxing_api::ToolSandboxContext;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
-use mcp_types::CodexAppsAuthContext;
+use mcp_types::AppsAuthContext;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpServerElicitationRequestParams;
@@ -485,7 +485,7 @@ pub trait ThreadTurnCapability: Send + Sync + 'static {
     /// Refresh the accessible connector cache derived from MCP tools.
     fn refresh_accessible_connectors_cache_from_mcp_tools(
         &self,
-        connector_auth_context: Option<&CodexAppsAuthContext>,
+        connector_auth_context: Option<&AppsAuthContext>,
         mcp_tools: &[ToolInfo],
     );
 
@@ -659,7 +659,7 @@ where
 
     fn refresh_accessible_connectors_cache_from_mcp_tools(
         &self,
-        connector_auth_context: Option<&CodexAppsAuthContext>,
+        connector_auth_context: Option<&AppsAuthContext>,
         mcp_tools: &[ToolInfo],
     ) {
         self.as_ref()

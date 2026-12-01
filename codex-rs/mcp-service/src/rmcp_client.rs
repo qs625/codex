@@ -1275,7 +1275,7 @@ mod tests {
         let mut managed = fixture.client().await.unwrap();
         let startup = Arc::clone(&managed.tools);
         let home = tempfile::tempdir().unwrap();
-        let context = crate::codex_apps::CodexAppsToolsCacheContext {
+        let context = crate::codex_apps::AppsToolsCacheContext {
             codex_home: home.path().to_path_buf(),
             user_key: mcp_types::codex_apps_tools_cache_key(None),
         };

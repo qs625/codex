@@ -983,7 +983,7 @@ impl TurnRequestProcessor {
             self.live_thread_turn
                 .validate_live_thread_turn_context_overrides(
                     thread_id,
-                    CodexThreadTurnContextOverrides {
+                    ThreadTurnContextOverrides {
                         cwd: cwd.clone(),
                         workspace_roots: runtime_workspace_roots.clone(),
                         approval_policy,
