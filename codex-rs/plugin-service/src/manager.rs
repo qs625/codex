@@ -741,8 +741,32 @@ impl PluginsManager {
         }
 
         let (installed_plugins, enabled_plugins) = self.configured_plugin_states(config);
-        let marketplace_outcome =
+        let mut marketplace_outcome =
             list_marketplaces(&self.marketplace_roots(config, additional_roots))?;
+        // A configured `local` marketplace whose source directory lost its
+        // manifest never reaches `list_marketplaces` (that only walks roots
+        // that still hold a manifest), so its plugins would silently vanish.
+        // Surface it through the same error channel clients already render.
+        let unavailable_sources =
+            crate::installed_marketplaces::unavailable_local_marketplace_sources_from_layer_stack(
+                &config.config_layer_stack,
+            );
+        marketplace_outcome
+            .errors
+            .extend(unavailable_sources.into_iter().filter_map(
+                |(marketplace_name, path)| {
+                    Some(MarketplaceListError {
+                        // `AbsolutePathBuf::try_from` absolutizes a relative
+                        // `source` against the process cwd, matching how
+                        // marketplace discovery resolved it.
+                        path: AbsolutePathBuf::try_from(path).ok()?,
+                        message: format!(
+                            "configured marketplace `{marketplace_name}` has no marketplace \
+                             manifest at its configured source"
+                        ),
+                    })
+                },
+            ));
         let mut seen_plugin_keys = HashSet::new();
         let marketplaces = marketplace_outcome
             .marketplaces

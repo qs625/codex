@@ -66,15 +66,68 @@ enum NonCuratedCacheRefreshMode {
     ForceReinstall,
 }
 
+const NOT_INSTALLED_ERROR: &str = "plugin is not installed";
+
 pub fn log_plugin_load_errors(outcome: &PluginLoadOutcome) {
+    // A plugin that is configured but was never materialized into the cache is
+    // a steady state, not a per-spawn failure: clients that never issue
+    // `plugin/list` (the Morpheus desktop client) would otherwise log one line
+    // per configured plugin on every app-server spawn, forever. Collapse those
+    // into one summary; every real load failure keeps its per-plugin WARN.
+    //
+    // The summary stays at WARN (not INFO): the log DB drops non-allow-listed
+    // INFO targets and stderr only shows INFO when `RUST_LOG` is set, so an
+    // INFO summary would be invisible in the default install — the exact
+    // silence this diagnostic exists to break. It is a single line per spawn,
+    // so it does not reintroduce the flood.
+    let mut not_installed = Vec::new();
     for plugin in outcome.plugins() {
-        if let Some(error) = plugin.error.as_deref() {
-            warn!(
-                plugin = plugin.config_name,
-                path = %plugin.root.display(),
-                "failed to load plugin: {error}"
-            );
+        let Some(error) = plugin.error.as_deref() else {
+            continue;
+        };
+        if error == NOT_INSTALLED_ERROR {
+            not_installed.push(plugin.config_name.as_str());
+            continue;
         }
+        warn!(
+            plugin = plugin.config_name,
+            path = %plugin.root.display(),
+            "failed to load plugin: {error}"
+        );
+    }
+    if !not_installed.is_empty() {
+        not_installed.sort_unstable();
+        warn!(
+            plugins = %not_installed.join(","),
+            count = not_installed.len(),
+            "configured plugins are not materialized in the plugin cache; skipping them"
+        );
+    }
+}
+
+/// Report configured marketplaces whose explicit local source directory no
+/// longer contains a marketplace manifest.
+///
+/// Without this, such a marketplace simply contributes zero plugins, so the
+/// configured plugins that reference it never reach the loader at all and their
+/// absence looks identical to "not installed yet". Deduplicated per process
+/// because a plugin load runs on several hot paths.
+fn log_unavailable_marketplace_sources(config_layer_stack: &PluginConfigLayerStack) {
+    for (marketplace_name, path) in
+        crate::installed_marketplaces::unavailable_local_marketplace_sources_from_layer_stack(
+            config_layer_stack,
+        )
+    {
+        let key = format!(
+            "plugin-marketplace-unavailable|{marketplace_name}|{}",
+            path.display()
+        );
+        codex_config_types::warn_skipped_hook_handler_once(&key, || {
+            format!(
+                "configured plugin marketplace `{marketplace_name}` has no marketplace manifest at `{}`; its plugins cannot load",
+                path.display()
+            )
+        });
     }
 }
 
@@ -119,6 +172,7 @@ pub async fn load_plugins_from_layer_stack(
     restriction_product: Option<Product>,
     plugin_hooks_enabled: bool,
 ) -> PluginLoadOutcome {
+    log_unavailable_marketplace_sources(config_layer_stack);
     let skill_config_layer_stack =
         skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
     let skill_config_rules = skill_config_rules_from_stack(&skill_config_layer_stack);
@@ -705,7 +759,7 @@ async fn load_plugin(
     let loaded_plugin_id = match plugin_id {
         Ok(plugin_id) => {
             if !has_active_plugin_root {
-                loaded_plugin.error = Some("plugin is not installed".to_string());
+                loaded_plugin.error = Some(NOT_INSTALLED_ERROR.to_string());
                 return loaded_plugin;
             }
             plugin_id

@@ -1,5 +1,7 @@
 use super::*;
+use crate::config_layers::PluginConfigLayerEntry;
 use crate::manifest::load_plugin_manifest;
+use crate::test_support::plugin_config_layer_stack_from_config;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerSource;
 use config_service::ConfigLayerStack;
@@ -8,7 +10,6 @@ use config_service::ConfigRequirementsToml;
 use plugin_service_api::PluginId;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
-use crate::test_support::plugin_config_layer_stack_from_config;
 
 fn user_config_path(temp_dir: &TempDir, file_name: &str) -> AbsolutePathBuf {
     AbsolutePathBuf::from_absolute_path(temp_dir.path().join(file_name))
@@ -593,5 +594,176 @@ fn hook_file_reads_use_the_awaited_path() {
     assert_eq!(
         counts.sync, 0,
         "the hook read must not fall back to blocking std::fs"
+    );
+}
+
+fn loaded_plugin_with_error(
+    config_name: &str,
+    error: Option<&str>,
+) -> LoadedPlugin<McpServerConfig> {
+    LoadedPlugin {
+        config_name: config_name.to_string(),
+        manifest_name: None,
+        manifest_description: None,
+        root: AbsolutePathBuf::from_absolute_path_checked(std::env::temp_dir())
+            .expect("absolute temp dir"),
+        enabled: true,
+        skill_roots: Vec::new(),
+        disabled_skill_paths: HashSet::new(),
+        has_enabled_skills: false,
+        mcp_servers: HashMap::new(),
+        apps: Vec::new(),
+        hook_sources: Vec::new(),
+        hook_load_warnings: Vec::new(),
+        error: error.map(str::to_string),
+    }
+}
+
+fn capture_plugin_load_logs(outcome: &PluginLoadOutcome) -> String {
+    capture_logs_for(|| log_plugin_load_errors(outcome))
+}
+
+fn capture_logs_for(run: impl FnOnce()) -> String {
+    use tracing::Level;
+    use tracing_subscriber::fmt::format::FmtSpan;
+    use tracing_test::internal::MockWriter;
+
+    let buffer: &'static std::sync::Mutex<Vec<u8>> =
+        Box::leak(Box::new(std::sync::Mutex::new(Vec::new())));
+    let subscriber = tracing_subscriber::fmt()
+        .with_level(true)
+        .with_ansi(false)
+        .with_max_level(Level::INFO)
+        .with_span_events(FmtSpan::NONE)
+        .with_writer(MockWriter::new(buffer))
+        .finish();
+    let guard = tracing::subscriber::set_default(subscriber);
+    run();
+    drop(guard);
+    String::from_utf8(buffer.lock().expect("buffer lock").clone()).expect("utf8 logs")
+}
+
+/// Configured-but-unmaterialized plugins are a steady state for clients that
+/// never call `plugin/list`. They must not produce one log line per plugin on
+/// every spawn; a single summary naming all of them is the whole diagnostic.
+///
+/// The summary must stay visible in the default install, where the log DB drops
+/// non-allow-listed INFO and stderr shows INFO only under `RUST_LOG`. That means
+/// one WARN, not INFO — an invisible summary is the silence this diagnostic
+/// exists to break.
+#[test]
+fn not_materialized_plugins_are_summarized_in_one_visible_line() {
+    let outcome = PluginLoadOutcome::from_plugins(vec![
+        loaded_plugin_with_error("browser@openai-bundled", Some(NOT_INSTALLED_ERROR)),
+        loaded_plugin_with_error("computer-use@openai-bundled", Some(NOT_INSTALLED_ERROR)),
+        loaded_plugin_with_error("documents@openai-primary-runtime", None),
+    ]);
+
+    let logs = capture_plugin_load_logs(&outcome);
+
+    assert_eq!(
+        logs.matches("WARN").count(),
+        1,
+        "the steady state must be exactly one visible line, not one per plugin: {logs}"
+    );
+    assert!(
+        logs.contains("not materialized in the plugin cache"),
+        "the summary must explain the cache-miss state: {logs}"
+    );
+    assert!(
+        logs.contains("browser@openai-bundled") && logs.contains("computer-use@openai-bundled"),
+        "the summary must name the skipped plugins: {logs}"
+    );
+    assert!(
+        !logs.contains("documents@openai-primary-runtime"),
+        "installed plugins must not appear in the summary: {logs}"
+    );
+}
+
+/// The cache-miss summary must not be conflated with a real load failure: the
+/// two states read differently in the log so an operator can tell "never
+/// materialized" from "present but broken".
+#[test]
+fn not_materialized_summary_is_distinct_from_load_failures() {
+    let outcome = PluginLoadOutcome::from_plugins(vec![
+        loaded_plugin_with_error("browser@openai-bundled", Some(NOT_INSTALLED_ERROR)),
+        loaded_plugin_with_error(
+            "broken@openai-bundled",
+            Some("missing or invalid plugin.json"),
+        ),
+    ]);
+
+    let logs = capture_plugin_load_logs(&outcome);
+
+    assert_eq!(
+        logs.matches("WARN").count(),
+        2,
+        "one line for the summary and one for the real failure: {logs}"
+    );
+    assert!(
+        logs.contains("not materialized in the plugin cache"),
+        "the cache-miss state must have its own message: {logs}"
+    );
+    assert!(
+        logs.contains("failed to load plugin: missing or invalid plugin.json"),
+        "the real failure must keep its own message: {logs}"
+    );
+}
+
+/// A configured `local` marketplace whose source directory lost its manifest
+/// silently drops every plugin configured against it. Loading plugins must
+/// surface that at WARN, naming the marketplace and path, exactly once per
+/// (marketplace, path) even though a plugin load runs on several hot paths.
+#[test]
+fn load_reports_configured_local_marketplace_whose_source_lost_its_manifest() {
+    let temp_dir = TempDir::new().expect("tempdir");
+    let missing_source = temp_dir.path().join("gone-marketplace");
+    let warmup_source = temp_dir.path().join("warmup-marketplace");
+    let stack_for = |marketplace: &str, source: &std::path::Path| {
+        PluginConfigLayerStack::new(vec![PluginConfigLayerEntry::new_with_config_folder(
+            ConfigLayerSource::User {
+                file: user_config_path(&temp_dir, "config.toml"),
+                profile: None,
+            },
+            toml::from_str(&format!(
+                r#"[marketplaces.{marketplace}]
+source_type = "local"
+source = "{}"
+"#,
+                source.display()
+            ))
+            .expect("user config toml"),
+            None,
+            /*is_disabled*/ false,
+        )])
+    };
+
+    // The warn-once helper's `warn!` callsite has a process-global interest
+    // computed once. A sibling test that hits it while a non-WARN subscriber is
+    // active could cache it as disabled, and a thread-local `set_default`
+    // subscriber does not participate in interest rebuilds. Force registration
+    // through the same callsite with a throwaway key before measuring (see the
+    // same pattern in `manifest.rs`); the key is distinct, so the real key is
+    // untouched.
+    let warmup = stack_for("warmup", &warmup_source);
+    capture_logs_for(|| log_unavailable_marketplace_sources(&warmup));
+    tracing::callsite::rebuild_interest_cache();
+
+    let stack = stack_for("gone", &missing_source);
+
+    let logs = capture_logs_for(|| log_unavailable_marketplace_sources(&stack));
+    let second = capture_logs_for(|| log_unavailable_marketplace_sources(&stack));
+
+    assert!(
+        logs.contains("WARN") && logs.contains("`gone`"),
+        "the missing source must be reported by name at WARN: {logs}"
+    );
+    assert!(
+        logs.contains(&missing_source.display().to_string()),
+        "the report must include the configured path: {logs}"
+    );
+    assert!(
+        !second.contains("`gone`"),
+        "the report must be deduplicated per process: {second}"
     );
 }
