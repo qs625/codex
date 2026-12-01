@@ -7,14 +7,14 @@ use std::time::Duration;
 use std::time::Instant;
 
 use async_channel::unbounded;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use transport_client_identity::originator;
 use config_service::Config;
 use codex_config_types::ToolSuggestDiscoverableType;
 use codex_connectors_api::AppInfo;
 use codex_connectors_api::ConnectorDirectoryCacheContext;
 use codex_connectors_api::ConnectorDirectoryCacheKey;
-use codex_features::Feature;
+use features::Feature;
 use exec_server_api::ExecEnvironmentProvider;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpChildShutdownReason;
@@ -496,7 +496,7 @@ mod tests {
     use codex_connectors_api::merge::plugin_connector_to_app_info;
     use codex_connectors_api::metadata::connector_install_url;
     use codex_connectors_api::metadata::sanitize_name;
-    use codex_features::Feature;
+    use features::Feature;
     use mcp_types::CodexAppsAuthContext;
     use mcp_types::McpTool;
     use mcp_types::ToolAnnotations;

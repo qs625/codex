@@ -13,7 +13,7 @@ agent-roles = { workspace = true }
 config-service = { workspace = true }
 config-toml = { workspace = true }
 codex-config-types = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 metrics-api = { workspace = true }
 protocol = { workspace = true }
 state-api = { workspace = true }

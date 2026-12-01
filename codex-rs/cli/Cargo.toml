@@ -27,7 +27,7 @@ app-server = { workspace = true }
 app-server-daemon = { workspace = true }
 app-server-protocol = { workspace = true, features = ["schema-export"] }
 app-server-test-client = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 arg0 = { workspace = true }
 chatgpt = { workspace = true, features = ["apply-command"] }
 cloud-tasks = { path = "../cloud-tasks" }
@@ -40,7 +40,7 @@ codex-exec = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true }
 permissions-service = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 goal-service = { workspace = true }
 install-context = { workspace = true }
 codex-login = { workspace = true, features = ["model-provider-auth"] }

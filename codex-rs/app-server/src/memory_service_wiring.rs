@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use codex_auth_types::TelemetryAuthMode;
+use auth_types::TelemetryAuthMode;
 use codex_config_types::Constrained;
-use codex_features::Feature;
+use features::Feature;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth_env_telemetry::collect_auth_env_telemetry;

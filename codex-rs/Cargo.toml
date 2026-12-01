@@ -200,7 +200,7 @@ app-server-test-client = { path = "app-server-test-client" }
 apply-patch = { path = "apply-patch" }
 arg0 = { path = "arg0" }
 async-utils = { path = "async-utils" }
-codex-auth-types = { path = "auth-types" }
+auth-types = { path = "auth-types" }
 openai-backend-client = { path = "openai-backend-client" }
 chatgpt = { path = "chatgpt" }
 codex-cli = { path = "cli" }
@@ -231,7 +231,7 @@ plugin-service-api = { path = "plugin-service-api" }
 skill-service-api = { path = "skill-service-api" }
 skill-service = { path = "skill-service" }
 codex-exec = { path = "exec" }
-codex-file-system = { path = "file-system" }
+file-system = { path = "file-system" }
 goal-service = { path = "goal-service" }
 goal-service-api = { path = "goal-service-api" }
 exec-server-api = { path = "exec-server-api" }
@@ -242,7 +242,7 @@ guardian = { path = "ext/guardian" }
 external-agent-migration = { path = "external-agent-migration" }
 external-agent-sessions = { path = "external-agent-sessions" }
 experimental-api-macros = { path = "codex-experimental-api-macros" }
-codex-features = { path = "features" }
+features = { path = "features" }
 feedback = { path = "feedback" }
 feedback-api = { path = "feedback-api" }
 install-context = { path = "install-context" }
@@ -251,7 +251,7 @@ file-search = { path = "file-search" }
 file-subscription = { path = "file-subscription" }
 file-watcher = { path = "file-watcher" }
 git-baseline = { path = "git-baseline" }
-codex-git-info = { path = "git-info" }
+git-info = { path = "git-info" }
 hooks-api = { path = "hooks-api" }
 hooks = { path = "hooks" }
 keyring-store = { path = "keyring-store" }

@@ -51,20 +51,20 @@ use analytics_api::AppInvocation;
 use analytics_api::InvocationType;
 use analytics_api::SubAgentThreadStartedInput;
 use analytics_api::build_track_events_context;
-use codex_auth_types::AuthEnvTelemetryInput;
-use codex_auth_types::AuthRuntime;
-use codex_auth_types::SharedAuthRuntime;
-use codex_auth_types::collect_auth_env_telemetry;
+use auth_types::AuthEnvTelemetryInput;
+use auth_types::AuthRuntime;
+use auth_types::SharedAuthRuntime;
+use auth_types::collect_auth_env_telemetry;
 use code_mode_api::CodeModeRuntimeFactory;
 use code_mode_api::CodeModeRuntimeService;
 use code_mode_api::ExecuteRequest;
 use code_mode_api::RuntimeResponse;
 use extension_api::PromptSlot;
-use codex_features::FEATURES;
-use codex_features::Feature;
-use codex_features::unstable_features_warning_event;
-use codex_file_system::FileSystemSandboxContext;
-use codex_file_system::LOCAL_FS;
+use features::FEATURES;
+use features::Feature;
+use features::unstable_features_warning_event;
+use file_system::FileSystemSandboxContext;
+use file_system::LOCAL_FS;
 use codex_network_proxy_api::BlockedRequestObserver;
 use codex_network_proxy_api::NetworkPolicyDecider;
 use codex_network_proxy_api::NetworkProxyAuditMetadata;
@@ -347,7 +347,7 @@ use approval_service_api::GuardianReviewDispatch;
 use approval_service_api::execpolicy_network_rule_amendment;
 use approval_service_api::is_guardian_reviewer_source;
 use approval_service_api::routes_approval_to_guardian;
-use codex_auth_types::TelemetryAuthMode;
+use auth_types::TelemetryAuthMode;
 use context_manager::ApprovedCommandPrefixSaved;
 use context_manager::AppsInstructions;
 use context_manager::AvailableAgentsInstructions;
@@ -361,7 +361,7 @@ use context_manager::NetworkRuleSaved;
 use context_manager::PermissionsInstructions;
 use context_manager::PersonalitySpecInstructions;
 use context_manager::UserInstructions;
-use codex_git_info::get_git_repo_root;
+use git_info::get_git_repo_root;
 use codex_otel::context_from_w3c_trace_context;
 use codex_otel::current_span_trace_id;
 use codex_otel::current_span_w3c_trace_context;
@@ -1172,7 +1172,7 @@ impl Session {
     pub async fn fetch_accessible_connectors_from_mcp_tools(
         &self,
         turn: &TurnContext,
-        auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
     ) -> anyhow::Result<Vec<codex_connectors_api::AppInfo>> {
         self.services
             .mcp_service
@@ -3422,7 +3422,7 @@ async fn merge_plugin_agent_roles_for_config(
         .collect::<Vec<_>>();
     let mut warnings = Vec::new();
     if let Err(err) = config_service::agent_roles::merge_missing_agent_roles_from_plugin_dirs(
-        codex_file_system::LOCAL_FS.as_ref(),
+        file_system::LOCAL_FS.as_ref(),
         agent_roles,
         &plugin_agent_dirs,
         &mut warnings,

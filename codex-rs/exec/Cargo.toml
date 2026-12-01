@@ -32,8 +32,8 @@ cloud-requirements = { workspace = true }
 thread-service = { workspace = true }
 permissions-service = { workspace = true }
 feedback = { workspace = true }
-codex-features = { workspace = true }
-codex-git-info = { workspace = true }
+features = { workspace = true }
+git-info = { workspace = true }
 codex-login = { workspace = true }
 model-service-api = { workspace = true }
 codex-otel = { workspace = true }

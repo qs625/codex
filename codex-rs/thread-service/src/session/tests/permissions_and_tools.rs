@@ -2235,7 +2235,7 @@ where
         .try_list_models()
         .expect("available models for tests");
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let turn_context = Session::make_turn_context(
         thread_id,
         SessionId::from(thread_id),

@@ -15,10 +15,10 @@ use config_permissions::PermissionProfileToml;
 use config_permissions::PermissionsToml;
 use config_permissions::WorkspaceRootsToml;
 use codex_config_types::SandboxWorkspaceWrite;
-use codex_features::NetworkProxyConfigToml;
-use codex_features::NetworkProxyDomainPermissionToml;
-use codex_features::NetworkProxyModeToml;
-use codex_features::NetworkProxyUnixSocketPermissionToml;
+use features::NetworkProxyConfigToml;
+use features::NetworkProxyDomainPermissionToml;
+use features::NetworkProxyModeToml;
+use features::NetworkProxyUnixSocketPermissionToml;
 use codex_network_proxy_api::NetworkMode;
 use codex_network_proxy_api::NetworkProxyConfig;
 #[cfg(test)]

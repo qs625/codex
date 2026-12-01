@@ -40,7 +40,7 @@ impl ModelClientSession {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 pending_retry,
             );

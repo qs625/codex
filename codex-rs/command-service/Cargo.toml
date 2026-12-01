@@ -21,8 +21,8 @@ approval-service-api = { workspace = true }
 command-service-api = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server-protocol = { workspace = true }
-codex-features = { workspace = true }
-codex-file-system = { workspace = true }
+features = { workspace = true }
+file-system = { workspace = true }
 hooks = { workspace = true }
 hooks-api = { workspace = true }
 metrics-api = { workspace = true }

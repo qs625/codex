@@ -2892,7 +2892,7 @@ mod tests {
         let store = Arc::new(LocalThreadStore::new(config.clone(), Some(runtime.clone())));
         let thread_id = ThreadId::new();
 
-        codex_git_info::counter::reset_collect_git_info_call_count(repo.path());
+        git_info::counter::reset_collect_git_info_call_count(repo.path());
         let live = LiveThread::create(
             store.clone(),
             create_params_with_cwd(thread_id, repo.path().to_path_buf()),
@@ -2907,7 +2907,7 @@ mod tests {
             .expect("rollout path")
             .expect("materialized rollout path");
 
-        let calls = codex_git_info::counter::collect_git_info_call_count(repo.path());
+        let calls = git_info::counter::collect_git_info_call_count(repo.path());
         assert_eq!(calls, 1, "git must be collected exactly once per create, got {calls}");
 
         // SQLite metadata git columns.
@@ -2953,7 +2953,7 @@ mod tests {
         let store = Arc::new(LocalThreadStore::new(config.clone(), Some(runtime.clone())));
         let thread_id = ThreadId::new();
 
-        codex_git_info::counter::reset_collect_git_info_call_count(non_git.path());
+        git_info::counter::reset_collect_git_info_call_count(non_git.path());
         let live = LiveThread::create(
             store.clone(),
             create_params_with_cwd(thread_id, non_git.path().to_path_buf()),
@@ -2967,7 +2967,7 @@ mod tests {
             .expect("rollout path")
             .expect("materialized rollout path");
 
-        let calls = codex_git_info::counter::collect_git_info_call_count(non_git.path());
+        let calls = git_info::counter::collect_git_info_call_count(non_git.path());
         assert_eq!(calls, 0, "non-git cwd must not collect git, got {calls}");
         assert!(
             rollout_git(rollout_path.as_path()).await.is_none(),
@@ -3018,7 +3018,7 @@ mod tests {
         .await
         .expect("recorder");
 
-        codex_git_info::counter::reset_collect_git_info_call_count(repo.path());
+        git_info::counter::reset_collect_git_info_call_count(repo.path());
         // No `set_initial_git`: the recorder must collect on first write.
         recorder
             .record_canonical_items(vec![user_message_item("hello")])
@@ -3026,7 +3026,7 @@ mod tests {
             .expect("record");
         recorder.persist().await.expect("persist");
 
-        let calls = codex_git_info::counter::collect_git_info_call_count(repo.path());
+        let calls = git_info::counter::collect_git_info_call_count(repo.path());
         assert_eq!(calls, 1, "unseeded recorder must collect git once, got {calls}");
         assert!(
             rollout_git(recorder.rollout_path().as_path()).await.is_some(),

@@ -43,7 +43,7 @@ agent-runtime = { workspace = true }
 agent-roles = { workspace = true }
 apply-patch = { workspace = true }
 async-utils = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 transport-client = { workspace = true }
 code-mode-api = { workspace = true }
 command-service = { workspace = true }
@@ -65,7 +65,7 @@ exec-server-protocol = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true, optional = true }
 extension-api = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 feedback-api = { workspace = true }
 file-subscription = { workspace = true }
 codex-login = { workspace = true, optional = true, features = ["model-provider-auth"] }
@@ -79,8 +79,8 @@ model-service = { workspace = true }
 model-service-api = { workspace = true }
 shell-utils = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 guardian = { workspace = true }
 hooks = { workspace = true }
 hooks-api = { workspace = true }
@@ -151,7 +151,7 @@ openssl-sys = { workspace = true, features = ["vendored"] }
 codex-windows-sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
-codex-git-info = { workspace = true, features = ["collect-counter"] }
+git-info = { workspace = true, features = ["collect-counter"] }
 code-mode = { workspace = true, features = ["test-support"] }
 approval-service = { workspace = true }
 assert_matches = { workspace = true }

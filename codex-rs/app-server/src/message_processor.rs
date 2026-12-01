@@ -71,7 +71,7 @@ use async_trait::async_trait;
 use analytics::AnalyticsEventsClient;
 use analytics::AppServerRpcTransport;
 use arg0::Arg0DispatchPaths;
-use codex_auth_types::AuthMode as LoginAuthMode;
+use auth_types::AuthMode as LoginAuthMode;
 use chatgpt::workspace_settings;
 use exec_server::EnvironmentManager;
 use feedback::CodexFeedback;

@@ -127,7 +127,7 @@ use config_service::LoaderOverrides;
 use config_service::ConfigLayerStackOrdering;
 use codex_config_types::ModelAvailabilityNuxConfig;
 use exec_server::EnvironmentManager;
-use codex_features::Feature;
+use features::Feature;
 use codex_otel::SessionTelemetry;
 use terminal_detection::user_agent;
 use codex_utils_absolute_path::AbsolutePathBuf;

@@ -23,7 +23,7 @@ use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
 use config_service::Constrained;
-use codex_features::Feature;
+use features::Feature;
 use protocol::user_input::UserInput;
 use std::sync::LazyLock;
 

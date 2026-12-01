@@ -743,7 +743,7 @@ mod tests {
     use app_server_protocol::RateLimitWindow;
     use app_server_protocol::ServerResponse;
     use app_server_protocol::ToolRequestUserInputParams;
-    use codex_auth_types::AuthMode;
+    use auth_types::AuthMode;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
     use serde_json::json;

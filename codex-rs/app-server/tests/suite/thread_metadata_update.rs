@@ -18,7 +18,7 @@ use app_test_support::create_fake_rollout;
 use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::rollout_path;
 use app_test_support::to_response;
-use codex_git_info::GitSha;
+use git_info::GitSha;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use protocol::protocol::GitInfo as RolloutGitInfo;

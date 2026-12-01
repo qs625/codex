@@ -5,7 +5,7 @@ use crate::types::RateLimitReachedKind as BackendRateLimitReachedKind;
 use crate::types::RateLimitStatusPayload;
 use crate::types::TurnAttemptsSiblingTurnsResponse;
 use anyhow::Result;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use transport_client::build_reqwest_client;
 use model_service_api::SharedAuthProvider;
 use model_service_api::auth_provider_from_auth_snapshot;

@@ -3,12 +3,12 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use codex_auth_types::AuthMode;
-use codex_auth_types::AuthRuntime;
-use codex_auth_types::AuthRuntimeFuture;
-use codex_auth_types::BearerRequestAuthSnapshot;
-use codex_auth_types::RequestAuthSnapshot;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::AuthMode;
+use auth_types::AuthRuntime;
+use auth_types::AuthRuntimeFuture;
+use auth_types::BearerRequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
+use auth_types::SharedAuthRuntime;
 use mcp_service_api::McpAuthHeaderProvider;
 use pretty_assertions::assert_eq;
 

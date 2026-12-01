@@ -23,7 +23,7 @@ tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-codex-git-info = { workspace = true }
+git-info = { workspace = true }
 pretty_assertions = { workspace = true }
 
 [lints]

@@ -1,12 +1,12 @@
-pub use codex_auth_types::AuthEnvTelemetry;
-pub use codex_auth_types::AuthEnvTelemetryInput;
+pub use auth_types::AuthEnvTelemetry;
+pub use auth_types::AuthEnvTelemetryInput;
 use model_service_api::ModelProviderInfo;
 
 pub fn collect_auth_env_telemetry(
     provider: &ModelProviderInfo,
     codex_api_key_env_enabled: bool,
 ) -> AuthEnvTelemetry {
-    codex_auth_types::collect_auth_env_telemetry(AuthEnvTelemetryInput {
+    auth_types::collect_auth_env_telemetry(AuthEnvTelemetryInput {
         provider_env_key: provider.env_key.as_deref(),
         codex_api_key_env_enabled,
     })

@@ -149,9 +149,9 @@ pub(super) use codex_config_types::Notifications;
 pub(super) use codex_config_types::RequirementSource;
 #[cfg(target_os = "windows")]
 pub(super) use codex_config_types::WindowsSandboxModeToml;
-pub(super) use codex_features::FEATURES;
-pub(super) use codex_features::Feature;
-pub(super) use codex_git_info::CommitLogEntry;
+pub(super) use features::FEATURES;
+pub(super) use features::Feature;
+pub(super) use git_info::CommitLogEntry;
 pub(super) use codex_otel::SessionTelemetry;
 pub(super) use terminal_detection::Multiplexer;
 pub(super) use terminal_detection::TerminalInfo;

@@ -113,7 +113,7 @@ pub(super) async fn load_auth_and_mcp(
     let host_owned_codex_apps_enabled = config.features.apps_enabled_for_auth(
         auth_snapshot
             .as_ref()
-            .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend),
+            .is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend),
     );
     let lap = enabled.then(std::time::Instant::now);
     let auth_statuses = mcp_auth_runtime
@@ -203,7 +203,7 @@ fn derive_session_mcp_startup_plan(
         .count();
     let required_mcp_server_count = required_mcp_servers.len();
     let host_owned_codex_apps_enabled = features.apps_enabled_for_auth(
-        auth_snapshot.is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend),
+        auth_snapshot.is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend),
     );
     let client_elicitation_support = McpClientElicitationSupport::from_auth_elicitation_enabled(
         features.enabled(Feature::AuthElicitation),
@@ -372,11 +372,11 @@ pub(super) async fn start_session_mcp_runtime(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_auth_types::AuthMode;
-    use codex_auth_types::BearerRequestAuthSnapshot;
+    use auth_types::AuthMode;
+    use auth_types::BearerRequestAuthSnapshot;
     use codex_config_types::McpServerConfig;
     use codex_config_types::McpServerTransportConfig;
-    use codex_features::Features;
+    use features::Features;
 
     /// The split must be self-consistent: the await only pays what is left of
     /// the task, so `queue + body - leg_gap` equals the await duration when the

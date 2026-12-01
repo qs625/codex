@@ -12,7 +12,7 @@ use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;
 use config_service::ConfigRequirementsToml;
 use codex_config_types::ConfigLayerSource;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::test_support::PathBufExt;
 use codex_utils_absolute_path::test_support::PathExt;

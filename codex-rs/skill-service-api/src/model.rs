@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;

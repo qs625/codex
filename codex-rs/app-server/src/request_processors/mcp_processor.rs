@@ -27,7 +27,7 @@ fn mcp_runtime_environment(
 }
 
 fn codex_apps_auth_context(
-    auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+    auth: Option<&auth_types::RequestAuthSnapshot>,
 ) -> Option<mcp_types::CodexAppsAuthContext> {
     auth.map(|auth| mcp_types::CodexAppsAuthContext {
         uses_codex_backend: auth.uses_codex_backend(),

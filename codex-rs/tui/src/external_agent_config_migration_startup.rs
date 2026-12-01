@@ -8,7 +8,7 @@ use crate::legacy_core::config::edit::ConfigEditsBuilder;
 use crate::tui;
 use app_server_protocol::ExternalAgentConfigDetectParams;
 use app_server_protocol::ExternalAgentConfigMigrationItem;
-use codex_features::Feature;
+use features::Feature;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use std::collections::BTreeSet;

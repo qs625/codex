@@ -9,7 +9,7 @@ use crate::types::ApprovalsReviewer;
 use crate::types::Personality;
 use crate::types::SessionPickerViewMode;
 use crate::types::WindowsToml;
-use codex_features::FeaturesToml;
+use features::FeaturesToml;
 use protocol::config_types::ReasoningSummary;
 use protocol::config_types::SandboxMode;
 use protocol::config_types::Verbosity;

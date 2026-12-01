@@ -6,11 +6,11 @@ use config_toml::toml_round_trip;
 use codex_config_types::ConfigLockfileToml;
 use codex_config_types::MemoriesConfig;
 use codex_config_types::MemoriesToml;
-use codex_features::AppsMcpPathOverrideConfigToml;
-use codex_features::Feature;
-use codex_features::Features;
-use codex_features::FeaturesToml;
-use codex_features::MultiAgentV2ConfigToml;
+use features::AppsMcpPathOverrideConfigToml;
+use features::Feature;
+use features::Features;
+use features::FeaturesToml;
+use features::MultiAgentV2ConfigToml;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary;
@@ -147,8 +147,8 @@ fn save_config_resolved_fields(
     let mut multi_agent_v2: MultiAgentV2ConfigToml =
         resolved_config_to_toml(&config.multi_agent_v2, "features.multi_agent_v2")?;
     multi_agent_v2.enabled = Some(config.features.enabled(Feature::MultiAgentV2));
-    features.multi_agent_v2 = Some(codex_features::FeatureToml::Config(multi_agent_v2));
-    features.apps_mcp_path_override = Some(codex_features::FeatureToml::Config(
+    features.multi_agent_v2 = Some(features::FeatureToml::Config(multi_agent_v2));
+    features.apps_mcp_path_override = Some(features::FeatureToml::Config(
         AppsMcpPathOverrideConfigToml {
             enabled: Some(config.features.enabled(Feature::AppsMcpPathOverride)),
             path: config.apps_mcp_path_override.clone(),
@@ -205,7 +205,7 @@ pub fn config_lock_to_pretty_toml(lock: &ConfigLockfileToml<ConfigToml>) -> anyh
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_features::Feature;
+    use features::Feature;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use protocol::config_types::ReasoningSummary;
     use protocol::config_types::Verbosity;
@@ -306,7 +306,7 @@ mod tests {
         assert!(features.entries().contains_key(Feature::MultiAgentV2.key()));
         assert!(matches!(
             features.multi_agent_v2,
-            Some(codex_features::FeatureToml::Config(
+            Some(features::FeatureToml::Config(
                 MultiAgentV2ConfigToml {
                     enabled: Some(true),
                     max_concurrent_threads_per_session: Some(4),
@@ -322,7 +322,7 @@ mod tests {
         ));
         assert!(matches!(
             features.apps_mcp_path_override,
-            Some(codex_features::FeatureToml::Config(
+            Some(features::FeatureToml::Config(
                 AppsMcpPathOverrideConfigToml {
                     enabled: Some(true),
                     path: Some(path),

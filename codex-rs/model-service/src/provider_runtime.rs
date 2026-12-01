@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::manager::ModelCachePolicy;
 use crate::manager::OpenAiModelsManager;
 use crate::manager::StaticModelsManager;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_login::AuthManager;
 use codex_login::model_provider_auth_manager;
 use model_service_api::DEEPSEEK_PROVIDER_ID;
@@ -255,7 +255,7 @@ impl ModelProvider for ConfiguredModelProvider {
             .is_some_and(|auth| auth.is_chatgpt_auth())
     }
 
-    fn auth(&self) -> ModelProviderFuture<'_, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth(&self) -> ModelProviderFuture<'_, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move {
             match self.auth_manager.as_ref() {
                 Some(auth_manager) => auth_manager.auth().await,
@@ -903,7 +903,7 @@ mod tests {
             setup
                 .auth
                 .as_ref()
-                .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend),
+                .is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend),
             "the request setup should retain the independent ChatGPT snapshot"
         );
         let capabilities = provider.capabilities_for_request_setup(&setup);

@@ -36,7 +36,7 @@ use app_server_protocol::ThreadListParams;
 use app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use app_server_session::AppServerSession;
-use codex_auth_types::AuthMode as AppServerAuthMode;
+use auth_types::AuthMode as AppServerAuthMode;
 use cloud_requirements::cloud_requirements_loader_for_storage;
 use exec_server::EnvironmentManager;
 use exec_server::ExecServerRuntimePaths;
@@ -995,7 +995,7 @@ pub async fn run_main(
                 analytics_enabled: config.analytics_enabled,
                 runtime_metrics_enabled: config
                     .features
-                    .enabled(codex_features::Feature::RuntimeMetrics),
+                    .enabled(features::Feature::RuntimeMetrics),
             },
             env!("CARGO_PKG_VERSION"),
             /*service_name_override*/ None,

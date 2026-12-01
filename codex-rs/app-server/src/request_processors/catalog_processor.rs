@@ -136,7 +136,7 @@ impl FeatureCatalogSnapshot {
 }
 
 fn feature_to_api(
-    spec: &codex_features::FeatureSpec,
+    spec: &features::FeatureSpec,
     config: &Config,
     workspace_codex_plugins_enabled: bool,
 ) -> ApiExperimentalFeature {

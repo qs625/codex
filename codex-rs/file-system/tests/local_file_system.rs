@@ -1,7 +1,7 @@
-use codex_file_system::ExecutorFileSystem;
-use codex_file_system::FileSystemSandboxContext;
-use codex_file_system::LocalFileSystem;
-use codex_file_system::ReadDirectoryEntry;
+use file_system::ExecutorFileSystem;
+use file_system::FileSystemSandboxContext;
+use file_system::LocalFileSystem;
+use file_system::ReadDirectoryEntry;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::BTreeSet;
 

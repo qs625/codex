@@ -19,7 +19,7 @@ use std::sync::MutexGuard;
 
 use config_state::ConfigLayerEntry;
 use codex_config_types::ConstraintResult;
-use codex_features::Feature;
+use features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::SessionId;
 use protocol::ThreadId;

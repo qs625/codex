@@ -18,7 +18,7 @@ async-channel = { workspace = true }
 async-utils = { workspace = true }
 analytics-api = { workspace = true }
 approval-service-api = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 transport-client-identity = { workspace = true }
 config-service = { workspace = true }
 codex-config-types = { workspace = true }
@@ -26,7 +26,7 @@ codex-connectors-api = { workspace = true }
 skill-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 exec-server-api = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 guardian = { workspace = true }
 mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }

@@ -1,13 +1,13 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-auth-types"
+name = "auth-types"
 version.workspace = true
 description = "Lightweight authentication API types shared across Codex crates."
 
 [lib]
 doctest = false
-name = "codex_auth_types"
+name = "auth_types"
 path = "src/lib.rs"
 
 [lints]

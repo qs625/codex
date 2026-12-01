@@ -12,7 +12,7 @@ anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive", "env"] }
 app-server-protocol = { workspace = true }
 thread-service = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 codex-otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }

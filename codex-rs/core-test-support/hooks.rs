@@ -1,6 +1,6 @@
 use config_service::CONFIG_TOML_FILE;
 use config_service::ConfigLayerStack;
-use codex_features::Feature;
+use features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use hooks::HookListEntry;
 use thread_service::config::Config;

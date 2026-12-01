@@ -26,7 +26,7 @@ skill-service = { workspace = true }
 exec-server = { workspace = true }
 permissions-service = { workspace = true }
 extension-api = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 hooks = { workspace = true }
 goal-service = { workspace = true }
 codex-login = { workspace = true, features = ["model-provider-auth"] }

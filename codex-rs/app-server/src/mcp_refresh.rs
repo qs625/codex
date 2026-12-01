@@ -981,7 +981,7 @@ pub(crate) mod tests {
         fn live_thread_feature_enabled(
             &self,
             thread_id: ThreadId,
-            _feature: codex_features::Feature,
+            _feature: features::Feature,
         ) -> BoxFuture<'_, CodexResult<bool>> {
             Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
         }

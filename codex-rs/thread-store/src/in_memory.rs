@@ -718,7 +718,7 @@ fn git_info_from_patch(patch: &ThreadMetadataPatch) -> Option<protocol::protocol
         return None;
     }
     Some(protocol::protocol::GitInfo {
-        commit_hash: sha.as_deref().map(codex_git_info::GitSha::new),
+        commit_hash: sha.as_deref().map(git_info::GitSha::new),
         branch,
         repository_url: origin_url,
     })

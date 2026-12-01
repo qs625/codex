@@ -18,15 +18,15 @@ use tokio::sync::Semaphore;
 
 use agent_identity::decode_agent_identity_jwt;
 use agent_identity::fetch_agent_identity_jwks;
-use codex_auth_types::AgentIdentityRequestAuthSnapshot;
-use codex_auth_types::AuthManagerConfig;
-use codex_auth_types::AuthMode;
-use codex_auth_types::AuthMode as ApiAuthMode;
-use codex_auth_types::AuthRuntime;
-use codex_auth_types::AuthRuntimeFuture;
-use codex_auth_types::AuthTelemetrySnapshot;
-use codex_auth_types::BearerRequestAuthSnapshot;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::AgentIdentityRequestAuthSnapshot;
+use auth_types::AuthManagerConfig;
+use auth_types::AuthMode;
+use auth_types::AuthMode as ApiAuthMode;
+use auth_types::AuthRuntime;
+use auth_types::AuthRuntimeFuture;
+use auth_types::AuthTelemetrySnapshot;
+use auth_types::BearerRequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use protocol::config_types::ForcedLoginMethod;
 use protocol::config_types::ModelProviderAuthInfo;
 
@@ -540,7 +540,7 @@ pub const CODEX_API_KEY_ENV_VAR: &str = "CODEX_API_KEY";
 pub const CODEX_ACCESS_TOKEN_ENV_VAR: &str = "CODEX_ACCESS_TOKEN";
 
 pub fn read_openai_api_key_from_env() -> Option<String> {
-    codex_auth_types::read_openai_api_key_from_env()
+    auth_types::read_openai_api_key_from_env()
 }
 
 pub fn read_codex_api_key_from_env() -> Option<String> {

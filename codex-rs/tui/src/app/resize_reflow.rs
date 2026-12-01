@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
-use codex_features::Feature;
+use features::Feature;
 use color_eyre::eyre::Result;
 use ratatui::text::Line;
 

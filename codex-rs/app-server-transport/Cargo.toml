@@ -23,7 +23,7 @@ axum = { workspace = true, default-features = false, features = [
 base64 = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 app-server-protocol = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 codex-login = { workspace = true }
 model-service-api = { workspace = true }
 state = { workspace = true }

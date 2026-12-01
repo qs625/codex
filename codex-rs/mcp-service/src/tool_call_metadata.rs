@@ -1,4 +1,4 @@
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use codex_connectors_api::AppInfo;
 use mcp_service_api::McpAppUsageMetadata;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
@@ -127,9 +127,9 @@ pub fn lookup_mcp_app_usage_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_auth_types::AuthMode;
-    use codex_auth_types::BearerRequestAuthSnapshot;
-    use codex_auth_types::RequestAuthSnapshot;
+    use auth_types::AuthMode;
+    use auth_types::BearerRequestAuthSnapshot;
+    use auth_types::RequestAuthSnapshot;
     use mcp_types::McpTool;
     use mcp_types::ToolAnnotations;
     use pretty_assertions::assert_eq;

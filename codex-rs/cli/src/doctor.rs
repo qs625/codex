@@ -32,7 +32,7 @@ use arg0::Arg0DispatchPaths;
 use codex_config_types::CONFIG_TOML_FILE;
 use codex_config_types::McpServerConfig;
 use codex_config_types::McpServerTransportConfig;
-use codex_features::FEATURES;
+use features::FEATURES;
 use install_context::InstallContext;
 use install_context::StandalonePlatform;
 use codex_login::AuthDotJson;

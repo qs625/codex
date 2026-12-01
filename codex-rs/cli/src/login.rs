@@ -7,7 +7,7 @@
 //! into a one-shot CLI command while still producing a durable `codex-login.log` artifact that
 //! support can request from users.
 
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
 use codex_login::CLIENT_ID;
 use codex_login::CodexAuth;

@@ -36,7 +36,7 @@ use crate::token_data::TokenData;
 use crate::token_data::parse_chatgpt_jwt_claims;
 use base64::Engine;
 use chrono::Utc;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use transport_client::build_reqwest_client_with_custom_ca;
 use codex_config_types::AuthCredentialsStoreMode;
 use utils_template::Template;

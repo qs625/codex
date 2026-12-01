@@ -3,7 +3,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::ProviderAccountError;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
 use protocol::auth::RefreshTokenFailedError;
 
@@ -23,7 +23,7 @@ pub trait ModelProviderAuthManager: std::fmt::Debug + Send + Sync {
     fn auth_cached(&self) -> Option<RequestAuthSnapshot>;
 
     /// Returns the cached auth mode without attempting refresh.
-    fn auth_mode(&self) -> Option<codex_auth_types::AuthMode> {
+    fn auth_mode(&self) -> Option<auth_types::AuthMode> {
         self.auth_cached()
             .as_ref()
             .map(RequestAuthSnapshot::auth_mode)

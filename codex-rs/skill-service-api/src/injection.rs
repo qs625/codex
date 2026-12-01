@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::SkillLoadOutcome;
 use crate::SkillMetadata;
 use crate::build_skill_name_counts;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use metrics_api::MetricsSink;
 use plugin_service_api::PLUGIN_TEXT_MENTION_SIGIL;

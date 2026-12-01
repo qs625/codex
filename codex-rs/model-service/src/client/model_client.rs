@@ -347,7 +347,7 @@ impl ModelClient {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 PendingUnauthorizedRetry::default(),
             ),
@@ -439,7 +439,7 @@ impl ModelClient {
                 client_setup
                     .auth
                     .as_ref()
-                    .map(codex_auth_types::RequestAuthSnapshot::auth_mode),
+                    .map(auth_types::RequestAuthSnapshot::auth_mode),
                 client_setup.api_auth.as_ref(),
                 PendingUnauthorizedRetry::default(),
             ),
@@ -583,7 +583,7 @@ impl ModelClient {
 
     pub(super) fn responses_transport_binding_for(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> ResponsesTransportBinding {
         self.state.provider_transport_states.binding_for_auth(
             &self.state.provider_identity,
@@ -632,9 +632,9 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use async_trait::async_trait;
-    use codex_auth_types::AuthMode;
-    use codex_auth_types::BearerRequestAuthSnapshot;
-    use codex_auth_types::RequestAuthSnapshot;
+    use auth_types::AuthMode;
+    use auth_types::BearerRequestAuthSnapshot;
+    use auth_types::RequestAuthSnapshot;
     use codex_login::CodexAuth;
     use codex_login::ExternalAuth;
     use codex_login::ExternalAuthRefreshContext;

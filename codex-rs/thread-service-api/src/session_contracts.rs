@@ -22,7 +22,7 @@ use crate::ThreadShutdownReport;
 use code_mode_api::ExecuteRequest;
 use code_mode_api::RuntimeResponse;
 use codex_connectors_api::AppInfo;
-use codex_file_system::FileSystemSandboxContext;
+use file_system::FileSystemSandboxContext;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
 use codex_sandboxing_api::ResolvedExecCommandEnvironment;
 use codex_sandboxing_api::SharedSandboxRuntime;
@@ -474,12 +474,12 @@ pub trait ThreadTurnCapability: Send + Sync + 'static {
     /// Auth snapshot visible to the active turn.
     fn auth_snapshot<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>>;
+    ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>>;
 
     /// Cached accessible connectors visible to the active turn.
     fn cached_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, Option<Vec<AppInfo>>>;
 
     /// Refresh the accessible connector cache derived from MCP tools.
@@ -645,13 +645,13 @@ where
 
     fn auth_snapshot<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>> {
+    ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         self.as_ref().auth_snapshot()
     }
 
     fn cached_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, Option<Vec<AppInfo>>> {
         self.as_ref()
             .cached_accessible_connectors_from_mcp_tools(auth_snapshot)
@@ -1575,7 +1575,7 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     fn fetch_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<AppInfo>>>;
 
     /// Persist approval for one Codex Apps tool and reload user config.

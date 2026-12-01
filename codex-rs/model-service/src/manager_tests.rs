@@ -1,6 +1,6 @@
 use super::*;
 use chrono::Utc;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_login::AuthCredentialsStoreMode;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
@@ -44,7 +44,7 @@ struct TestModelProviderAuthManager {
 }
 
 impl ModelProviderAuthManager for TestModelProviderAuthManager {
-    fn auth(&self) -> ModelProviderAuthFuture<'_, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth(&self) -> ModelProviderAuthFuture<'_, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move {
             self.auth_manager
                 .auth()
@@ -54,7 +54,7 @@ impl ModelProviderAuthManager for TestModelProviderAuthManager {
         })
     }
 
-    fn auth_cached(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+    fn auth_cached(&self) -> Option<auth_types::RequestAuthSnapshot> {
         self.auth_manager
             .auth_cached()
             .as_ref()

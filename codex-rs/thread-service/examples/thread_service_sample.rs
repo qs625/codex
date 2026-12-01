@@ -29,7 +29,7 @@ use codex_config_types::UriBasedFileOpener;
 use exec_server::EnvironmentManager;
 use exec_server::ExecServerRuntimePaths;
 use extension_api::empty_extension_registry;
-use codex_features::Features;
+use features::Features;
 use codex_login::AuthManager;
 use codex_login::default_client::set_default_originator;
 use codex_login::model_provider_auth_manager;

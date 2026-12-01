@@ -9,12 +9,12 @@ use codex_config_types::Constrained;
 use codex_config_types::ConstraintError;
 use codex_config_types::ConstraintResult;
 use codex_config_types::RequirementSource;
-use codex_features::Feature;
-use codex_features::FeatureConfigSource;
-use codex_features::FeatureOverrides;
-use codex_features::Features;
-use codex_features::canonical_feature_for_key;
-use codex_features::feature_for_key;
+use features::Feature;
+use features::FeatureConfigSource;
+use features::FeatureOverrides;
+use features::Features;
+use features::canonical_feature_for_key;
+use features::feature_for_key;
 
 /// Wrapper around [`Features`] which enforces constraints defined in
 /// `FeatureRequirementsToml` and provides normalization to ensure constraints

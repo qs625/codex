@@ -17,7 +17,7 @@ impl codex_sandboxing_api::ApplyPatchEnvironment for CoreApplyPatchEnvironment {
         &self.turn_environment.environment_id
     }
 
-    fn filesystem(&self) -> Arc<dyn codex_file_system::ExecutorFileSystem> {
+    fn filesystem(&self) -> Arc<dyn file_system::ExecutorFileSystem> {
         self.turn_environment.environment.get_filesystem()
     }
 }

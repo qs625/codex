@@ -4,8 +4,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
-use codex_auth_types::AuthMode;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::AuthMode;
+use auth_types::RequestAuthSnapshot;
 use model_service_api::ModelProvider;
 use sha2::Digest;
 use sha2::Sha256;
@@ -453,8 +453,8 @@ mod tests {
     use std::sync::Mutex;
     use std::thread;
 
-    use codex_auth_types::AgentIdentityRequestAuthSnapshot;
-    use codex_auth_types::BearerRequestAuthSnapshot;
+    use auth_types::AgentIdentityRequestAuthSnapshot;
+    use auth_types::BearerRequestAuthSnapshot;
     use model_service_api::ModelProviderAuthFuture;
     use model_service_api::ModelProviderAuthManager;
     use model_service_api::ModelProviderFactory;

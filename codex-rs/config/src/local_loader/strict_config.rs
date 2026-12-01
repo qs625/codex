@@ -7,7 +7,7 @@ use config_state::default_range;
 use config_state::span_for_config_path;
 use config_state::span_for_toml_key_path;
 use config_state::text_range_from_span;
-use codex_features::is_known_feature_key;
+use features::is_known_feature_key;
 use serde::de::DeserializeOwned;
 use std::path::Path;
 use toml::Value as TomlValue;

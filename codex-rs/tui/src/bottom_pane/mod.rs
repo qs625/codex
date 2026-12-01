@@ -33,7 +33,7 @@ use crate::tui::FrameRequester;
 use app_server_protocol::ToolRequestUserInputParams;
 pub(crate) use bottom_pane_view::BottomPaneView;
 pub(crate) use bottom_pane_view::ViewCompletion;
-use codex_features::Features;
+use features::Features;
 use file_search::FileMatch;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;

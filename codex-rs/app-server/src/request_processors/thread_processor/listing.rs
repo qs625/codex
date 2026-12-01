@@ -7,8 +7,8 @@ use app_server_protocol::ThreadLifecycleActiveFlag;
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
 use app_server_protocol::ThreadStatusChangedNotification;
-use codex_git_info::collect_git_info;
-use codex_git_info::get_git_repo_root;
+use git_info::collect_git_info;
+use git_info::get_git_repo_root;
 use futures::StreamExt;
 use futures::FutureExt;
 use std::collections::HashSet;
@@ -2622,7 +2622,7 @@ mod tests {
         fn live_thread_feature_enabled(
             &self,
             _thread_id: ThreadId,
-            _feature: codex_features::Feature,
+            _feature: features::Feature,
         ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::Result<bool>> {
             unimplemented!("restart recovery does not read feature flags")
         }
@@ -5341,7 +5341,7 @@ mod live_restart_history_cache_tests {
         fn live_thread_feature_enabled(
             &self,
             _thread_id: ThreadId,
-            _feature: codex_features::Feature,
+            _feature: features::Feature,
         ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::Result<bool>> {
             unimplemented!("not used by display reconciliation")
         }

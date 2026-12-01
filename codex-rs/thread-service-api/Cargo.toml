@@ -19,12 +19,12 @@ config-state = { workspace = true }
 code-mode-api = { workspace = true }
 apply-patch = { workspace = true }
 agent-roles = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 codex-connectors-api = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-features = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+features = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 mcp-types = { workspace = true }
 codex-network-proxy-api = { workspace = true }
 protocol = { workspace = true }

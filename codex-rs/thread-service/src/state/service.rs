@@ -8,7 +8,7 @@ use crate::session::session::approval_support_impl::ApprovalStore;
 use analytics_api::AnalyticsEventsClient;
 use approval_service_api::ApprovalServiceApi;
 use approval_service_api::SessionNetworkApprovalApi;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::SharedAuthRuntime;
 use code_mode_api::CodeModeRuntimeFactory;
 use code_mode_api::CodeModeRuntimeService;
 use config_service::StartedNetworkProxy;

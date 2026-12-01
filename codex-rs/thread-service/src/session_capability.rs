@@ -356,13 +356,13 @@ impl ThreadTurnCapability for TurnContext {
 
     fn auth_snapshot<'a>(
         &'a self,
-    ) -> SessionCapabilityFuture<'a, Option<codex_auth_types::RequestAuthSnapshot>> {
+    ) -> SessionCapabilityFuture<'a, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move { self.auth_snapshot().await })
     }
 
     fn cached_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, Option<Vec<codex_connectors_api::AppInfo>>> {
         Box::pin(async move {
             self.cached_accessible_connectors_from_mcp_tools(auth_snapshot)
@@ -1277,7 +1277,7 @@ impl ThreadContextCapability for Session {
     fn fetch_accessible_connectors_from_mcp_tools<'a>(
         &'a self,
         turn: &'a dyn ThreadTurnCapability,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> SessionCapabilityFuture<'a, anyhow::Result<Vec<codex_connectors_api::AppInfo>>> {
         Box::pin(async move {
             let Some(turn) = turn_context(turn) else {

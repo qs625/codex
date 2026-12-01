@@ -563,7 +563,7 @@ pub async fn run_main_with_transport_options(
             analytics_enabled: config.analytics_enabled,
             runtime_metrics_enabled: config
                 .features
-                .enabled(codex_features::Feature::RuntimeMetrics),
+                .enabled(features::Feature::RuntimeMetrics),
         },
         env!("CARGO_PKG_VERSION"),
         Some(OTEL_SERVICE_NAME),

@@ -16,7 +16,7 @@ use app_server_protocol::AppInfo;
 use app_server_protocol::SkillMetadata as ProtocolSkillMetadata;
 use app_server_protocol::SkillsListEntry;
 use app_server_protocol::SkillsListResponse;
-use codex_features::Feature;
+use features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::mention_syntax::TOOL_MENTION_SIGIL;
 use skill_service::injection::is_common_env_var;

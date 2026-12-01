@@ -18,13 +18,13 @@ chrono = { workspace = true }
 agent-runtime = { workspace = true }
 approval-service-api = { workspace = true }
 apply-patch = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service-api = { workspace = true }
 codex-config-types = { workspace = true }
 codex-connectors-api = { workspace = true }
 extension-api = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 hooks-api = { workspace = true }
 mcp-types = { workspace = true }
 goal-service-api = { workspace = true }
@@ -62,6 +62,6 @@ goal-service = { workspace = true }
 mcp-service = { workspace = true }
 permissions-service = { workspace = true }
 workflow = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 pretty_assertions = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }

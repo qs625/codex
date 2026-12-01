@@ -1261,7 +1261,7 @@ mod tests {
         fn live_thread_feature_enabled(
             &self,
             _thread_id: ThreadId,
-            _feature: codex_features::Feature,
+            _feature: features::Feature,
         ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }

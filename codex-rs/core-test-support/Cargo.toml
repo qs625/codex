@@ -18,7 +18,7 @@ anyhow = { workspace = true }
 assert_cmd = { workspace = true }
 base64 = { workspace = true }
 arg0 = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 code-mode-api = { workspace = true }
 command-service = { workspace = true, features = ["test-support"] }
 thread-service = { workspace = true, features = ["test-support"] }
@@ -28,9 +28,9 @@ extension-api = { workspace = true }
 permissions-service = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 goal-service = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 hooks = { workspace = true }
 codex-login = { workspace = true }
 memory-service-api = { workspace = true }

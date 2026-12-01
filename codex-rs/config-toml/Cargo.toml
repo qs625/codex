@@ -15,10 +15,10 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 config-permissions = { workspace = true }
 codex-config-types = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
 codex-utils-absolute-path = { workspace = true }

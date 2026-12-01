@@ -231,7 +231,7 @@ mod tests {
             thread_service::test_support::make_session_and_context_with_native_runtime(
                 None,
                 |config| {
-                    let _ = config.features.enable(codex_features::Feature::Goals);
+                    let _ = config.features.enable(features::Feature::Goals);
                 },
             )
             .await;

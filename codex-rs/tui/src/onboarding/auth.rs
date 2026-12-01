@@ -14,7 +14,7 @@ use app_server_protocol::CancelLoginAccountParams;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::LoginAccountParams;
 use app_server_protocol::LoginAccountResponse;
-use codex_auth_types::AuthMode as AppServerAuthMode;
+use auth_types::AuthMode as AppServerAuthMode;
 use codex_login::read_openai_api_key_from_env;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;

@@ -5,7 +5,7 @@ use crate::session::SessionSettingsUpdate;
 use crate::session::SteerInputError;
 use agent_runtime::ThreadIdleReason;
 use agent_runtime::ThreadPostTurnState;
-use codex_features::Feature;
+use features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::Config;
 use config_service::ConstraintResult;

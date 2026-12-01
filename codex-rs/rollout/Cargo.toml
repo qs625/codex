@@ -18,7 +18,7 @@ async-trait = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 transport-client-identity = { workspace = true }
 file-search = { workspace = true }
-codex-git-info = { workspace = true }
+git-info = { workspace = true }
 metrics-api = { workspace = true }
 memchr = { workspace = true }
 protocol = { workspace = true }
@@ -48,6 +48,6 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-codex-git-info = { workspace = true, features = ["collect-counter"] }
+git-info = { workspace = true, features = ["collect-counter"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }

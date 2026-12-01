@@ -30,7 +30,7 @@ use crate::metrics::runtime_metrics::runtime_metrics_summary_from_snapshot;
 use crate::metrics::timer::Timer;
 use crate::provider::OtelProvider;
 use crate::sanitize_metric_tag_value;
-use codex_auth_types::AuthEnvTelemetryMetadata;
+use auth_types::AuthEnvTelemetryMetadata;
 use metrics_api::RuntimeMetricsSummary;
 use opentelemetry_sdk::metrics::data::ResourceMetrics;
 use protocol::ThreadId;

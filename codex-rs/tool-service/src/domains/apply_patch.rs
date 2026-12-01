@@ -88,7 +88,7 @@ impl ApplyPatchEnvironment for RuntimeApplyPatchEnvironmentAdapter {
         self.inner.environment_id()
     }
 
-    fn filesystem(&self) -> Arc<dyn codex_file_system::ExecutorFileSystem> {
+    fn filesystem(&self) -> Arc<dyn file_system::ExecutorFileSystem> {
         self.inner.filesystem()
     }
 }
@@ -719,7 +719,7 @@ fn file_system_sandbox_context_for_attempt(
     req: &ApplyPatchRequest,
     sandbox: SandboxType,
     tool_sandbox_context: &ToolSandboxContext,
-) -> Option<codex_file_system::FileSystemSandboxContext> {
+) -> Option<file_system::FileSystemSandboxContext> {
     if sandbox == SandboxType::None {
         return None;
     }
@@ -728,7 +728,7 @@ fn file_system_sandbox_context_for_attempt(
         &tool_sandbox_context.permission_profile,
         req.additional_permissions.as_ref(),
     );
-    Some(codex_file_system::FileSystemSandboxContext {
+    Some(file_system::FileSystemSandboxContext {
         permissions,
         cwd: Some(req.action.cwd.clone()),
         windows_sandbox_level: tool_sandbox_context.windows_sandbox_level,

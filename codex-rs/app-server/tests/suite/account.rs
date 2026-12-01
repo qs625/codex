@@ -29,7 +29,7 @@ use app_test_support::write_chatgpt_auth;
 use app_test_support::write_models_cache;
 use chrono::Duration as ChronoDuration;
 use chrono::Utc;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use codex_login::login_with_api_key;
 use config_service::types::AuthCredentialsStoreMode;

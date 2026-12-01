@@ -7,7 +7,7 @@ use config_state::config_error_from_toml;
 use config_state::io_error_from_config_error;
 use crate::loader::LoaderOverrides;
 use config_toml::config_toml::ConfigToml;
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::AbsolutePathBufGuard;
 use std::io;

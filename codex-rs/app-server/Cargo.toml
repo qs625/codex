@@ -53,11 +53,11 @@ permissions-service = { workspace = true }
 extension-api = { workspace = true }
 external-agent-migration = { workspace = true }
 external-agent-sessions = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 file-subscription = { workspace = true }
 file-watcher = { workspace = true }
 guardian = { workspace = true }
-codex-git-info = { workspace = true }
+git-info = { workspace = true }
 goal-service = { workspace = true }
 hooks = { workspace = true }
 codex-otel = { workspace = true }
@@ -82,7 +82,7 @@ protocol = { workspace = true }
 app-server-protocol = { workspace = true }
 thread-history = { workspace = true }
 app-server-transport = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 feedback = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }

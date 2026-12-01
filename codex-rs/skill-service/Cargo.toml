@@ -17,7 +17,7 @@ default = []
 # Exposes cache-hit counters to integration tests without shipping them.
 test-support = []
 remote-http = [
-    "codex-auth-types",
+    "auth-types",
     "transport-client-types",
     "http",
     "model-service-api",
@@ -27,11 +27,11 @@ remote-http = [
 [dependencies]
 anyhow = { workspace = true }
 async-utils = { workspace = true }
-codex-auth-types = { workspace = true, optional = true }
+auth-types = { workspace = true, optional = true }
 transport-client-types = { workspace = true, optional = true }
 skill-service-api = { workspace = true }
 codex-config-types = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 http = { workspace = true, optional = true }
 model-service-api = { workspace = true, optional = true }
 plugin-service-api = { workspace = true }

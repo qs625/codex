@@ -14,7 +14,7 @@ test-support = []
 anyhow = { workspace = true }
 base64 = { workspace = true }
 agent-roles = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 compact-service-api = { workspace = true }
 command-service-api = { workspace = true }
 config-permissions = { workspace = true }
@@ -25,9 +25,9 @@ codex-config-types = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service-api = { workspace = true }
 permissions-service-api = { workspace = true }
-codex-features = { workspace = true }
-codex-file-system = { workspace = true }
-codex-git-info = { workspace = true }
+features = { workspace = true }
+file-system = { workspace = true }
+git-info = { workspace = true }
 hooks-api = { workspace = true }
 dunce = { workspace = true }
 futures = { workspace = true, features = ["alloc", "std"] }

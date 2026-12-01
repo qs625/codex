@@ -1,7 +1,7 @@
 use crate::test_codex::TestCodexBuilder;
 use crate::test_codex::test_codex;
 use anyhow::Result;
-use codex_features::Feature;
+use features::Feature;
 use codex_login::CodexAuth;
 use model_service::bundled_models_response;
 use serde_json::Value;

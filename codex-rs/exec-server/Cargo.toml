@@ -19,7 +19,7 @@ bytes = { workspace = true }
 transport-client = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server-protocol = { workspace = true }
-codex-file-system = { workspace = true }
+file-system = { workspace = true }
 jsonrpc-types = { workspace = true }
 protocol = { workspace = true }
 codex-sandboxing-api = { workspace = true }

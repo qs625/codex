@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use exec_server_api::ExecEnvironmentProvider;
 use protocol::error::CodexErr;

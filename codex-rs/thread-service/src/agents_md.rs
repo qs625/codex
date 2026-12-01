@@ -13,8 +13,8 @@
 use crate::config::Config;
 use context_manager::ContextualUserFragment;
 use context_manager::UserInstructions;
-use codex_features::Feature;
-use codex_file_system::ExecutorFileSystem;
+use features::Feature;
+use file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;
 #[cfg(test)]
 use exec_server_api::ExecEnvironment;

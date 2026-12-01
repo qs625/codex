@@ -12,7 +12,7 @@ use config_service::ConfigLayerStackOrdering;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
 use config_service::load_config_layers_state;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::model_provider_auth_manager;

@@ -302,7 +302,7 @@ async fn websocket_reachability_check(
     details.push(format!(
         "auth mode: {}",
         auth.as_ref()
-            .map(codex_auth_types::RequestAuthSnapshot::auth_mode)
+            .map(auth_types::RequestAuthSnapshot::auth_mode)
             .map(auth_mode_name)
             .unwrap_or("none")
     ));
@@ -444,12 +444,12 @@ fn websocket_error_detail(err: &ApiError) -> String {
     }
 }
 
-fn auth_mode_name(auth_mode: codex_auth_types::AuthMode) -> &'static str {
+fn auth_mode_name(auth_mode: auth_types::AuthMode) -> &'static str {
     match auth_mode {
-        codex_auth_types::AuthMode::ApiKey => "api_key",
-        codex_auth_types::AuthMode::Chatgpt => "chatgpt",
-        codex_auth_types::AuthMode::ChatgptAuthTokens => "chatgpt_auth_tokens",
-        codex_auth_types::AuthMode::AgentIdentity => "agent_identity",
+        auth_types::AuthMode::ApiKey => "api_key",
+        auth_types::AuthMode::Chatgpt => "chatgpt",
+        auth_types::AuthMode::ChatgptAuthTokens => "chatgpt_auth_tokens",
+        auth_types::AuthMode::AgentIdentity => "agent_identity",
     }
 }
 
@@ -579,11 +579,11 @@ fn provider_auth_reachability_mode_from_auth(
         return ProviderAuthReachabilityMode::Chatgpt;
     }
     match stored_auth.map(stored_auth_mode_value) {
-        Some(codex_auth_types::AuthMode::ApiKey) => ProviderAuthReachabilityMode::ApiKey,
+        Some(auth_types::AuthMode::ApiKey) => ProviderAuthReachabilityMode::ApiKey,
         Some(
-            codex_auth_types::AuthMode::Chatgpt
-            | codex_auth_types::AuthMode::ChatgptAuthTokens
-            | codex_auth_types::AuthMode::AgentIdentity,
+            auth_types::AuthMode::Chatgpt
+            | auth_types::AuthMode::ChatgptAuthTokens
+            | auth_types::AuthMode::AgentIdentity,
         )
         | None => ProviderAuthReachabilityMode::Chatgpt,
     }

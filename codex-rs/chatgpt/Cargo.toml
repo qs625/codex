@@ -10,14 +10,14 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true, features = ["derive"], optional = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 codex-config-types = { workspace = true }
 connectors = { workspace = true }
 codex-connectors-api = { workspace = true }
 thread-service = { workspace = true, optional = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
-codex-git-info = { workspace = true, optional = true }
+git-info = { workspace = true, optional = true }
 codex-login = { workspace = true }
 model-service = { workspace = true }
 utils-cli = { workspace = true, optional = true }
@@ -26,7 +26,7 @@ tokio = { workspace = true, features = ["full"] }
 
 [features]
 default = []
-apply-command = ["clap", "thread-service", "codex-git-info", "utils-cli"]
+apply-command = ["clap", "thread-service", "git-info", "utils-cli"]
 
 [[test]]
 name = "all"

@@ -26,7 +26,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         &self,
         additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
         cwd: &codex_utils_absolute_path::AbsolutePathBuf,
-    ) -> codex_file_system::FileSystemSandboxContext {
+    ) -> file_system::FileSystemSandboxContext {
         TurnContext::file_system_sandbox_context(self, additional_permissions, cwd)
     }
 
@@ -71,12 +71,12 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
 
     fn exec_permission_approvals_enabled(&self) -> bool {
         self.session_arc()
-            .enabled(codex_features::Feature::ExecPermissionApprovals)
+            .enabled(features::Feature::ExecPermissionApprovals)
     }
 
     fn request_permissions_tool_enabled(&self) -> bool {
         self.session_arc()
-            .enabled(codex_features::Feature::RequestPermissionsTool)
+            .enabled(features::Feature::RequestPermissionsTool)
     }
 
     fn resolve_model_shell(&self, shell: &std::path::Path) -> thread_service_api::RuntimeShell {

@@ -6,7 +6,7 @@ use app_server_protocol::HookErrorInfo;
 use app_server_protocol::HooksListEntry;
 use app_server_protocol::HooksListResponse;
 use app_server_protocol::MarketplaceRemoveResponse;
-use codex_features::Stage;
+use features::Stage;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]

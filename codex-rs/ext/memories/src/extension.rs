@@ -7,7 +7,7 @@ use extension_api::PromptFragment;
 use extension_api::ThreadLifecycleContributor;
 use extension_api::ThreadStartInput;
 use extension_api::ToolContributor;
-use codex_features::Feature;
+use features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use memory_service::LocalMemoriesBackend;
 use memory_service::build_memory_tool_developer_instructions;

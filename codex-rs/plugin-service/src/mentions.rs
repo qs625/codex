@@ -6,7 +6,7 @@ use codex_connectors_api::AppInfo;
 use codex_connectors_api::metadata::connector_display_label;
 use context_manager::ContextualUserFragment;
 use context_manager::PluginInstructions;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::ToolInfo;
 use plugin_service_api::PluginCapabilitySummary;

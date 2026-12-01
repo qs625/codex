@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use openai_files_api::OpenAiFileUploadAuth;
 use openai_files_api::OpenAiFileUploader;
 use model_service_api::AuthProvider;
@@ -185,9 +185,9 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Mutex;
 
-    use codex_auth_types::AuthMode;
-    use codex_auth_types::BearerRequestAuthSnapshot;
-    use codex_auth_types::RequestAuthSnapshot;
+    use auth_types::AuthMode;
+    use auth_types::BearerRequestAuthSnapshot;
+    use auth_types::RequestAuthSnapshot;
     use openai_files_api::OpenAiFileUploadFuture;
     use openai_files_api::UploadedOpenAiFile;
     use pretty_assertions::assert_eq;

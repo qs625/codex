@@ -2,10 +2,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use codex_auth_types::AuthEnvTelemetryInput;
-use codex_auth_types::AuthEnvTelemetryMetadata;
-use codex_auth_types::TelemetryAuthMode;
-use codex_auth_types::collect_auth_env_telemetry;
+use auth_types::AuthEnvTelemetryInput;
+use auth_types::AuthEnvTelemetryMetadata;
+use auth_types::TelemetryAuthMode;
+use auth_types::collect_auth_env_telemetry;
 use feedback_api::FeedbackRequestTags;
 use feedback_api::emit_feedback_request_tags_with_auth_env;
 use http::HeaderMap;
@@ -101,7 +101,7 @@ impl OpenAiModelsEndpoint {
         }
     }
 
-    async fn auth(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+    async fn auth(&self) -> Option<auth_types::RequestAuthSnapshot> {
         match self.auth_manager.as_ref() {
             Some(auth_manager) => auth_manager.auth().await,
             None => None,
@@ -135,7 +135,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
         self.auth()
             .await
             .as_ref()
-            .is_some_and(codex_auth_types::RequestAuthSnapshot::uses_codex_backend)
+            .is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend)
     }
 
     async fn list_models(
@@ -147,7 +147,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
         let auth = self.auth().await;
         let auth_mode = auth
             .as_ref()
-            .map(codex_auth_types::RequestAuthSnapshot::auth_mode);
+            .map(auth_types::RequestAuthSnapshot::auth_mode);
         let api_provider = model_provider_info_to_api_provider(&self.provider_info, auth_mode)?;
         let api_auth = resolve_provider_auth(auth.as_ref(), &self.provider_info)?;
         let transport = ReqwestTransport::new(build_reqwest_client());

@@ -3,7 +3,7 @@ use anyhow::Context;
 use app_server_protocol::ItemCompletedNotification;
 use app_test_support::create_exec_command_sse_response;
 use app_test_support::create_mock_responses_server_sequence;
-use codex_features::Feature;
+use features::Feature;
 use state::StateRuntime;
 use std::collections::BTreeMap;
 

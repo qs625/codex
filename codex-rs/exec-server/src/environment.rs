@@ -17,7 +17,7 @@ use crate::local_file_system::LocalFileSystem;
 use crate::local_process::LocalProcess;
 use crate::remote_file_system::RemoteFileSystem;
 use crate::remote_process::RemoteProcess;
-use codex_file_system::ExecutorFileSystem;
+use file_system::ExecutorFileSystem;
 use exec_server_api::ExecBackend;
 use exec_server_api::ExecEnvironment;
 use exec_server_api::ExecEnvironmentProvider;

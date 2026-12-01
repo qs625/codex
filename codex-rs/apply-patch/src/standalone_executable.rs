@@ -70,7 +70,7 @@ fn run_main() -> i32 {
         &cwd,
         &mut stdout,
         &mut stderr,
-        codex_file_system::LOCAL_FS.as_ref(),
+        file_system::LOCAL_FS.as_ref(),
         /*sandbox*/ None,
     )) {
         Ok(_) => {

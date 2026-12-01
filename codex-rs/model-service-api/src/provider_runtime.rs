@@ -15,7 +15,7 @@ use crate::SharedModelsManager;
 use crate::auth_provider_from_auth_snapshot;
 use crate::model_provider_info_to_api_provider;
 use crate::unauthenticated_auth_provider;
-use codex_auth_types::RequestAuthSnapshot;
+use auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
 use protocol::error::Result as CodexResult;
 use protocol::openai_models::ModelsResponse;

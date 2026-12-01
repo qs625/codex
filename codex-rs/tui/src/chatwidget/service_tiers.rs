@@ -6,7 +6,7 @@ use crate::app_event::AppEvent;
 use crate::bottom_pane::slash_commands::ServiceTierCommand;
 use ::protocol::config_types::ServiceTier;
 use ::protocol::openai_models::SPEED_TIER_FAST;
-use codex_features::Feature;
+use features::Feature;
 
 impl ChatWidget {
     pub(crate) fn set_service_tier(&mut self, service_tier: Option<String>) {

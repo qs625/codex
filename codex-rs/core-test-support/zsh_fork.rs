@@ -2,7 +2,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use anyhow::Result;
-use codex_features::Feature;
+use features::Feature;
 use protocol::models::PermissionProfile;
 use protocol::permissions::NetworkSandboxPolicy;
 use protocol::protocol::AskForApproval;

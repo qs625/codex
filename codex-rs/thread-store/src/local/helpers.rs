@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use chrono::DateTime;
 use chrono::Utc;
-use codex_git_info::GitSha;
+use git_info::GitSha;
 use protocol::ThreadId;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::GitInfo;

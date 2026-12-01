@@ -21,7 +21,7 @@ use app_server_protocol::RemoteControlConnectionStatus;
 use app_server_protocol::RemoteControlStatusChangedNotification;
 use app_server_protocol::ServerNotification;
 use base64::Engine;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
 use codex_login::AuthDotJson;
 use codex_login::AuthManager;

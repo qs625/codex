@@ -751,7 +751,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
         &self,
         plugin_runtime: &'a dyn PluginRuntime,
         config: &'a Config,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
         environment_provider: &'a dyn exec_server_api::ExecEnvironmentProvider,
         mcp_auth_runtime: &'a dyn McpAuthRuntime,
         mcp_connection_runtime_factory: &'a dyn McpConnectionRuntimeFactory,
@@ -767,7 +767,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
     fn list_cached_accessible_connectors<'a>(
         &self,
         config: &'a Config,
-        auth_snapshot: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&'a auth_types::RequestAuthSnapshot>,
     ) -> McpRuntimeFuture<'a, Option<Vec<AppInfo>>>;
 
     fn refresh_accessible_connectors_cache(
@@ -779,12 +779,12 @@ pub trait McpServiceApi: Send + Sync + 'static {
 
     fn codex_apps_auth_context(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<mcp_types::CodexAppsAuthContext>;
 
     fn codex_apps_auth_provider(
         &self,
-        auth: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<SharedMcpAuthHeaderProvider>;
 
     /// Header provider for the host-owned codex_apps MCP child that reads the
@@ -796,7 +796,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
     /// snapshot-based [`Self::codex_apps_auth_provider`] gating.
     fn live_codex_apps_auth_provider(
         &self,
-        auth_runtime: codex_auth_types::SharedAuthRuntime,
+        auth_runtime: auth_types::SharedAuthRuntime,
     ) -> Option<SharedMcpAuthHeaderProvider>;
 
     fn build_runtime_environment(
@@ -822,7 +822,7 @@ pub trait McpServiceApi: Send + Sync + 'static {
     fn rewrite_tool_arguments_for_openai_files<'a>(
         &self,
         uploader: &'a dyn OpenAiFileUploader,
-        auth: Option<&'a codex_auth_types::RequestAuthSnapshot>,
+        auth: Option<&'a auth_types::RequestAuthSnapshot>,
         chatgpt_base_url: &'a str,
         turn: &'a dyn ThreadRuntimeCapability,
         arguments_value: Option<serde_json::Value>,

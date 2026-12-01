@@ -130,7 +130,7 @@ mod tests {
 
     use super::build_nested_tool_payload;
     use code_mode_api::CodeModeToolKind;
-    use codex_features::Feature;
+    use features::Feature;
     use serde_json::json;
     use tool_service_api::ToolName;
     use tool_service_api::ToolPayload;

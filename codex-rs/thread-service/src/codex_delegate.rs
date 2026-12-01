@@ -41,7 +41,7 @@ use crate::session::SubmissionReceiver;
 use crate::session::emit_subagent_session_started;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::SharedAuthRuntime;
 use guardian::GuardianApprovalRequest;
 use mcp_service::build_guardian_mcp_tool_review_request;
 use mcp_types::MCP_TOOL_APPROVAL_ACCEPT;

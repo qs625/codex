@@ -6,7 +6,7 @@ use crate::test_support::DisabledToolServiceForTests;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
 use codex_config_types::ConfigLayerSource;
 use exec_server::EnvironmentManager;
-use codex_features::Feature;
+use features::Feature;
 use codex_login::AuthManager;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigRequirements;
@@ -614,7 +614,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
     );
 
     let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
-    let auth_runtime: codex_auth_types::SharedAuthRuntime = auth_manager.clone();
+    let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
     let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
     let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
     let skill_service = Arc::new(SkillService::new(

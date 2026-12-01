@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::Ordering;
 
 use approval_service_api::is_guardian_reviewer_source;
-use codex_features::Feature;
+use features::Feature;
 use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_env_var_dependencies;
 use skill_service_api::collect_explicit_app_ids_from_messages;
@@ -65,7 +65,7 @@ use analytics_api::build_track_events_context;
 use async_utils::OrCancelExt;
 use context_manager::ContextualUserFragment;
 use context_manager::SkillInstructions;
-use codex_git_info::get_git_repo_root;
+use git_info::get_git_repo_root;
 use turn_items::AssistantMessageStreamParsers;
 use turn_items::ParsedAssistantTextDelta;
 use turn_items::PlanModeStreamAction;

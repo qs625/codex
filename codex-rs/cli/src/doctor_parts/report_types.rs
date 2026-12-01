@@ -1079,9 +1079,9 @@ fn provider_specific_auth_check(
 
 fn stored_auth_mode(auth: &codex_login::AuthDotJson) -> &'static str {
     match stored_auth_mode_value(auth) {
-        codex_auth_types::AuthMode::ApiKey => "api_key",
-        codex_auth_types::AuthMode::Chatgpt => "chatgpt",
-        codex_auth_types::AuthMode::ChatgptAuthTokens => "chatgpt_auth_tokens",
-        codex_auth_types::AuthMode::AgentIdentity => "agent_identity",
+        auth_types::AuthMode::ApiKey => "api_key",
+        auth_types::AuthMode::Chatgpt => "chatgpt",
+        auth_types::AuthMode::ChatgptAuthTokens => "chatgpt_auth_tokens",
+        auth_types::AuthMode::AgentIdentity => "agent_identity",
     }
 }

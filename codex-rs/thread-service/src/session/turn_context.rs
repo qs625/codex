@@ -2,8 +2,8 @@ use super::*;
 use crate::TurnContextItemBuildInput;
 use crate::build_turn_context_item;
 use crate::environment_selection::ResolvedTurnEnvironments;
-use codex_auth_types::AuthRuntime;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::AuthRuntime;
+use auth_types::SharedAuthRuntime;
 use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use codex_sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
 use codex_sandboxing_api::policy_transforms::effective_network_sandbox_policy;
@@ -538,7 +538,7 @@ impl TurnContext {
         }
     }
 
-    pub async fn auth_snapshot(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+    pub async fn auth_snapshot(&self) -> Option<auth_types::RequestAuthSnapshot> {
         match self.auth_runtime.as_ref() {
             Some(auth_runtime) => auth_runtime.auth().await,
             None => None,
@@ -558,7 +558,7 @@ impl TurnContext {
 
     pub async fn cached_accessible_connectors_from_mcp_tools(
         &self,
-        auth_snapshot: Option<&codex_auth_types::RequestAuthSnapshot>,
+        auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<Vec<codex_connectors_api::AppInfo>> {
         self.session_arc()
             .services

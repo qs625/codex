@@ -1,5 +1,5 @@
 use super::*;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 // Process-local so an admission remains observable across unload/reload.

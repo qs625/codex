@@ -41,7 +41,7 @@ use tool_service_api::ToolCallSource;
 use tool_service_api::ToolPayload;
 
 use crate::tool_output_utils::format_exec_output_str;
-use codex_features::Feature;
+use features::Feature;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_otel::SessionTelemetry;
@@ -95,7 +95,7 @@ use crate::tasks::SessionTaskContext;
 use crate::tasks::UserShellCommandMode;
 use crate::tasks::execute_user_shell_command;
 use crate::test_support::DisabledToolServiceForTests;
-use codex_auth_types::TelemetryAuthMode;
+use auth_types::TelemetryAuthMode;
 use codex_network_proxy_api::NetworkDecision;
 use codex_network_proxy_api::NetworkPolicyDecider;
 use codex_network_proxy_api::NetworkProxyConfig;

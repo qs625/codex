@@ -14,7 +14,7 @@ use app_server_client::AppServerEvent;
 use app_server_client::AppServerRequestHandle;
 use app_server_protocol::ServerNotification;
 use exec_server::LOCAL_FS;
-use codex_git_info::resolve_root_git_project_for_trust;
+use git_info::resolve_root_git_project_for_trust;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;

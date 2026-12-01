@@ -33,7 +33,7 @@ struct LoginModelProviderAuthManager {
 }
 
 impl ModelProviderAuthManager for LoginModelProviderAuthManager {
-    fn auth(&self) -> ModelProviderAuthFuture<'_, Option<codex_auth_types::RequestAuthSnapshot>> {
+    fn auth(&self) -> ModelProviderAuthFuture<'_, Option<auth_types::RequestAuthSnapshot>> {
         Box::pin(async move {
             self.auth_manager
                 .auth()
@@ -43,7 +43,7 @@ impl ModelProviderAuthManager for LoginModelProviderAuthManager {
         })
     }
 
-    fn auth_cached(&self) -> Option<codex_auth_types::RequestAuthSnapshot> {
+    fn auth_cached(&self) -> Option<auth_types::RequestAuthSnapshot> {
         self.auth_manager
             .auth_cached()
             .as_ref()
@@ -143,7 +143,7 @@ fn provider_account_from_auth(
 #[cfg(test)]
 mod tests {
     use base64::Engine;
-    use codex_auth_types::AuthMode;
+    use auth_types::AuthMode;
     use pretty_assertions::assert_eq;
 
     use super::*;

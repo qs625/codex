@@ -6,7 +6,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::DateTime;
 use chrono::Utc;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
 use codex_login::AuthDotJson;
 use codex_login::save_auth;

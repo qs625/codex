@@ -33,7 +33,7 @@ use app_server_protocol::PluginMarketplaceEntry;
 use app_server_protocol::PluginReadResponse;
 use app_server_protocol::PluginSummary;
 use app_server_protocol::PluginUninstallResponse;
-use codex_features::Feature;
+use features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;

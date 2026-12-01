@@ -17,12 +17,12 @@ use agent_runtime::LiveAgentShutdownAction;
 use agent_runtime::live_agent_shutdown_action;
 use analytics_api::AnalyticsEventsClient;
 use approval_service_api::ApprovalServiceApi;
-use codex_auth_types::SharedAuthRuntime;
+use auth_types::SharedAuthRuntime;
 use code_mode_api::CodeModeRuntimeFactory;
 use extension_api::ExtensionRegistry;
 #[cfg(any(test, feature = "test-support"))]
 use extension_api::empty_extension_registry;
-use codex_features::Feature;
+use features::Feature;
 #[cfg(any(test, feature = "test-support"))]
 use codex_login::AuthManager;
 #[cfg(any(test, feature = "test-support"))]

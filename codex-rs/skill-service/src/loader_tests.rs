@@ -1,5 +1,5 @@
 use super::*;
-use codex_file_system::LOCAL_FS;
+use file_system::LOCAL_FS;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::test_support::PathBufExt;
 use codex_utils_absolute_path::test_support::PathExt;
@@ -21,14 +21,14 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use toml::Value as TomlValue;
 
-use codex_file_system::CopyOptions;
-use codex_file_system::CreateDirectoryOptions;
-use codex_file_system::ExecutorFileSystem;
-use codex_file_system::FileMetadata;
-use codex_file_system::FileSystemFuture;
-use codex_file_system::FileSystemSandboxContext;
-use codex_file_system::ReadDirectoryEntry;
-use codex_file_system::RemoveOptions;
+use file_system::CopyOptions;
+use file_system::CreateDirectoryOptions;
+use file_system::ExecutorFileSystem;
+use file_system::FileMetadata;
+use file_system::FileSystemFuture;
+use file_system::FileSystemSandboxContext;
+use file_system::ReadDirectoryEntry;
+use file_system::RemoveOptions;
 
 const REPO_ROOT_CONFIG_DIR_NAME: &str = ".morpheus";
 

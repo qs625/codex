@@ -30,7 +30,7 @@ clap = { workspace = true, features = ["derive"] }
 ansi-escape = { workspace = true }
 app-server-client = { workspace = true }
 app-server-protocol = { workspace = true }
-codex-auth-types = { workspace = true }
+auth-types = { workspace = true }
 arg0 = { workspace = true }
 install-context = { workspace = true }
 chatgpt = { workspace = true }
@@ -40,10 +40,10 @@ connectors = { workspace = true }
 plugin-service = { workspace = true }
 skill-service = { workspace = true }
 exec-server = { workspace = true }
-codex-features = { workspace = true }
+features = { workspace = true }
 feedback = { workspace = true }
 file-search = { workspace = true }
-codex-git-info = { workspace = true }
+git-info = { workspace = true }
 codex-login = { workspace = true }
 message-history = { workspace = true }
 metrics-api = { workspace = true }

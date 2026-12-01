@@ -136,8 +136,8 @@ fn config_lock_build_input(sc: &SessionConfiguration) -> anyhow::Result<ConfigLo
 mod tests {
     use super::*;
     use config_toml::CONFIG_LOCK_VERSION;
-    use codex_features::FeatureToml;
-    use codex_features::MultiAgentV2ConfigToml;
+    use features::FeatureToml;
+    use features::MultiAgentV2ConfigToml;
     use pretty_assertions::assert_eq;
     use std::sync::Arc;
 
@@ -173,7 +173,7 @@ mod tests {
             .as_ref()
             .expect("lock should materialize feature states");
         let feature_entries = features.entries();
-        for spec in codex_features::FEATURES {
+        for spec in features::FEATURES {
             assert_eq!(
                 feature_entries.get(spec.key),
                 Some(&sc.original_config_do_not_use.features.enabled(spec.id)),

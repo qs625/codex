@@ -2,7 +2,7 @@ use super::cache::ModelsCacheManager;
 use crate::collaboration_mode_presets::builtin_collaboration_mode_presets;
 use crate::model_info::construct_model_info_from_candidates;
 use async_trait::async_trait;
-use codex_auth_types::AuthMode;
+use auth_types::AuthMode;
 pub use model_service_api::ModelsManager;
 pub use model_service_api::ModelsManagerConfig;
 pub use model_service_api::ModelsManagerFuture;
