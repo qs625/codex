@@ -711,7 +711,6 @@ mod tests {
 
     #[tokio::test]
     async fn publication_failure_diagnostic_is_bounded_before_task_result_is_retained() {
-        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let retained = Arc::new(Mutex::new(Vec::new()));
         let task = publish(Arc::new(LargeFailureHost), RuntimeResponse::Terminated {
             cell_id: "failed-publication".to_string(), content_items: Vec::new(),
@@ -729,7 +728,6 @@ mod tests {
         reason = "test polls reap() under the registry lock to observe permit accounting, matching production"
     )]
     async fn eight_synchronous_initial_results_hold_all_host_permits_until_durable_ready() {
-        let _yield_guard = crate::set_thread_exec_yield_time_ms_for_test(20);
         let registry = Arc::new(Mutex::new(BackgroundCells::default()));
         let values = Arc::new(Mutex::new(HashMap::new()));
         let permits = Arc::new(tokio::sync::Semaphore::new(8));

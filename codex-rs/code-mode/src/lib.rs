@@ -6,17 +6,19 @@ mod background;
 ///
 /// Production always uses the fixed [`DEFAULT_EXEC_YIELD_TIME_MS`]; the model
 /// cannot influence it and there is no runtime override in production. Test
-/// builds (`cfg(test)` or the `test-support` feature) may shrink it via
-/// [`set_exec_yield_time_ms_for_test`] / [`set_thread_exec_yield_time_ms_for_test`]
-/// so timing-sensitive fixtures do not wait the full 10s.
+/// builds may shrink it (via `set_exec_yield_time_ms_for_test` /
+/// `set_thread_exec_yield_time_ms_for_test`) so timing-sensitive fixtures do
+/// not wait the full 10s.
 pub(crate) fn effective_exec_yield_time_ms() -> u64 {
     #[cfg(any(test, feature = "test-support"))]
     {
-        if let Some(overridden) = exec_yield_override::thread_override() {
-            return overridden;
+        #[cfg(test)]
+        {
+            if let Some(overridden) = exec_yield_override::thread_override() {
+                return overridden;
+            }
         }
-        return exec_yield_override::process_override()
-            .unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
+        exec_yield_override::process_override().unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS)
     }
     #[cfg(not(any(test, feature = "test-support")))]
     {
@@ -27,37 +29,17 @@ pub(crate) fn effective_exec_yield_time_ms() -> u64 {
 /// Test-only override machinery, compiled out of production builds.
 #[cfg(any(test, feature = "test-support"))]
 mod exec_yield_override {
+    /// Sentinel meaning "no process override"; `u64::MAX` is never a real yield.
+    const UNSET: u64 = u64::MAX;
+
     static PROCESS_OVERRIDE: std::sync::atomic::AtomicU64 =
-        std::sync::atomic::AtomicU64::new(0);
-
-    thread_local! {
-        static THREAD_OVERRIDE: std::cell::Cell<Option<u64>> =
-            const { std::cell::Cell::new(None) };
-    }
-
-    pub(super) fn thread_override() -> Option<u64> {
-        THREAD_OVERRIDE.with(std::cell::Cell::get)
-    }
+        std::sync::atomic::AtomicU64::new(UNSET);
 
     pub(super) fn process_override() -> Option<u64> {
         match PROCESS_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
-            0 => None,
+            UNSET => None,
             value => Some(value),
         }
-    }
-
-    /// RAII per-thread override; restores the previous thread-local on drop.
-    pub(crate) struct ExecYieldThreadGuard(Option<u64>);
-
-    impl Drop for ExecYieldThreadGuard {
-        fn drop(&mut self) {
-            THREAD_OVERRIDE.with(|cell| cell.set(self.0));
-        }
-    }
-
-    pub(crate) fn set_thread(ms: u64) -> ExecYieldThreadGuard {
-        let previous = THREAD_OVERRIDE.with(|cell| cell.replace(Some(ms)));
-        ExecYieldThreadGuard(previous)
     }
 
     /// RAII process-wide override; restores the previous value on drop. Tests
@@ -74,18 +56,48 @@ mod exec_yield_override {
         let previous = PROCESS_OVERRIDE.swap(ms, std::sync::atomic::Ordering::Relaxed);
         ExecYieldTimeGuard(previous)
     }
+
+    // The per-thread override is only used by this crate's own unit tests, so it
+    // is `cfg(test)`-only. (It cannot be `pub(crate)`: in a downstream
+    // `test-support` build it would be unused and trip `-D dead_code`.)
+    #[cfg(test)]
+    thread_local! {
+        static THREAD_OVERRIDE: std::cell::Cell<Option<u64>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    #[cfg(test)]
+    pub(super) fn thread_override() -> Option<u64> {
+        THREAD_OVERRIDE.with(std::cell::Cell::get)
+    }
+
+    /// RAII per-thread override; restores the previous thread-local on drop.
+    #[cfg(test)]
+    pub(crate) struct ExecYieldThreadGuard(Option<u64>);
+
+    #[cfg(test)]
+    impl Drop for ExecYieldThreadGuard {
+        fn drop(&mut self) {
+            THREAD_OVERRIDE.with(|cell| cell.set(self.0));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_thread(ms: u64) -> ExecYieldThreadGuard {
+        let previous = THREAD_OVERRIDE.with(|cell| cell.replace(Some(ms)));
+        ExecYieldThreadGuard(previous)
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub(crate) use exec_yield_override::ExecYieldThreadGuard;
-#[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use exec_yield_override::ExecYieldTimeGuard;
+#[cfg(test)]
+pub(crate) use exec_yield_override::ExecYieldThreadGuard;
 
-/// Set a per-thread foreground-yield override (tests only).
-#[cfg(any(test, feature = "test-support"))]
-#[doc(hidden)]
-pub fn set_thread_exec_yield_time_ms_for_test(ms: u64) -> ExecYieldThreadGuard {
+/// Set a per-thread foreground-yield override (this crate's unit tests only).
+#[cfg(test)]
+pub(crate) fn set_thread_exec_yield_time_ms_for_test(ms: u64) -> ExecYieldThreadGuard {
     exec_yield_override::set_thread(ms)
 }
 

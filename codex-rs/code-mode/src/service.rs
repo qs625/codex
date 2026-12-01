@@ -1071,6 +1071,10 @@ await new Promise(() => {});
         cancellation.cancel();
         await_no_sessions(&service).await;
 
+        // The first half needed a fast handoff to observe `Yielded`; the second
+        // half asserts a synchronous `Result`, so drop the short yield and use
+        // the default before running it.
+        drop(_yield_guard);
         let (calls, mut received_calls) = mpsc::unbounded_channel();
         let _worker = service.start_turn_worker(Arc::new(RecordingHost { calls }));
         let response = tokio::time::timeout(

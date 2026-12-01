@@ -842,6 +842,10 @@ async fn continuation_cannot_borrow_approval_authority_from_another_owner() {
 }
 
 #[tokio::test]
+// The process-wide exec yield override below is shared across this test binary;
+// serialize the tests that set it. While the 200ms window is active, any other
+// concurrently-running code-mode fixture in this binary also sees a 200ms yield
+// (still far above their synchronous completion time, so they are unaffected).
 #[serial_test::serial(code_mode_exec_yield_override)]
 async fn v8_yield_durable_ready_poll_and_multimodal_terminal_without_wait() {
     use codex_code_mode_api::CodeModeRuntimeFactory;
