@@ -10,7 +10,7 @@ use app_server_protocol::FuzzyFileSearchResult;
 use app_server_protocol::FuzzyFileSearchSessionCompletedNotification;
 use app_server_protocol::FuzzyFileSearchSessionUpdatedNotification;
 use app_server_protocol::ServerNotification;
-use file_search as file_search;
+use file_search as file_search_lib;
 use tracing::warn;
 
 use crate::outgoing_message::OutgoingMessageSender;
@@ -39,10 +39,10 @@ pub(crate) async fn run_fuzzy_file_search(
     let search_dirs: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
 
     let mut files = match tokio::task::spawn_blocking(move || {
-        file_search::run(
+        file_search_lib::run(
             query.as_str(),
             search_dirs,
-            file_search::FileSearchOptions {
+            file_search_lib::FileSearchOptions {
                 limit,
                 threads,
                 compute_indices: true,
@@ -62,8 +62,8 @@ pub(crate) async fn run_fuzzy_file_search(
                     root: m.root.to_string_lossy().to_string(),
                     path: m.path.to_string_lossy().to_string(),
                     match_type: match m.match_type {
-                        file_search::MatchType::File => FuzzyFileSearchMatchType::File,
-                        file_search::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
+                        file_search_lib::MatchType::File => FuzzyFileSearchMatchType::File,
+                        file_search_lib::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
                     },
                     file_name: file_name.to_string_lossy().to_string(),
                     score: m.score,
@@ -81,7 +81,7 @@ pub(crate) async fn run_fuzzy_file_search(
         }
     };
 
-    files.sort_by(file_search::cmp_by_score_desc_then_path_asc::<
+    files.sort_by(file_search_lib::cmp_by_score_desc_then_path_asc::<
         FuzzyFileSearchResult,
         _,
         _,
@@ -91,7 +91,7 @@ pub(crate) async fn run_fuzzy_file_search(
 }
 
 pub(crate) struct FuzzyFileSearchSession {
-    session: file_search::FileSearchSession,
+    session: file_search_lib::FileSearchSession,
     shared: Arc<SessionShared>,
 }
 
@@ -142,9 +142,9 @@ pub(crate) fn start_fuzzy_file_search_session(
     let reporter = Arc::new(SessionReporterImpl {
         shared: shared.clone(),
     });
-    let session = file_search::create_session(
+    let session = file_search_lib::create_session(
         search_dirs,
-        file_search::FileSearchOptions {
+        file_search_lib::FileSearchOptions {
             limit,
             threads,
             compute_indices: true,
@@ -170,7 +170,7 @@ struct SessionReporterImpl {
 }
 
 impl SessionReporterImpl {
-    fn send_snapshot(&self, snapshot: &file_search::FileSearchSnapshot) {
+    fn send_snapshot(&self, snapshot: &file_search_lib::FileSearchSnapshot) {
         if self.shared.canceled.load(Ordering::Relaxed) {
             return;
         }
@@ -217,8 +217,8 @@ impl SessionReporterImpl {
     }
 }
 
-impl file_search::SessionReporter for SessionReporterImpl {
-    fn on_update(&self, snapshot: &file_search::FileSearchSnapshot) {
+impl file_search_lib::SessionReporter for SessionReporterImpl {
+    fn on_update(&self, snapshot: &file_search_lib::FileSearchSnapshot) {
         self.send_snapshot(snapshot);
     }
 
@@ -227,7 +227,7 @@ impl file_search::SessionReporter for SessionReporterImpl {
     }
 }
 
-fn collect_files(snapshot: &file_search::FileSearchSnapshot) -> Vec<FuzzyFileSearchResult> {
+fn collect_files(snapshot: &file_search_lib::FileSearchSnapshot) -> Vec<FuzzyFileSearchResult> {
     let mut files = snapshot
         .matches
         .iter()
@@ -237,8 +237,8 @@ fn collect_files(snapshot: &file_search::FileSearchSnapshot) -> Vec<FuzzyFileSea
                 root: m.root.to_string_lossy().to_string(),
                 path: m.path.to_string_lossy().to_string(),
                 match_type: match m.match_type {
-                    file_search::MatchType::File => FuzzyFileSearchMatchType::File,
-                    file_search::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
+                    file_search_lib::MatchType::File => FuzzyFileSearchMatchType::File,
+                    file_search_lib::MatchType::Directory => FuzzyFileSearchMatchType::Directory,
                 },
                 file_name: file_name.to_string_lossy().to_string(),
                 score: m.score,
@@ -247,7 +247,7 @@ fn collect_files(snapshot: &file_search::FileSearchSnapshot) -> Vec<FuzzyFileSea
         })
         .collect::<Vec<_>>();
 
-    files.sort_by(file_search::cmp_by_score_desc_then_path_asc::<
+    files.sort_by(file_search_lib::cmp_by_score_desc_then_path_asc::<
         FuzzyFileSearchResult,
         _,
         _,
