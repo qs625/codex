@@ -599,7 +599,8 @@ fn api_error_from_response_error(error: Error) -> ApiError {
         // must re-enter the normal retry loop rather than terminate the turn.
         // Retries still back off between attempts; how many are allowed follows
         // the provider's `stream_max_retries` (unset/0 means retry until the
-        // turn is cancelled), so this never busy-loops.
+        // turn is cancelled), so absent a server-supplied zero delay this falls
+        // back to the exponential backoff schedule rather than spinning.
         let delay = try_parse_retry_after(&error);
         let message = error.message.unwrap_or_default();
         ApiError::Retryable { message, delay }
@@ -1199,6 +1200,10 @@ mod gateway_error_retry_tests {
         assert!(matches!(
             classify(Some("insufficient_quota"), None, "quota"),
             ApiError::QuotaExceeded
+        ));
+        assert!(matches!(
+            classify(Some("usage_not_included"), None, "usage"),
+            ApiError::UsageNotIncluded
         ));
         assert!(matches!(
             classify(Some("cyber_policy"), None, "policy"),
