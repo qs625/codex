@@ -140,7 +140,10 @@ impl SessionTelemetry {
         })();
 
         if let Err(e) = res {
-            tracing::warn!("metrics counter [{name}] failed: {e}");
+            tracing::warn!(
+                target: "codex_otel::events::session_telemetry",
+                "metrics counter [{name}] failed: {e}"
+            );
         }
     }
 
@@ -155,7 +158,10 @@ impl SessionTelemetry {
         })();
 
         if let Err(e) = res {
-            tracing::warn!("metrics histogram [{name}] failed: {e}");
+            tracing::warn!(
+                target: "codex_otel::events::session_telemetry",
+                "metrics histogram [{name}] failed: {e}"
+            );
         }
     }
 
@@ -170,7 +176,10 @@ impl SessionTelemetry {
         })();
 
         if let Err(e) = res {
-            tracing::warn!("metrics duration [{name}] failed: {e}");
+            tracing::warn!(
+                target: "codex_otel::events::session_telemetry",
+                "metrics duration [{name}] failed: {e}"
+            );
         }
     }
 
@@ -241,7 +250,10 @@ impl SessionTelemetry {
             return;
         }
         if let Err(err) = self.snapshot_metrics() {
-            tracing::debug!("runtime metrics reset skipped: {err}");
+            tracing::debug!(
+                target: "codex_otel::events::session_telemetry",
+                "runtime metrics reset skipped: {err}"
+            );
         }
     }
 

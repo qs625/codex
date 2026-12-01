@@ -1159,7 +1159,7 @@ mod tests {
 
     use anyhow::Context;
     use base64::Engine;
-    use codex_auth_types::AuthMode;
+    use auth_types::AuthMode;
     use codex_config_types::AuthCredentialsStoreMode;
     use serde_json::Value;
     use serde_json::json;
