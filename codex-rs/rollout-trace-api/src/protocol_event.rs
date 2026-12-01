@@ -29,7 +29,7 @@ use crate::CodexTurnId;
 use crate::ExecutionStatus;
 use crate::RawTraceEventPayload;
 
-pub(crate) struct CodexTurnTraceEvent {
+pub(crate) struct TurnTraceEvent {
     pub context_turn_id: CodexTurnId,
     pub payload: RawTraceEventPayload,
 }
@@ -38,11 +38,11 @@ pub(crate) fn codex_turn_trace_event(
     thread_id: AgentThreadId,
     default_turn_id: &str,
     event: &EventMsg,
-) -> Option<CodexTurnTraceEvent> {
+) -> Option<TurnTraceEvent> {
     match event {
         EventMsg::TurnStarted(event) => {
             let codex_turn_id = event.turn_id.clone();
-            Some(CodexTurnTraceEvent {
+            Some(TurnTraceEvent {
                 context_turn_id: codex_turn_id.clone(),
                 payload: RawTraceEventPayload::CodexTurnStarted {
                     codex_turn_id,
@@ -52,7 +52,7 @@ pub(crate) fn codex_turn_trace_event(
         }
         EventMsg::TurnComplete(event) => {
             let codex_turn_id = event.turn_id.clone();
-            Some(CodexTurnTraceEvent {
+            Some(TurnTraceEvent {
                 context_turn_id: codex_turn_id.clone(),
                 payload: RawTraceEventPayload::CodexTurnEnded {
                     codex_turn_id,
@@ -65,7 +65,7 @@ pub(crate) fn codex_turn_trace_event(
                 .turn_id
                 .clone()
                 .unwrap_or_else(|| default_turn_id.to_string());
-            Some(CodexTurnTraceEvent {
+            Some(TurnTraceEvent {
                 context_turn_id: codex_turn_id.clone(),
                 payload: RawTraceEventPayload::CodexTurnEnded {
                     codex_turn_id,

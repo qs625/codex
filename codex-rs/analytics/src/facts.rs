@@ -1,5 +1,5 @@
 pub use analytics_api::AppInvocation;
-pub use analytics_api::CodexCompactionEvent;
+pub use analytics_api::CompactionEvent;
 pub use analytics_api::CompactionImplementation;
 pub use analytics_api::CompactionPhase;
 pub use analytics_api::CompactionReason;
@@ -15,7 +15,7 @@ pub use analytics_api::TurnResolvedConfigFact;
 pub use analytics_api::TurnSubmissionType;
 pub use analytics_api::TurnTokenUsageFact;
 use crate::events::AppServerRpcTransport;
-use crate::events::CodexRuntimeMetadata;
+use crate::events::RuntimeMetadata;
 use crate::events::GuardianReviewEventParams;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
@@ -82,7 +82,7 @@ pub enum TurnSteerRejectionReason {
 }
 
 #[derive(Clone)]
-pub struct CodexTurnSteerEvent {
+pub struct TurnSteerEvent {
     pub expected_turn_id: Option<String>,
     pub accepted_turn_id: Option<String>,
     pub num_input_images: usize,
@@ -137,7 +137,7 @@ pub(crate) enum AnalyticsFact {
         connection_id: u64,
         params: InitializeParams,
         product_client_id: String,
-        runtime: CodexRuntimeMetadata,
+        runtime: RuntimeMetadata,
         rpc_transport: AppServerRpcTransport,
     },
     ClientRequest {
@@ -181,7 +181,7 @@ pub(crate) enum AnalyticsFact {
 
 pub(crate) enum CustomAnalyticsFact {
     SubAgentThreadStarted(SubAgentThreadStartedInput),
-    Compaction(Box<CodexCompactionEvent>),
+    Compaction(Box<CompactionEvent>),
     GuardianReview(Box<GuardianReviewEventParams>),
     TurnResolvedConfig(Box<TurnResolvedConfigFact>),
     TurnTokenUsage(Box<TurnTokenUsageFact>),

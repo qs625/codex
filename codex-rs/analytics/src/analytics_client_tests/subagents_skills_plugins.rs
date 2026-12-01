@@ -107,7 +107,7 @@ async fn subagent_thread_started_inherits_parent_connection_for_new_thread() {
     reducer
         .ingest(
             AnalyticsFact::Custom(CustomAnalyticsFact::Compaction(Box::new(
-                CodexCompactionEvent {
+                CompactionEvent {
                     thread_id: "thread-review".to_string(),
                     turn_id: "turn-compact".to_string(),
                     trigger: CompactionTrigger::Manual,
@@ -228,7 +228,7 @@ fn plugin_used_event_serializes_expected_shape() {
         thread_id: "thread-3".to_string(),
         turn_id: "turn-3".to_string(),
     };
-    let event = TrackEventRequest::PluginUsed(CodexPluginUsedEventRequest {
+    let event = TrackEventRequest::PluginUsed(PluginUsedEventRequest {
         event_type: "codex_plugin_used",
         event_params: codex_plugin_used_metadata(&tracking, sample_plugin_metadata()),
     });
@@ -257,7 +257,7 @@ fn plugin_used_event_serializes_expected_shape() {
 
 #[test]
 fn plugin_management_event_serializes_expected_shape() {
-    let event = TrackEventRequest::PluginInstalled(CodexPluginEventRequest {
+    let event = TrackEventRequest::PluginInstalled(PluginEventRequest {
         event_type: "codex_plugin_installed",
         event_params: codex_plugin_metadata(sample_plugin_metadata()),
     });
@@ -285,7 +285,7 @@ fn plugin_management_event_serializes_expected_shape() {
 fn plugin_management_event_can_use_remote_plugin_id_override() {
     let mut plugin = sample_plugin_metadata();
     plugin.remote_plugin_id = Some("plugins~Plugin_remote".to_string());
-    let event = TrackEventRequest::PluginInstalled(CodexPluginEventRequest {
+    let event = TrackEventRequest::PluginInstalled(PluginEventRequest {
         event_type: "codex_plugin_installed",
         event_params: codex_plugin_metadata(plugin),
     });
@@ -307,7 +307,7 @@ fn hook_run_event_serializes_expected_shape() {
         thread_id: "thread-3".to_string(),
         turn_id: "turn-3".to_string(),
     };
-    let event = TrackEventRequest::HookRun(CodexHookRunEventRequest {
+    let event = TrackEventRequest::HookRun(HookRunEventRequest {
         event_type: "codex_hook_run",
         event_params: codex_hook_run_metadata(
             &tracking,
@@ -650,9 +650,9 @@ async fn reducer_ingests_plugin_state_changed_fact() {
 
 #[test]
 fn turn_event_serializes_expected_shape() {
-    let event = TrackEventRequest::TurnEvent(Box::new(CodexTurnEventRequest {
+    let event = TrackEventRequest::TurnEvent(Box::new(TurnEventRequest {
         event_type: "codex_turn_event",
-        event_params: crate::events::CodexTurnEventParams {
+        event_params: crate::events::TurnEventParams {
             thread_id: "thread-2".to_string(),
             turn_id: "turn-2".to_string(),
             app_server_client: sample_app_server_client_metadata(),

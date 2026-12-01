@@ -62,7 +62,7 @@ impl AnalyticsEventsSink for AnalyticsEventsClient {
         self.track_plugin_used(tracking, plugin);
     }
 
-    fn track_compaction(&self, event: api::CodexCompactionEvent) {
+    fn track_compaction(&self, event: api::CompactionEvent) {
         self.track_compaction(event);
     }
 
