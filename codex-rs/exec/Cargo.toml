@@ -1,5 +1,5 @@
 [package]
-name = "codex-exec"
+name = "exec"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ name = "codex-exec"
 path = "src/main.rs"
 
 [lib]
-name = "codex_exec"
+name = "exec"
 path = "src/lib.rs"
 doctest = false
 

@@ -36,7 +36,7 @@ command-service = { workspace = true }
 config-types = { workspace = true }
 thread-service = { workspace = true }
 plugin-service = { workspace = true }
-codex-exec = { workspace = true }
+exec = { workspace = true }
 exec-server-api = { workspace = true }
 exec-server = { workspace = true }
 permissions-service = { workspace = true }
@@ -47,7 +47,7 @@ login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 mcp-service = { workspace = true }
 mcp-service-api = { workspace = true }
-codex-mcp-server = { workspace = true }
+mcp-server = { workspace = true }
 mcp-types = { workspace = true }
 model-service = { workspace = true }
 model-service-api = { workspace = true }
@@ -55,14 +55,14 @@ network-proxy = { workspace = true }
 permissions-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-responses-api-proxy = { workspace = true }
+responses-api-proxy = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }
 rollout-trace = { workspace = true }
 sandboxing = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
-codex-stdio-to-uds = { workspace = true }
+stdio-to-uds = { workspace = true }
 terminal-detection = { workspace = true }
 thread-service-api = { workspace = true }
 thread-store = { workspace = true }

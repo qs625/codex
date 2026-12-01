@@ -513,7 +513,7 @@ mod tests {
         let Some(Subcommand::Exec(exec)) = cli.subcommand else {
             panic!("expected exec subcommand");
         };
-        let Some(codex_exec::Command::Resume(args)) = exec.command else {
+        let Some(exec::Command::Resume(args)) = exec.command else {
             panic!("expected exec resume");
         };
 
@@ -538,7 +538,7 @@ mod tests {
         let Some(Subcommand::Exec(exec)) = cli.subcommand else {
             panic!("expected exec subcommand");
         };
-        let Some(codex_exec::Command::Resume(args)) = exec.command else {
+        let Some(exec::Command::Resume(args)) = exec.command else {
             panic!("expected exec resume");
         };
 

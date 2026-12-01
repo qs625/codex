@@ -17,7 +17,7 @@ anyhow = { workspace = true }
 apply-patch = { workspace = true }
 command-service = { workspace = true }
 exec-server = { workspace = true }
-codex-linux-sandbox = { workspace = true }
+linux-sandbox = { workspace = true }
 sandboxing = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-home-dir = { workspace = true }

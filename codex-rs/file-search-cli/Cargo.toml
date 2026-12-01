@@ -1,5 +1,5 @@
 [package]
-name = "codex-file-search-cli"
+name = "file-search-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
