@@ -1,7 +1,7 @@
 use super::start_memories_startup_task;
 use anyhow::Result;
-use codex_git_baseline::diff_since_latest_init;
-use codex_git_baseline::reset_git_repository;
+use git_baseline::diff_since_latest_init;
+use git_baseline::reset_git_repository;
 use codex_login::AuthCredentialsStoreMode;
 use codex_login::AuthManager;
 use memory_service_api::MemoryConsolidationAgent;

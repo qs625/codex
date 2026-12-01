@@ -6,7 +6,7 @@ use codex_features::feature_for_key;
 use codex_login::AuthManager;
 use codex_login::default_client::set_default_client_residency_requirement;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_json_to_toml::json_to_toml;
+use utils_json_to_toml::json_to_toml;
 use config_service::CloudRequirementsLoader;
 use config_service::ConfigLayerStack;
 use config_service::ConfigLayerStackOrdering;

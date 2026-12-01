@@ -1,18 +1,18 @@
 use chrono::Utc;
-use codex_cloud_tasks_client::ApplyOutcome;
-use codex_cloud_tasks_client::ApplyStatus;
-use codex_cloud_tasks_client::AttemptStatus;
-use codex_cloud_tasks_client::CloudBackend;
-use codex_cloud_tasks_client::CloudTaskError;
-use codex_cloud_tasks_client::CreatedTask;
-use codex_cloud_tasks_client::DiffSummary;
-use codex_cloud_tasks_client::Result;
-use codex_cloud_tasks_client::TaskId;
-use codex_cloud_tasks_client::TaskListPage;
-use codex_cloud_tasks_client::TaskStatus;
-use codex_cloud_tasks_client::TaskSummary;
-use codex_cloud_tasks_client::TaskText;
-use codex_cloud_tasks_client::TurnAttempt;
+use cloud_tasks_client::ApplyOutcome;
+use cloud_tasks_client::ApplyStatus;
+use cloud_tasks_client::AttemptStatus;
+use cloud_tasks_client::CloudBackend;
+use cloud_tasks_client::CloudTaskError;
+use cloud_tasks_client::CreatedTask;
+use cloud_tasks_client::DiffSummary;
+use cloud_tasks_client::Result;
+use cloud_tasks_client::TaskId;
+use cloud_tasks_client::TaskListPage;
+use cloud_tasks_client::TaskStatus;
+use cloud_tasks_client::TaskSummary;
+use cloud_tasks_client::TaskText;
+use cloud_tasks_client::TurnAttempt;
 
 #[derive(Clone, Default)]
 pub struct MockClient;

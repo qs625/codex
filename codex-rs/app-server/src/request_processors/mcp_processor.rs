@@ -718,7 +718,7 @@ mod tests {
             runtime,
             Arc::new(OutgoingMessageSender::new(
                 tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             ConfigManager::without_managed_config_for_tests(home.path().to_path_buf()),
             Arc::new(EnvironmentManager::default_for_tests()),

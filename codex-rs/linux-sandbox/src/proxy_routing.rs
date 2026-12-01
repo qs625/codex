@@ -616,7 +616,7 @@ fn set_parent_death_signal() -> io::Result<()> {
 
 fn harden_bridge_process() -> io::Result<()> {
     set_parent_death_signal()?;
-    codex_process_hardening::disable_process_dumping()
+    process_hardening::disable_process_dumping()
 }
 
 fn proxy_bidirectional(mut tcp_stream: TcpStream, mut unix_stream: UnixStream) -> io::Result<()> {

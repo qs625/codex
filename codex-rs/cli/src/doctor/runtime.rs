@@ -8,7 +8,7 @@
 use std::env;
 use std::process::Command;
 
-use codex_install_context::InstallContext;
+use install_context::InstallContext;
 
 use super::CheckStatus;
 use super::DoctorCheck;

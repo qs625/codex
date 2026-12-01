@@ -1,11 +1,11 @@
 [package]
-name = "codex-install-context"
+name = "install-context"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_install_context"
+name = "install_context"
 path = "src/lib.rs"
 doctest = false
 

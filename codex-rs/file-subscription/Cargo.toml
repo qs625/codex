@@ -1,11 +1,11 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-file-subscription"
+name = "file-subscription"
 version.workspace = true
 
 [lib]
-name = "codex_file_subscription"
+name = "file_subscription"
 path = "src/lib.rs"
 doctest = false
 
@@ -16,7 +16,7 @@ workspace = true
 chrono = { workspace = true }
 chrono-tz = "0.10.4"
 codex-extension-api = { workspace = true }
-codex-file-watcher = { workspace = true }
+file-watcher = { workspace = true }
 protocol = { workspace = true }
 thread-store = { workspace = true }
 codex-utils-pty = { workspace = true }

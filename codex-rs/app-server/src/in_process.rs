@@ -75,7 +75,7 @@ use app_server_protocol::RequestId;
 use app_server_protocol::Result;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
-use codex_analytics::AppServerRpcTransport;
+use analytics::AppServerRpcTransport;
 use codex_arg0::Arg0DispatchPaths;
 use codex_exec_server::EnvironmentManager;
 use codex_feedback::CodexFeedback;

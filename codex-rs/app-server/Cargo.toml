@@ -33,7 +33,7 @@ axum = { workspace = true, default-features = false, features = [
 ] }
 codex-agent-runtime = { workspace = true }
 codex-agent-roles = { workspace = true }
-codex-analytics = { workspace = true }
+analytics = { workspace = true }
 codex-arg0 = { workspace = true }
 codex-cloud-requirements = { workspace = true }
 codex-code-mode = { workspace = true }
@@ -51,11 +51,11 @@ codex-exec-server = { workspace = true }
 exec-server-api = { workspace = true }
 permissions-service = { workspace = true }
 codex-extension-api = { workspace = true }
-codex-external-agent-migration = { workspace = true }
-codex-external-agent-sessions = { workspace = true }
+external-agent-migration = { workspace = true }
+external-agent-sessions = { workspace = true }
 codex-features = { workspace = true }
-codex-file-subscription = { workspace = true }
-codex-file-watcher = { workspace = true }
+file-subscription = { workspace = true }
+file-watcher = { workspace = true }
 codex-guardian = { workspace = true }
 codex-git-info = { workspace = true }
 goal-service = { workspace = true }
@@ -100,7 +100,7 @@ codex-tool-service-api = { workspace = true }
 codex-turn-metadata = { workspace = true }
 codex-terminal-detection = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-json-to-toml = { workspace = true }
+utils-json-to-toml = { workspace = true }
 codex-workflow = { workspace = true }
 codex-workflow-api = { workspace = true }
 chrono = { workspace = true }

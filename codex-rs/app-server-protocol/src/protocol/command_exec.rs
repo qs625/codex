@@ -1,6 +1,6 @@
 use super::PermissionProfile;
 use super::SandboxPolicy;
-use codex_experimental_api_macros::ExperimentalApi;
+use experimental_api_macros::ExperimentalApi;
 #[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use schemars::JsonSchema;

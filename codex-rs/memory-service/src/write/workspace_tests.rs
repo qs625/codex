@@ -1,6 +1,6 @@
 use super::*;
-use codex_git_baseline::GitBaselineChange;
-use codex_git_baseline::GitBaselineChangeStatus;
+use git_baseline::GitBaselineChange;
+use git_baseline::GitBaselineChangeStatus;
 use pretty_assertions::assert_eq;
 use std::fs;
 use tempfile::TempDir;

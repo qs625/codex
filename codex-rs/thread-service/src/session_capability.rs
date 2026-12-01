@@ -528,7 +528,7 @@ impl ThreadContextCapability for Session {
         &'a self,
     ) -> SessionCapabilityFuture<'a, Vec<protocol::subscriptions::PersistedSubscription>> {
         Box::pin(async move {
-            codex_file_subscription::active_subscriptions_from_thread_store(
+            file_subscription::active_subscriptions_from_thread_store(
                 &self.services.thread_extension_data,
             )
             .await

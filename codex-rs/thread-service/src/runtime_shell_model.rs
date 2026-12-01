@@ -136,7 +136,7 @@ fn get_shell_path(
 
     // Check if the shell we are trying to load is user's default shell
     // if just use it
-    let default_shell_path = codex_user_info::current_user_shell_path();
+    let default_shell_path = user_info::current_user_shell_path();
     if let Some(default_shell_path) = default_shell_path
         && detect_shell_type(&default_shell_path) == Some(shell_type)
         && file_exists(&default_shell_path).is_some()
@@ -271,7 +271,7 @@ pub fn get_shell(shell_type: ShellType, path: Option<&PathBuf>) -> Option<Shell>
 }
 
 pub fn default_user_shell() -> Shell {
-    default_user_shell_from_path(codex_user_info::current_user_shell_path())
+    default_user_shell_from_path(user_info::current_user_shell_path())
 }
 
 fn default_user_shell_from_path(user_shell_path: Option<PathBuf>) -> Shell {

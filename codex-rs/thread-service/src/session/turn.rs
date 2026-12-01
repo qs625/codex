@@ -66,11 +66,11 @@ use codex_async_utils::OrCancelExt;
 use codex_context_manager::ContextualUserFragment;
 use codex_context_manager::SkillInstructions;
 use codex_git_info::get_git_repo_root;
-use codex_turn_items::AssistantMessageStreamParsers;
-use codex_turn_items::ParsedAssistantTextDelta;
-use codex_turn_items::PlanModeStreamAction;
-use codex_turn_items::PlanModeStreamState;
-use codex_turn_items::raw_assistant_output_text_from_item;
+use turn_items::AssistantMessageStreamParsers;
+use turn_items::ParsedAssistantTextDelta;
+use turn_items::PlanModeStreamAction;
+use turn_items::PlanModeStreamState;
+use turn_items::raw_assistant_output_text_from_item;
 use codex_utils_output_truncation::approx_token_count;
 use compact_service_api::AutoCompactPolicy;
 use compact_service_api::AutoCompactTrigger;
@@ -178,7 +178,7 @@ pub(super) fn reusable_initial_user_input_projection(
         .filter(|context_window| *context_window > 0)
         .filter(|_| can_reuse_initial_user_input_projection(input))
         .map(|_| {
-            let projected = codex_model_input::project_user_input(input.to_vec());
+            let projected = model_input::project_user_input(input.to_vec());
             (
                 ResponseItem::from(projected.response_input_item),
                 projected.model_input_provenance,
@@ -280,7 +280,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
 ) -> Option<String> {
-    codex_model_input::ensure_image_attachment_ids(&mut input);
+    model_input::ensure_image_attachment_ids(&mut input);
     if input.is_empty() && !allow_empty_input_without_pending && !sess.has_pending_input().await {
         return None;
     }
@@ -516,7 +516,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 .as_ref()
                 .map(|(item, _)| item.clone())
                 .unwrap_or_else(|| {
-                    let projected = codex_model_input::project_user_input(input.clone());
+                    let projected = model_input::project_user_input(input.clone());
                     ResponseItem::from(projected.response_input_item)
                 })
         })
@@ -618,7 +618,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             &input,
             reusable_initial_user_input_projection.take(),
             |input| {
-                let projected = codex_model_input::project_user_input(input);
+                let projected = model_input::project_user_input(input);
                 (
                     ResponseItem::from(projected.response_input_item),
                     projected.model_input_provenance,
@@ -1595,7 +1595,7 @@ pub(super) fn estimate_user_input_tokens(input: &[UserInput]) -> Option<i64> {
         return Some(0);
     }
     let input_item: ResponseInputItem =
-        codex_model_input::response_input_item_from_user_input(input.to_vec());
+        model_input::response_input_item_from_user_input(input.to_vec());
     let response_item: ResponseItem = input_item.into();
     estimate_response_item_tokens(&response_item)
 }

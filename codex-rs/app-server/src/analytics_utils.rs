@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use codex_analytics::AnalyticsEventsClient;
+use analytics::AnalyticsEventsClient;
 use codex_login::AuthManager;
 use thread_service::config::Config;
 

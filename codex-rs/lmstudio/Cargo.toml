@@ -1,11 +1,11 @@
 [package]
-name = "codex-lmstudio"
+name = "lmstudio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_lmstudio"
+name = "lmstudio"
 path = "src/lib.rs"
 doctest = false
 

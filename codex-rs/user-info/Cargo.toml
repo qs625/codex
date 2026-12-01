@@ -1,5 +1,5 @@
 [package]
-name = "codex-user-info"
+name = "user-info"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

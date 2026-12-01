@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use codex_file_watcher::FileWatcher;
+use file_watcher::FileWatcher;
 #[cfg(unix)]
 use codex_utils_pty::process_group::kill_process_group;
 #[cfg(unix)]
@@ -1021,7 +1021,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use codex_file_watcher::FileWatcher;
+    use file_watcher::FileWatcher;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
     use protocol::event_command::EventCommandEvent;

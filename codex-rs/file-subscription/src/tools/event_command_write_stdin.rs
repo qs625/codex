@@ -92,7 +92,7 @@ mod tests {
 
     use codex_extension_api::ToolOutput;
     use codex_extension_api::ToolPayload;
-    use codex_file_watcher::FileWatcher;
+    use file_watcher::FileWatcher;
     use pretty_assertions::assert_eq;
     use serde_json::json;
 

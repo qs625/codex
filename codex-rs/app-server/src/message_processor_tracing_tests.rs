@@ -24,7 +24,7 @@ use app_test_support::create_mock_responses_server_repeating_assistant;
 use app_test_support::create_final_assistant_message_sse_response;
 use app_test_support::create_fake_rollout_with_text_elements;
 use app_test_support::write_mock_responses_config_toml;
-use codex_analytics::AppServerRpcTransport;
+use analytics::AppServerRpcTransport;
 use codex_arg0::Arg0DispatchPaths;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;

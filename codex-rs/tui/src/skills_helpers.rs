@@ -1,4 +1,4 @@
-use codex_utils_fuzzy_match::fuzzy_match;
+use utils_fuzzy_match::fuzzy_match;
 use skill_service::model::SkillMetadata;
 
 use crate::text_formatting::truncate_text;

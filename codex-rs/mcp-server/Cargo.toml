@@ -50,7 +50,7 @@ tool-config = { workspace = true }
 codex-tool-service = { workspace = true }
 codex-workflow = { workspace = true }
 codex-utils-cli = { workspace = true }
-codex-utils-json-to-toml = { workspace = true }
+utils-json-to-toml = { workspace = true }
 rmcp = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

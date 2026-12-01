@@ -30,7 +30,7 @@ use app_server_protocol::NetworkRequirements;
 use app_server_protocol::NetworkUnixSocketPermission;
 use app_server_protocol::SandboxMode;
 use app_server_protocol::ServerNotification;
-use codex_analytics::AnalyticsEventsClient;
+use analytics::AnalyticsEventsClient;
 use codex_chatgpt::connectors as chatgpt_connectors;
 use codex_chatgpt::workspace_settings;
 use codex_config_types::HookEventsToml;

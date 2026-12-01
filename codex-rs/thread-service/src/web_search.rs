@@ -1,7 +1,7 @@
 use protocol::models::WebSearchAction;
 
 pub fn web_search_action_detail(action: &WebSearchAction) -> String {
-    codex_turn_items::web_search_action_detail(action)
+    turn_items::web_search_action_detail(action)
 }
 
 pub fn web_search_detail(action: Option<&WebSearchAction>, query: &str) -> String {

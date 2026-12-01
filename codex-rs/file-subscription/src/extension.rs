@@ -5,7 +5,7 @@ use codex_extension_api::ThreadLifecycleContributor;
 use codex_extension_api::ThreadStartInput;
 use codex_extension_api::ThreadStopInput;
 use codex_extension_api::ToolContributor;
-use codex_file_watcher::FileWatcher;
+use file_watcher::FileWatcher;
 use protocol::ThreadId;
 
 use crate::SubscriptionActivityObserver;

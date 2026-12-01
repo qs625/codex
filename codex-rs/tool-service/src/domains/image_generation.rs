@@ -287,7 +287,7 @@ fn redact_inline_payload(value: &str) -> String {
     {
         "[redacted inline image payload]".to_string()
     } else {
-        codex_secrets::redact_secrets(value.to_string())
+        secrets::redact_secrets(value.to_string())
     }
 }
 

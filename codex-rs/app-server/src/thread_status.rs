@@ -1431,7 +1431,7 @@ mod tests {
             let manager = ThreadWatchManager::new_with_outgoing_and_state_db(
                 Arc::new(OutgoingMessageSender::new(
                     outgoing_tx,
-                    codex_analytics::AnalyticsEventsClient::disabled(),
+                    analytics::AnalyticsEventsClient::disabled(),
                 )),
                 Some(db.clone()),
             );
@@ -1550,7 +1550,7 @@ mod tests {
         let (outgoing_tx, mut outgoing_rx) = mpsc::channel(8);
         let manager = ThreadWatchManager::new_with_outgoing(Arc::new(OutgoingMessageSender::new(
             outgoing_tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         )));
 
         manager
@@ -1605,7 +1605,7 @@ mod tests {
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Some(persist_status),
         );
@@ -1834,7 +1834,7 @@ mod tests {
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Some(persist_status.clone()),
         );
@@ -1923,7 +1923,7 @@ mod tests {
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Some(persist_status),
         );
@@ -2008,7 +2008,7 @@ mod tests {
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Some(persist_status),
         );
@@ -2121,7 +2121,7 @@ mod tests {
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Some(persist_status),
         );
@@ -2211,7 +2211,7 @@ mod tests {
         let manager = ThreadWatchManager::new_with_outgoing_and_persist_status(
             Arc::new(OutgoingMessageSender::new(
                 outgoing_tx,
-                codex_analytics::AnalyticsEventsClient::disabled(),
+                analytics::AnalyticsEventsClient::disabled(),
             )),
             Some(persist_status),
         );
@@ -2277,7 +2277,7 @@ mod tests {
         let (outgoing_tx, mut outgoing_rx) = mpsc::channel(8);
         let manager = ThreadWatchManager::new_with_outgoing(Arc::new(OutgoingMessageSender::new(
             outgoing_tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         )));
 
         manager
@@ -2324,7 +2324,7 @@ mod tests {
         let (outgoing_tx, mut outgoing_rx) = mpsc::channel(8);
         let manager = ThreadWatchManager::new_with_outgoing(Arc::new(OutgoingMessageSender::new(
             outgoing_tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         )));
 
         manager

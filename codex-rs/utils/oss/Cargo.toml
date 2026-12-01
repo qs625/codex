@@ -1,5 +1,5 @@
 [package]
-name = "codex-utils-oss"
+name = "utils-oss"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,9 +8,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-codex-lmstudio = { workspace = true }
+lmstudio = { workspace = true }
 model-service-api = { workspace = true }
-codex-ollama = { workspace = true }
+ollama = { workspace = true }
 
 [lib]
 doctest = false

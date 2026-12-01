@@ -5,7 +5,7 @@ use super::shared::default_enabled;
 pub use codex_config_types::ConfigLayer;
 pub use codex_config_types::ConfigLayerMetadata;
 pub use codex_config_types::ConfigLayerSource;
-use codex_experimental_api_macros::ExperimentalApi;
+use experimental_api_macros::ExperimentalApi;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::ForcedLoginMethod;
 use protocol::config_types::ReasoningSummary;

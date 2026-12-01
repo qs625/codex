@@ -49,7 +49,7 @@ use app_server_protocol::RemoteControlStatusChangedNotification;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::TextPosition as AppTextPosition;
 use app_server_protocol::TextRange as AppTextRange;
-use codex_analytics::AppServerRpcTransport;
+use analytics::AppServerRpcTransport;
 use codex_exec_server::EnvironmentManager;
 use codex_feedback::CodexFeedback;
 use exec_server_api::ExecServerRuntimePaths;

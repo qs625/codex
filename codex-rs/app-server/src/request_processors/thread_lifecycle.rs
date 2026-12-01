@@ -1501,7 +1501,7 @@ mod tests {
         let (outgoing_tx, _outgoing_rx) = tokio::sync::mpsc::channel(8);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             outgoing_tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         ListenerTaskContext {
             live_thread_listener: runtime.clone(),
@@ -1536,7 +1536,7 @@ mod tests {
             .try_ensure_connection_subscribed_with_outcome(thread_id, connection_id).await;
         let (outgoing_tx, mut outgoing_rx) = tokio::sync::mpsc::channel(16);
         context.outgoing = Arc::new(OutgoingMessageSender::new(
-            outgoing_tx, codex_analytics::AnalyticsEventsClient::disabled(),
+            outgoing_tx, analytics::AnalyticsEventsClient::disabled(),
         ));
         let state = context.thread_state_manager.thread_state(thread_id).await;
         let (sender, events) = tokio::sync::mpsc::unbounded_channel();

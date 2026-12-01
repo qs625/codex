@@ -523,7 +523,7 @@ fn legacy_boundary_from_initialization(
 
 fn counted_user_input_projection(input: Vec<UserInput>, count: &Cell<usize>) -> ResponseItem {
     count.set(count.get() + 1);
-    let item: ResponseInputItem = codex_model_input::response_input_item_from_user_input(input);
+    let item: ResponseInputItem = model_input::response_input_item_from_user_input(input);
     item.into()
 }
 
@@ -587,7 +587,7 @@ fn deterministic_user_input_projection_is_reused_once() {
             &input,
             Some((
                 initial,
-                codex_model_input::project_user_input(input.clone()).model_input_provenance,
+                model_input::project_user_input(input.clone()).model_input_provenance,
             )),
             |input| {
                 (
@@ -621,7 +621,7 @@ fn one_megabyte_text_projection_is_moved_without_deep_clone() {
 
     let selected =
         crate::session::turn::select_user_input_response_item(&input, Some(initial), |input| {
-            let projected = codex_model_input::project_user_input(input);
+            let projected = model_input::project_user_input(input);
             (
                 projected.response_input_item.into(),
                 projected.model_input_provenance,
@@ -696,7 +696,7 @@ fn cached_deterministic_projection_preserves_json_and_token_estimate() {
             crate::session::turn::reusable_initial_user_input_projection(&input, Some(i64::MAX))
                 .expect("deterministic input should be cached");
         let legacy: ResponseItem =
-            codex_model_input::response_input_item_from_user_input(input.clone()).into();
+            model_input::response_input_item_from_user_input(input.clone()).into();
 
         assert_eq!(
             serde_json::to_string(&cached).expect("serialize cached projection"),

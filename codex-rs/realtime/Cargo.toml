@@ -1,11 +1,11 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-realtime"
+name = "realtime"
 version.workspace = true
 
 [lib]
-name = "codex_realtime"
+name = "realtime"
 path = "src/lib.rs"
 
 [lints]
@@ -22,7 +22,7 @@ codex-git-info = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
 thread-store-api = { workspace = true }
-codex-user-info = { workspace = true }
+user-info = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-home-dir = { workspace = true }
 codex-utils-output-truncation = { workspace = true }

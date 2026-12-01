@@ -1,5 +1,5 @@
-pub(crate) use codex_skills::install_system_skills;
-pub(crate) use codex_skills::system_cache_root_dir;
+pub(crate) use skills::install_system_skills;
+pub(crate) use skills::system_cache_root_dir;
 
 use codex_utils_absolute_path::AbsolutePathBuf;
 

@@ -33,17 +33,17 @@ use tracing::warn;
 use crate::realtime_context::build_realtime_startup_context;
 use crate::session::session::Session;
 
-use codex_realtime::DEFAULT_REALTIME_MODEL;
-use codex_realtime::REALTIME_STARTUP_CONTEXT_TOKEN_BUDGET;
-pub(crate) use codex_realtime::REALTIME_USER_TEXT_PREFIX;
-pub(crate) use codex_realtime::RealtimeConversationManager;
-use codex_realtime::RealtimeStart;
-use codex_realtime::RealtimeStartOutput;
-use codex_realtime::default_realtime_voice;
-pub(crate) use codex_realtime::prefix_realtime_v2_text;
-use codex_realtime::prepare_realtime_backend_prompt;
-use codex_realtime::realtime_delegation_from_handoff;
-use codex_realtime::validate_realtime_voice;
+use realtime::DEFAULT_REALTIME_MODEL;
+use realtime::REALTIME_STARTUP_CONTEXT_TOKEN_BUDGET;
+pub(crate) use realtime::REALTIME_USER_TEXT_PREFIX;
+pub(crate) use realtime::RealtimeConversationManager;
+use realtime::RealtimeStart;
+use realtime::RealtimeStartOutput;
+use realtime::default_realtime_voice;
+pub(crate) use realtime::prefix_realtime_v2_text;
+use realtime::prepare_realtime_backend_prompt;
+use realtime::realtime_delegation_from_handoff;
+use realtime::validate_realtime_voice;
 use model_service_api::PrepareRealtimeTransportRequest;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

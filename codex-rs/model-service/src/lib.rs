@@ -104,10 +104,10 @@ pub use transport_state::ModelTransportStateRegistry;
 use std::fmt;
 use std::sync::Arc;
 
-use codex_realtime::build_realtime_api_provider;
-use codex_realtime::default_realtime_voice;
-use codex_realtime::realtime_api_key;
-use codex_realtime::realtime_request_headers;
+use realtime::build_realtime_api_provider;
+use realtime::default_realtime_voice;
+use realtime::realtime_api_key;
+use realtime::realtime_request_headers;
 use futures::StreamExt;
 use model_service_api::ModelClientApi;
 use model_service_api::ModelClientDescriptor;

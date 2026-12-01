@@ -3,7 +3,7 @@ use std::time::Instant;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-use codex_turn_items::raw_assistant_output_text_from_item;
+use turn_items::raw_assistant_output_text_from_item;
 use metrics_api::TURN_TTFM_DURATION_METRIC;
 use protocol::items::TurnItem;
 use protocol::models::ResponseItem;

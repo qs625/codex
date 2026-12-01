@@ -73,7 +73,7 @@
     fn test_outgoing(tx: mpsc::Sender<OutgoingEnvelope>) -> ThreadScopedOutgoingMessageSender {
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         ThreadScopedOutgoingMessageSender::new(outgoing, vec![ConnectionId(1)], ThreadId::new())
     }
@@ -307,7 +307,7 @@
         let (tx, mut rx) = mpsc::channel(CHANNEL_CAPACITY);
         let outgoing = Arc::new(OutgoingMessageSender::new(
             tx,
-            codex_analytics::AnalyticsEventsClient::disabled(),
+            analytics::AnalyticsEventsClient::disabled(),
         ));
         let thread_watch_manager = ThreadWatchManager::new_with_outgoing(outgoing.clone());
         let outgoing =

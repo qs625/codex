@@ -1,4 +1,4 @@
-use codex_aws_auth::AwsAuthConfig;
+use aws_auth::AwsAuthConfig;
 use model_service_api::ModelProviderAwsAuthInfo;
 use protocol::error::CodexErr;
 use protocol::error::Result;
