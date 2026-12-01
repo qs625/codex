@@ -1451,9 +1451,27 @@ export type Account =
   | { type: "chatgpt"; email: string; planType: string }
   | { type: "amazonBedrock" };
 
+// Mirrors the app-server protocol's `RefreshTokenFailedReason` enum
+// (codex-rs/app-server-protocol/schema/typescript/RefreshTokenFailedReason.ts).
+export type RefreshTokenFailedReason =
+  | "expired"
+  | "exhausted"
+  | "revoked"
+  | "other";
+
+// Mirrors the app-server protocol's `AuthFailure`: a permanent credential
+// failure that requires the user to sign in again. Only permanent refresh
+// failures are projected here; transient/network errors never populate it.
+export type AuthFailure = {
+  reason: RefreshTokenFailedReason;
+  message: string;
+};
+
 export type GetAccountResponse = {
   account: Account | null;
   requiresOpenaiAuth: boolean;
+  // Omitted entirely when there is no permanent auth failure.
+  authFailure?: AuthFailure | null;
 };
 
 export type LoginAccountResponse =
