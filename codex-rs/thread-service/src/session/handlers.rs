@@ -587,7 +587,7 @@ async fn shutdown_session_runtime(
     // child shutdowns, with no instrumentation in between. Gated by the same
     // provider-phase marker as `session_spawn_phases`, so a normal install
     // never reads the clock.
-    let trace_enabled = model_service::ProviderPhase::enabled();
+    let trace_enabled = model_service::performance_timings_enabled();
     let total_started = trace_enabled.then(std::time::Instant::now);
     let mut phases = ShutdownPhaseTimings::default();
     let lap_started = trace_enabled.then(std::time::Instant::now);

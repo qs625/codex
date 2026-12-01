@@ -33,6 +33,10 @@ mod transport_telemetry;
 mod phase_trace;
 #[doc(hidden)]
 pub use phase_trace::ProviderPhase;
+pub use phase_trace::performance_timings_enabled;
+pub use phase_trace::initialize_performance_timings;
+#[doc(hidden)]
+pub use phase_trace::set_performance_timings_for_test;
 #[doc(hidden)]
 pub use phase_trace::initialize_provider_phase_trace;
 pub use phase_trace::trace_first_visible_text;

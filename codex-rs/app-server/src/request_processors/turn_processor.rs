@@ -213,7 +213,7 @@ impl ResumePhases {
 
 impl TurnStartPhases {
     fn start() -> Self {
-        let enabled = model_service::ProviderPhase::enabled();
+        let enabled = model_service::performance_timings_enabled();
         Self {
             enabled,
             lap: enabled.then(std::time::Instant::now),
@@ -2774,6 +2774,38 @@ mod tests {
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
         assert!(result.is_ok());
         assert!(events.is_empty(), "the disabled gate must emit no events");
+    }
+
+    /// `TurnStartPhases::start()` must follow the cheap performance-timings gate,
+    /// not the provider-phase gate, so `turn_start_phases` stays observable while
+    /// the expensive provider diagnostics are off.
+    #[test]
+    fn turn_start_phases_start_follows_the_timings_gate_not_the_provider_gate() {
+        struct RestoreTimings(bool);
+        impl Drop for RestoreTimings {
+            fn drop(&mut self) {
+                model_service::set_performance_timings_for_test(self.0);
+            }
+        }
+
+        // timings off -> start() records no lap and stays silent.
+        let _restore = RestoreTimings(model_service::set_performance_timings_for_test(false));
+        let phases = super::TurnStartPhases::start();
+        assert!(!phases.enabled, "timings off must disable the phase clock");
+        assert!(phases.lap.is_none());
+
+        // timings on -> start() records a lap; the emitted event is INFO under
+        // app_server.performance even though the provider gate is untouched.
+        model_service::set_performance_timings_for_test(true);
+        let mut phases = super::TurnStartPhases::start();
+        assert!(phases.enabled, "timings on must enable the phase clock");
+        assert!(phases.lap.is_some());
+        phases.thread_id = Some("thread-1".to_string());
+        let (_, events) =
+            capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].fields["event"], "turn_start_phases");
+        assert_eq!(events[0].level, tracing::Level::INFO);
     }
 
     #[test]

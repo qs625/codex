@@ -3373,7 +3373,7 @@ impl ThreadServiceState {
         // before submitting the op, the op submission, and the session loop
         // termination that follows. A real archive blocked 5.4s here with no
         // instrumentation, so this says which of the three it was.
-        let trace_enabled = model_service::ProviderPhase::enabled();
+        let trace_enabled = model_service::performance_timings_enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
         if let Ok(thread) = self.get_thread(thread_id).await {
             thread.codex.session.ensure_rollout_materialized().await;
@@ -3733,7 +3733,7 @@ impl ThreadServiceState {
         // was previously invisible. Each clock is read only when the
         // provider-phase gate is on, so a normal install reads none. The shared
         // `spawn_id` ties these laps to the inner event without wall-clock joins.
-        let trace = timings.is_some() && model_service::ProviderPhase::enabled();
+        let trace = timings.is_some() && model_service::performance_timings_enabled();
         let spawn_id = trace.then(protocol::ThreadId::new);
         let mut laps = RestoreSpawnThreadLaps::start(trace);
         let _restart_permit = self.acquire_runtime_restart_permit().await?;

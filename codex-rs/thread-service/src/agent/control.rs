@@ -4075,7 +4075,8 @@ impl AgentControl {
         // clock here. This covers this function alone (external check +
         // open-child enumeration + per-child lifecycle), not the other phases
         // of `view_lifecycle_overlay`.
-        let started = model_service::ProviderPhase::enabled().then(std::time::Instant::now);
+        let started =
+            model_service::performance_timings_enabled().then(std::time::Instant::now);
         if self.external_agents.direct_children_are_active(agent_id) {
             Self::emit_child_status_probe(agent_id, started, "external_children", 0, true);
             return true;

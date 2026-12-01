@@ -37,7 +37,7 @@ struct CatalogTiming {
 
 impl CatalogTiming {
     fn start() -> Self {
-        let enabled = model_service::ProviderPhase::enabled();
+        let enabled = model_service::performance_timings_enabled();
         Self {
             enabled,
             lap: enabled.then(std::time::Instant::now),
@@ -254,7 +254,7 @@ struct SpawnPhases {
 
 impl SpawnPhases {
     fn start() -> Self {
-        let enabled = model_service::ProviderPhase::enabled();
+        let enabled = model_service::performance_timings_enabled();
         let started = enabled.then(std::time::Instant::now);
         Self {
             enabled,

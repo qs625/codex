@@ -2228,7 +2228,7 @@ impl ThreadRequestProcessor {
         let mut phases = ThreadReadTimings {
             // The only gate check for this request: every full-resume bucket
             // reads its clock solely when this is true.
-            trace_enabled: model_service::ProviderPhase::enabled(),
+            trace_enabled: model_service::performance_timings_enabled(),
             ..ThreadReadTimings::default()
         };
         let result = self.thread_read_response_inner(params, connection_id, &mut phases).await;

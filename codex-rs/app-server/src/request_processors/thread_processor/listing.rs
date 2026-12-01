@@ -125,7 +125,7 @@ pub(super) struct ThreadListTimings {
 impl ThreadListTimings {
     pub(super) fn new() -> Self {
         Self {
-            trace_enabled: model_service::ProviderPhase::enabled(),
+            trace_enabled: model_service::performance_timings_enabled(),
             ..Self::default()
         }
     }

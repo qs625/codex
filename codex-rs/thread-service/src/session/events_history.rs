@@ -3902,7 +3902,8 @@ impl Session {
         // measured on the installed Capsule). Gated by the provider-phase
         // marker so a normal install never reads the clock. The total is already
         // emitted as `initial_context_build_ms`; these laps split it.
-        let mut laps = InitialContextBuildLaps::start(model_service::ProviderPhase::enabled());
+        let mut laps =
+            InitialContextBuildLaps::start(model_service::performance_timings_enabled());
         let mut developer_sections = Vec::<String>::with_capacity(8);
         let mut contextual_user_sections = Vec::<String>::with_capacity(2);
         let mut separate_developer_sections = Vec::<String>::new();

@@ -5,6 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
+/// Cheap-timings gate, independent of [`ENABLED`].
+///
+/// `ENABLED` (`provider-phase-trace.flag`) covers expensive diagnostics: JSON
+/// body scans, token estimates, RSS reads, payload-capacity walks. This second
+/// gate (`performance-timings.flag`) covers only pure clock laps and the INFO
+/// events they feed. Keeping them separate lets timings stay on for latency
+/// attribution while the expensive provider noise stays off.
+static TIMINGS_ENABLED: AtomicBool = AtomicBool::new(false);
+
 /// The diagnostic gate. In production this is exactly the process-wide marker
 /// flag; tests may additionally enable it per-thread so they do not race on the
 /// global flag.
@@ -18,6 +27,32 @@ fn gate_enabled() -> bool {
     {
         global
     }
+}
+
+/// Whether the cheap clock-lap timings gate is on.
+///
+/// Tests may enable it per-thread so a fixture does not race on the global flag.
+pub fn performance_timings_enabled() -> bool {
+    let global = TIMINGS_ENABLED.load(Ordering::Relaxed);
+    if TEST_TIMINGS_OVERRIDE.with(std::cell::Cell::get) {
+        return true;
+    }
+    global
+}
+
+thread_local! {
+    /// Per-thread override usable from downstream crates' unit tests (e.g.
+    /// app-server) so a fixture can enable the timings gate without racing on
+    /// the process-wide atomic. Set only through [`set_performance_timings_for_test`].
+    static TEST_TIMINGS_OVERRIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test-only per-thread override of the timings gate.
+///
+/// Returns the previous value so a caller can restore it. Not for production use.
+#[doc(hidden)]
+pub fn set_performance_timings_for_test(enabled: bool) -> bool {
+    TEST_TIMINGS_OVERRIDE.with(|flag| flag.replace(enabled))
 }
 static DELIVERY_ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 
@@ -250,6 +285,18 @@ pub fn initialize_provider_phase_trace(home: &Path) -> bool {
 fn marker_enabled(home: &Path) -> bool {
     std::fs::read(home.join("diagnostics/provider-phase-trace.flag"))
         .is_ok_and(|contents| contents == b"1")
+}
+
+/// Called once by the app-server with its resolved home, before accepting requests.
+///
+/// Reads `diagnostics/performance-timings.flag` (exact bytes `b"1"`), the cheap
+/// clock-lap gate. Independent of the expensive provider-phase gate.
+#[doc(hidden)]
+pub fn initialize_performance_timings(home: &Path) -> bool {
+    let enabled = std::fs::read(home.join("diagnostics/performance-timings.flag"))
+        .is_ok_and(|contents| contents == b"1");
+    TIMINGS_ENABLED.store(enabled, Ordering::Relaxed);
+    enabled
 }
 
 /// A diagnostic scope, not a deadline. Dropping a pending future closes its scope.
@@ -995,5 +1042,162 @@ mod delivery_tests {
         let events = capture.0.lock().unwrap();
         assert_eq!(events.len(), 2);
         assert!(events.iter().all(|event| !format!("{event:?}").contains("seeded or final-only")));
+    }
+}
+
+#[cfg(test)]
+mod gate_split_tests {
+    //! The provider-phase gate (expensive) and the performance-timings gate
+    //! (cheap clock laps) must be independent. These tests drive the two
+    //! thread-local test switches through all four combinations.
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    /// Sets both per-thread test gates for the duration of a scope and restores
+    /// the previous values on drop.
+    struct Gates {
+        prev_provider: bool,
+        prev_timings: bool,
+    }
+    impl Gates {
+        fn set(provider: bool, timings: bool) -> Self {
+            let prev_provider =
+                TEST_DELIVERY_ENABLED.with(|flag| flag.replace(provider));
+            let prev_timings = set_performance_timings_for_test(timings);
+            Self {
+                prev_provider,
+                prev_timings,
+            }
+        }
+    }
+    impl Drop for Gates {
+        fn drop(&mut self) {
+            TEST_DELIVERY_ENABLED.with(|flag| flag.set(self.prev_provider));
+            set_performance_timings_for_test(self.prev_timings);
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct TargetCapture(Arc<Mutex<Vec<String>>>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for TargetCapture {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            self.0.lock().unwrap().push(event.metadata().target().to_string());
+        }
+    }
+
+    fn capture(run: impl FnOnce()) -> Vec<String> {
+        let capture = TargetCapture::default();
+        let subscriber = tracing_subscriber::registry().with(capture.clone());
+        tracing::subscriber::with_default(subscriber, run);
+        let targets = capture.0.lock().unwrap().clone();
+        targets
+    }
+
+    fn provider_events(targets: &[String]) -> usize {
+        targets
+            .iter()
+            .filter(|target| target.starts_with("codex_otel.trace_safe.phase"))
+            .count()
+    }
+
+    #[test]
+    fn provider_gate_controls_provider_events_independently_of_timings() {
+        // provider off / timings off -> no provider events.
+        {
+            let _gates = Gates::set(false, false);
+            let targets = capture(|| {
+                wire_facts(
+                    None,
+                    Some(&serde_json::json!({"model": "fixture"})),
+                    model_service_api::ProviderAttemptContext {
+                        logical_request_id: 1,
+                        send_ordinal: 1,
+                    },
+                    "http",
+                );
+            });
+            assert_eq!(provider_events(&targets), 0, "provider off must stay silent");
+        }
+        // provider off / timings on -> still no provider events.
+        {
+            let _gates = Gates::set(false, true);
+            let targets = capture(|| {
+                wire_facts(
+                    None,
+                    Some(&serde_json::json!({"model": "fixture"})),
+                    model_service_api::ProviderAttemptContext {
+                        logical_request_id: 2,
+                        send_ordinal: 1,
+                    },
+                    "http",
+                );
+            });
+            assert_eq!(
+                provider_events(&targets),
+                0,
+                "timings must not turn on provider events"
+            );
+        }
+        // provider on / timings off -> provider events present.
+        {
+            let _gates = Gates::set(true, false);
+            let targets = capture(|| {
+                wire_facts(
+                    None,
+                    Some(&serde_json::json!({"model": "fixture"})),
+                    model_service_api::ProviderAttemptContext {
+                        logical_request_id: 3,
+                        send_ordinal: 1,
+                    },
+                    "http",
+                );
+            });
+            assert!(
+                provider_events(&targets) > 0,
+                "provider on must emit provider events"
+            );
+        }
+    }
+
+    #[test]
+    fn timings_gate_reports_enabled_independently_of_provider_gate() {
+        // The cheap-timings predicate must follow only its own flag.
+        for (provider, timings, expected) in [
+            (false, false, false),
+            (false, true, true),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            let _gates = Gates::set(provider, timings);
+            assert_eq!(
+                performance_timings_enabled(),
+                expected,
+                "provider={provider} timings={timings}"
+            );
+        }
+    }
+
+    #[test]
+    fn provider_phase_enabled_ignores_the_timings_gate() {
+        // `ProviderPhase::enabled()` must keep following only the provider gate.
+        for (provider, timings, expected) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, true),
+            (true, true, true),
+        ] {
+            let _gates = Gates::set(provider, timings);
+            assert_eq!(
+                ProviderPhase::enabled(),
+                expected,
+                "provider={provider} timings={timings}"
+            );
+        }
     }
 }
