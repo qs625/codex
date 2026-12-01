@@ -7,9 +7,9 @@
 
 use crate::provider_transport::is_azure_responses_provider;
 use protocol::config_types::ModelProviderAuthInfo;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::EnvVarError;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Deserializer;
@@ -366,14 +366,14 @@ impl ModelProviderInfo {
     /// If `env_key` is Some, returns the API key for this provider if present
     /// (and non-empty) in the environment. If `env_key` is required but
     /// cannot be found, returns an error.
-    pub fn api_key(&self) -> CodexResult<Option<String>> {
+    pub fn api_key(&self) -> ProtocolResult<Option<String>> {
         match &self.env_key {
             Some(env_key) => {
                 let api_key = std::env::var(env_key)
                     .ok()
                     .filter(|v| !v.trim().is_empty())
                     .ok_or_else(|| {
-                        CodexErr::EnvVar(EnvVarError {
+                        ProtocolErr::EnvVar(EnvVarError {
                             var: env_key.clone(),
                             instructions: self.env_key_instructions.clone(),
                         })

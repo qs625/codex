@@ -11,7 +11,7 @@ use model_service_api::SharedModelProviderAuthManager;
 pub use model_service_api::SharedModelsManager;
 pub use model_service_api::TryListModelsError;
 use protocol::config_types::CollaborationModeMask;
-use protocol::error::Result as CoreResult;
+use protocol::error::ProtocolResult as CoreResult;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelPreset;
 use protocol::openai_models::ModelVisibility;

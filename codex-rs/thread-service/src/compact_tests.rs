@@ -1,6 +1,6 @@
 use super::*;
 use pretty_assertions::assert_eq;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::InvalidModelInputError;
 use protocol::error::ModelInputItemReference;
 use protocol::models::ContentItem;
@@ -200,7 +200,7 @@ struct CompactFallbackTurnClient {
     http_fallback_active: bool,
     http_failures_remaining: Arc<AtomicUsize>,
     invalid_model_input: bool,
-    permanent_error: Option<CodexErr>,
+    permanent_error: Option<ProtocolErr>,
     always_retryable_error: bool,
     always_switch_transport: bool,
     implicit_fallback_on_first_request: bool,
@@ -285,7 +285,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
             }
             if always_retryable_error {
                 return Err(model_service_api::ModelRequestError::from_codex_err(
-                    CodexErr::Stream("stream disconnected".to_string(), None),
+                    ProtocolErr::Stream("stream disconnected".to_string(), None),
                 ));
             }
             if let Some(error) = permanent_error {
@@ -295,7 +295,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
             }
             if invalid_model_input {
                 return Err(model_service_api::ModelRequestError::from_codex_err(
-                    CodexErr::InvalidModelInput(InvalidModelInputError {
+                    ProtocolErr::InvalidModelInput(InvalidModelInputError {
                         message: "invalid compact input".to_string(),
                         error_type: Some("invalid_request_error".to_string()),
                         code: Some("invalid_value".to_string()),
@@ -503,7 +503,7 @@ async fn run_test_compact(
     trigger: CompactionTrigger,
     retained_suffix: Vec<ResponseItem>,
     client: CompactFallbackTurnClient,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     run_test_compact_with_cancellation(
         session,
         turn_context,
@@ -522,7 +522,7 @@ async fn run_test_compact_with_cancellation(
     retained_suffix: Vec<ResponseItem>,
     mut client: CompactFallbackTurnClient,
     cancellation_token: tokio_util::sync::CancellationToken,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     run_compact_task_with_identity(
         session,
         turn_context,
@@ -545,7 +545,7 @@ async fn run_test_compact_without_tool_capture(
     session: Arc<Session>,
     turn_context: Arc<TurnContext>,
     mut client: CompactFallbackTurnClient,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     run_compact_task_with_identity(
         session,
         turn_context,
@@ -1101,7 +1101,7 @@ async fn ordinary_compact_cancellation_interrupts_http_retry_backoff() {
     .await
     .expect("ordinary compact cancellation should interrupt retry backoff");
 
-    assert!(matches!(result, Err(CodexErr::TurnAborted)));
+    assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
     // Cancellation lands during the first 30s backoff, before the HTTP retry.
     assert_eq!(request_count.load(Ordering::SeqCst), 1);
     assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
@@ -1151,7 +1151,7 @@ async fn staged_compact_cancellation_interrupts_http_retry_backoff() {
     .await
     .expect("staged compact cancellation should interrupt the retry backoff");
 
-    assert!(matches!(result, Err(CodexErr::TurnAborted)));
+    assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
     // Cancellation lands during the first 30s backoff, before the HTTP retry.
     assert_eq!(request_count.load(Ordering::SeqCst), 1);
     assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
@@ -1199,7 +1199,7 @@ async fn staged_compact_cancellation_interrupts_isolated_sampling() {
     .await
     .expect("cancellation must interrupt the isolated sampling await");
 
-    assert!(matches!(result, Err(CodexErr::TurnAborted)));
+    assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
 }
 
 #[tokio::test]
@@ -1217,7 +1217,7 @@ async fn standalone_compact_emits_unrecoverable_invalid_model_input_once() {
     )
     .await;
 
-    assert!(matches!(result, Err(CodexErr::InvalidModelInput(_))));
+    assert!(matches!(result, Err(ProtocolErr::InvalidModelInput(_))));
     assert_eq!(request_count.load(Ordering::SeqCst), 1);
     assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
     assert_eq!(fallback_activations.load(Ordering::SeqCst), 0);
@@ -1238,7 +1238,7 @@ async fn compact_retraction_retries_transient_durability_failures() {
             let attempt = attempts_for_retraction.fetch_add(1, Ordering::SeqCst);
             async move {
                 if attempt < 2 {
-                    Err(CodexErr::DurableCheckpointFailed(format!(
+                    Err(ProtocolErr::DurableCheckpointFailed(format!(
                         "transient retraction failure {attempt}"
                     )))
                 } else {
@@ -1246,7 +1246,7 @@ async fn compact_retraction_retries_transient_durability_failures() {
                 }
             }
         },
-        &CodexErr::TurnAborted,
+        &ProtocolErr::TurnAborted,
     )
     .await;
 
@@ -1258,17 +1258,17 @@ async fn compact_retraction_retries_transient_durability_failures() {
 async fn compact_retraction_exhaustion_preserves_source_and_durability_errors() {
     let result = retract_failed_compaction(
         || async {
-            Err(CodexErr::DurableCheckpointFailed(
+            Err(ProtocolErr::DurableCheckpointFailed(
                 "injected retraction failure".to_string(),
             ))
         },
-        &CodexErr::TurnAborted,
+        &ProtocolErr::TurnAborted,
     )
     .await;
 
     assert!(matches!(
         result,
-        Err(CodexErr::DurableCheckpointFailed(message))
+        Err(ProtocolErr::DurableCheckpointFailed(message))
             if message.contains("turn aborted")
                 && message.contains("injected retraction failure")
                 && message.contains("after 3 attempts")
@@ -1837,8 +1837,8 @@ fn compact_preserves_item_quarantine_when_fingerprinted_call_survives() {
     assert_eq!(replacement_history.last(), Some(&quarantine));
 }
 
-fn payload_too_large_error() -> CodexErr {
-    CodexErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
+fn payload_too_large_error() -> ProtocolErr {
+    ProtocolErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
         status: http::StatusCode::PAYLOAD_TOO_LARGE,
         body: "Failed to buffer the request body: length limit exceeded".to_string(),
         url: None,
@@ -1869,7 +1869,7 @@ async fn staged_compact_fails_cleanly_on_permanent_4xx_without_retrying() {
     let err = result.expect_err("a permanent 413 must fail the compact");
     assert!(matches!(
         err,
-        CodexErr::UnexpectedStatus(ref status) if status.status == http::StatusCode::PAYLOAD_TOO_LARGE
+        ProtocolErr::UnexpectedStatus(ref status) if status.status == http::StatusCode::PAYLOAD_TOO_LARGE
     ));
     assert!(!err.is_retryable());
     // Exactly one attempt: no retry loop, no transport switch, no silent success.
@@ -1907,7 +1907,7 @@ async fn staged_compact_retry_budget_survives_transport_switch_reset() {
     .expect("retry budget must terminate staged compact");
 
     assert!(
-        matches!(result, Err(CodexErr::RetryLimit(_))),
+        matches!(result, Err(ProtocolErr::RetryLimit(_))),
         "expected RetryLimit, got {result:?}"
     );
     // 1 initial attempt + exactly 2 retries, even though every switch succeeds.

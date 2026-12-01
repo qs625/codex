@@ -26,7 +26,7 @@ use crate::launcher::preferred_bwrap_supports_argv0;
 use crate::proxy_routing::activate_proxy_routes_in_netns;
 use crate::proxy_routing::prepare_host_proxy_route_spec;
 use sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::models::PermissionProfile;
 use protocol::protocol::FileSystemSandboxPolicy;
 use protocol::protocol::NetworkSandboxPolicy;
@@ -377,7 +377,7 @@ fn build_bwrap_argv(
     sandbox_policy_cwd: &Path,
     command_cwd: &Path,
     options: BwrapOptions,
-) -> CodexResult<crate::bwrap::BwrapArgs> {
+) -> ProtocolResult<crate::bwrap::BwrapArgs> {
     let bwrap_args = create_bwrap_command_args(
         inner,
         file_system_sandbox_policy,
@@ -396,7 +396,7 @@ fn build_bwrap_argv(
     })
 }
 
-fn exit_with_bwrap_build_error(err: protocol::error::CodexErr) -> ! {
+fn exit_with_bwrap_build_error(err: protocol::error::ProtocolErr) -> ! {
     eprintln!("error building bubblewrap command: {err}");
     std::process::exit(1);
 }
@@ -446,7 +446,7 @@ fn preflight_proc_mount_support(
     command_cwd: &Path,
     file_system_sandbox_policy: &FileSystemSandboxPolicy,
     network_mode: BwrapNetworkMode,
-) -> CodexResult<bool> {
+) -> ProtocolResult<bool> {
     let preflight_argv = build_preflight_bwrap_argv(
         sandbox_policy_cwd,
         command_cwd,
@@ -462,7 +462,7 @@ fn build_preflight_bwrap_argv(
     command_cwd: &Path,
     file_system_sandbox_policy: &FileSystemSandboxPolicy,
     network_mode: BwrapNetworkMode,
-) -> CodexResult<crate::bwrap::BwrapArgs> {
+) -> ProtocolResult<crate::bwrap::BwrapArgs> {
     let preflight_command = vec![resolve_true_command()];
     build_bwrap_argv(
         preflight_command,

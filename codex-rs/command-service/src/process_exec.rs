@@ -24,8 +24,8 @@ use crate::process_capture::synthetic_exit_status;
 use crate::spawn::SpawnChildRequest;
 use crate::spawn::spawn_child_async;
 pub use command_service_api::ExecParams;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::models::PermissionProfile;
 use protocol::permissions::FileSystemSandboxPolicy;
@@ -130,7 +130,7 @@ pub fn build_exec_request(
     }
     let network_snapshot = network.as_ref().map(|network| network.runtime_snapshot());
     let (program, args) = command.split_first().ok_or_else(|| {
-        CodexErr::Io(io::Error::new(
+        ProtocolErr::Io(io::Error::new(
             io::ErrorKind::InvalidInput,
             "command args are empty",
         ))
@@ -170,7 +170,7 @@ pub fn build_exec_request(
                 network.clone(),
             )
         })
-        .map_err(CodexErr::from)?;
+        .map_err(ProtocolErr::from)?;
     let use_windows_elevated_backend = windows_sandbox_uses_elevated_backend(
         exec_req.windows_sandbox_level,
         exec_req.network.is_some(),
@@ -195,7 +195,7 @@ pub fn build_exec_request(
             exec_req.windows_sandbox_level,
         )
     }
-    .map_err(CodexErr::UnsupportedOperation)?;
+    .map_err(ProtocolErr::UnsupportedOperation)?;
     Ok(exec_req)
 }
 
@@ -369,13 +369,13 @@ async fn exec_windows_sandbox(
     };
 
     let policy_str = serde_json::to_string(sandbox_policy).map_err(|err| {
-        CodexErr::Io(io::Error::other(format!(
+        ProtocolErr::Io(io::Error::other(format!(
             "failed to serialize Windows sandbox policy: {err}"
         )))
     })?;
     let sandbox_cwd = cwd.clone();
     let codex_home = find_codex_home().map_err(|err| {
-        CodexErr::Io(io::Error::other(format!(
+        ProtocolErr::Io(io::Error::other(format!(
             "windows sandbox: failed to resolve codex_home: {err}"
         )))
     })?;
@@ -441,12 +441,12 @@ async fn exec_windows_sandbox(
                 sandbox_level,
                 &err.to_string(),
             );
-            return Err(CodexErr::Io(io::Error::other(format!(
+            return Err(ProtocolErr::Io(io::Error::other(format!(
                 "windows sandbox: {err}"
             ))));
         }
         Err(join_err) => {
-            return Err(CodexErr::Io(io::Error::other(format!(
+            return Err(ProtocolErr::Io(io::Error::other(format!(
                 "windows sandbox join error: {join_err}"
             ))));
         }
@@ -554,7 +554,7 @@ async fn exec(
     }
 
     let (program, args) = command.split_first().ok_or_else(|| {
-        CodexErr::Io(io::Error::new(
+        ProtocolErr::Io(io::Error::new(
             io::ErrorKind::InvalidInput,
             "command args are empty",
         ))
@@ -579,7 +579,7 @@ async fn exec(
         .map(|forwarder| forwarder.sender.clone());
     let result = consume_process_output(child, expiration, capture_policy, output_sender)
         .await
-        .map_err(CodexErr::Io);
+        .map_err(ProtocolErr::Io);
     if let Some(forwarder) = output_forwarder {
         forwarder.finish().await;
     }

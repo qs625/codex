@@ -107,7 +107,7 @@ impl CommandServiceApi for CommandService {
     fn run_user_shell_command<'a>(
         &'a self,
         request: UserShellRunRequest,
-    ) -> CommandServiceFuture<'a, protocol::error::Result<protocol::exec_output::ExecToolCallOutput>>
+    ) -> CommandServiceFuture<'a, protocol::error::ProtocolResult<protocol::exec_output::ExecToolCallOutput>>
     {
         Box::pin(async move { user_shell::run_user_shell_command(request).await })
     }

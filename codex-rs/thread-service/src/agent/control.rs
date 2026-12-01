@@ -47,8 +47,8 @@ use futures::StreamExt;
 use protocol::AgentPath;
 use protocol::SessionId;
 use protocol::ThreadId;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 #[cfg(test)]
 use protocol::models::ResponseItem;
 use protocol::protocol::InitialHistory;
@@ -144,7 +144,7 @@ pub(crate) struct AgentControl {
     session_id: SessionId,
     /// Weak handle back to the global thread registry/state.
     /// This is `Weak` to avoid reference cycles and shadow persistence of the form
-    /// `ThreadServiceState -> CodexThread -> Session -> SessionServices -> ThreadServiceState`.
+    /// `ThreadServiceState -> SessionThread -> Session -> SessionServices -> ThreadServiceState`.
     manager: Weak<ThreadServiceState>,
     state: Arc<AgentRegistry>,
     #[cfg(test)]
@@ -190,14 +190,14 @@ struct PersistedAgentPathCandidate {
 fn persisted_directory_ambiguity(
     agent_path: &str,
     candidates: &[AgentDirectoryMetadata],
-) -> CodexErr {
+) -> ProtocolErr {
     let mut thread_ids = candidates
         .iter()
         .filter_map(|candidate| candidate.metadata.agent_id)
         .collect::<Vec<_>>();
     thread_ids.sort_by_key(ToString::to_string);
     thread_ids.dedup();
-    CodexErr::AgentPathAmbiguous {
+    ProtocolErr::AgentPathAmbiguous {
         agent_path: agent_path.to_string(),
         thread_ids,
     }
@@ -220,13 +220,13 @@ impl AgentControl {
 
     pub(crate) async fn acquire_runtime_restart_permit(
         &self,
-    ) -> CodexResult<crate::thread::RuntimeRestartPermit> {
+    ) -> ProtocolResult<crate::thread::RuntimeRestartPermit> {
         self.upgrade()?.acquire_runtime_restart_permit().await
     }
 
     pub(crate) async fn acquire_runtime_restart_completion_permit(
         &self,
-    ) -> CodexResult<crate::thread::RuntimeRestartPermit> {
+    ) -> ProtocolResult<crate::thread::RuntimeRestartPermit> {
         Ok(self
             .upgrade()?
             .acquire_runtime_restart_completion_permit()
@@ -249,7 +249,7 @@ impl AgentControl {
         config: config_service::Config,
         initial_operation: Op,
         session_source: Option<SessionSource>,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         let spawned_agent = Box::pin(self.spawn_agent_internal(
             config,
             initial_operation,
@@ -267,7 +267,7 @@ impl AgentControl {
         initial_operation: Op,
         session_source: Option<SessionSource>,
         options: SpawnAgentOptions, // TODO(jif) drop with new fork.
-    ) -> CodexResult<LiveAgent> {
+    ) -> ProtocolResult<LiveAgent> {
         Box::pin(self.spawn_agent_internal(config, initial_operation, session_source, options))
             .await
     }
@@ -278,14 +278,14 @@ impl AgentControl {
         initial_operation: Op,
         session_source: Option<SessionSource>,
         options: SpawnAgentOptions,
-    ) -> CodexResult<LiveAgent> {
+    ) -> ProtocolResult<LiveAgent> {
         let state = self.upgrade()?;
         if let Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
             parent_thread_id, ..
         })) = session_source.as_ref()
             && self.is_agent_unavailable(*parent_thread_id).await
         {
-            return Err(CodexErr::ThreadNotFound(*parent_thread_id));
+            return Err(ProtocolErr::ThreadNotFound(*parent_thread_id));
         }
         let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
         let inherited_shell_snapshot = self
@@ -361,7 +361,7 @@ impl AgentControl {
             Ok(true) => {}
             Ok(false) => {
                 self.cleanup_rejected_spawn(new_thread.thread_id).await;
-                return Err(CodexErr::ThreadNotFound(new_thread.thread_id));
+                return Err(ProtocolErr::ThreadNotFound(new_thread.thread_id));
             }
             Err(err) => {
                 self.cleanup_rejected_spawn(new_thread.thread_id).await;
@@ -445,9 +445,9 @@ impl AgentControl {
         config: config_service::Config,
         thread_id: ThreadId,
         session_source: SessionSource,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         if self.is_agent_unavailable(thread_id).await {
-            return Err(CodexErr::ThreadNotFound(thread_id));
+            return Err(ProtocolErr::ThreadNotFound(thread_id));
         }
         let state = self.upgrade()?;
         let _resumed_thread_materialization =
@@ -496,7 +496,7 @@ impl AgentControl {
                                 .map(AgentPath::from_string)
                                 .transpose()
                                 .map_err(|err| {
-                                    CodexErr::Fatal(format!(
+                                    ProtocolErr::Fatal(format!(
                                         "stored agent path for thread {thread_id} is invalid: {err}"
                                     ))
                                 })?,
@@ -511,7 +511,7 @@ impl AgentControl {
                 let agent_path = agent_path.or(resumed_agent_path);
                 if let Some(metadata) = registered_metadata.as_ref() {
                     if metadata.agent_path != agent_path {
-                        return Err(CodexErr::UnsupportedOperation(format!(
+                        return Err(ProtocolErr::UnsupportedOperation(format!(
                             "registered agent {thread_id} has a different path from its resume source"
                         )));
                     }
@@ -587,7 +587,7 @@ impl AgentControl {
             .await?;
         let history = stored_thread
             .history
-            .ok_or(CodexErr::ThreadNotFound(thread_id))?
+            .ok_or(ProtocolErr::ThreadNotFound(thread_id))?
             .items;
 
         let initial_history = InitialHistory::Resumed(ResumedHistory {
@@ -642,7 +642,7 @@ impl AgentControl {
                     registered_metadata.is_some(),
                 )
                 .await;
-                return Err(CodexErr::ThreadNotFound(resumed_thread.thread_id));
+                return Err(ProtocolErr::ThreadNotFound(resumed_thread.thread_id));
             }
             Err(err) => {
                 self.cleanup_rejected_native_resume(
@@ -688,7 +688,7 @@ impl AgentControl {
                 })
             {
                 self.cleanup_rejected_native_resume(thread_id, true).await;
-                return Err(CodexErr::ThreadNotFound(thread_id));
+                return Err(ProtocolErr::ThreadNotFound(thread_id));
             }
         }
         // Resumed threads are re-registered in-memory and need the same listener
@@ -703,7 +703,7 @@ impl AgentControl {
         thread_id: ThreadId,
         metadata: &AgentMetadata,
         parent_thread_id: Option<ThreadId>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         if self.is_agent_unavailable(thread_id).await
             || !self.persisted_agent_has_open_ancestry(thread_id).await?
             || parent_thread_id.is_some_and(|parent| self.state.agent_is_unavailable(parent))
@@ -712,7 +712,7 @@ impl AgentControl {
                 .as_ref()
                 .is_none_or(|path| self.state.agent_id_for_path(path) != Some(thread_id))
         {
-            return Err(CodexErr::ThreadNotFound(thread_id));
+            return Err(ProtocolErr::ThreadNotFound(thread_id));
         }
         Ok(())
     }
@@ -736,10 +736,10 @@ impl AgentControl {
         &self,
         thread_id: ThreadId,
         session_source: &SessionSource,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let state = self.upgrade()?;
         let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-            CodexErr::UnsupportedOperation(format!(
+            ProtocolErr::UnsupportedOperation(format!(
                 "loaded agent thread `{thread_id}` is missing persisted state"
             ))
         })?;
@@ -747,25 +747,25 @@ impl AgentControl {
             .get_thread(thread_id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to load persisted metadata for live agent {thread_id}: {err}"
                 ))
             })?
-            .ok_or(CodexErr::ThreadNotFound(thread_id))?;
+            .ok_or(ProtocolErr::ThreadNotFound(thread_id))?;
         if metadata.id != thread_id {
-            return Err(CodexErr::Fatal(format!(
+            return Err(ProtocolErr::Fatal(format!(
                 "persisted metadata id {} does not match live agent {thread_id}",
                 metadata.id
             )));
         }
         let agent_metadata = persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
             .ok_or_else(|| {
-                CodexErr::UnsupportedOperation(format!(
+                ProtocolErr::UnsupportedOperation(format!(
                     "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
                 ))
             })?;
         let agent_path = agent_metadata.agent_path.as_ref().ok_or_else(|| {
-            CodexErr::UnsupportedOperation(format!(
+            ProtocolErr::UnsupportedOperation(format!(
                 "loaded agent thread `{thread_id}` is missing a persisted agent path"
             ))
         })?;
@@ -784,7 +784,7 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
         initial_operation: Op,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let last_task_message = render_input_preview(&initial_operation);
         let state = self.upgrade()?;
         let result = self
@@ -809,7 +809,7 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
         message: ResponseItem,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let state = self.upgrade()?;
         self.handle_thread_request_result(
             agent_id,
@@ -823,9 +823,9 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
         communication: InterAgentCommunication,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         if self.is_agent_unavailable(agent_id).await {
-            return Err(CodexErr::ThreadNotFound(agent_id));
+            return Err(ProtocolErr::ThreadNotFound(agent_id));
         }
         let last_task_message = communication.content.clone();
         let state = self.upgrade()?;
@@ -848,8 +848,8 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
         runtime: &(impl ThreadLifecycleRuntime + ?Sized),
-        result: CodexResult<String>,
-    ) -> CodexResult<String> {
+        result: ProtocolResult<String>,
+    ) -> ProtocolResult<String> {
         if result
             .as_ref()
             .err()
@@ -863,7 +863,7 @@ impl AgentControl {
 
     /// Submit a shutdown request for a live agent without marking it explicitly closed in
     /// persisted spawn-edge state.
-    pub(crate) async fn shutdown_live_agent(&self, agent_id: ThreadId) -> CodexResult<String> {
+    pub(crate) async fn shutdown_live_agent(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         let state = self.upgrade()?;
         let result = ThreadLifecycleRuntime::shutdown_live_thread(state.as_ref(), agent_id).await;
         let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
@@ -873,14 +873,14 @@ impl AgentControl {
 
     /// Mark `agent_id` as explicitly closed in persisted spawn-edge state, then shut down the
     /// agent and any live descendants reached from the in-memory tree.
-    pub(crate) async fn close_agent(&self, agent_id: ThreadId) -> CodexResult<String> {
+    pub(crate) async fn close_agent(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         let mut claimed_thread_ids = vec![agent_id];
         claimed_thread_ids.extend(self.live_thread_spawn_descendants(agent_id).await?);
         match self.state.begin_agent_subtree_deletion(&claimed_thread_ids) {
             AgentSubtreeDeletionAdmission::Started => {}
             AgentSubtreeDeletionAdmission::AlreadyDeleted
             | AgentSubtreeDeletionAdmission::Conflict => {
-                return Err(CodexErr::UnsupportedOperation(format!(
+                return Err(ProtocolErr::UnsupportedOperation(format!(
                     "agent `{agent_id}` is already closing, deleting, or unavailable"
                 )));
             }
@@ -896,7 +896,7 @@ impl AgentControl {
         let result = async {
             let state = self.upgrade()?;
             let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-                CodexErr::UnsupportedOperation(
+                ProtocolErr::UnsupportedOperation(
                     "closing an agent requires persisted thread state".to_string(),
                 )
             })?;
@@ -908,12 +908,12 @@ impl AgentControl {
                 )
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to durably close agent {agent_id} spawn edge: {err}"
                     ))
                 })?;
             if !transitioned {
-                return Err(CodexErr::UnsupportedOperation(format!(
+                return Err(ProtocolErr::UnsupportedOperation(format!(
                     "agent `{agent_id}` does not have an open persisted spawn edge"
                 )));
             }
@@ -929,7 +929,7 @@ impl AgentControl {
                 .await
             {
                 Ok(result) => Ok(result),
-                Err(CodexErr::ThreadNotFound(_) | CodexErr::InternalAgentDied) => {
+                Err(ProtocolErr::ThreadNotFound(_) | ProtocolErr::InternalAgentDied) => {
                     self.state.release_spawned_thread(agent_id);
                     Ok(agent_id.to_string())
                 }
@@ -946,7 +946,7 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
         claimed_thread_ids: &mut Vec<ThreadId>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         loop {
             let mut stabilized_thread_ids = vec![agent_id];
             stabilized_thread_ids.extend(self.live_thread_spawn_descendants(agent_id).await?);
@@ -970,7 +970,7 @@ impl AgentControl {
                 }
                 AgentSubtreeDeletionAdmission::AlreadyDeleted
                 | AgentSubtreeDeletionAdmission::Conflict => {
-                    return Err(CodexErr::UnsupportedOperation(format!(
+                    return Err(ProtocolErr::UnsupportedOperation(format!(
                         "agent `{agent_id}` close conflicts with a concurrent subtree change"
                     )));
                 }
@@ -981,11 +981,11 @@ impl AgentControl {
     pub(crate) async fn delete_agent_subtree(
         &self,
         agent_id: ThreadId,
-    ) -> CodexResult<AgentSubtreeDeleteResult> {
+    ) -> ProtocolResult<AgentSubtreeDeleteResult> {
         let delete_started = std::time::Instant::now();
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "agent deletion requires persisted thread state".to_string(),
             ));
         };
@@ -993,7 +993,7 @@ impl AgentControl {
             .get_agent_deletion_state(agent_id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to read deletion state for agent {agent_id}: {err}"
                 ))
             })? {
@@ -1004,7 +1004,7 @@ impl AgentControl {
                 });
             }
             Some(AgentDeletionState::Deleting | AgentDeletionState::Blocked) => {
-                return Err(CodexErr::UnsupportedOperation(
+                return Err(ProtocolErr::UnsupportedOperation(
                     "agent deletion is already in progress or blocked after a failed rollback"
                         .to_string(),
                 ));
@@ -1016,7 +1016,7 @@ impl AgentControl {
                 .set_agent_subtree_deletion_state(&[agent_id], AgentDeletionState::Deleted)
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to persist completed deletion for agent {agent_id}: {err}"
                     ))
                 })?;
@@ -1026,7 +1026,7 @@ impl AgentControl {
             });
         }
         if self.state.agent_is_deleting(agent_id) {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "agent deletion is already in progress or blocked after a failed rollback"
                     .to_string(),
             ));
@@ -1036,7 +1036,7 @@ impl AgentControl {
             .find_thread_spawn_parent(agent_id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to resolve persisted parent for agent {agent_id}: {err}"
                 ))
             })?;
@@ -1044,7 +1044,7 @@ impl AgentControl {
             .get_thread(agent_id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to read persisted metadata for agent {agent_id}: {err}"
                 ))
             })?
@@ -1058,7 +1058,7 @@ impl AgentControl {
                     thread_ids: Vec::new(),
                 });
             }
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "root and standalone threads cannot be deleted through agent/delete".to_string(),
             ));
         };
@@ -1068,7 +1068,7 @@ impl AgentControl {
             .begin_agent_subtree_deletion(&initially_claimed_thread_ids)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to claim persisted agent subtree {agent_id} for deletion: {err}"
                 ))
             })? {
@@ -1080,7 +1080,7 @@ impl AgentControl {
                 });
             }
             AgentDeletionAdmission::Conflict => {
-                return Err(CodexErr::UnsupportedOperation(
+                return Err(ProtocolErr::UnsupportedOperation(
                     "agent deletion conflicts with an in-progress or blocked subtree deletion"
                         .to_string(),
                 ));
@@ -1093,7 +1093,7 @@ impl AgentControl {
             .extend_agent_subtree_deletion(&initially_claimed_thread_ids, &thread_ids)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to stabilize persisted agent subtree {agent_id} for deletion: {err}"
                 ))
             })? {
@@ -1103,11 +1103,11 @@ impl AgentControl {
                     .clear_agent_subtree_deletion(&initially_claimed_thread_ids)
                     .await
                     .map_err(|err| {
-                        CodexErr::Fatal(format!(
+                        ProtocolErr::Fatal(format!(
                             "failed to release unstable deletion claim for agent {agent_id}: {err}"
                         ))
                     })?;
-                return Err(CodexErr::UnsupportedOperation(
+                return Err(ProtocolErr::UnsupportedOperation(
                     "agent deletion conflicts with a concurrent subtree change".to_string(),
                 ));
             }
@@ -1119,7 +1119,7 @@ impl AgentControl {
                     .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Deleted)
                     .await
                     .map_err(|err| {
-                        CodexErr::Fatal(format!(
+                        ProtocolErr::Fatal(format!(
                             "failed to persist completed deletion for agent {agent_id}: {err}"
                         ))
                     })?;
@@ -1133,11 +1133,11 @@ impl AgentControl {
                     .clear_agent_subtree_deletion(&thread_ids)
                     .await
                     .map_err(|err| {
-                        CodexErr::Fatal(format!(
+                        ProtocolErr::Fatal(format!(
                             "failed to release persisted deletion claim for agent {agent_id}: {err}"
                         ))
                     })?;
-                return Err(CodexErr::UnsupportedOperation(
+                return Err(ProtocolErr::UnsupportedOperation(
                     "agent deletion conflicts with an in-progress or blocked subtree deletion"
                         .to_string(),
                 ));
@@ -1222,7 +1222,7 @@ impl AgentControl {
             finalize_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
             finalized
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to delete persisted agent subtree {agent_id}: {err}"
                     ))
                 })?;
@@ -1306,7 +1306,7 @@ impl AgentControl {
 
     /// Shut down `agent_id` and any live descendants reachable from the in-memory spawn tree.
     #[cfg(test)]
-    async fn shutdown_agent_tree(&self, agent_id: ThreadId) -> CodexResult<String> {
+    async fn shutdown_agent_tree(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         let descendant_ids = self.live_thread_spawn_descendants(agent_id).await?;
         self.shutdown_agent_tree_with_descendants(agent_id, descendant_ids)
             .await
@@ -1316,7 +1316,7 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
         descendant_ids: Vec<ThreadId>,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let result = self.shutdown_live_agent_record(agent_id).await;
         for descendant_id in descendant_ids {
             match self.shutdown_live_agent_record(descendant_id).await {
@@ -1328,14 +1328,14 @@ impl AgentControl {
         result
     }
 
-    async fn shutdown_live_agent_record(&self, agent_id: ThreadId) -> CodexResult<String> {
+    async fn shutdown_live_agent_record(&self, agent_id: ThreadId) -> ProtocolResult<String> {
         self.shutdown_live_agent(agent_id).await
     }
 
     async fn shutdown_live_agent_record_for_delete(
         &self,
         agent_id: ThreadId,
-    ) -> CodexResult<String> {
+    ) -> ProtocolResult<String> {
         let state = self.upgrade()?;
         let result = state.shutdown_live_thread_for_agent_delete(agent_id).await;
         let _ = ThreadLifecycleRuntime::remove_live_thread(state.as_ref(), agent_id).await;
@@ -1531,14 +1531,14 @@ impl AgentControl {
     pub(crate) fn register_root_scope_agent_metadata(
         &self,
         agent_metadata: AgentMetadata,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.state.register_agent_metadata(agent_metadata)
     }
 
     pub(crate) fn reserve_root_scope_agent_path(
         &self,
         agent_path: &AgentPath,
-    ) -> CodexResult<AgentPathReservation> {
+    ) -> ProtocolResult<AgentPathReservation> {
         self.state.reserve_agent_path_registration(agent_path)
     }
 
@@ -1546,7 +1546,7 @@ impl AgentControl {
         &self,
         agent_path: &AgentPath,
         expected_thread_id: Option<ThreadId>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let candidates = self
             .persisted_agent_path_candidates_for_global_path(agent_path)
             .await?;
@@ -1561,7 +1561,7 @@ impl AgentControl {
         }
         match candidates.len() {
             0 => Ok(()),
-            1 => Err(CodexErr::InvalidRequest(format!(
+            1 => Err(ProtocolErr::InvalidRequest(format!(
                 "agent path `{agent_path}` already belongs to persisted thread {}",
                 candidates[0].target.thread_id
             ))),
@@ -1597,7 +1597,7 @@ impl AgentControl {
     pub(crate) async fn list_live_agent_subtree_thread_ids(
         &self,
         agent_id: ThreadId,
-    ) -> CodexResult<Vec<ThreadId>> {
+    ) -> ProtocolResult<Vec<ThreadId>> {
         Ok(agent_subtree_thread_ids(
             agent_id,
             self.live_thread_spawn_descendants(agent_id).await?,
@@ -1607,7 +1607,7 @@ impl AgentControl {
     pub(crate) async fn list_agent_subtree_thread_ids(
         &self,
         agent_id: ThreadId,
-    ) -> CodexResult<Vec<ThreadId>> {
+    ) -> ProtocolResult<Vec<ThreadId>> {
         let state = self.upgrade()?;
         let mut subtree_thread_ids = vec![agent_id];
         let mut seen_thread_ids = HashSet::from([agent_id]);
@@ -1617,7 +1617,7 @@ impl AgentControl {
                 .list_thread_spawn_descendants(agent_id)
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!("failed to load thread-spawn descendants: {err}"))
+                    ProtocolErr::Fatal(format!("failed to load thread-spawn descendants: {err}"))
                 })?
             {
                 if seen_thread_ids.insert(descendant_id) {
@@ -1666,7 +1666,7 @@ impl AgentControl {
         current_session_source: &SessionSource,
         config: Option<config_service::Config>,
         agent_reference: &str,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         let resolution = self
             .resolve_agent_reference_in_directory(AgentReferenceResolutionRequest {
                 current_thread_id,
@@ -1683,12 +1683,12 @@ impl AgentControl {
                 agent_path,
             } => {
                 let Some(config) = config else {
-                    return Err(CodexErr::UnsupportedOperation(format!(
+                    return Err(ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` not found"
                     )));
                 };
                 let agent_path = AgentPath::try_from(agent_path.as_str()).map_err(|err| {
-                    CodexErr::UnsupportedOperation(format!(
+                    ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` could not be restored: {err}"
                     ))
                 })?;
@@ -1702,7 +1702,7 @@ impl AgentControl {
                 Box::pin(self.resume_single_agent_from_rollout(config, thread_id, session_source))
                     .await?;
                 self.state.agent_id_for_path(&agent_path).ok_or_else(|| {
-                    CodexErr::UnsupportedOperation(format!(
+                    ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` could not be restored"
                     ))
                 })
@@ -1712,12 +1712,12 @@ impl AgentControl {
                 agent_path,
             } => {
                 let Some(config) = config else {
-                    return Err(CodexErr::UnsupportedOperation(format!(
+                    return Err(ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` not found"
                     )));
                 };
                 let agent_path = AgentPath::try_from(agent_path.as_str()).map_err(|err| {
-                    CodexErr::UnsupportedOperation(format!(
+                    ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` could not be restored: {err}"
                     ))
                 })?;
@@ -1731,17 +1731,17 @@ impl AgentControl {
                 ))
                 .await?;
                 if self.state.agent_id_for_path(&agent_path) != Some(thread_id) {
-                    return Err(CodexErr::UnsupportedOperation(format!(
+                    return Err(ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` could not be restored"
                     )));
                 }
                 Ok(thread_id)
             }
             AgentReferenceResolution::Unsupported { message, .. } => {
-                Err(CodexErr::UnsupportedOperation(message))
+                Err(ProtocolErr::UnsupportedOperation(message))
             }
             AgentReferenceResolution::NotFound { agent_path } => Err(
-                CodexErr::UnsupportedOperation(format!("agent path `{agent_path}` not found")),
+                ProtocolErr::UnsupportedOperation(format!("agent path `{agent_path}` not found")),
             ),
         }
     }
@@ -1749,7 +1749,7 @@ impl AgentControl {
     pub(crate) async fn resolve_agent_reference_in_directory(
         &self,
         request: AgentReferenceResolutionRequest,
-    ) -> CodexResult<AgentReferenceResolution> {
+    ) -> ProtocolResult<AgentReferenceResolution> {
         let current_agent_path = self
             .current_agent_path_with_persisted_metadata(
                 request.current_thread_id,
@@ -1758,7 +1758,7 @@ impl AgentControl {
             .await;
         let agent_path =
             resolve_agent_reference_path(&current_agent_path, &request.agent_reference)
-                .map_err(CodexErr::UnsupportedOperation)?;
+                .map_err(ProtocolErr::UnsupportedOperation)?;
         if let Some(thread_id) = self.state.agent_id_for_path(&agent_path) {
             if !self.is_agent_unavailable(thread_id).await
                 && self.agent_thread_is_live(thread_id).await
@@ -1805,7 +1805,7 @@ impl AgentControl {
         current_session_source: &SessionSource,
         agent_reference: &str,
         agent_path: &AgentPath,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         if agent_reference.starts_with('/') {
             return self
                 .persisted_agent_target_for_global_path(agent_path)
@@ -1827,7 +1827,7 @@ impl AgentControl {
         current_session_source: &SessionSource,
         agent_reference: &str,
         agent_path: &AgentPath,
-    ) -> CodexResult<Option<ThreadId>> {
+    ) -> ProtocolResult<Option<ThreadId>> {
         // Relative references resolve within the sender's root scope so two roots
         // that both own the same relative path (e.g. `/root/worker`) cannot
         // cross-resolve. Absolute references stay globally addressable.
@@ -1859,9 +1859,9 @@ impl AgentControl {
         current_session_source: &SessionSource,
         config: Option<config_service::Config>,
         target_thread_id: ThreadId,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         if self.is_agent_unavailable(target_thread_id).await {
-            return Err(CodexErr::ThreadNotFound(target_thread_id));
+            return Err(ProtocolErr::ThreadNotFound(target_thread_id));
         }
         let state = self.upgrade()?;
         if state
@@ -1880,7 +1880,7 @@ impl AgentControl {
             )
             .await?
         else {
-            return Err(CodexErr::ThreadNotFound(target_thread_id));
+            return Err(ProtocolErr::ThreadNotFound(target_thread_id));
         };
 
         if let Some(config) = config {
@@ -1910,7 +1910,7 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
         target: &str,
-    ) -> CodexResult<(ThreadId, AgentMetadata)> {
+    ) -> ProtocolResult<(ThreadId, AgentMetadata)> {
         let (persisted_target, expected_agent_path) =
             if let Ok(target_thread_id) = ThreadId::from_string(target) {
                 (
@@ -1930,7 +1930,7 @@ impl AgentControl {
                     )
                     .await;
                 let agent_path = resolve_agent_reference_path(&current_agent_path, target)
-                    .map_err(CodexErr::UnsupportedOperation)?;
+                    .map_err(ProtocolErr::UnsupportedOperation)?;
                 (
                     self.persisted_agent_target_for_reference(
                         current_thread_id,
@@ -1943,13 +1943,13 @@ impl AgentControl {
                 )
             };
         let Some(persisted_target) = persisted_target else {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent target `{target}` is not a visible agent with an open persisted spawn edge"
             )));
         };
         let state = self.upgrade()?;
         let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-            CodexErr::UnsupportedOperation(
+            ProtocolErr::UnsupportedOperation(
                 "closing an agent requires persisted thread state".to_string(),
             )
         })?;
@@ -1957,7 +1957,7 @@ impl AgentControl {
             .get_thread(persisted_target.thread_id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to load persisted metadata for close target {}: {err}",
                     persisted_target.thread_id
                 ))
@@ -1966,14 +1966,14 @@ impl AgentControl {
                 persisted_agent_metadata_from_state_metadata(persisted_target.thread_id, &metadata)
             })
             .ok_or_else(|| {
-                CodexErr::UnsupportedOperation(format!(
+                ProtocolErr::UnsupportedOperation(format!(
                     "agent target `{target}` is missing valid persisted agent metadata"
                 ))
             })?;
         if let Some(expected_agent_path) = expected_agent_path
             && metadata.agent_path.as_ref() != Some(&expected_agent_path)
         {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent target `{target}` changed persisted path during close resolution"
             )));
         }
@@ -1984,7 +1984,7 @@ impl AgentControl {
         &self,
         target: &PersistedAgentTarget,
         agent_path: &AgentPath,
-    ) -> CodexResult<AgentReferenceResolution> {
+    ) -> ProtocolResult<AgentReferenceResolution> {
         let state = self.upgrade()?;
         let _stored_thread = state
             .read_stored_thread(ReadThreadParams {
@@ -2012,7 +2012,7 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
         target_thread_id: ThreadId,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         let Some(root_thread_id) = self
             .root_thread_id_for_persisted_agent_lookup(current_thread_id, current_session_source)
             .await
@@ -2030,7 +2030,7 @@ impl AgentControl {
         &self,
         root_thread_id: ThreadId,
         target_thread_id: ThreadId,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(None);
@@ -2045,7 +2045,7 @@ impl AgentControl {
                 )
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to load persisted thread-spawn children: {err}"
                     ))
                 })?;
@@ -2061,19 +2061,19 @@ impl AgentControl {
                     .flatten();
                 if child_thread_id == target_thread_id {
                     let Some(metadata) = child_metadata.as_ref() else {
-                        return Err(CodexErr::UnsupportedOperation(format!(
+                        return Err(ProtocolErr::UnsupportedOperation(format!(
                             "agent thread `{target_thread_id}` is missing persisted agent metadata"
                         )));
                     };
                     if metadata.archived_at.is_some() {
-                        return Err(CodexErr::UnsupportedOperation(format!(
+                        return Err(ProtocolErr::UnsupportedOperation(format!(
                             "agent thread `{target_thread_id}` is archived"
                         )));
                     }
                     if persisted_agent_metadata_from_state_metadata(child_thread_id, metadata)
                         .is_none()
                     {
-                        return Err(CodexErr::UnsupportedOperation(format!(
+                        return Err(ProtocolErr::UnsupportedOperation(format!(
                             "agent thread `{target_thread_id}` is missing persisted agent metadata"
                         )));
                     }
@@ -2112,7 +2112,7 @@ impl AgentControl {
         &self,
         root_thread_id: ThreadId,
         agent_path: &AgentPath,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(None);
@@ -2128,7 +2128,7 @@ impl AgentControl {
                 )
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to load persisted thread-spawn children: {err}"
                     ))
                 })?;
@@ -2168,7 +2168,7 @@ impl AgentControl {
     async fn persisted_agent_target_for_global_path(
         &self,
         agent_path: &AgentPath,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         let candidates = self
             .persisted_agent_path_candidates_for_global_path(agent_path)
             .await?;
@@ -2178,7 +2178,7 @@ impl AgentControl {
     async fn persisted_agent_path_candidates_for_global_path(
         &self,
         agent_path: &AgentPath,
-    ) -> CodexResult<Vec<PersistedAgentPathCandidate>> {
+    ) -> ProtocolResult<Vec<PersistedAgentPathCandidate>> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(Vec::new());
@@ -2201,7 +2201,7 @@ impl AgentControl {
                 )
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!("failed to load persisted agent directory: {err}"))
+                    ProtocolErr::Fatal(format!("failed to load persisted agent directory: {err}"))
                 })?;
             for mut metadata in page.items {
                 if metadata.archived_at.is_some() {
@@ -2251,7 +2251,7 @@ impl AgentControl {
     async fn persisted_agent_target_for_thread_metadata(
         &self,
         metadata: &state_api::ThreadMetadata,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(None);
@@ -2260,7 +2260,7 @@ impl AgentControl {
             .find_thread_spawn_root(metadata.id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!("failed to load persisted thread-spawn root: {err}"))
+                ProtocolErr::Fatal(format!("failed to load persisted thread-spawn root: {err}"))
             })?
             .unwrap_or(metadata.id);
         if root_thread_id == metadata.id {
@@ -2293,7 +2293,7 @@ impl AgentControl {
         &self,
         metadata: &mut state_api::ThreadMetadata,
         target: &PersistedAgentTarget,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         if metadata.agent_path.is_some()
             || target.subagent_tree_facts().is_some()
             || !matches!(
@@ -2312,7 +2312,7 @@ impl AgentControl {
             .backfill_thread_agent_path(metadata.id, derived_path.as_str())
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to persist legacy chat agent path for {}: {err}",
                     metadata.id
                 ))
@@ -2341,7 +2341,7 @@ impl AgentControl {
         &self,
         agent_path: &AgentPath,
         mut candidates: Vec<PersistedAgentPathCandidate>,
-    ) -> CodexResult<Option<PersistedAgentTarget>> {
+    ) -> ProtocolResult<Option<PersistedAgentTarget>> {
         match candidates.len() {
             0 => return Ok(None),
             1 => return Ok(candidates.pop().map(|candidate| candidate.target)),
@@ -2354,14 +2354,14 @@ impl AgentControl {
         &self,
         agent_path: &AgentPath,
         candidates: Vec<PersistedAgentPathCandidate>,
-    ) -> CodexErr {
+    ) -> ProtocolErr {
         let mut thread_ids = candidates
             .into_iter()
             .map(|candidate| candidate.target.thread_id)
             .collect::<Vec<_>>();
         thread_ids.sort_by_key(ToString::to_string);
         thread_ids.dedup();
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::AgentPathAmbiguous {
             agent_path: agent_path.to_string(),
             thread_ids,
         }
@@ -2372,7 +2372,7 @@ impl AgentControl {
     pub(crate) async fn subscribe_status(
         &self,
         agent_id: ThreadId,
-    ) -> CodexResult<watch::Receiver<AgentStatus>> {
+    ) -> ProtocolResult<watch::Receiver<AgentStatus>> {
         let state = self.upgrade()?;
         ThreadLifecycleRuntime::subscribe_live_thread_status(state.as_ref(), agent_id).await
     }
@@ -2390,7 +2390,7 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
         path_prefix: Option<&str>,
-    ) -> CodexResult<Vec<ListedAgent>> {
+    ) -> ProtocolResult<Vec<ListedAgent>> {
         let directory = self
             .list_agent_directory(AgentDirectoryListRequest {
                 current_thread_id,
@@ -2418,18 +2418,18 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
         agent_id: ThreadId,
-    ) -> CodexResult<AgentDetails> {
+    ) -> ProtocolResult<AgentDetails> {
         if self.is_agent_unavailable(agent_id).await {
-            return Err(CodexErr::ThreadNotFound(agent_id));
+            return Err(ProtocolErr::ThreadNotFound(agent_id));
         }
         if !self
             .agent_id_visible_for_read(current_thread_id, current_session_source, agent_id)
             .await?
         {
             if self.agent_metadata_for_read(agent_id).await.is_none() {
-                return Err(CodexErr::ThreadNotFound(agent_id));
+                return Err(ProtocolErr::ThreadNotFound(agent_id));
             }
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent `{agent_id}` is not visible from the current agent directory"
             )));
         }
@@ -2439,16 +2439,16 @@ impl AgentControl {
     pub(crate) async fn read_resolved_agent(
         &self,
         agent_id: ThreadId,
-    ) -> CodexResult<AgentDetails> {
+    ) -> ProtocolResult<AgentDetails> {
         if self.is_agent_unavailable(agent_id).await {
-            return Err(CodexErr::ThreadNotFound(agent_id));
+            return Err(ProtocolErr::ThreadNotFound(agent_id));
         }
         let Some(metadata) = self.agent_metadata_for_read(agent_id).await else {
-            return Err(CodexErr::ThreadNotFound(agent_id));
+            return Err(ProtocolErr::ThreadNotFound(agent_id));
         };
 
         let Some(agent_name) = metadata.agent_path else {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent `{agent_id}` is missing an agent_path"
             )));
         };
@@ -2470,7 +2470,7 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
         agent_id: ThreadId,
-    ) -> CodexResult<bool> {
+    ) -> ProtocolResult<bool> {
         if self.is_agent_unavailable(agent_id).await {
             return Ok(false);
         }
@@ -2510,7 +2510,7 @@ impl AgentControl {
     pub(crate) async fn list_agent_directory(
         &self,
         request: AgentDirectoryListRequest,
-    ) -> CodexResult<AgentDirectoryListResult> {
+    ) -> ProtocolResult<AgentDirectoryListResult> {
         let state = self.upgrade()?;
         let durable_unavailable_agent_ids = if let Some(state_db_ctx) = state.thread_state_runtime()
         {
@@ -2518,7 +2518,7 @@ impl AgentControl {
                 .list_unavailable_agent_ids()
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to load durable agent deletion states: {err}"
                     ))
                 })?
@@ -2538,7 +2538,7 @@ impl AgentControl {
             .as_deref()
             .map(|path_prefix| current_agent_path.resolve(path_prefix))
             .transpose()
-            .map_err(CodexErr::UnsupportedOperation)?;
+            .map_err(ProtocolErr::UnsupportedOperation)?;
         let use_global_directory = request
             .path_prefix
             .as_deref()
@@ -2592,7 +2592,7 @@ impl AgentControl {
             request.path_prefix.as_deref(),
             metadata,
         )
-        .map_err(CodexErr::UnsupportedOperation)?;
+        .map_err(ProtocolErr::UnsupportedOperation)?;
 
         let mut entries = Vec::with_capacity(plan.candidates.len().saturating_add(1));
         let root_path = AgentPath::root();
@@ -2648,7 +2648,7 @@ impl AgentControl {
     pub(crate) async fn thread_directory_metadata(
         &self,
         thread_ids: Vec<ThreadId>,
-    ) -> CodexResult<Vec<ThreadDirectoryMetadata>> {
+    ) -> ProtocolResult<Vec<ThreadDirectoryMetadata>> {
         let state = self.upgrade()?;
         let state_db_ctx = state.thread_state_runtime();
         let durable_unavailable_agent_ids = if let Some(state_db_ctx) = state_db_ctx.as_ref() {
@@ -2656,7 +2656,7 @@ impl AgentControl {
                 .list_unavailable_agent_ids()
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!(
+                    ProtocolErr::Fatal(format!(
                         "failed to load durable agent deletion states: {err}"
                     ))
                 })?
@@ -2696,7 +2696,7 @@ impl AgentControl {
         thread_id: ThreadId,
         state_db_ctx: Option<&dyn state_api::StateDbRuntime>,
         durable_unavailable_agent_ids: &HashSet<ThreadId>,
-    ) -> CodexResult<Option<ThreadDirectoryMetadata>> {
+    ) -> ProtocolResult<Option<ThreadDirectoryMetadata>> {
         if self.state.agent_is_unavailable(thread_id)
             || durable_unavailable_agent_ids.contains(&thread_id)
         {
@@ -2715,7 +2715,7 @@ impl AgentControl {
         self.exact_directory_metadata_reads
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let Some(metadata) = state_db_ctx.get_thread(thread_id).await.map_err(|err| {
-            CodexErr::Fatal(format!(
+            ProtocolErr::Fatal(format!(
                 "failed to load persisted directory metadata for {thread_id}: {err}"
             ))
         })?
@@ -2835,7 +2835,7 @@ impl AgentControl {
         root_thread_id: Option<ThreadId>,
         resolved_prefix: Option<&AgentPath>,
         fail_on_ambiguity: bool,
-    ) -> CodexResult<Vec<AgentDirectoryMetadata>> {
+    ) -> ProtocolResult<Vec<AgentDirectoryMetadata>> {
         let mut registered_agents = Vec::new();
         for metadata in self
             .state
@@ -3021,7 +3021,7 @@ impl AgentControl {
         registered_agent_paths: &mut HashSet<String>,
         resolved_prefix: Option<&AgentPath>,
         fail_on_ambiguity: bool,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         #[cfg(test)]
         self.global_directory_scan_attempts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -3047,7 +3047,7 @@ impl AgentControl {
                 )
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!("failed to load persisted agent directory: {err}"))
+                    ProtocolErr::Fatal(format!("failed to load persisted agent directory: {err}"))
                 })?;
             for mut metadata in page.items {
                 if metadata.archived_at.is_some() {
@@ -3152,22 +3152,22 @@ impl AgentControl {
         &self,
         mut config: config_service::Config,
         thread_id: ThreadId,
-    ) -> CodexResult<config_service::Config> {
+    ) -> ProtocolResult<config_service::Config> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(config);
         };
         if let Some(metadata) = state_db_ctx.get_thread(thread_id).await.map_err(|err| {
-            CodexErr::Fatal(format!("failed to load persisted root metadata: {err}"))
+            ProtocolErr::Fatal(format!("failed to load persisted root metadata: {err}"))
         })? {
             config.cwd = metadata.cwd.try_into().map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "persisted root cwd for thread {thread_id} is invalid: {err}"
                 ))
             })?;
             return reload_spawn_cwd_config(&config)
                 .await
-                .map_err(|err| CodexErr::UnsupportedOperation(err.to_string()));
+                .map_err(|err| ProtocolErr::UnsupportedOperation(err.to_string()));
         }
         Ok(config)
     }
@@ -3204,10 +3204,10 @@ impl AgentControl {
             .flatten()
     }
 
-    async fn persisted_agent_has_open_ancestry(&self, thread_id: ThreadId) -> CodexResult<bool> {
+    async fn persisted_agent_has_open_ancestry(&self, thread_id: ThreadId) -> ProtocolResult<bool> {
         let state = self.upgrade()?;
         let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-            CodexErr::UnsupportedOperation(
+            ProtocolErr::UnsupportedOperation(
                 "persisted agent ancestry requires thread state".to_string(),
             )
         })?;
@@ -3215,7 +3215,7 @@ impl AgentControl {
             .find_thread_spawn_root(thread_id)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to find persisted spawn root for {thread_id}: {err}"
                 ))
             })?
@@ -3290,7 +3290,7 @@ impl AgentControl {
         agent_role: Option<String>,
         agent_mode: AgentMode,
         preferred_agent_nickname: Option<String>,
-    ) -> CodexResult<(SessionSource, AgentMetadata)> {
+    ) -> ProtocolResult<(SessionSource, AgentMetadata)> {
         self.prepare_thread_spawn_with_roles(
             reservation,
             &config.agent_roles,
@@ -3314,7 +3314,7 @@ impl AgentControl {
         agent_role: Option<String>,
         agent_mode: AgentMode,
         preferred_agent_nickname: Option<String>,
-    ) -> CodexResult<(SessionSource, AgentMetadata)> {
+    ) -> ProtocolResult<(SessionSource, AgentMetadata)> {
         if depth == 1
             && self
                 .state
@@ -3341,10 +3341,10 @@ impl AgentControl {
         )
     }
 
-    fn upgrade(&self) -> CodexResult<Arc<ThreadServiceState>> {
+    fn upgrade(&self) -> ProtocolResult<Arc<ThreadServiceState>> {
         self.manager
             .upgrade()
-            .ok_or_else(|| CodexErr::UnsupportedOperation("thread manager dropped".to_string()))
+            .ok_or_else(|| ProtocolErr::UnsupportedOperation("thread manager dropped".to_string()))
     }
 
     async fn inherited_shell_snapshot_for_source(
@@ -3390,7 +3390,7 @@ impl AgentControl {
     async fn open_thread_spawn_children(
         &self,
         parent_thread_id: ThreadId,
-    ) -> CodexResult<Vec<(ThreadId, AgentMetadata)>> {
+    ) -> ProtocolResult<Vec<(ThreadId, AgentMetadata)>> {
         let state = self.upgrade()?;
         let mut children_by_parent = self.live_thread_spawn_children().await?;
         let mut children = children_by_parent
@@ -3444,7 +3444,7 @@ impl AgentControl {
 
     async fn live_thread_spawn_children(
         &self,
-    ) -> CodexResult<HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>>> {
+    ) -> ProtocolResult<HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>>> {
         let state = self.upgrade()?;
         let state_db_ctx = state.thread_state_runtime();
         let mut children = Vec::new();
@@ -3505,12 +3505,12 @@ impl AgentControl {
         &self,
         child_thread_id: ThreadId,
         session_source: Option<&SessionSource>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let Some(parent_thread_id) = session_source.and_then(thread_spawn_parent_thread_id) else {
             return Ok(());
         };
         let Ok(state) = self.upgrade() else {
-            return Err(CodexErr::InternalAgentDied);
+            return Err(ProtocolErr::InternalAgentDied);
         };
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Ok(());
@@ -3526,16 +3526,16 @@ impl AgentControl {
             )
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to persist thread-spawn edge for {child_thread_id}: {err}"
                 ))
             })? {
             ThreadSpawnEdgeAdmission::Persisted => {}
             ThreadSpawnEdgeAdmission::ParentUnavailable => {
-                return Err(CodexErr::ThreadNotFound(parent_thread_id));
+                return Err(ProtocolErr::ThreadNotFound(parent_thread_id));
             }
             ThreadSpawnEdgeAdmission::ChildUnavailable => {
-                return Err(CodexErr::ThreadNotFound(child_thread_id));
+                return Err(ProtocolErr::ThreadNotFound(child_thread_id));
             }
         };
         Ok(())
@@ -3546,10 +3546,10 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
         agent_reference: &str,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         let current_agent_path = self.current_agent_path(current_thread_id, current_session_source);
         let agent_path = resolve_agent_reference_path(&current_agent_path, agent_reference)
-            .map_err(CodexErr::UnsupportedOperation)?;
+            .map_err(ProtocolErr::UnsupportedOperation)?;
         if let Some(thread_id) = self.state.agent_id_for_path(&agent_path)
             && !self.is_agent_unavailable(thread_id).await
             && self.agent_thread_is_live(thread_id).await
@@ -3577,11 +3577,11 @@ impl AgentControl {
             .await?
         {
             if self.is_agent_unavailable(target.thread_id).await {
-                return Err(CodexErr::ThreadNotFound(target.thread_id));
+                return Err(ProtocolErr::ThreadNotFound(target.thread_id));
             }
             return Ok(target.thread_id);
         }
-        Err(CodexErr::UnsupportedOperation(format!(
+        Err(ProtocolErr::UnsupportedOperation(format!(
             "unknown agent target `{}`",
             agent_path.as_str()
         )))
@@ -3590,7 +3590,7 @@ impl AgentControl {
     async fn live_thread_spawn_descendants(
         &self,
         root_thread_id: ThreadId,
-    ) -> CodexResult<Vec<ThreadId>> {
+    ) -> ProtocolResult<Vec<ThreadId>> {
         Ok(thread_spawn_descendants(
             root_thread_id,
             self.live_thread_spawn_children().await?,
@@ -3681,7 +3681,7 @@ impl AgentControl {
         config: config_service::Config,
         thread_id: ThreadId,
         session_source: SessionSource,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         let root_depth = thread_spawn_depth(&session_source).unwrap_or(0);
         let resumed_thread_id = Box::pin(self.resume_single_agent_from_rollout(
             config.clone(),

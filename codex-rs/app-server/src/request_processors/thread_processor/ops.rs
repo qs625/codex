@@ -340,7 +340,7 @@ impl ThreadRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("failed to set app server client info: {err}")),
@@ -928,7 +928,7 @@ impl ThreadRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(_) => {
+                ProtocolErr::ThreadNotFound(_) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("{failure_message}: {err}")),
@@ -1122,7 +1122,7 @@ impl ThreadRequestProcessor {
             )
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!("failed to set app server client info: {err}")),
@@ -1343,10 +1343,10 @@ impl ThreadRequestProcessor {
             .delete_agent_subtree(thread_id)
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(_) => {
+                ProtocolErr::ThreadNotFound(_) => {
                     invalid_request(format!("agent not found: {thread_id}"))
                 }
-                CodexErr::UnsupportedOperation(message) => invalid_request(message),
+                ProtocolErr::UnsupportedOperation(message) => invalid_request(message),
                 err => internal_error(format!("failed to delete agent subtree {thread_id}: {err}")),
             })?;
         let outcome = match result.outcome {
@@ -1561,7 +1561,7 @@ impl ThreadRequestProcessor {
             .increment_thread_out_of_band_elicitation_count(thread_id)
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(_) => {
+                ProtocolErr::ThreadNotFound(_) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
                 err => internal_error(format!(
@@ -1585,10 +1585,10 @@ impl ThreadRequestProcessor {
             .decrement_thread_out_of_band_elicitation_count(thread_id)
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(_) => {
+                ProtocolErr::ThreadNotFound(_) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
-                CodexErr::InvalidRequest(message) => invalid_request(message),
+                ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!(
                     "failed to decrement out-of-band elicitation counter: {err}"
                 )),
@@ -1949,7 +1949,7 @@ impl ThreadRequestProcessor {
     }
 }
 
-fn thread_start_create_error(err: CodexErr) -> JSONRPCErrorError {
+fn thread_start_create_error(err: ProtocolErr) -> JSONRPCErrorError {
     thread_materialization_error("creating", err)
 }
 
@@ -2037,7 +2037,7 @@ mod tests {
 
     #[test]
     fn duplicate_agent_path_create_error_is_invalid_request() {
-        let error = thread_start_create_error(CodexErr::UnsupportedOperation(
+        let error = thread_start_create_error(ProtocolErr::UnsupportedOperation(
             "agent path `/project` already exists".to_string(),
         ));
 
@@ -2048,7 +2048,7 @@ mod tests {
     #[test]
     fn ambiguous_agent_path_create_error_is_invalid_request() {
         let thread_ids = vec![ThreadId::new(), ThreadId::new()];
-        let error = thread_start_create_error(CodexErr::AgentPathAmbiguous {
+        let error = thread_start_create_error(ProtocolErr::AgentPathAmbiguous {
             agent_path: "/project".to_string(),
             thread_ids: thread_ids.clone(),
         });
@@ -2060,7 +2060,7 @@ mod tests {
         for action in ["resuming", "forking", "importing"] {
             let error = thread_materialization_error(
                 action,
-                CodexErr::AgentPathAmbiguous {
+                ProtocolErr::AgentPathAmbiguous {
                     agent_path: "/project".to_string(),
                     thread_ids: thread_ids.clone(),
                 },

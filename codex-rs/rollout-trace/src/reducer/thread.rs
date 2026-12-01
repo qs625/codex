@@ -14,7 +14,7 @@ use super::TraceReducer;
 use super::tool::spawn_edge_id;
 use crate::model::AgentOrigin;
 use crate::model::AgentThread;
-use crate::model::CodexTurn;
+use crate::model::TraceTurn;
 use crate::model::TurnId;
 use crate::model::ExecutionStatus;
 use crate::model::ExecutionWindow;
@@ -139,7 +139,7 @@ impl TraceReducer {
 
         self.rollout.codex_turns.insert(
             codex_turn_id.clone(),
-            CodexTurn {
+            TraceTurn {
                 codex_turn_id,
                 thread_id,
                 execution: ExecutionWindow {

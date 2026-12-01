@@ -1,6 +1,6 @@
 use utils_absolute_path::AbsolutePathBuf;
 pub use permissions_service_api::ExecApprovalRequirement;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::models::AdditionalPermissionProfile;
 use protocol::models::SandboxPermissions;
 use std::future::Future;
@@ -71,7 +71,7 @@ pub struct NetworkApprovalSpec<Trigger> {
 #[derive(Debug)]
 pub enum ToolRuntimeNetworkApprovalError {
     Rejected(String),
-    Codex(CodexErr),
+    Codex(ProtocolErr),
 }
 
 pub trait ToolRuntimeNetworkApprovalHandle: Send + Sync + 'static {

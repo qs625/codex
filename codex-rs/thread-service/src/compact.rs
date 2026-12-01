@@ -28,10 +28,10 @@ use hooks::PostCompactHookOutcome;
 use hooks::PreCompactHookOutcome;
 use hooks::run_post_compact_hooks;
 use hooks::run_pre_compact_hooks;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::ModelContextQuarantineReference;
 use protocol::error::ModelInputItemKind;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::items::ContextCompactionItem;
 use protocol::items::TurnItem;
 use protocol::models::ContentItem;
@@ -79,7 +79,7 @@ pub(crate) async fn run_inline_auto_compact_task(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     run_inline_auto_compact_task_inner(
         sess,
         turn_context,
@@ -105,7 +105,7 @@ pub(crate) async fn run_inline_auto_compact_task_without_context_window_error_ev
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     run_inline_auto_compact_task_inner(
         sess,
         turn_context,
@@ -132,7 +132,7 @@ async fn run_inline_auto_compact_task_inner(
     cancellation_token: CancellationToken,
     model_context_quarantines: Option<ModelContextQuarantineState>,
     emit_context_window_error: bool,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     run_inline_auto_compact_task_with_retained_suffix(
         sess,
         turn_context,
@@ -161,7 +161,7 @@ pub(crate) async fn run_inline_auto_compact_task_with_retained_suffix(
     cancellation_token: CancellationToken,
     model_context_quarantines: Option<ModelContextQuarantineState>,
     emit_context_window_error: bool,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     run_compact_task_inner(
         sess,
         turn_context,
@@ -189,7 +189,7 @@ pub(crate) async fn run_compact_task(
     effective_tool_specs: Option<&[tool_service_api::ToolSpec]>,
     cancellation_token: CancellationToken,
     model_context_quarantines: ModelContextQuarantineState,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     let start_event = EventMsg::TurnStarted(TurnStartedEvent {
         turn_id: turn_context.sub_id.clone(),
         started_at: turn_context.turn_timing_state.started_at_unix_secs().await,
@@ -230,7 +230,7 @@ async fn run_compact_task_inner(
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     let attempt = CompactionAnalyticsAttempt::begin(
         sess.as_ref(),
         turn_context.as_ref(),
@@ -249,7 +249,7 @@ async fn run_compact_task_inner(
             attempt
                 .track(sess.as_ref(), CompactionStatus::Interrupted, Some(error))
                 .await;
-            return Err(CodexErr::TurnAborted);
+            return Err(ProtocolErr::TurnAborted);
         }
     }
     let result = run_compact_task_with_identity(
@@ -284,7 +284,7 @@ async fn run_compact_task_with_identity(
     cancellation_token: CancellationToken,
     emit_context_window_error: bool,
     model_context_quarantines: Option<ModelContextQuarantineState>,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     let compaction_item = ContextCompactionItem::new();
     let summary_display_id = format!("{}:summary", compaction_item.id);
     let mut compaction_committed = false;
@@ -334,10 +334,10 @@ async fn run_compact_task_with_identity(
 
 const COMPACT_RETRACTION_ATTEMPTS: u64 = 3;
 
-async fn retract_failed_compaction<F, Fut>(mut retract: F, source: &CodexErr) -> CodexResult<()>
+async fn retract_failed_compaction<F, Fut>(mut retract: F, source: &ProtocolErr) -> ProtocolResult<()>
 where
     F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = CodexResult<()>>,
+    Fut: std::future::Future<Output = ProtocolResult<()>>,
 {
     let mut last_error = None;
     for attempt in 1..=COMPACT_RETRACTION_ATTEMPTS {
@@ -359,7 +359,7 @@ where
         }
     }
     let retraction_error = last_error.expect("compact retraction attempted at least once");
-    Err(CodexErr::DurableCheckpointFailed(format!(
+    Err(ProtocolErr::DurableCheckpointFailed(format!(
         "compact failed before commit ({source}); failed to retract its provisional display items after {COMPACT_RETRACTION_ATTEMPTS} attempts: {retraction_error}"
     )))
 }
@@ -380,7 +380,7 @@ async fn run_compact_task_inner_impl(
     compaction_item: ContextCompactionItem,
     summary_display_id: String,
     compaction_committed: &mut bool,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     let staged_recovery = !retained_suffix.is_empty();
     let manual_compact = matches!(trigger, CompactionTrigger::Manual);
 
@@ -500,21 +500,21 @@ async fn run_compact_task_inner_impl(
                     continue;
                 }
             }
-            Err(CodexErr::Interrupted) => return Err(CodexErr::Interrupted),
-            Err(CodexErr::TurnAborted) => return Err(CodexErr::TurnAborted),
-            Err(e @ CodexErr::ContextWindowExceeded) => {
+            Err(ProtocolErr::Interrupted) => return Err(ProtocolErr::Interrupted),
+            Err(ProtocolErr::TurnAborted) => return Err(ProtocolErr::TurnAborted),
+            Err(e @ ProtocolErr::ContextWindowExceeded) => {
                 sess.set_total_tokens_full(turn_context.as_ref()).await;
                 if emit_context_window_error && !staged_recovery {
                     send_compact_context_window_error(sess.as_ref(), turn_context.as_ref()).await;
                 }
                 return Err(e);
             }
-            Err(e @ CodexErr::InvalidModelInput(_)) => {
+            Err(e @ ProtocolErr::InvalidModelInput(_)) => {
                 // Invalid structured history is deterministic for the exact
                 // outbound compact input. Let the owning turn apply the same
                 // source-mapped, bounded quarantine state machine as ordinary
                 // sampling instead of consuming transient stream retries.
-                if let CodexErr::InvalidModelInput(error) = &e
+                if let ProtocolErr::InvalidModelInput(error) = &e
                     && let Some(quarantines) = model_context_quarantines.as_ref()
                     && crate::session::turn::quarantine_recoverable_model_context(
                         sess.as_ref(),
@@ -539,7 +539,7 @@ async fn run_compact_task_inner_impl(
                     // A byte-limited compact request is a terminal size failure
                     // the owning turn reports with its own dedicated message, so
                     // don't emit a second, differently-worded error here.
-                    if matches!(e, CodexErr::RequestBodyTooLarge { .. }) {
+                    if matches!(e, ProtocolErr::RequestBodyTooLarge { .. }) {
                         return Err(e);
                     }
                     let event = EventMsg::Error(e.to_error_event(/*message_prefix*/ None));
@@ -553,7 +553,7 @@ async fn run_compact_task_inner_impl(
                     unreachable!("staged retry budget is created for staged recovery");
                 };
                 if !budget.try_consume() {
-                    return Err(CodexErr::RetryLimit(
+                    return Err(ProtocolErr::RetryLimit(
                         protocol::error::RetryLimitReachedError {
                             status: e
                                 .http_status_code()
@@ -594,7 +594,7 @@ async fn run_compact_task_inner_impl(
                 );
                 client_session.approved_note_retry_backoff(retries, delay);
                 tokio::select! {
-                    _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                    _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
                     _ = tokio::time::sleep(delay) => {}
                 }
                 continue;
@@ -643,7 +643,7 @@ async fn run_compact_task_inner_impl(
     if let PostCompactHookOutcome::Stopped =
         run_post_compact_hooks(sess.as_ref(), turn_context.as_ref(), trigger).await
     {
-        return Err(CodexErr::TurnAborted);
+        return Err(ProtocolErr::TurnAborted);
     }
     let mut fresh_initial_context = sess
         .build_fresh_compact_initial_context(turn_context.as_ref())
@@ -682,7 +682,7 @@ async fn run_compact_task_inner_impl(
         let prepared_tools = tool_service_api::create_tools_json_for_responses_api(
             effective_tool_specs,
         )
-        .map_err(|err| CodexErr::Fatal(format!("failed to prepare compact tool audit: {err}")))?;
+        .map_err(|err| ProtocolErr::Fatal(format!("failed to prepare compact tool audit: {err}")))?;
         let initialization_item = &mut fresh_initial_context.initialization_display_item;
         let order = initialization_item.sections.len() as u32;
         initialization_item
@@ -695,7 +695,7 @@ async fn run_compact_task_inner_impl(
                 order: Some(order),
                 label: "Tools".to_string(),
                 text: serde_json::to_string_pretty(&prepared_tools).map_err(|err| {
-                    CodexErr::Fatal(format!("failed to serialize compact tool audit: {err}"))
+                    ProtocolErr::Fatal(format!("failed to serialize compact tool audit: {err}"))
                 })?,
                 structured: Some(protocol::protocol::InitContextStructured::Tools {
                     tools: crate::session::tool_facts(&prepared_tools),
@@ -913,7 +913,7 @@ pub(crate) async fn run_isolated_compact_sampling(
     input: Vec<ResponseItem>,
     summary_display_id: &str,
     cancellation_token: &CancellationToken,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     let raw = run_isolated_compact_sampling_raw(
         sess,
         turn_context,
@@ -939,7 +939,7 @@ pub(crate) async fn run_isolated_compact_sampling_raw(
     input: Vec<ResponseItem>,
     summary_display_id: &str,
     cancellation_token: &CancellationToken,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     let mut usage = sess.begin_cache_request(
         &turn_context.sub_id,
         client_session.create_usage_observation(),
@@ -960,7 +960,7 @@ pub(crate) async fn run_isolated_compact_sampling_raw(
     // caller can abort a staged compact while it is retrying.
     .or_cancel(cancellation_token)
     .await
-    .map_err(|_| CodexErr::TurnAborted)?;
+    .map_err(|_| ProtocolErr::TurnAborted)?;
     if usage.finish() {
         sess.publish_cache_usage(&turn_context.sub_id).await;
     }
@@ -975,7 +975,7 @@ async fn run_isolated_compact_sampling_inner(
     input: Vec<ResponseItem>,
     summary_display_id: &str,
     usage_observer: Option<Arc<dyn model_service_api::ModelUsageObserver>>,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     let base_instructions = protocol::models::BaseInstructions {
         text: sess.base_instructions_for_turn(turn_context).await,
     };
@@ -1239,7 +1239,7 @@ async fn run_isolated_compact_sampling_inner(
     }
 
     Err(crate::session::turn::non_replayable_after_business_output(
-        CodexErr::Stream(
+        ProtocolErr::Stream(
             "compact stream closed before response.completed".to_string(),
             None,
         ),
@@ -1637,10 +1637,10 @@ impl CompactionAnalyticsAttempt {
     }
 }
 
-pub(crate) fn compaction_status_from_result<T>(result: &CodexResult<T>) -> CompactionStatus {
+pub(crate) fn compaction_status_from_result<T>(result: &ProtocolResult<T>) -> CompactionStatus {
     match result {
         Ok(_) => CompactionStatus::Completed,
-        Err(CodexErr::Interrupted | CodexErr::TurnAborted) => CompactionStatus::Interrupted,
+        Err(ProtocolErr::Interrupted | ProtocolErr::TurnAborted) => CompactionStatus::Interrupted,
         Err(_) => CompactionStatus::Failed,
     }
 }

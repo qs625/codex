@@ -9,7 +9,7 @@ pub(crate) trait ThreadProcessorCreatedThread: Send + Sync {
     );
 }
 
-impl ThreadProcessorCreatedThread for thread_service::CodexThread {
+impl ThreadProcessorCreatedThread for thread_service::SessionThread {
     fn record_startup_phase(
         &self,
         phase: &'static str,

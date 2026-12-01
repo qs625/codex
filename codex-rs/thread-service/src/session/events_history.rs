@@ -43,7 +43,7 @@ const PREPARED_LINEAGE_CONCURRENCY: usize = 4;
 async fn prepared_dispatch_lineage_facts(
     segment_paths: Vec<std::path::PathBuf>,
     initialization_id: &str,
-) -> CodexResult<PreparedRecoveryFacts> {
+) -> ProtocolResult<PreparedRecoveryFacts> {
     let permit = std::sync::Arc::new(tokio::sync::Semaphore::new(PREPARED_LINEAGE_CONCURRENCY));
     let mut handles = Vec::with_capacity(segment_paths.len());
     for segment_path in segment_paths {
@@ -72,13 +72,13 @@ async fn prepared_dispatch_lineage_facts(
         let facts = handle
             .await
             .map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
+                ProtocolErr::DurableCheckpointFailed(format!(
                     "failed to join rollout lineage segment {} for compact boundary recovery: {err}",
                     segment_path.display()
                 ))
             })?
             .map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
+                ProtocolErr::DurableCheckpointFailed(format!(
                     "failed to read complete rollout lineage segment {} for compact boundary recovery: {err}",
                     segment_path.display()
                 ))
@@ -102,7 +102,7 @@ async fn prepared_dispatch_lineage_facts(
 pub(crate) async fn prepared_dispatch_lineage_facts_for_test(
     segment_paths: Vec<std::path::PathBuf>,
     initialization_id: &str,
-) -> CodexResult<(Option<RolloutItem>, Option<RolloutItem>)> {
+) -> ProtocolResult<(Option<RolloutItem>, Option<RolloutItem>)> {
     let facts = prepared_dispatch_lineage_facts(segment_paths, initialization_id).await?;
     Ok((facts.prepared, facts.sibling))
 }
@@ -110,7 +110,7 @@ pub(crate) async fn prepared_dispatch_lineage_facts_for_test(
 pub(super) async fn retry_dispatch_durability<F, Fut, E>(
     cancellation_token: &CancellationToken,
     mut operation: F,
-) -> CodexResult<()>
+) -> ProtocolResult<()>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<(), E>>,
@@ -118,14 +118,14 @@ where
 {
     loop {
         tokio::select! {
-            _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+            _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
             result = operation() => match result {
                 Ok(()) => return Ok(()),
                 Err(err) => warn!("retrying pre-dispatch durability barrier: {err}"),
             }
         }
         tokio::select! {
-            _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+            _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
             _ = tokio::time::sleep(Duration::from_millis(100)) => {}
         }
     }
@@ -3165,7 +3165,7 @@ impl Session {
         turn_context: &TurnContext,
         items: &[ResponseItem],
         require_persistence: bool,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.record_conversation_items_with_display_durable(turn_context, items, require_persistence, None).await
     }
 
@@ -3175,7 +3175,7 @@ impl Session {
         items: &[ResponseItem],
         require_persistence: bool,
         display_event: Option<EventMsg>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let mut rollout_items = items
             .iter()
             .cloned()
@@ -3189,17 +3189,17 @@ impl Session {
                 .append_items(&rollout_items)
                 .await
                 .map_err(|err| {
-                    CodexErr::DurableCheckpointFailed(format!(
+                    ProtocolErr::DurableCheckpointFailed(format!(
                         "failed to append model checkpoint: {err}"
                     ))
                 })?;
             live_thread.flush().await.map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
+                ProtocolErr::DurableCheckpointFailed(format!(
                     "failed to flush model checkpoint: {err}"
                 ))
             })?;
         } else if require_persistence {
-            return Err(CodexErr::DurableCheckpointFailed(
+            return Err(ProtocolErr::DurableCheckpointFailed(
                 "session has no persistence backend".to_string(),
             ));
         }
@@ -3223,7 +3223,7 @@ impl Session {
         turn_context: &TurnContext,
         item_ids: Vec<String>,
         require_persistence: bool,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         if item_ids.is_empty() {
             return Ok(());
         }
@@ -3238,15 +3238,15 @@ impl Session {
                 .append_items(&rollout_items)
                 .await
                 .map_err(|err| {
-                    CodexErr::DurableCheckpointFailed(format!(
+                    ProtocolErr::DurableCheckpointFailed(format!(
                         "failed to append item retraction: {err}"
                     ))
                 })?;
             live_thread.flush().await.map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!("failed to flush item retraction: {err}"))
+                ProtocolErr::DurableCheckpointFailed(format!("failed to flush item retraction: {err}"))
             })?;
         } else if require_persistence {
-            return Err(CodexErr::DurableCheckpointFailed(
+            return Err(ProtocolErr::DurableCheckpointFailed(
                 "session has no persistence backend for item retraction".to_string(),
             ));
         }
@@ -3397,7 +3397,7 @@ impl Session {
         reference_context_item: Option<TurnContextItem>,
         compacted_item: CompactedItem,
         user_instructions: Option<String>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let boundary = if let Some(boundary) = self
             .canonical_tools_display_fact()
             .await
@@ -3443,7 +3443,7 @@ impl Session {
         compacted_item: CompactedItem,
         context_fact: RolloutItem,
         user_instructions: Option<String>,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let compact_window_start = items.len();
         let _cache_write = self.cache_usage_write.lock().await;
         let cache_reset = match &context_fact {
@@ -3480,10 +3480,10 @@ impl Session {
                 .append_items(&checkpoint_items)
                 .await
                 .map_err(|err| {
-                    CodexErr::Fatal(format!("failed to persist compact checkpoint: {err}"))
+                    ProtocolErr::Fatal(format!("failed to persist compact checkpoint: {err}"))
                 })?;
             live_thread.flush().await.map_err(|err| {
-                CodexErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
+                ProtocolErr::Fatal(format!("failed to flush compact checkpoint: {err}"))
             })?;
         }
         if let Some(mut reset) = cache_reset {
@@ -3645,7 +3645,7 @@ impl Session {
         None
     }
 
-    async fn prepared_display_fact(&self, expected_id: &str) -> CodexResult<Option<DisplayFact>> {
+    async fn prepared_display_fact(&self, expected_id: &str) -> ProtocolResult<Option<DisplayFact>> {
         let live_candidate = {
             let live_items = self.display_rollout_items.lock().await;
             prepared_display_fact(live_items.stored_items(), expected_id)
@@ -3659,13 +3659,13 @@ impl Session {
                 return Ok(live_candidate.map(|item| DisplayFact { item }));
             }
             Err(err) => {
-                return Err(CodexErr::DurableCheckpointFailed(format!(
+                return Err(ProtocolErr::DurableCheckpointFailed(format!(
                     "failed to locate complete rollout lineage for prepared-context recovery: {err}"
                 )));
             }
         };
         let segment_paths = rollout::segment_paths_for_rollout(&rollout_path).map_err(|err| {
-            CodexErr::DurableCheckpointFailed(format!(
+            ProtocolErr::DurableCheckpointFailed(format!(
                 "failed to enumerate complete rollout lineage for prepared-context recovery: {err}"
             ))
         })?;
@@ -3677,7 +3677,7 @@ impl Session {
                 })
                     .await
                     .map_err(|err| {
-                        CodexErr::DurableCheckpointFailed(format!(
+                        ProtocolErr::DurableCheckpointFailed(format!(
                             "failed to read complete rollout lineage segment {} for prepared-context recovery: {err}",
                             segment_path.display()
                         ))
@@ -3698,7 +3698,7 @@ impl Session {
     pub(super) async fn prepared_dispatch_display_facts(
         &self,
         initialization_id: &str,
-    ) -> CodexResult<(Option<DisplayFact>, Option<DisplayFact>)> {
+    ) -> ProtocolResult<(Option<DisplayFact>, Option<DisplayFact>)> {
         let (live_prepared, live_sibling) = {
             let items = self.display_rollout_items.lock().await;
             (
@@ -3713,7 +3713,7 @@ impl Session {
             ));
         };
         let Some(rollout_path) = live_thread.local_rollout_path().await.map_err(|err| {
-            CodexErr::DurableCheckpointFailed(format!(
+            ProtocolErr::DurableCheckpointFailed(format!(
                 "failed to locate rollout lineage for compact boundary recovery: {err}"
             ))
         })?
@@ -3724,7 +3724,7 @@ impl Session {
             ));
         };
         let segment_paths = rollout::segment_paths_for_rollout(&rollout_path).map_err(|err| {
-            CodexErr::DurableCheckpointFailed(format!(
+            ProtocolErr::DurableCheckpointFailed(format!(
                 "failed to enumerate rollout lineage for compact boundary recovery: {err}"
             ))
         })?;
@@ -3836,13 +3836,13 @@ impl Session {
         &self,
         turn_context: &TurnContext,
         item: &ResponseItem,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let event = completed_display_event_from_model_item(
             self.conversation_id,
             turn_context.sub_id.clone(),
             item,
             now_unix_timestamp_ms(),
-        ).ok_or_else(|| CodexErr::DurableCheckpointFailed(
+        ).ok_or_else(|| ProtocolErr::DurableCheckpointFailed(
             "code-mode notification has no typed display projection".into(),
         ))?;
         // Keep the original typed display audit while admitting only safe new
@@ -4528,11 +4528,11 @@ impl Session {
     pub(crate) async fn build_fresh_compact_initial_context(
         &self,
         turn_context: &TurnContext,
-    ) -> CodexResult<FreshCompactInitialContext> {
+    ) -> ProtocolResult<FreshCompactInitialContext> {
         let compact_config = Self::reload_project_config_for_cwd(&turn_context.config)
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to refresh project config for compact: {err}"
                 ))
             })?;
@@ -4540,7 +4540,7 @@ impl Session {
             .try_user_instruction_assembly_with_fs(file_system::LOCAL_FS.as_ref())
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!(
+                ProtocolErr::Fatal(format!(
                     "failed to refresh configured instruction files for compact: {err}"
                 ))
             })?;
@@ -5200,7 +5200,7 @@ impl Session {
         turn_context: &TurnContext,
         prepared_tools_json: &[serde_json::Value],
         cancellation_token: &CancellationToken,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         // The tool audit is a durable record of the exact provider-facing tool
         // definitions. A session without a live persistence backend (for
         // example an ephemeral guardian-review session) has nowhere to write
@@ -5212,7 +5212,7 @@ impl Session {
             return Ok(());
         }
         let tools_json = serde_json::to_string_pretty(prepared_tools_json).map_err(|err| {
-            CodexErr::Fatal(format!(
+            ProtocolErr::Fatal(format!(
                 "failed to serialize prepared-context tool audit: {err}"
             ))
         })?;
@@ -5255,14 +5255,14 @@ impl Session {
                 crate::legacy_init_context::ensure_legacy_init_context_snapshot(snapshot);
             }
             let Some(mut context) = snapshot.prepared_display_item.clone() else {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "prepared-context audit is missing its stable display identity".to_string(),
                 ));
             };
             if context.kind == Some(InjectedContextKind::CompactionBoundary)
                 && context.injection_reason.as_deref() != Some("compaction")
             {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "prepared compaction boundary has invalid canonical audit metadata".to_string(),
                 ));
             }
@@ -5273,7 +5273,7 @@ impl Session {
                 .filter(|(_, section)| section.kind == "tools")
                 .collect::<Vec<_>>();
             if tool_sections.len() > 1 {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "prepared-context audit contains duplicate Tools sections".to_string(),
                 ));
             }
@@ -5287,19 +5287,19 @@ impl Session {
                         "compactionBoundary",
                     )
                 {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "prepared compaction boundary has invalid canonical Tools audit data"
                             .to_string(),
                     ));
                 }
                 let Some(order) = section.order else {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "prepared-context Tools section is missing its stable order".to_string(),
                     ));
                 };
                 let expected_id = format!("{}:{expected_order}", context.id);
                 if order != expected_order || section.id.as_deref() != Some(expected_id.as_str()) {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "prepared-context Tools section has a mismatched stable identity"
                             .to_string(),
                     ));
@@ -5309,7 +5309,7 @@ impl Session {
                 standalone_compaction_tools = Some(
                     compaction_tools_display_item_for_boundary(&context.id, prepared_tools_json)
                         .map_err(|err| {
-                            CodexErr::Fatal(format!(
+                            ProtocolErr::Fatal(format!(
                                 "failed to serialize compact tool audit: {err}"
                             ))
                         })?,
@@ -5318,7 +5318,7 @@ impl Session {
                 if boundary.kind != Some(InjectedContextKind::CompactionBoundary)
                     || boundary.injection_reason.as_deref() != Some("compaction")
                 {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "latest compaction boundary has invalid canonical audit metadata"
                             .to_string(),
                     ));
@@ -5337,7 +5337,7 @@ impl Session {
                                 prepared_tools_json,
                             )
                             .map_err(|err| {
-                                CodexErr::Fatal(format!(
+                                ProtocolErr::Fatal(format!(
                                     "failed to serialize compact tool audit: {err}"
                                 ))
                             })?,
@@ -5350,14 +5350,14 @@ impl Session {
                             section,
                             "compactionBoundary",
                         ) {
-                            return Err(CodexErr::DurableCheckpointFailed(
+                            return Err(ProtocolErr::DurableCheckpointFailed(
                                 "latest compaction boundary has invalid canonical Tools audit data"
                                     .to_string(),
                             ));
                         }
                     }
                     _ => {
-                        return Err(CodexErr::DurableCheckpointFailed(
+                        return Err(ProtocolErr::DurableCheckpointFailed(
                             "latest compaction boundary contains duplicate Tools sections"
                                 .to_string(),
                         ));
@@ -5393,7 +5393,7 @@ impl Session {
             }
             TurnItem::InjectedContext(context)
         } else {
-            return Err(CodexErr::DurableCheckpointFailed(
+            return Err(ProtocolErr::DurableCheckpointFailed(
                 "prepared-context tool audit is missing its stable display identity".to_string(),
             ));
         };
@@ -5416,7 +5416,7 @@ impl Session {
                     ..
                 })) => context.clone(),
                 _ => {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "matching prepared-context display fact is not an ItemCompleted event"
                             .to_string(),
                     ));
@@ -5432,7 +5432,7 @@ impl Session {
                 [(persisted_index, persisted_tool_section)] => {
                     let expected_order = *persisted_index as u32;
                     let Some(order) = persisted_tool_section.order else {
-                        return Err(CodexErr::DurableCheckpointFailed(
+                        return Err(ProtocolErr::DurableCheckpointFailed(
                             "persisted prepared-context Tools section is missing its stable order"
                                 .to_string(),
                         ));
@@ -5441,7 +5441,7 @@ impl Session {
                     if order != expected_order
                         || persisted_tool_section.id.as_deref() != Some(expected_id.as_str())
                     {
-                        return Err(CodexErr::DurableCheckpointFailed(
+                        return Err(ProtocolErr::DurableCheckpointFailed(
                             "persisted prepared-context Tools section has a mismatched stable identity"
                                 .to_string(),
                         ));
@@ -5450,7 +5450,7 @@ impl Session {
                         .as_ref()
                         .is_some_and(|section| section != *persisted_tool_section)
                     {
-                        return Err(CodexErr::DurableCheckpointFailed(
+                        return Err(ProtocolErr::DurableCheckpointFailed(
                             "matching prepared-context fact has different canonical Tools audit data"
                                 .to_string(),
                         ));
@@ -5482,7 +5482,7 @@ impl Session {
                     }
                     expected_baseline.preview = preview_labels.join(" • ");
                     if persisted_context != expected_baseline {
-                        return Err(CodexErr::DurableCheckpointFailed(
+                        return Err(ProtocolErr::DurableCheckpointFailed(
                             "matching initialization fact conflicts with its canonical pre-Tools baseline"
                                 .to_string(),
                         ));
@@ -5490,7 +5490,7 @@ impl Session {
                     true
                 }
                 _ => {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "matching prepared-context fact must contain exactly one Tools section"
                             .to_string(),
                     ));
@@ -5510,7 +5510,7 @@ impl Session {
                     }
                 }
                 let Some(live_thread) = self.live_thread() else {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "matching prepared-context fact has no live persistence backend to prove flush"
                             .to_string(),
                     ));
@@ -5581,7 +5581,7 @@ impl Session {
             if existing_tool_section.text != tools_json
                 || existing_tool_section.structured.as_ref() != Some(&expected_structured)
             {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "unpersisted prepared-context Tools section has different audit data"
                         .to_string(),
                 ));
@@ -5595,7 +5595,7 @@ impl Session {
         });
         let rollout_item = RolloutItem::EventMsg(completed.clone());
         let Some(live_thread) = self.live_thread() else {
-            return Err(CodexErr::DurableCheckpointFailed(
+            return Err(ProtocolErr::DurableCheckpointFailed(
                 "session has no persistence backend for prepared-context tool audit".to_string(),
             ));
         };
@@ -5608,7 +5608,7 @@ impl Session {
             .append_items(&durable_items)
             .await
             .map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
+                ProtocolErr::DurableCheckpointFailed(format!(
                     "failed to append prepared-context tool audit before dispatch: {err}"
                 ))
             })?;
@@ -5640,7 +5640,7 @@ impl Session {
         turn_context: &TurnContext,
         item: TurnItem,
         cancellation_token: &CancellationToken,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let TurnItem::InjectedContext(expected_context) = &item else {
             unreachable!("compaction tools audit is always injected context");
         };
@@ -5652,13 +5652,13 @@ impl Session {
                     ..
                 })) => context,
                 _ => {
-                    return Err(CodexErr::DurableCheckpointFailed(
+                    return Err(ProtocolErr::DurableCheckpointFailed(
                         "matching compact Tools fact is not an ItemCompleted event".to_string(),
                     ));
                 }
             };
             let [persisted_tool_section] = persisted_context.sections.as_slice() else {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "matching compact Tools fact must contain exactly one Tools section"
                         .to_string(),
                 ));
@@ -5672,19 +5672,19 @@ impl Session {
                     "compactionBoundary",
                 )
             {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "matching compact Tools fact has invalid canonical audit data".to_string(),
                 ));
             }
             let Some(live_thread) = self.live_thread() else {
-                return Err(CodexErr::DurableCheckpointFailed(
+                return Err(ProtocolErr::DurableCheckpointFailed(
                     "matching compact Tools fact has no live persistence backend to prove flush"
                         .to_string(),
                 ));
             };
             loop {
                 tokio::select! {
-                    _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                    _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
                     result = live_thread.flush() => match result {
                         Ok(()) => break,
                         Err(err) => {
@@ -5721,7 +5721,7 @@ impl Session {
         });
         let rollout_item = RolloutItem::EventMsg(completed.clone());
         let Some(live_thread) = self.live_thread() else {
-            return Err(CodexErr::DurableCheckpointFailed(
+            return Err(ProtocolErr::DurableCheckpointFailed(
                 "session has no persistence backend for compact Tools audit".to_string(),
             ));
         };
@@ -5729,13 +5729,13 @@ impl Session {
             .append_items(std::slice::from_ref(&rollout_item))
             .await
             .map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!(
+                ProtocolErr::DurableCheckpointFailed(format!(
                     "failed to append compact Tools audit before dispatch: {err}"
                 ))
             })?;
         loop {
             tokio::select! {
-                _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+                _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
                 result = live_thread.flush() => match result {
                     Ok(()) => break,
                     Err(err) => {

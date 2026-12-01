@@ -1,7 +1,7 @@
 use aws_auth::AwsAuthConfig;
 use model_service_api::ModelProviderAwsAuthInfo;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 
 use super::auth::BedrockAuthMethod;
 use super::auth::resolve_auth_method;
@@ -42,7 +42,7 @@ pub(super) fn base_url(region: &str) -> Result<String> {
     if BEDROCK_MANTLE_SUPPORTED_REGIONS.contains(&region) {
         Ok(format!("https://bedrock-mantle.{region}.api.aws/openai/v1"))
     } else {
-        Err(CodexErr::Fatal(format!(
+        Err(ProtocolErr::Fatal(format!(
             "Amazon Bedrock Mantle does not support region `{region}`"
         )))
     }

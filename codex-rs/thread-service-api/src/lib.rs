@@ -27,7 +27,7 @@ use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::CollaborationMode;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::PermissionProfile;
 use protocol::openai_models::ReasoningEffort;
@@ -330,20 +330,20 @@ pub trait LiveThreadCommandRuntime: Send + Sync {
         &'a self,
         thread_id: ThreadId,
         op: Op,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<String>>;
 
     fn submit_live_thread_op_with_trace<'a>(
         &'a self,
         thread_id: ThreadId,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<String>>;
 
     fn set_live_thread_app_server_client_info<'a>(
         &'a self,
         thread_id: ThreadId,
         info: AppServerClientInfo,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 }
 
 /// Trusted host surface for recording a typed, durable client recovery fact.
@@ -354,7 +354,7 @@ pub trait LiveThreadClientRecoveryRuntime: Send + Sync {
         &'a self,
         thread_id: ThreadId,
         event: protocol::protocol::ClientRecoveryEvent,
-    ) -> ThreadServiceFuture<'a, CodexResult<bool>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<bool>>;
 }
 
 /// Display snapshot surface for loaded live threads.
@@ -363,7 +363,7 @@ pub trait LiveThreadHistoryRuntime: Send + Sync {
     fn live_thread_display_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadDisplaySnapshot>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadDisplaySnapshot>>;
 }
 
 /// Copied presentation facts owned by loaded live threads.
@@ -372,25 +372,25 @@ pub trait LiveThreadPresentationRuntime: Send + Sync {
     fn live_thread_presentation_identity<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadPresentationIdentity>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadPresentationIdentity>>;
 
     /// Return the current user-facing name without loading persisted thread history.
     fn live_thread_name<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<String>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Option<String>>>;
 }
 
 /// Live thread surface needed by listener/event-stream orchestration.
 pub trait LiveThreadListenerHandle: Send + Sync {
-    fn next_event<'a>(&'a self) -> ThreadServiceFuture<'a, CodexResult<Event>>;
+    fn next_event<'a>(&'a self) -> ThreadServiceFuture<'a, ProtocolResult<Event>>;
 }
 
 impl<T> LiveThreadListenerHandle for T
 where
     T: LiveThreadHandle + ?Sized,
 {
-    fn next_event<'a>(&'a self) -> ThreadServiceFuture<'a, CodexResult<Event>> {
+    fn next_event<'a>(&'a self) -> ThreadServiceFuture<'a, ProtocolResult<Event>> {
         Box::pin(LiveThreadHandle::next_event(self))
     }
 }
@@ -400,7 +400,7 @@ pub trait LiveThreadListenerRuntime: Send + Sync {
     fn live_thread_listener_handle<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<Arc<dyn LiveThreadListenerHandle>>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Option<Arc<dyn LiveThreadListenerHandle>>>>;
 }
 
 /// Turn preflight surface for live threads without exposing concrete handles.
@@ -426,14 +426,14 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         &'a self,
         thread_id: ThreadId,
         run_config: ThreadRunConfig,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Validate turn context overrides before accepting new turn input.
     fn validate_live_thread_turn_context_overrides<'a>(
         &'a self,
         thread_id: ThreadId,
         overrides: ThreadTurnContextOverrides,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Reapply persisted root-thread metadata to an already-loaded native
     /// thread before accepting input for a resumed thread.
@@ -446,7 +446,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Schedule the background turn prewarm for an already-loaded thread.
     ///
@@ -457,7 +457,7 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
     fn ensure_live_thread_startup_prewarm<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 }
 
 /// Read-only inspection surface for live threads without exposing concrete handles.
@@ -496,28 +496,28 @@ pub trait LiveThreadInspectionRuntime: Send + Sync {
     fn live_thread_info<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadInfo>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadInfo>>;
 
     fn live_thread_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadSnapshot>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadSnapshot>>;
 
     fn live_thread_config_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ThreadConfigSnapshot>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<ThreadConfigSnapshot>>;
 
     fn live_thread_config_refresh_snapshot<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadConfigRefreshSnapshot>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadConfigRefreshSnapshot>>;
 
     fn live_thread_feature_enabled<'a>(
         &'a self,
         thread_id: ThreadId,
         feature: Feature,
-    ) -> ThreadServiceFuture<'a, CodexResult<bool>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<bool>>;
 }
 
 /// Feedback collection surface for live thread metadata without exposing handles.
@@ -529,7 +529,7 @@ pub trait LiveThreadFeedbackRuntime: Send + Sync {
     fn list_agent_subtree_thread_ids<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>>;
 
     /// Return the rollout path currently owned by a loaded live thread.
     ///
@@ -538,13 +538,13 @@ pub trait LiveThreadFeedbackRuntime: Send + Sync {
     fn live_thread_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Option<PathBuf>>>;
 
     /// Return the guardian trunk rollout path for a specific live thread.
     fn thread_guardian_trunk_rollout_path<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Option<PathBuf>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Option<PathBuf>>>;
 }
 
 /// Skill watch path resolution surface without exposing concrete thread handles.
@@ -556,7 +556,7 @@ pub trait LiveThreadSkillWatchRuntime: Send + Sync {
     fn thread_skill_watch_paths<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Vec<SkillWatchPath>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<SkillWatchPath>>>;
 }
 
 /// Usage read surface without exposing concrete thread handles.
@@ -572,7 +572,7 @@ pub trait LiveThreadUsageRuntime: Send + Sync {
         &'a self,
         thread_id: ThreadId,
         context_usage_mode: LiveThreadContextUsageMode,
-    ) -> ThreadServiceFuture<'a, CodexResult<LiveThreadUsageSnapshot>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<LiveThreadUsageSnapshot>>;
 }
 
 /// Goal runtime side-effect surface without exposing concrete thread handles.
@@ -584,32 +584,32 @@ pub trait LiveThreadGoalRuntime: Send + Sync {
     fn prepare_thread_external_goal_mutation<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Apply runtime effects for an externally persisted goal set/update.
     fn apply_thread_external_goal_set<'a>(
         &'a self,
         thread_id: ThreadId,
         external_set: ExternalGoalSet,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Apply runtime effects for an externally persisted goal clear.
     fn apply_thread_external_goal_clear<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Restore goal runtime state after a caller has replayed or resumed a thread.
     fn apply_thread_goal_resume_runtime_effects<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 
     /// Continue an active goal for a specific live thread if that thread is idle.
     fn continue_thread_active_goal_if_idle<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<()>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
 }
 
 /// Out-of-band elicitation pause counter surface for live threads.
@@ -622,13 +622,13 @@ pub trait LiveThreadElicitationRuntime: Send + Sync {
     fn increment_thread_out_of_band_elicitation_count<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<u64>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<u64>>;
 
     /// Decrement the out-of-band elicitation pause counter for a live thread.
     fn decrement_thread_out_of_band_elicitation_count<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<u64>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<u64>>;
 }
 
 /// Source for optional persistent thread state runtime owned by the live thread manager.
@@ -649,10 +649,10 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
     fn session_configured(&self) -> SessionConfiguredEvent;
 
     /// Receive the next core event emitted by this live thread.
-    fn next_event(&self) -> impl Future<Output = CodexResult<Event>> + Send + '_;
+    fn next_event(&self) -> impl Future<Output = ProtocolResult<Event>> + Send + '_;
 
     /// Submit an operation to this thread's session.
-    fn submit_thread_op(&self, op: Op) -> impl Future<Output = CodexResult<String>> + Send + '_;
+    fn submit_thread_op(&self, op: Op) -> impl Future<Output = ProtocolResult<String>> + Send + '_;
 
     /// Return the latest agent lifecycle status for this thread.
     fn agent_status(&self) -> impl Future<Output = AgentStatus> + Send + '_;
@@ -704,7 +704,7 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
     ) -> impl Future<Output = ThreadStoreResult<StoredThreadHistory>> + Send + '_;
 
     /// Request shutdown and wait until the runtime has terminated.
-    fn shutdown_and_wait(&self) -> impl Future<Output = CodexResult<()>> + Send + '_;
+    fn shutdown_and_wait(&self) -> impl Future<Output = ProtocolResult<()>> + Send + '_;
 
     /// Wait until the runtime terminates without issuing a shutdown request.
     fn wait_until_terminated(&self) -> impl Future<Output = ()> + Send + '_;
@@ -715,10 +715,10 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
     /// Apply runtime effects after a caller has replayed or resumed this thread.
     fn apply_goal_resume_runtime_effects(
         &self,
-    ) -> impl Future<Output = CodexResult<()>> + Send + '_;
+    ) -> impl Future<Output = ProtocolResult<()>> + Send + '_;
 
     /// Continue an active goal if the thread is currently idle.
-    fn continue_active_goal_if_idle(&self) -> impl Future<Output = CodexResult<()>> + Send + '_;
+    fn continue_active_goal_if_idle(&self) -> impl Future<Output = ProtocolResult<()>> + Send + '_;
 
     /// Apply runtime effects after an externally persisted goal set/update.
     fn apply_external_goal_set(
@@ -732,12 +732,12 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
     /// Increment the out-of-band elicitation pause counter.
     fn increment_out_of_band_elicitation_count(
         &self,
-    ) -> impl Future<Output = CodexResult<u64>> + Send + '_;
+    ) -> impl Future<Output = ProtocolResult<u64>> + Send + '_;
 
     /// Decrement the out-of-band elicitation pause counter.
     fn decrement_out_of_band_elicitation_count(
         &self,
-    ) -> impl Future<Output = CodexResult<u64>> + Send + '_;
+    ) -> impl Future<Output = ProtocolResult<u64>> + Send + '_;
 }
 
 #[cfg(test)]

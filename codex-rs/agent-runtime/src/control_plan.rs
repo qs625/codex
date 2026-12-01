@@ -3,7 +3,7 @@ use crate::AgentMode;
 use crate::SpawnReservation;
 use protocol::AgentPath;
 use protocol::ThreadId;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::Op;
 use protocol::protocol::SessionSource;
@@ -131,7 +131,7 @@ pub fn agent_nickname_candidates(configured_candidates: Option<&[String]>) -> Ve
 pub fn prepare_thread_spawn_plan(
     reservation: &mut SpawnReservation,
     input: ThreadSpawnPlanInput<'_>,
-) -> protocol::error::Result<(SessionSource, AgentMetadata)> {
+) -> protocol::error::ProtocolResult<(SessionSource, AgentMetadata)> {
     let ThreadSpawnPlanInput {
         parent_thread_id,
         depth,
@@ -219,8 +219,8 @@ pub fn direct_subagent_paths_from_children(
         .collect()
 }
 
-pub fn should_release_agent_after_thread_request_error(error: &CodexErr) -> bool {
-    matches!(error, CodexErr::InternalAgentDied)
+pub fn should_release_agent_after_thread_request_error(error: &ProtocolErr) -> bool {
+    matches!(error, ProtocolErr::InternalAgentDied)
 }
 
 pub fn live_agent_shutdown_action(
@@ -236,10 +236,10 @@ pub fn live_agent_shutdown_action(
     LiveAgentShutdownAction::SubmitAndWait
 }
 
-pub fn should_ignore_descendant_shutdown_error(error: &CodexErr) -> bool {
+pub fn should_ignore_descendant_shutdown_error(error: &ProtocolErr) -> bool {
     matches!(
         error,
-        CodexErr::ThreadNotFound(_) | CodexErr::InternalAgentDied
+        ProtocolErr::ThreadNotFound(_) | ProtocolErr::InternalAgentDied
     )
 }
 
@@ -1036,10 +1036,10 @@ mod tests {
     #[test]
     fn thread_request_error_policy_releases_only_internal_agent_died() {
         assert!(should_release_agent_after_thread_request_error(
-            &CodexErr::InternalAgentDied
+            &ProtocolErr::InternalAgentDied
         ));
         assert!(!should_release_agent_after_thread_request_error(
-            &CodexErr::UnsupportedOperation("nope".to_string())
+            &ProtocolErr::UnsupportedOperation("nope".to_string())
         ));
     }
 
@@ -1062,13 +1062,13 @@ mod tests {
     #[test]
     fn descendant_shutdown_error_policy_ignores_missing_or_dead_agents() {
         assert!(should_ignore_descendant_shutdown_error(
-            &CodexErr::InternalAgentDied
+            &ProtocolErr::InternalAgentDied
         ));
         assert!(should_ignore_descendant_shutdown_error(
-            &CodexErr::ThreadNotFound(fixed_thread_id(1))
+            &ProtocolErr::ThreadNotFound(fixed_thread_id(1))
         ));
         assert!(!should_ignore_descendant_shutdown_error(
-            &CodexErr::UnsupportedOperation("blocked".to_string())
+            &ProtocolErr::UnsupportedOperation("blocked".to_string())
         ));
     }
 

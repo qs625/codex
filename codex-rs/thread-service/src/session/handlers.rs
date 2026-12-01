@@ -581,7 +581,7 @@ pub async fn set_thread_memory_mode(sess: &Arc<Session>, sub_id: String, mode: T
 async fn shutdown_session_runtime(
     sess: &Arc<Session>,
     abort_reason: TurnAbortReason,
-) -> protocol::error::Result<()> {
+) -> protocol::error::ProtocolResult<()> {
     // Opt-in phase timing for thread teardown. A real archive was observed
     // spending 5.4s somewhere between the last thread log line and the MCP
     // child shutdowns, with no instrumentation in between. Gated by the
@@ -634,7 +634,7 @@ async fn shutdown_session_runtime(
     }
     phases.await_startup_prewarm = lap_started.map(|started| started.elapsed());
     if let Err(error) = cells {
-        return Err(protocol::error::CodexErr::DurableCheckpointFailed(
+        return Err(protocol::error::ProtocolErr::DurableCheckpointFailed(
             format!("exec cells could not settle: {error}"),
         ));
     }
@@ -648,7 +648,7 @@ async fn shutdown_session_runtime(
     phases.flush_rollout = lap_started.map(|started| started.elapsed());
     let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.conversation.shutdown().await.map_err(|error| {
-        protocol::error::CodexErr::DurableCheckpointFailed(
+        protocol::error::ProtocolErr::DurableCheckpointFailed(
             format!("conversation shutdown failed: {error}"),
         )
     })?;
@@ -704,7 +704,7 @@ async fn shutdown_session_runtime(
         || idle.iter().any(is_notification)
         || mailbox.pending().any(is_notification)
     {
-        return Err(protocol::error::CodexErr::DurableCheckpointFailed(
+        return Err(protocol::error::ProtocolErr::DurableCheckpointFailed(
             "shutdown owners remain active after settlement".into(),
         ));
     }

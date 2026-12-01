@@ -8,8 +8,8 @@ use command_service_api::ExecExpirationOutcome;
 use command_service_api::MAX_EXEC_OUTPUT_DELTAS_PER_CALL;
 use command_service_api::bytes_to_string_smart;
 use command_service_api::is_likely_sandbox_denied;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 use protocol::error::SandboxErr;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
@@ -165,7 +165,7 @@ pub async fn consume_process_output(
 }
 
 pub fn finalize_captured_process_output(
-    raw_output_result: std::result::Result<CapturedProcessOutput, CodexErr>,
+    raw_output_result: std::result::Result<CapturedProcessOutput, ProtocolErr>,
     sandbox_type: SandboxType,
     duration: Duration,
 ) -> Result<ExecToolCallOutput> {
@@ -182,7 +182,7 @@ pub fn finalize_captured_process_output(
                     if signal == TIMEOUT_CODE {
                         timed_out = true;
                     } else {
-                        return Err(CodexErr::Sandbox(SandboxErr::Signal(signal)));
+                        return Err(ProtocolErr::Sandbox(SandboxErr::Signal(signal)));
                     }
                 }
             }
@@ -205,13 +205,13 @@ pub fn finalize_captured_process_output(
             };
 
             if timed_out {
-                return Err(CodexErr::Sandbox(SandboxErr::Timeout {
+                return Err(ProtocolErr::Sandbox(SandboxErr::Timeout {
                     output: Box::new(exec_output),
                 }));
             }
 
             if is_likely_sandbox_denied(sandbox_type, &exec_output) {
-                return Err(CodexErr::Sandbox(SandboxErr::Denied {
+                return Err(ProtocolErr::Sandbox(SandboxErr::Denied {
                     output: Box::new(exec_output),
                     network_policy_decision: None,
                 }));

@@ -344,7 +344,7 @@ impl ModelClientSession {
 
     pub(super) async fn ensure_request_client_setup(&mut self) -> Result<CurrentClientSetup> {
         if let Some(error) = self.turn_client_setup_error.as_ref() {
-            return Err(CodexErr::Fatal(format!(
+            return Err(ProtocolErr::Fatal(format!(
                 "provider request setup failed during turn planning: {error}"
             )));
         }
@@ -373,7 +373,7 @@ impl ModelClientSession {
             .is_some_and(|planned| !provider_capabilities_cover(refreshed_capabilities, planned))
         {
             self.settle_active_probe_unhealthy();
-            return Err(CodexErr::Fatal(
+            return Err(ProtocolErr::Fatal(
                 "provider capabilities changed incompatibly during authentication recovery"
                     .to_string(),
             ));
@@ -383,7 +383,7 @@ impl ModelClientSession {
             .responses_transport_binding_for(client_setup.auth.as_ref());
         let Some(current_binding) = self.request_transport_binding.clone() else {
             self.settle_active_probe_unhealthy();
-            return Err(CodexErr::Fatal(
+            return Err(ProtocolErr::Fatal(
                 "model request transport binding was lost during authentication recovery"
                     .to_string(),
             ));
@@ -391,7 +391,7 @@ impl ModelClientSession {
         let same_identity = current_binding.identity == refreshed_binding.identity;
         if !current_binding.is_same_identity_or_owner_upgrade(&refreshed_binding) {
             self.settle_active_probe_unhealthy();
-            return Err(CodexErr::Fatal(
+            return Err(ProtocolErr::Fatal(
                 "authentication owner changed while a model request was in flight".to_string(),
             ));
         }
@@ -659,7 +659,7 @@ impl ModelClientSession {
                     let response_debug_context =
                         extract_response_debug_context_from_api_error(&err);
                     let mut err = map_api_error(err);
-                    if let CodexErr::InvalidModelInput(details) = &mut err {
+                    if let ProtocolErr::InvalidModelInput(details) = &mut err {
                         model_service_api::attach_invalid_model_input_source(
                             details,
                             &input_sources,
@@ -866,7 +866,7 @@ impl ModelClientSession {
                     let response_debug_context =
                         extract_response_debug_context_from_api_error(&err);
                     let mut err = map_api_error(err);
-                    if let CodexErr::InvalidModelInput(details) = &mut err {
+                    if let ProtocolErr::InvalidModelInput(details) = &mut err {
                         model_service_api::attach_invalid_model_input_source(
                             details,
                             &input_sources,

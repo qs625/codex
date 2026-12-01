@@ -13,7 +13,7 @@ use crate::state::TaskKind;
 use extension_api::ExtensionData;
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::user_input::UserInput;
 use tokio_util::sync::CancellationToken;
 
@@ -152,7 +152,7 @@ impl SessionTask for CompactTask {
             Arc::clone(&model_context_quarantines),
         )
         .await;
-        if let Err(CodexErr::RequestBodyTooLarge { bytes, limit }) = compact_result {
+        if let Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) = compact_result {
             send_request_body_too_large_error(sess.as_ref(), ctx.as_ref(), bytes, limit).await;
             return None;
         }

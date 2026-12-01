@@ -639,7 +639,7 @@ mod tests {
             _request: UserShellRunRequest,
         ) -> CommandServiceFuture<
             'a,
-            protocol::error::Result<protocol::exec_output::ExecToolCallOutput>,
+            protocol::error::ProtocolResult<protocol::exec_output::ExecToolCallOutput>,
         > {
             Box::pin(async { panic!("unexpected user_shell run") })
         }

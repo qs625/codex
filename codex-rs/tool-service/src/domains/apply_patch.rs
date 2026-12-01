@@ -34,7 +34,7 @@ use sandboxing_api::policy_transforms::normalize_additional_permissions;
 use sandboxing_api::sandbox_override_for_first_attempt;
 use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::is_likely_sandbox_denied;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::SandboxErr;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
@@ -588,9 +588,9 @@ async fn run_apply_patch_request(
         run_apply_patch_attempt(req, initial_sandbox, &tool_sandbox_context, committed_delta).await;
     match first_result {
         Ok(output) => Ok(output),
-        Err(ToolError::Codex(CodexErr::Sandbox(SandboxErr::Denied { output, .. }))) => {
+        Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. }))) => {
             if !wants_no_sandbox_approval(approval_policy) {
-                return Err(ToolError::Codex(CodexErr::Sandbox(SandboxErr::Denied {
+                return Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied {
                     output,
                     network_policy_decision: None,
                 })));
@@ -707,7 +707,7 @@ async fn run_apply_patch_attempt(
         timed_out: false,
     };
     if failed && is_likely_sandbox_denied(sandbox, &output) {
-        return Err(ToolError::Codex(CodexErr::Sandbox(SandboxErr::Denied {
+        return Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied {
             output: Box::new(output),
             network_policy_decision: None,
         })));

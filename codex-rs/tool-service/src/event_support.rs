@@ -2,7 +2,7 @@ use crate::output::format_exec_output_for_model_structured;
 use crate::support::ToolError;
 use apply_patch::AppliedPatchDelta;
 use utils_output_truncation::TruncationPolicy;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::SandboxErr;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::items::FileChangeItem;
@@ -124,7 +124,7 @@ impl ToolEmitter {
                     },
                 )
             }
-            Err(ToolError::Codex(CodexErr::Sandbox(SandboxErr::Timeout { output }))) => (
+            Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Timeout { output }))) => (
                 PatchApplyStatus::Failed,
                 output.stdout.text.clone(),
                 output.stderr.text.clone(),
@@ -133,7 +133,7 @@ impl ToolEmitter {
                     format_exec_output_for_model_structured(&output, ctx.host.truncation_policy()),
                 )),
             ),
-            Err(ToolError::Codex(CodexErr::Sandbox(SandboxErr::Denied { output, .. }))) => {
+            Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied { output, .. }))) => {
                 let tracker_update = applied_patch_delta
                     .map(tracker_update_for_known_delta)
                     .unwrap_or(ToolPatchTrackerUpdate::Invalidate);

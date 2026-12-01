@@ -359,7 +359,7 @@ async fn terminal_tool_outcome_fails_closed_without_persistence_backend() {
 
     assert!(matches!(
         drain_in_flight(&mut in_flight, session, turn_context).await,
-        Err(CodexErr::AmbiguousToolExecution { call_id, .. })
+        Err(ProtocolErr::AmbiguousToolExecution { call_id, .. })
             if call_id == "terminal-call"
     ));
 }
@@ -376,7 +376,7 @@ async fn tool_search_output_without_call_id_fails_closed_before_history_write() 
 
     assert!(matches!(
         record_durable_tool_output(output, &session, &turn_context).await,
-        Err(CodexErr::AmbiguousToolExecution { call_id, .. })
+        Err(ProtocolErr::AmbiguousToolExecution { call_id, .. })
             if call_id == "<missing-tool-search-call-id>"
     ));
     assert!(
@@ -404,7 +404,7 @@ async fn tool_checkpoint_fails_before_dispatch_without_persistence_backend() {
                 /*require_persistence*/ true,
             )
             .await,
-        Err(CodexErr::DurableCheckpointFailed(message))
+        Err(ProtocolErr::DurableCheckpointFailed(message))
             if message.contains("no persistence backend")
     ));
     assert!(
@@ -426,7 +426,7 @@ async fn item_retraction_fails_closed_without_persistence_backend() {
                 /*require_persistence*/ true,
             )
             .await,
-        Err(CodexErr::DurableCheckpointFailed(message))
+        Err(ProtocolErr::DurableCheckpointFailed(message))
             if message.contains("no persistence backend for item retraction")
     ));
     assert!(
@@ -475,7 +475,7 @@ async fn plan_mode_uses_contributed_turn_item_for_last_agent_message() {
 async fn ambiguous_tool_execution_fails_closed_after_recording_later_determined_outputs() {
     let (session, turn_context) = crate::session::tests::make_session_and_context().await;
     let mut completed = vec![
-        Err(CodexErr::AmbiguousToolExecution {
+        Err(ProtocolErr::AmbiguousToolExecution {
             call_id: "call-ambiguous".to_string(),
             reason: "executor channel closed".to_string(),
         }),
@@ -490,7 +490,7 @@ async fn ambiguous_tool_execution_fails_closed_after_recording_later_determined_
 
     assert!(matches!(
         result,
-        Err(CodexErr::AmbiguousToolExecution { call_id, .. })
+        Err(ProtocolErr::AmbiguousToolExecution { call_id, .. })
             if call_id == "call-ambiguous"
     ));
     assert!(completed.is_empty());
@@ -502,7 +502,7 @@ async fn ambiguous_tool_execution_fails_closed_after_recording_later_determined_
 
 #[test]
 fn permanent_4xx_after_business_output_is_not_wrapped_as_retryable_partial_output() {
-    let error = CodexErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
+    let error = ProtocolErr::UnexpectedStatus(protocol::error::UnexpectedResponseError {
         status: http::StatusCode::PAYLOAD_TOO_LARGE,
         body: "Failed to buffer the request body: length limit exceeded".to_string(),
         url: None,
@@ -519,7 +519,7 @@ fn permanent_4xx_after_business_output_is_not_wrapped_as_retryable_partial_outpu
     let surfaced = non_replayable_after_business_output(error, /*received_business_output*/ true);
     assert!(matches!(
         surfaced,
-        CodexErr::UnexpectedStatus(ref status)
+        ProtocolErr::UnexpectedStatus(ref status)
             if status.status == http::StatusCode::PAYLOAD_TOO_LARGE
     ));
     assert!(!surfaced.is_retryable());
@@ -528,10 +528,10 @@ fn permanent_4xx_after_business_output_is_not_wrapped_as_retryable_partial_outpu
 #[test]
 fn retryable_error_after_business_output_still_becomes_non_replayable() {
     let surfaced = non_replayable_after_business_output(
-        CodexErr::Stream("dropped mid-stream".to_string(), None),
+        ProtocolErr::Stream("dropped mid-stream".to_string(), None),
         /*received_business_output*/ true,
     );
-    assert!(matches!(surfaced, CodexErr::StreamAfterPartialOutput(_)));
+    assert!(matches!(surfaced, ProtocolErr::StreamAfterPartialOutput(_)));
     assert!(!surfaced.is_retryable());
 }
 
@@ -915,7 +915,7 @@ fn duplicate_call_id_spans_all_occurrences_regardless_of_order() {
 #[test]
 fn retry_after_delay_is_not_clamped_to_local_cap() {
     // Server Retry-After must win over the 10min cap.
-    let err = CodexErr::Stream(
+    let err = ProtocolErr::Stream(
         "rate limited".to_string(),
         Some(std::time::Duration::from_secs(3600)),
     );
@@ -927,7 +927,7 @@ fn retry_after_delay_is_not_clamped_to_local_cap() {
 
 #[test]
 fn backoff_delay_is_capped_and_jittered() {
-    let err = CodexErr::Fatal("boom".to_string());
+    let err = ProtocolErr::Fatal("boom".to_string());
     let (source, retry_after) = retry_source(&err);
     assert_eq!(source, RetryAttemptSource::Backoff);
     assert_eq!(retry_after, None);

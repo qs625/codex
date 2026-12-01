@@ -221,8 +221,8 @@ use config_service::loader::ConfigLayerLoadRequest;
 use config_service::loader::ConfigLayerLoader;
 use model_service_api::ModelProviderInfo;
 use protocol::config_types::ShellEnvironmentPolicy;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 #[cfg(test)]
 use protocol::exec_output::StreamOutput;
 use rollout_api::initial_history_has_prior_user_turns;
@@ -428,7 +428,7 @@ use tool_config::ToolsConfigParams;
 
 fn session_permission_profile_state_from_config(
     config: &Config,
-) -> CodexResult<PermissionProfileState> {
+) -> ProtocolResult<PermissionProfileState> {
     Ok(config.permissions.permission_profile_state().clone())
 }
 
@@ -841,7 +841,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         target: &str,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         let config = self.get_config().await.as_ref().clone();
         self.services
             .agent_control
@@ -858,7 +858,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         target: &str,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         self.services
             .agent_control
             .resolve_agent_reference_for_read(self.conversation_id, &turn.session_source(), target)
@@ -869,7 +869,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         target_thread_id: ThreadId,
-    ) -> CodexResult<ThreadId> {
+    ) -> ProtocolResult<ThreadId> {
         let config = self.get_config().await.as_ref().clone();
         self.services
             .agent_control
@@ -886,7 +886,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         target: &str,
-    ) -> CodexResult<(ThreadId, AgentMetadata)> {
+    ) -> ProtocolResult<(ThreadId, AgentMetadata)> {
         self.services
             .agent_control
             .resolve_open_agent_target_for_close(
@@ -916,7 +916,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         path_prefix: Option<&str>,
-    ) -> CodexResult<Vec<ListedAgent>> {
+    ) -> ProtocolResult<Vec<ListedAgent>> {
         self.services
             .agent_control
             .list_agents(self.conversation_id, &turn.session_source(), path_prefix)
@@ -927,7 +927,7 @@ impl Session {
         &self,
         turn: &TurnContext,
         thread_id: ThreadId,
-    ) -> CodexResult<agent_runtime::AgentDetails> {
+    ) -> ProtocolResult<agent_runtime::AgentDetails> {
         self.services
             .agent_control
             .read_agent(self.conversation_id, &turn.session_source(), thread_id)
@@ -938,7 +938,7 @@ impl Session {
         &self,
         _turn: &TurnContext,
         thread_id: ThreadId,
-    ) -> CodexResult<agent_runtime::AgentDetails> {
+    ) -> ProtocolResult<agent_runtime::AgentDetails> {
         self.services
             .agent_control
             .read_resolved_agent(thread_id)
@@ -949,7 +949,7 @@ impl Session {
         &self,
         receiver_thread_id: ThreadId,
         communication: InterAgentCommunication,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         self.services
             .agent_control
             .send_inter_agent_communication(receiver_thread_id, communication)
@@ -957,7 +957,7 @@ impl Session {
             .map(|_| ())
     }
 
-    pub(crate) async fn close_agent(&self, thread_id: ThreadId) -> CodexResult<()> {
+    pub(crate) async fn close_agent(&self, thread_id: ThreadId) -> ProtocolResult<()> {
         self.services
             .agent_control
             .close_agent(thread_id)
@@ -981,7 +981,7 @@ impl Session {
         initial_operation: Op,
         session_source: Option<SessionSource>,
         options: SpawnAgentOptions,
-    ) -> CodexResult<LiveAgent> {
+    ) -> ProtocolResult<LiveAgent> {
         self.services
             .agent_control
             .spawn_agent_with_metadata(config, initial_operation, session_source, options)
@@ -1282,12 +1282,12 @@ impl Session {
         &self,
         model: &str,
         _config: &Config,
-    ) -> CodexResult<ModelInfo> {
+    ) -> ProtocolResult<ModelInfo> {
         self.services
             .model_service
             .get_model_info(model)
             .await
-            .map_err(|err| CodexErr::Fatal(format!("failed to resolve model info: {err}")))
+            .map_err(|err| ProtocolErr::Fatal(format!("failed to resolve model info: {err}")))
     }
 
     #[expect(
@@ -2788,7 +2788,7 @@ impl Session {
     /// turn-start and other settings updates from racing between validation and
     /// commit, while the narrower state lock is never held across rollout I/O.
     #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes run-config updates against concurrent settings mutations and the rollout append")]
-    pub(crate) async fn update_run_config(&self, run_config: ThreadRunConfig) -> CodexResult<()> {
+    pub(crate) async fn update_run_config(&self, run_config: ThreadRunConfig) -> ProtocolResult<()> {
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let next_configuration = {
             let state = self.state.lock().await;
@@ -2806,13 +2806,13 @@ impl Session {
             let next_configuration = state
                 .session_configuration
                 .apply(&updates)
-                .map_err(|err| CodexErr::InvalidRequest(err.to_string()))?;
+                .map_err(|err| ProtocolErr::InvalidRequest(err.to_string()))?;
             next_configuration
         };
 
         let live_thread = self
             .live_thread_for_persistence("update thread run config")
-            .map_err(|err| CodexErr::Fatal(err.to_string()))?;
+            .map_err(|err| ProtocolErr::Fatal(err.to_string()))?;
         live_thread
             .append_items(&[RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(
                 ThreadRunConfigUpdatedEvent {
@@ -2821,7 +2821,7 @@ impl Session {
             ))])
             .await
             .map_err(|err| {
-                CodexErr::Fatal(format!("failed to persist thread run config: {err}"))
+                ProtocolErr::Fatal(format!("failed to persist thread run config: {err}"))
             })?;
 
         let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();

@@ -2584,7 +2584,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::LiveThreadInfo>,
+            protocol::error::ProtocolResult<thread_service_api::LiveThreadInfo>,
         > {
             unimplemented!("restart recovery does not read live info")
         }
@@ -2594,7 +2594,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::LiveThreadSnapshot>,
+            protocol::error::ProtocolResult<thread_service_api::LiveThreadSnapshot>,
         > {
             unimplemented!("restart recovery does not read live snapshots")
         }
@@ -2604,7 +2604,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::ThreadConfigSnapshot>,
+            protocol::error::ProtocolResult<thread_service_api::ThreadConfigSnapshot>,
         > {
             unimplemented!("restart recovery does not read config snapshots")
         }
@@ -2614,7 +2614,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::LiveThreadConfigRefreshSnapshot>,
+            protocol::error::ProtocolResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
         > {
             unimplemented!("restart recovery does not read refresh snapshots")
         }
@@ -2623,7 +2623,7 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _feature: features::Feature,
-        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::Result<bool>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::ProtocolResult<bool>> {
             unimplemented!("restart recovery does not read feature flags")
         }
     }
@@ -5303,7 +5303,7 @@ mod live_restart_history_cache_tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::LiveThreadInfo>,
+            protocol::error::ProtocolResult<thread_service_api::LiveThreadInfo>,
         > {
             unimplemented!("not used by display reconciliation")
         }
@@ -5313,7 +5313,7 @@ mod live_restart_history_cache_tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::LiveThreadSnapshot>,
+            protocol::error::ProtocolResult<thread_service_api::LiveThreadSnapshot>,
         > {
             unimplemented!("not used by display reconciliation")
         }
@@ -5323,7 +5323,7 @@ mod live_restart_history_cache_tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::ThreadConfigSnapshot>,
+            protocol::error::ProtocolResult<thread_service_api::ThreadConfigSnapshot>,
         > {
             unimplemented!("not used by display reconciliation")
         }
@@ -5333,7 +5333,7 @@ mod live_restart_history_cache_tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            protocol::error::Result<thread_service_api::LiveThreadConfigRefreshSnapshot>,
+            protocol::error::ProtocolResult<thread_service_api::LiveThreadConfigRefreshSnapshot>,
         > {
             unimplemented!("not used by display reconciliation")
         }
@@ -5342,7 +5342,7 @@ mod live_restart_history_cache_tests {
             &self,
             _thread_id: ThreadId,
             _feature: features::Feature,
-        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::Result<bool>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::ProtocolResult<bool>> {
             unimplemented!("not used by display reconciliation")
         }
     }

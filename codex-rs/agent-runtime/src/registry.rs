@@ -1,7 +1,7 @@
 use protocol::AgentPath;
 use protocol::ThreadId;
-use protocol::error::CodexErr;
-use protocol::error::Result;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as Result;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use rand::prelude::IndexedRandom;
@@ -105,7 +105,7 @@ impl AgentRegistry {
     ) -> Result<SpawnReservation> {
         if let Some(max_threads) = max_threads {
             if !self.try_increment_spawned(max_threads) {
-                return Err(CodexErr::AgentLimitReached { max_threads });
+                return Err(ProtocolErr::AgentLimitReached { max_threads });
             }
         } else {
             self.total_count.fetch_add(1, Ordering::AcqRel);
@@ -374,13 +374,13 @@ impl AgentRegistry {
             return Ok(false);
         }
         if active_agents.path_reservations.contains_key(key.as_str()) {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent path `{key}` already exists"
             )));
         }
         if let Some(existing) = active_agents.agent_tree.get(key.as_str()) {
             if existing.agent_id != Some(thread_id) {
-                return Err(CodexErr::UnsupportedOperation(format!(
+                return Err(ProtocolErr::UnsupportedOperation(format!(
                     "agent path `{key}` already exists"
                 )));
             }
@@ -397,7 +397,7 @@ impl AgentRegistry {
         if previous_entry.as_ref().is_some_and(|(previous_key, _)| {
             active_agents.path_reservations.contains_key(previous_key)
         }) {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "agent identity already has an active path reservation".to_string(),
             ));
         }
@@ -421,12 +421,12 @@ impl AgentRegistry {
         parent_thread_id: Option<ThreadId>,
     ) -> Result<bool> {
         let Some(thread_id) = agent_metadata.agent_id else {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "reserved agent path commit requires a thread id".to_string(),
             ));
         };
         if agent_metadata.agent_path.as_ref() != Some(reserved_agent_path) {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "reserved agent path `{reserved_agent_path}` does not match committed metadata"
             )));
         }
@@ -436,7 +436,7 @@ impl AgentRegistry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if active_agents.path_reservations.get(key.as_str()) != Some(&reservation_id) {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent path reservation for `{key}` is no longer active"
             )));
         }
@@ -482,12 +482,12 @@ impl AgentRegistry {
         counted: bool,
     ) -> Result<()> {
         let Some(thread_id) = agent_metadata.agent_id else {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "live agent rehydration requires a thread id".to_string(),
             ));
         };
         let Some(agent_path) = agent_metadata.agent_path.as_ref() else {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "live agent rehydration requires an agent path".to_string(),
             ));
         };
@@ -498,17 +498,17 @@ impl AgentRegistry {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if active_agents.agent_is_unavailable(thread_id) {
-                return Err(CodexErr::ThreadNotFound(thread_id));
+                return Err(ProtocolErr::ThreadNotFound(thread_id));
             }
             if active_agents.path_reservations.contains_key(key.as_str()) {
-                return Err(CodexErr::UnsupportedOperation(format!(
+                return Err(ProtocolErr::UnsupportedOperation(format!(
                     "agent path `{agent_path}` already has an active reservation"
                 )));
             }
             if let Some(existing) = active_agents.agent_tree.get(key.as_str())
                 && existing.agent_id != Some(thread_id)
             {
-                return Err(CodexErr::UnsupportedOperation(format!(
+                return Err(ProtocolErr::UnsupportedOperation(format!(
                     "agent path `{agent_path}` already exists"
                 )));
             }
@@ -523,7 +523,7 @@ impl AgentRegistry {
             if previous_entry.as_ref().is_some_and(|(previous_key, _)| {
                 active_agents.path_reservations.contains_key(previous_key)
             }) {
-                return Err(CodexErr::UnsupportedOperation(
+                return Err(ProtocolErr::UnsupportedOperation(
                     "agent identity already has an active path reservation".to_string(),
                 ));
             }
@@ -553,12 +553,12 @@ impl AgentRegistry {
         max_threads: Option<usize>,
     ) -> Result<Option<RegisteredAgentCountReservation>> {
         let Some(thread_id) = agent_metadata.agent_id else {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "counted agent registration requires a thread id".to_string(),
             ));
         };
         let Some(agent_path) = agent_metadata.agent_path else {
-            return Err(CodexErr::UnsupportedOperation(
+            return Err(ProtocolErr::UnsupportedOperation(
                 "counted agent registration requires an agent path".to_string(),
             ));
         };
@@ -568,25 +568,25 @@ impl AgentRegistry {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let key = agent_path.to_string();
         if active_agents.agent_is_unavailable(thread_id) {
-            return Err(CodexErr::ThreadNotFound(thread_id));
+            return Err(ProtocolErr::ThreadNotFound(thread_id));
         }
         if active_agents.path_reservations.contains_key(key.as_str()) {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent path `{agent_path}` already has an active reservation"
             )));
         }
         let existing = active_agents.agent_tree.get(key.as_str()).ok_or_else(|| {
-            CodexErr::UnsupportedOperation(format!("agent path `{agent_path}` is not registered"))
+            ProtocolErr::UnsupportedOperation(format!("agent path `{agent_path}` is not registered"))
         })?;
         if existing.agent_id != Some(thread_id) {
-            return Err(CodexErr::UnsupportedOperation(format!(
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent path `{agent_path}` already exists"
             )));
         }
         let owns_count = !existing.counted;
         if owns_count && let Some(max_threads) = max_threads {
             if !self.try_increment_spawned(max_threads) {
-                return Err(CodexErr::AgentLimitReached { max_threads });
+                return Err(ProtocolErr::AgentLimitReached { max_threads });
             }
         } else if owns_count {
             self.total_count.fetch_add(1, Ordering::AcqRel);
@@ -655,7 +655,7 @@ impl AgentRegistry {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match active_agents.agent_tree.entry(agent_path.to_string()) {
-            Entry::Occupied(_) => Err(CodexErr::UnsupportedOperation(format!(
+            Entry::Occupied(_) => Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent path `{agent_path}` already exists"
             ))),
             Entry::Vacant(entry) => {
@@ -833,7 +833,7 @@ impl Drop for RegisteredAgentCountReservation {
 impl AgentPathReservation {
     pub fn commit(mut self, agent_metadata: AgentMetadata) -> Result<()> {
         let reserved_agent_path = self.reserved_agent_path.as_ref().ok_or_else(|| {
-            CodexErr::UnsupportedOperation("agent path reservation is no longer active".to_string())
+            ProtocolErr::UnsupportedOperation("agent path reservation is no longer active".to_string())
         })?;
         if self.state.commit_reserved_agent_metadata(
             reserved_agent_path,
@@ -870,7 +870,7 @@ impl SpawnReservation {
             .state
             .reserve_agent_nickname(names, preferred)
             .ok_or_else(|| {
-                CodexErr::UnsupportedOperation("no available agent nicknames".to_string())
+                ProtocolErr::UnsupportedOperation("no available agent nicknames".to_string())
             })?;
         self.reserved_agent_nickname = Some(agent_nickname.clone());
         Ok(agent_nickname)
@@ -881,7 +881,7 @@ impl SpawnReservation {
             return if reserved_agent_path == agent_path {
                 Ok(())
             } else {
-                Err(CodexErr::UnsupportedOperation(format!(
+                Err(ProtocolErr::UnsupportedOperation(format!(
                     "spawn reservation already owns agent path `{reserved_agent_path}`"
                 )))
             };
@@ -919,7 +919,7 @@ impl SpawnReservation {
                 )?
             } else {
                 if let Some(agent_path) = agent_metadata.agent_path.as_ref() {
-                    return Err(CodexErr::UnsupportedOperation(format!(
+                    return Err(ProtocolErr::UnsupportedOperation(format!(
                         "agent path `{agent_path}` requires an active spawn reservation"
                     )));
                 }

@@ -643,7 +643,7 @@ async fn cancelled_pending_store_append_never_registers_provider_observation() {
     token.cancel();
     assert!(matches!(
         tokio::time::timeout(Duration::from_secs(1), pending).await.unwrap().unwrap(),
-        Err(CodexErr::TurnAborted),
+        Err(ProtocolErr::TurnAborted),
     ));
     assert!(control.writes.lock().unwrap().is_empty(), "cancelled append never reached durable owner");
     control.release.add_permits(1);
@@ -2156,7 +2156,7 @@ async fn assert_compact_checkpoint_failure_does_not_advance_state(
         )
         .await;
 
-    let Err(CodexErr::Fatal(message)) = result else {
+    let Err(ProtocolErr::Fatal(message)) = result else {
         panic!("expected fatal compact checkpoint failure");
     };
     assert_eq!(message, expected_message);

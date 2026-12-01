@@ -50,7 +50,7 @@ use protocol::auth::RefreshTokenFailedError;
 use protocol::auth::RefreshTokenFailedReason;
 use serde_json::Value;
 use thiserror::Error;
-use transport_client::CodexHttpClient;
+use transport_client::TransportHttpClient;
 
 /// Authentication mechanism used by the current user.
 #[derive(Debug, Clone)]
@@ -86,7 +86,7 @@ pub struct ChatgptAuthTokens {
 #[derive(Debug, Clone)]
 struct ChatgptAuthState {
     auth_dot_json: Arc<Mutex<Option<AuthDotJson>>>,
-    client: CodexHttpClient,
+    client: TransportHttpClient,
 }
 
 const TOKEN_REFRESH_INTERVAL: i64 = 8;
@@ -530,7 +530,7 @@ impl ChatgptAuth {
         &self.storage
     }
 
-    fn client(&self) -> &CodexHttpClient {
+    fn client(&self) -> &TransportHttpClient {
         &self.state.client
     }
 }
@@ -884,7 +884,7 @@ fn persist_tokens(
 // The caller is responsible for persisting any returned tokens.
 async fn request_chatgpt_token_refresh(
     refresh_token: String,
-    client: &CodexHttpClient,
+    client: &TransportHttpClient,
 ) -> Result<RefreshResponse, RefreshTokenError> {
     let refresh_request = RefreshRequest {
         client_id: CLIENT_ID,

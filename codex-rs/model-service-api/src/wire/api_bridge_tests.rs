@@ -44,14 +44,14 @@ fn diagnostic_request_ids_preserve_priority_and_tracking_fallback() {
         );
         assert_eq!(debug.request_id.as_deref(), expected);
         assert_eq!(debug.cf_ray.as_deref(), Some("ray"));
-        let CodexErr::UnexpectedStatus(error) = map_api_error(ApiError::Transport(transport(
+        let ProtocolErr::UnexpectedStatus(error) = map_api_error(ApiError::Transport(transport(
             http::StatusCode::UNAUTHORIZED,
         ))) else {
             panic!("expected unexpected status");
         };
         assert_eq!(error.request_id.as_deref(), expected);
         assert_eq!(error.cf_ray.as_deref(), Some("ray"));
-        let CodexErr::RetryLimit(error) = map_api_error(ApiError::Transport(transport(
+        let ProtocolErr::RetryLimit(error) = map_api_error(ApiError::Transport(transport(
             http::StatusCode::TOO_MANY_REQUESTS,
         ))) else {
             panic!("expected retry limit");
@@ -93,7 +93,7 @@ fn diagnostic_error_codes_preserve_decode_fallbacks() {
         let debug =
             super::super::response_debug_context::extract_response_debug_context(&transport);
         assert_eq!(debug.auth_error_code.as_deref(), expected);
-        let CodexErr::UnexpectedStatus(error) = map_api_error(ApiError::Transport(transport))
+        let ProtocolErr::UnexpectedStatus(error) = map_api_error(ApiError::Transport(transport))
         else {
             panic!("expected unexpected status");
         };
@@ -104,7 +104,7 @@ fn diagnostic_error_codes_preserve_decode_fallbacks() {
 #[test]
 fn map_api_error_maps_server_overloaded() {
     let err = map_api_error(ApiError::ServerOverloaded);
-    assert!(matches!(err, CodexErr::ServerOverloaded));
+    assert!(matches!(err, ProtocolErr::ServerOverloaded));
 }
 
 #[test]
@@ -122,7 +122,7 @@ fn map_api_error_maps_server_overloaded_from_503_body() {
         body: Some(body),
     }));
 
-    assert!(matches!(err, CodexErr::ServerOverloaded));
+    assert!(matches!(err, ProtocolErr::ServerOverloaded));
 }
 
 #[test]
@@ -143,8 +143,8 @@ fn map_api_error_maps_cyber_policy_from_400_body() {
         body: Some(body),
     }));
 
-    let CodexErr::CyberPolicy { message } = err else {
-        panic!("expected CodexErr::CyberPolicy, got {err:?}");
+    let ProtocolErr::CyberPolicy { message } = err else {
+        panic!("expected ProtocolErr::CyberPolicy, got {err:?}");
     };
     assert_eq!(
         message,
@@ -171,8 +171,8 @@ fn map_api_error_maps_wrapped_websocket_cyber_policy_from_400_body() {
         body: Some(body),
     }));
 
-    let CodexErr::CyberPolicy { message } = err else {
-        panic!("expected CodexErr::CyberPolicy, got {err:?}");
+    let ProtocolErr::CyberPolicy { message } = err else {
+        panic!("expected ProtocolErr::CyberPolicy, got {err:?}");
     };
     assert_eq!(message, "This websocket request was flagged.");
 }
@@ -192,8 +192,8 @@ fn map_api_error_uses_cyber_policy_fallback_for_missing_message() {
         body: Some(body),
     }));
 
-    let CodexErr::CyberPolicy { message } = err else {
-        panic!("expected CodexErr::CyberPolicy, got {err:?}");
+    let ProtocolErr::CyberPolicy { message } = err else {
+        panic!("expected ProtocolErr::CyberPolicy, got {err:?}");
     };
     assert_eq!(
         message,
@@ -217,8 +217,8 @@ fn map_api_error_keeps_unknown_400_errors_generic() {
         body: Some(body.clone()),
     }));
 
-    let CodexErr::InvalidRequest(message) = err else {
-        panic!("expected CodexErr::InvalidRequest, got {err:?}");
+    let ProtocolErr::InvalidRequest(message) = err else {
+        panic!("expected ProtocolErr::InvalidRequest, got {err:?}");
     };
     assert_eq!(message, body);
 }
@@ -241,8 +241,8 @@ fn map_api_error_preserves_structured_invalid_model_input() {
         body: Some(body),
     }));
 
-    let CodexErr::InvalidModelInput(details) = err else {
-        panic!("expected CodexErr::InvalidModelInput, got {err:?}");
+    let ProtocolErr::InvalidModelInput(details) = err else {
+        panic!("expected ProtocolErr::InvalidModelInput, got {err:?}");
     };
     assert_eq!(details.param.as_deref(), Some("input[4].arguments"));
     assert_eq!(details.code.as_deref(), Some("invalid_value"));
@@ -332,8 +332,8 @@ fn map_api_error_maps_usage_limit_limit_name_header() {
         body: Some(body),
     }));
 
-    let CodexErr::UsageLimitReached(usage_limit) = err else {
-        panic!("expected CodexErr::UsageLimitReached, got {err:?}");
+    let ProtocolErr::UsageLimitReached(usage_limit) = err else {
+        panic!("expected ProtocolErr::UsageLimitReached, got {err:?}");
     };
     assert_eq!(
         usage_limit
@@ -365,8 +365,8 @@ fn map_api_error_does_not_fallback_limit_name_to_limit_id() {
         body: Some(body),
     }));
 
-    let CodexErr::UsageLimitReached(usage_limit) = err else {
-        panic!("expected CodexErr::UsageLimitReached, got {err:?}");
+    let ProtocolErr::UsageLimitReached(usage_limit) = err else {
+        panic!("expected ProtocolErr::UsageLimitReached, got {err:?}");
     };
     assert_eq!(
         usage_limit
@@ -400,8 +400,8 @@ fn map_api_error_extracts_identity_auth_details_from_headers() {
         body: Some(r#"{"detail":"Unauthorized"}"#.to_string()),
     }));
 
-    let CodexErr::UnexpectedStatus(err) = err else {
-        panic!("expected CodexErr::UnexpectedStatus, got {err:?}");
+    let ProtocolErr::UnexpectedStatus(err) = err else {
+        panic!("expected ProtocolErr::UnexpectedStatus, got {err:?}");
     };
     assert_eq!(err.request_id.as_deref(), Some("req-401"));
     assert_eq!(err.cf_ray.as_deref(), Some("ray-401"));

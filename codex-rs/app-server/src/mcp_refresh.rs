@@ -4,7 +4,7 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use futures::stream;
 use protocol::ThreadId;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::protocol::McpServerRefreshConfig;
 use protocol::protocol::Op;
 use std::collections::HashMap;
@@ -289,7 +289,7 @@ async fn queue_refresh(
         .submit_live_thread_op(thread_id, Op::RefreshMcpServers { config })
         .await
     {
-        Ok(_) | Err(CodexErr::ThreadNotFound(_)) => Ok(()),
+        Ok(_) | Err(ProtocolErr::ThreadNotFound(_)) => Ok(()),
         Err(err) => Err(io::Error::other(format!(
             "failed to queue MCP refresh for thread {thread_id}: {err}"
         ))),
@@ -315,7 +315,7 @@ pub(crate) mod tests {
     use config_service::ThreadConfigLoader;
     use config_service::ThreadConfigSource;
     use pretty_assertions::assert_eq;
-    use protocol::error::Result as CodexResult;
+    use protocol::error::ProtocolResult;
     use protocol::protocol::SessionSource;
     use std::future::Future;
     use std::pin::Pin;
@@ -947,34 +947,34 @@ pub(crate) mod tests {
         fn live_thread_info(
             &self,
             thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<thread_service_api::LiveThreadInfo>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+        ) -> BoxFuture<'_, ProtocolResult<thread_service_api::LiveThreadInfo>> {
+            Box::pin(async move { Err(ProtocolErr::ThreadNotFound(thread_id)) })
         }
 
         fn live_thread_snapshot(
             &self,
             thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<thread_service_api::LiveThreadSnapshot>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+        ) -> BoxFuture<'_, ProtocolResult<thread_service_api::LiveThreadSnapshot>> {
+            Box::pin(async move { Err(ProtocolErr::ThreadNotFound(thread_id)) })
         }
 
         fn live_thread_config_snapshot(
             &self,
             thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<thread_service_api::ThreadConfigSnapshot>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+        ) -> BoxFuture<'_, ProtocolResult<thread_service_api::ThreadConfigSnapshot>> {
+            Box::pin(async move { Err(ProtocolErr::ThreadNotFound(thread_id)) })
         }
 
         fn live_thread_config_refresh_snapshot(
             &self,
             thread_id: ThreadId,
-        ) -> BoxFuture<'_, CodexResult<LiveThreadConfigRefreshSnapshot>> {
+        ) -> BoxFuture<'_, ProtocolResult<LiveThreadConfigRefreshSnapshot>> {
             self.snapshot_reads.fetch_add(1, Ordering::Relaxed);
             Box::pin(async move {
                 self.refresh_snapshots
                     .get(&thread_id)
                     .cloned()
-                    .ok_or(CodexErr::ThreadNotFound(thread_id))
+                    .ok_or(ProtocolErr::ThreadNotFound(thread_id))
             })
         }
 
@@ -982,8 +982,8 @@ pub(crate) mod tests {
             &self,
             thread_id: ThreadId,
             _feature: features::Feature,
-        ) -> BoxFuture<'_, CodexResult<bool>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+        ) -> BoxFuture<'_, ProtocolResult<bool>> {
+            Box::pin(async move { Err(ProtocolErr::ThreadNotFound(thread_id)) })
         }
     }
 
@@ -992,10 +992,10 @@ pub(crate) mod tests {
             &self,
             thread_id: ThreadId,
             op: Op,
-        ) -> BoxFuture<'_, CodexResult<String>> {
+        ) -> BoxFuture<'_, ProtocolResult<String>> {
             Box::pin(async move {
                 if thread_id == self.rejected_thread_id {
-                    Err(CodexErr::ThreadNotFound(thread_id))
+                    Err(ProtocolErr::ThreadNotFound(thread_id))
                 } else {
                     let Op::RefreshMcpServers { config } = op else {
                         panic!("expected MCP refresh op");
@@ -1014,16 +1014,16 @@ pub(crate) mod tests {
             thread_id: ThreadId,
             _op: Op,
             _trace: Option<protocol::protocol::W3cTraceContext>,
-        ) -> BoxFuture<'_, CodexResult<String>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+        ) -> BoxFuture<'_, ProtocolResult<String>> {
+            Box::pin(async move { Err(ProtocolErr::ThreadNotFound(thread_id)) })
         }
 
         fn set_live_thread_app_server_client_info(
             &self,
             thread_id: ThreadId,
             _info: thread_service_api::AppServerClientInfo,
-        ) -> BoxFuture<'_, CodexResult<()>> {
-            Box::pin(async move { Err(CodexErr::ThreadNotFound(thread_id)) })
+        ) -> BoxFuture<'_, ProtocolResult<()>> {
+            Box::pin(async move { Err(ProtocolErr::ThreadNotFound(thread_id)) })
         }
     }
 }

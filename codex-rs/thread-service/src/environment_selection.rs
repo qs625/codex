@@ -4,8 +4,8 @@ use std::sync::Arc;
 use file_system::ExecutorFileSystem;
 use utils_absolute_path::AbsolutePathBuf;
 use exec_server_api::ExecEnvironmentProvider;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 use protocol::protocol::TurnEnvironmentSelection;
 
 use crate::session::turn_context::TurnEnvironment;
@@ -50,12 +50,12 @@ impl ResolvedTurnEnvironments {
 pub(crate) fn resolve_environment_selections(
     environment_manager: &dyn ExecEnvironmentProvider,
     environments: &[TurnEnvironmentSelection],
-) -> CodexResult<ResolvedTurnEnvironments> {
+) -> ProtocolResult<ResolvedTurnEnvironments> {
     let mut seen_environment_ids = HashSet::with_capacity(environments.len());
     let mut turn_environments = Vec::with_capacity(environments.len());
     for selected_environment in environments {
         if !seen_environment_ids.insert(selected_environment.environment_id.as_str()) {
-            return Err(CodexErr::InvalidRequest(format!(
+            return Err(ProtocolErr::InvalidRequest(format!(
                 "duplicate turn environment id `{}`",
                 selected_environment.environment_id
             )));
@@ -64,7 +64,7 @@ pub(crate) fn resolve_environment_selections(
         let environment = environment_manager
             .get_environment(&environment_id)
             .ok_or_else(|| {
-                CodexErr::InvalidRequest(format!("unknown turn environment id `{environment_id}`"))
+                ProtocolErr::InvalidRequest(format!("unknown turn environment id `{environment_id}`"))
             })?;
         turn_environments.push(TurnEnvironment {
             environment_id,

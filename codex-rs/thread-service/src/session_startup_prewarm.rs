@@ -19,12 +19,12 @@ use metrics_api::STARTUP_PREWARM_AGE_AT_FIRST_TURN_METRIC;
 use metrics_api::STARTUP_PREWARM_DURATION_METRIC;
 use model_service_api::OwnedModelTurnClientApi;
 use model_service_api::TurnModelRequest;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::models::BaseInstructions;
 use session_telemetry_api::SharedSessionTelemetry;
 
 pub(crate) struct SessionStartupPrewarmHandle {
-    task: JoinHandle<CodexResult<OwnedModelTurnClientApi>>,
+    task: JoinHandle<ProtocolResult<OwnedModelTurnClientApi>>,
     started_at: Instant,
     timeout: Duration,
 }
@@ -57,7 +57,7 @@ pub(crate) enum SessionStartupPrewarmResolution {
 
 impl SessionStartupPrewarmHandle {
     pub(crate) fn new(
-        task: JoinHandle<CodexResult<OwnedModelTurnClientApi>>,
+        task: JoinHandle<ProtocolResult<OwnedModelTurnClientApi>>,
         started_at: Instant,
         timeout: Duration,
     ) -> Self {
@@ -180,7 +180,7 @@ impl SessionStartupPrewarmHandle {
     }
 
     fn resolution_from_join_result(
-        result: std::result::Result<CodexResult<OwnedModelTurnClientApi>, tokio::task::JoinError>,
+        result: std::result::Result<ProtocolResult<OwnedModelTurnClientApi>, tokio::task::JoinError>,
         started_at: Instant,
     ) -> SessionStartupPrewarmResolution {
         match result {
@@ -287,7 +287,7 @@ impl Session {
 pub(crate) async fn schedule_startup_prewarm_inner(
     session: Arc<Session>,
     base_instructions: String,
-) -> CodexResult<OwnedModelTurnClientApi> {
+) -> ProtocolResult<OwnedModelTurnClientApi> {
     let prewarm_started_at = Instant::now();
     let startup_turn_context = session
         .new_default_turn_with_sub_id(INITIAL_SUBMIT_ID.to_owned())
@@ -352,7 +352,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
     )
     .await
     .map_err(|err| {
-        protocol::error::CodexErr::Fatal(format!(
+        protocol::error::ProtocolErr::Fatal(format!(
             "failed to resolve startup prewarm model client api: {err}"
         ))
     })?;
@@ -362,7 +362,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
         )
         .await
         .map_err(|err| {
-            protocol::error::CodexErr::Fatal(format!(
+            protocol::error::ProtocolErr::Fatal(format!(
                 "failed to create startup prewarm model client: {err}"
             ))
         })?;
@@ -394,7 +394,7 @@ pub(crate) async fn schedule_startup_prewarm_inner(
             inference_trace: rollout_trace_api::InferenceTraceContext::disabled(),
         })
         .await
-        .map_err(|err| protocol::error::CodexErr::Stream(err.to_string(), None))?;
+        .map_err(|err| protocol::error::ProtocolErr::Stream(err.to_string(), None))?;
     startup_turn_context.session_telemetry.record_startup_phase(
         "startup_prewarm_websocket_warmup",
         websocket_warmup_started_at.elapsed(),

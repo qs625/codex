@@ -191,7 +191,7 @@ fn telemetry() -> SharedSessionTelemetry {
     })
 }
 
-async fn open(session: &mut ModelClientSession, prompt: &Prompt) -> protocol::error::Result<ResponseStream> {
+async fn open(session: &mut ModelClientSession, prompt: &Prompt) -> protocol::error::ProtocolResult<ResponseStream> {
     // Exercise the normal prepared-request replacement path, including its
     // ProviderConfigured WS reset, rather than assigning a hint in the test.
     let prepared = prepared(&session.client).await;
@@ -211,7 +211,7 @@ async fn prepared(client: &ModelClient) -> api::PreparedModelProviderRequest {
     }
 }
 
-async fn open_with_model(session: &mut ModelClientSession, prompt: &Prompt, model: &ModelInfo) -> protocol::error::Result<ResponseStream> {
+async fn open_with_model(session: &mut ModelClientSession, prompt: &Prompt, model: &ModelInfo) -> protocol::error::ProtocolResult<ResponseStream> {
     let tools = [json!({"type":"function","name":"lookup","parameters":{"type":"object"}})];
     session.stream(
         prompt, Some(&tools), model, &telemetry(),
@@ -220,7 +220,7 @@ async fn open_with_model(session: &mut ModelClientSession, prompt: &Prompt, mode
     ).await.map(|(stream, _)| stream)
 }
 
-async fn consume(session: &mut ModelClientSession, prompt: &Prompt) -> protocol::error::Result<Vec<ResponseItem>> {
+async fn consume(session: &mut ModelClientSession, prompt: &Prompt) -> protocol::error::ProtocolResult<Vec<ResponseItem>> {
     let mut stream = open(session, prompt).await?;
     let mut items = Vec::new();
     while let Some(event) = stream.next().await {

@@ -78,7 +78,7 @@ use command_service_api::ToolRuntimeNetworkApprovalTrigger;
 use hooks_api::PermissionRequestDecision;
 use protocol::ThreadId;
 use protocol::approvals::NetworkApprovalContext;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::error::SandboxErr;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::ExecCommandSource;
@@ -586,7 +586,7 @@ async fn spawn_unified_exec_process(
         .await
         .map_err(|err| match err {
             UnifiedExecError::SandboxDenied { output, .. } => {
-                ToolError::Codex(CodexErr::Sandbox(SandboxErr::Denied {
+                ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied {
                     output: Box::new(output),
                     network_policy_decision: None,
                 }))
@@ -1696,7 +1696,7 @@ impl UnifiedExecProcessManager {
 
         match first_result {
             Ok(output) => Ok((output, first_deferred_network_approval)),
-            Err(ToolError::Codex(CodexErr::Sandbox(SandboxErr::Denied {
+            Err(ToolError::Codex(ProtocolErr::Sandbox(SandboxErr::Denied {
                 output,
                 network_policy_decision,
             }))) => {

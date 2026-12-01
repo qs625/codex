@@ -53,7 +53,7 @@ use crate::live_thread_runtime::AppServerMemoryConsolidationThreadHandle;
 
 /// Composition-root capability needed by memory-service startup/consolidation.
 ///
-/// The memory service should not keep concrete `ThreadService` or `CodexThread`
+/// The memory service should not keep concrete `ThreadService` or `SessionThread`
 /// handles. Implementations own model catalog lookup and consolidation thread
 /// lifecycle, while memory code consumes only this app-server boundary trait.
 pub(crate) trait MemoryServiceHost: Send + Sync {

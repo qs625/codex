@@ -31,8 +31,8 @@ use transport_client_types::TransportError;
 use crate::manager::ModelsEndpointClient;
 use crate::provider_auth_support::resolve_provider_auth;
 use crate::provider_runtime::model_provider_info_to_api_provider;
-use protocol::error::CodexErr;
-use protocol::error::Result as CoreResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult as CoreResult;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelVisibility;
 use protocol::openai_models::ModelsResponse;
@@ -174,7 +174,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
         // The refresh budget is not the CLI's child-process timeout; report the
         // real cause instead of a misleading `timeout waiting for child process`.
         .map_err(|_| {
-            CodexErr::Stream(
+            ProtocolErr::Stream(
                 format!(
                     "model catalog refresh exceeded the {}s budget",
                     MODELS_REFRESH_TIMEOUT.as_secs()
@@ -188,7 +188,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
         // `map_api_error` would otherwise produce.
         .map_err(|error| match error {
             model_service_api::ApiError::Transport(TransportError::Timeout) => {
-                CodexErr::Stream(
+                ProtocolErr::Stream(
                     format!(
                         "model catalog request timed out after {}s",
                         MODELS_ATTEMPT_TIMEOUT.as_secs()

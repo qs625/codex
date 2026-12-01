@@ -1,7 +1,7 @@
 use agent_runtime::AgentMetadata;
 use utils_absolute_path::AbsolutePathBuf;
 use config_service::Config;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadSource;
@@ -23,7 +23,7 @@ pub trait NativeThreadEnvironmentRuntime: Send + Sync {
     fn validate_environment_selections(
         &self,
         environments: &[TurnEnvironmentSelection],
-    ) -> CodexResult<()>;
+    ) -> ProtocolResult<()>;
 }
 
 pub trait NativeThreadCreationRuntime: Send + Sync {
@@ -31,7 +31,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         &'a self,
         options: StartThreadOptions,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>>;
 
     fn resume_thread_with_history<'a>(
         &'a self,
@@ -40,7 +40,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>>;
 
     fn resume_thread_with_history_and_source<'a>(
         &'a self,
@@ -50,7 +50,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         agent_metadata: Option<AgentMetadata>,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>>;
 
     /// Same as [`resume_thread_with_history_and_source`], but lets the caller
     /// defer the background turn prewarm.
@@ -69,7 +69,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
         timings: Option<&'a mut thread_service_api::RestoreTimings>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>>;
 
     fn fork_thread_from_history<'a>(
         &'a self,
@@ -81,7 +81,7 @@ pub trait NativeThreadCreationRuntime: Send + Sync {
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>>;
 }
 
 impl NativeThreadEnvironmentRuntime for ThreadService {
@@ -95,7 +95,7 @@ impl NativeThreadEnvironmentRuntime for ThreadService {
     fn validate_environment_selections(
         &self,
         environments: &[TurnEnvironmentSelection],
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         ThreadService::validate_environment_selections(self, environments)
     }
 }
@@ -105,7 +105,7 @@ impl NativeThreadCreationRuntime for ThreadService {
         &'a self,
         options: StartThreadOptions,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>> {
         Box::pin(ThreadService::start_thread_with_options_and_root_mode(
             self,
             options,
@@ -120,7 +120,7 @@ impl NativeThreadCreationRuntime for ThreadService {
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>> {
         Box::pin(ThreadService::resume_thread_with_history_and_root_mode(
             self,
             config,
@@ -139,7 +139,7 @@ impl NativeThreadCreationRuntime for ThreadService {
         agent_metadata: Option<AgentMetadata>,
         root_thread_mode: Option<protocol::protocol::RootThreadMode>,
         parent_trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>> {
         Box::pin(
             ThreadService::resume_thread_with_history_source_agent_metadata_and_root_mode(
                 self,
@@ -163,7 +163,7 @@ impl NativeThreadCreationRuntime for ThreadService {
         parent_trace: Option<W3cTraceContext>,
         startup_prewarm_policy: crate::StartupPrewarmPolicy,
         timings: Option<&'a mut thread_service_api::RestoreTimings>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>> {
         Box::pin(
             ThreadService::resume_thread_with_history_source_agent_metadata_root_mode_and_prewarm(
                 self,
@@ -189,7 +189,7 @@ impl NativeThreadCreationRuntime for ThreadService {
         thread_source: Option<ThreadSource>,
         persist_extended_history: bool,
         parent_trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<NewThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<NewThread>> {
         Box::pin(ThreadService::fork_thread_from_history(
             self,
             snapshot,

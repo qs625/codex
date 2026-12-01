@@ -25,7 +25,7 @@ use std::time::Duration;
 use thiserror::Error;
 use ts_rs::TS;
 
-pub type Result<T> = std::result::Result<T, CodexErr>;
+pub type ProtocolResult<T> = std::result::Result<T, ProtocolErr>;
 
 /// Limit UI error messages to a reasonable size while keeping useful context.
 const ERROR_MESSAGE_UI_MAX_BYTES: usize = 2 * 1024;
@@ -127,7 +127,7 @@ pub enum SandboxErr {
 }
 
 #[derive(Error, Debug)]
-pub enum CodexErr {
+pub enum ProtocolErr {
     #[error("turn aborted. Something went wrong? Hit `/feedback` to report the issue.")]
     TurnAborted,
 
@@ -247,60 +247,60 @@ pub enum CodexErr {
     EnvVar(EnvVarError),
 }
 
-impl CodexErr {
+impl ProtocolErr {
     pub fn is_retryable(&self) -> bool {
         match self {
-            CodexErr::TurnAborted
-            | CodexErr::Interrupted
-            | CodexErr::EnvVar(_)
-            | CodexErr::Fatal(_)
-            | CodexErr::UsageNotIncluded
-            | CodexErr::QuotaExceeded
-            | CodexErr::InvalidImageRequest()
-            | CodexErr::InvalidRequest(_)
-            | CodexErr::InvalidModelInput(_)
-            | CodexErr::RefreshTokenFailed(_)
-            | CodexErr::UnsupportedOperation(_)
-            | CodexErr::Sandbox(_)
-            | CodexErr::LandlockSandboxExecutableNotProvided
-            | CodexErr::RetryLimit(_)
-            | CodexErr::ContextWindowExceeded
-            | CodexErr::RequestBodyTooLarge { .. }
-            | CodexErr::ThreadNotFound(_)
-            | CodexErr::AgentLimitReached { .. }
-            | CodexErr::AgentPathAmbiguous { .. }
-            | CodexErr::Spawn
-            | CodexErr::SessionConfiguredNotFirstEvent
-            | CodexErr::StreamAfterPartialOutput(_)
-            | CodexErr::AmbiguousToolExecution { .. }
-            | CodexErr::DurableCheckpointFailed(_)
-            | CodexErr::UsageLimitReached(_)
-            | CodexErr::ServerOverloaded
-            | CodexErr::CyberPolicy { .. } => false,
-            CodexErr::RuntimeRestartPreparing
-            | CodexErr::Stream(..)
-            | CodexErr::Timeout
-            | CodexErr::ResponseStreamFailed(_)
-            | CodexErr::ConnectionFailed(_)
-            | CodexErr::InternalServerError
-            | CodexErr::InternalAgentDied
-            | CodexErr::TaskJoin(_)
-            | CodexErr::Io(_)
-            | CodexErr::Json(_) => true,
+            ProtocolErr::TurnAborted
+            | ProtocolErr::Interrupted
+            | ProtocolErr::EnvVar(_)
+            | ProtocolErr::Fatal(_)
+            | ProtocolErr::UsageNotIncluded
+            | ProtocolErr::QuotaExceeded
+            | ProtocolErr::InvalidImageRequest()
+            | ProtocolErr::InvalidRequest(_)
+            | ProtocolErr::InvalidModelInput(_)
+            | ProtocolErr::RefreshTokenFailed(_)
+            | ProtocolErr::UnsupportedOperation(_)
+            | ProtocolErr::Sandbox(_)
+            | ProtocolErr::LandlockSandboxExecutableNotProvided
+            | ProtocolErr::RetryLimit(_)
+            | ProtocolErr::ContextWindowExceeded
+            | ProtocolErr::RequestBodyTooLarge { .. }
+            | ProtocolErr::ThreadNotFound(_)
+            | ProtocolErr::AgentLimitReached { .. }
+            | ProtocolErr::AgentPathAmbiguous { .. }
+            | ProtocolErr::Spawn
+            | ProtocolErr::SessionConfiguredNotFirstEvent
+            | ProtocolErr::StreamAfterPartialOutput(_)
+            | ProtocolErr::AmbiguousToolExecution { .. }
+            | ProtocolErr::DurableCheckpointFailed(_)
+            | ProtocolErr::UsageLimitReached(_)
+            | ProtocolErr::ServerOverloaded
+            | ProtocolErr::CyberPolicy { .. } => false,
+            ProtocolErr::RuntimeRestartPreparing
+            | ProtocolErr::Stream(..)
+            | ProtocolErr::Timeout
+            | ProtocolErr::ResponseStreamFailed(_)
+            | ProtocolErr::ConnectionFailed(_)
+            | ProtocolErr::InternalServerError
+            | ProtocolErr::InternalAgentDied
+            | ProtocolErr::TaskJoin(_)
+            | ProtocolErr::Io(_)
+            | ProtocolErr::Json(_) => true,
             // An unexpected HTTP status is only transient when the server says
             // "try again later". Permanent client errors such as 413, 401, 403,
             // 404, 409 and 422 will never succeed on replay, so retrying them
             // only burns quota and stalls the turn.
-            CodexErr::UnexpectedStatus(error) => {
+            ProtocolErr::UnexpectedStatus(error) => {
                 error.status.is_server_error()
                     || error.status == StatusCode::REQUEST_TIMEOUT
             }
             #[cfg(target_os = "linux")]
-            CodexErr::LandlockRuleset(_) | CodexErr::LandlockPathFd(_) => false,
+            ProtocolErr::LandlockRuleset(_) | ProtocolErr::LandlockPathFd(_) => false,
         }
     }
 
-    /// Minimal shim so that existing `e.downcast_ref::<CodexErr>()` checks continue to compile
+    /// Minimal shim so that existing `e.downcast_ref::<ProtocolErr>()` checks continue to compile
     /// after replacing `anyhow::Error` in the return signature. This mirrors the behavior of
     /// `anyhow::Error::downcast_ref` but works directly on our concrete enum.
     pub fn downcast_ref<T: std::any::Any>(&self) -> Option<&T> {
@@ -310,30 +310,30 @@ impl CodexErr {
     /// Translate core error to client-facing protocol error.
     pub fn to_codex_protocol_error(&self) -> ErrorInfo {
         match self {
-            CodexErr::ContextWindowExceeded => ErrorInfo::ContextWindowExceeded,
-            CodexErr::RequestBodyTooLarge { .. } => ErrorInfo::BadRequest,
-            CodexErr::UsageLimitReached(_)
-            | CodexErr::QuotaExceeded
-            | CodexErr::UsageNotIncluded => ErrorInfo::UsageLimitExceeded,
-            CodexErr::ServerOverloaded => ErrorInfo::ServerOverloaded,
-            CodexErr::CyberPolicy { .. } => ErrorInfo::CyberPolicy,
-            CodexErr::RetryLimit(_) => ErrorInfo::ResponseTooManyFailedAttempts {
+            ProtocolErr::ContextWindowExceeded => ErrorInfo::ContextWindowExceeded,
+            ProtocolErr::RequestBodyTooLarge { .. } => ErrorInfo::BadRequest,
+            ProtocolErr::UsageLimitReached(_)
+            | ProtocolErr::QuotaExceeded
+            | ProtocolErr::UsageNotIncluded => ErrorInfo::UsageLimitExceeded,
+            ProtocolErr::ServerOverloaded => ErrorInfo::ServerOverloaded,
+            ProtocolErr::CyberPolicy { .. } => ErrorInfo::CyberPolicy,
+            ProtocolErr::RetryLimit(_) => ErrorInfo::ResponseTooManyFailedAttempts {
                 http_status_code: self.http_status_code_value(),
             },
-            CodexErr::ConnectionFailed(_) => ErrorInfo::HttpConnectionFailed {
+            ProtocolErr::ConnectionFailed(_) => ErrorInfo::HttpConnectionFailed {
                 http_status_code: self.http_status_code_value(),
             },
-            CodexErr::ResponseStreamFailed(_) => ErrorInfo::ResponseStreamConnectionFailed {
+            ProtocolErr::ResponseStreamFailed(_) => ErrorInfo::ResponseStreamConnectionFailed {
                 http_status_code: self.http_status_code_value(),
             },
-            CodexErr::RefreshTokenFailed(_) => ErrorInfo::Unauthorized,
-            CodexErr::SessionConfiguredNotFirstEvent
-            | CodexErr::InternalServerError
-            | CodexErr::InternalAgentDied => ErrorInfo::InternalServerError,
-            CodexErr::UnsupportedOperation(_)
-            | CodexErr::ThreadNotFound(_)
-            | CodexErr::AgentLimitReached { .. } => ErrorInfo::BadRequest,
-            CodexErr::Sandbox(_) => ErrorInfo::SandboxError,
+            ProtocolErr::RefreshTokenFailed(_) => ErrorInfo::Unauthorized,
+            ProtocolErr::SessionConfiguredNotFirstEvent
+            | ProtocolErr::InternalServerError
+            | ProtocolErr::InternalAgentDied => ErrorInfo::InternalServerError,
+            ProtocolErr::UnsupportedOperation(_)
+            | ProtocolErr::ThreadNotFound(_)
+            | ProtocolErr::AgentLimitReached { .. } => ErrorInfo::BadRequest,
+            ProtocolErr::Sandbox(_) => ErrorInfo::SandboxError,
             _ => ErrorInfo::Other,
         }
     }
@@ -357,10 +357,10 @@ impl CodexErr {
     /// The HTTP status this error carries, when it came from an HTTP response.
     pub fn http_status_code(&self) -> Option<StatusCode> {
         let http_status_code = match self {
-            CodexErr::RetryLimit(err) => Some(err.status),
-            CodexErr::UnexpectedStatus(err) => Some(err.status),
-            CodexErr::ConnectionFailed(err) => err.status,
-            CodexErr::ResponseStreamFailed(err) => err.status,
+            ProtocolErr::RetryLimit(err) => Some(err.status),
+            ProtocolErr::UnexpectedStatus(err) => Some(err.status),
+            ProtocolErr::ConnectionFailed(err) => err.status,
+            ProtocolErr::ResponseStreamFailed(err) => err.status,
             _ => None,
         };
         http_status_code
@@ -731,9 +731,9 @@ impl std::fmt::Display for EnvVarError {
     }
 }
 
-pub fn get_error_message_ui(e: &CodexErr) -> String {
+pub fn get_error_message_ui(e: &ProtocolErr) -> String {
     let message = match e {
-        CodexErr::Sandbox(SandboxErr::Denied { output, .. }) => {
+        ProtocolErr::Sandbox(SandboxErr::Denied { output, .. }) => {
             let aggregated = output.aggregated_output.text.trim();
             if !aggregated.is_empty() {
                 output.aggregated_output.text.clone()
@@ -752,7 +752,7 @@ pub fn get_error_message_ui(e: &CodexErr) -> String {
             }
         }
         // Timeouts are not sandbox errors from a UX perspective; present them plainly.
-        CodexErr::Sandbox(SandboxErr::Timeout { output }) => {
+        ProtocolErr::Sandbox(SandboxErr::Timeout { output }) => {
             format!(
                 "error: command timed out after {} ms",
                 output.duration.as_millis()

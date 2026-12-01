@@ -2,7 +2,7 @@ use super::*;
 use pretty_assertions::assert_eq;
 use protocol::AgentPath;
 use protocol::ThreadId;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use std::collections::HashSet;
@@ -108,8 +108,8 @@ fn commit_holds_slot_until_release() {
         Ok(_) => panic!("limit should be enforced"),
         Err(err) => err,
     };
-    let CodexErr::AgentLimitReached { max_threads } = err else {
-        panic!("expected CodexErr::AgentLimitReached");
+    let ProtocolErr::AgentLimitReached { max_threads } = err else {
+        panic!("expected ProtocolErr::AgentLimitReached");
     };
     assert_eq!(max_threads, 1);
 
@@ -142,7 +142,7 @@ fn registered_uncounted_agent_can_reserve_and_commit_quota() {
     );
     assert!(matches!(
         registry.reserve_spawn_slot(Some(1)),
-        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+        Err(ProtocolErr::AgentLimitReached { max_threads: 1 })
     ));
 }
 
@@ -157,7 +157,7 @@ fn registered_agent_quota_failure_preserves_uncounted_metadata() {
 
     assert!(matches!(
         registry.reserve_registered_agent_count(metadata, Some(0)),
-        Err(CodexErr::AgentLimitReached { max_threads: 0 })
+        Err(ProtocolErr::AgentLimitReached { max_threads: 0 })
     ));
     assert!(
         registry
@@ -279,7 +279,7 @@ fn counted_registered_agent_does_not_reserve_quota_twice() {
     drop(guard);
     assert!(matches!(
         registry.reserve_spawn_slot(Some(1)),
-        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+        Err(ProtocolErr::AgentLimitReached { max_threads: 1 })
     ));
 }
 
@@ -308,7 +308,7 @@ fn registering_same_thread_does_not_downgrade_counted_metadata() {
     );
     assert!(matches!(
         registry.reserve_spawn_slot(Some(1)),
-        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+        Err(ProtocolErr::AgentLimitReached { max_threads: 1 })
     ));
 }
 
@@ -329,8 +329,8 @@ fn release_ignores_unknown_thread_id() {
         Ok(_) => panic!("limit should still be enforced"),
         Err(err) => err,
     };
-    let CodexErr::AgentLimitReached { max_threads } = err else {
-        panic!("expected CodexErr::AgentLimitReached");
+    let ProtocolErr::AgentLimitReached { max_threads } = err else {
+        panic!("expected ProtocolErr::AgentLimitReached");
     };
     assert_eq!(max_threads, 1);
 
@@ -368,8 +368,8 @@ fn release_is_idempotent_for_registered_threads() {
         Ok(_) => panic!("limit should still be enforced"),
         Err(err) => err,
     };
-    let CodexErr::AgentLimitReached { max_threads } = err else {
-        panic!("expected CodexErr::AgentLimitReached");
+    let ProtocolErr::AgentLimitReached { max_threads } = err else {
+        panic!("expected ProtocolErr::AgentLimitReached");
     };
     assert_eq!(max_threads, 1);
 
@@ -867,7 +867,7 @@ fn loaded_subagent_rehydration_restores_count_once() {
         .expect("repeat rehydration is idempotent");
     assert!(matches!(
         registry.reserve_spawn_slot(Some(1)),
-        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+        Err(ProtocolErr::AgentLimitReached { max_threads: 1 })
     ));
 
     registry.release_spawned_thread(thread_id);
@@ -958,7 +958,7 @@ fn loaded_agent_rehydration_moves_the_same_thread_to_its_persisted_path() {
     );
     assert!(matches!(
         registry.reserve_spawn_slot(Some(1)),
-        Err(CodexErr::AgentLimitReached { max_threads: 1 })
+        Err(ProtocolErr::AgentLimitReached { max_threads: 1 })
     ));
     registry.release_spawned_thread(thread_id);
     registry
@@ -1111,7 +1111,7 @@ fn registered_resume_guard_preserves_metadata_and_serializes_identity() {
         assert!(registry.agent_metadata_for_thread(id).unwrap().counted);
         assert!(matches!(
             registry.reserve_spawn_slot(Some(1)),
-            Err(CodexErr::AgentLimitReached { .. })
+            Err(ProtocolErr::AgentLimitReached { .. })
         ));
     }
 }

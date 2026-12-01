@@ -25,7 +25,7 @@ use model_service_api::SharedModelProvider;
 use model_service_api::SharedModelProviderAuthManager;
 use model_service_api::SharedModelsManager;
 use model_service_api::WebSearchContentCapability;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelVisibility;
 use protocol::openai_models::ModelsResponse;
@@ -42,7 +42,7 @@ use crate::provider_models_endpoint::SparseModelDefaults;
 pub fn model_provider_info_to_api_provider(
     provider: &ModelProviderInfo,
     auth_mode: Option<AuthMode>,
-) -> CodexResult<Provider> {
+) -> ProtocolResult<Provider> {
     Ok(model_service_api::model_provider_info_to_api_provider(
         provider, auth_mode,
     ))

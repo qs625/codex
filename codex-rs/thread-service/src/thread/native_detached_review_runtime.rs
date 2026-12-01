@@ -1,6 +1,6 @@
 use config_service::Config;
 use protocol::ThreadId;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
 use protocol::protocol::W3cTraceContext;
@@ -17,12 +17,12 @@ pub trait NativeDetachedReviewRuntime: Send + Sync {
         parent_thread_id: ThreadId,
         config: Config,
         trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<ThreadId>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<ThreadId>>;
 
     fn read_detached_review_thread<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<StoredThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<StoredThread>>;
 }
 
 impl NativeDetachedReviewRuntime for ThreadService {
@@ -31,7 +31,7 @@ impl NativeDetachedReviewRuntime for ThreadService {
         parent_thread_id: ThreadId,
         config: Config,
         trace: Option<W3cTraceContext>,
-    ) -> ThreadServiceFuture<'a, CodexResult<ThreadId>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<ThreadId>> {
         Box::pin(async move {
             let new_thread = ThreadService::fork_live_thread_from_current_history(
                 self,
@@ -51,7 +51,7 @@ impl NativeDetachedReviewRuntime for ThreadService {
     fn read_detached_review_thread<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<StoredThread>> {
+    ) -> ThreadServiceFuture<'a, ProtocolResult<StoredThread>> {
         Box::pin(async move {
             ThreadService::read_thread(
                 self,

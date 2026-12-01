@@ -40,7 +40,7 @@ use protocol::AgentPath;
 use protocol::ThreadId;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::config_types::WindowsSandboxLevel;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::mcp::CallToolResult;
 use protocol::mcp::ListResourceTemplatesResult;
 use protocol::mcp::ListResourcesResult;
@@ -831,7 +831,7 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
     fn shutdown_live_thread<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<String>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<String>>;
 
     fn remove_live_thread<'a>(&'a self, thread_id: ThreadId) -> ThreadServiceFuture<'a, bool>;
 
@@ -840,17 +840,17 @@ pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
     fn live_thread_agent_status<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<AgentStatus>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentStatus>>;
 
     fn live_thread_runtime_status<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<ThreadRuntimeStatus>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<ThreadRuntimeStatus>>;
 
     fn subscribe_live_thread_status<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<watch::Receiver<AgentStatus>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<watch::Receiver<AgentStatus>>>;
 
     fn active_event_subscriptions(&self) -> Arc<ActiveEventSubscriptionTracker>;
 }
@@ -981,24 +981,24 @@ pub trait ThreadAgentDirectoryRuntime: Send + Sync + 'static {
     fn list_agent_directory<'a>(
         &'a self,
         request: AgentDirectoryListRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<AgentDirectoryListResult>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentDirectoryListResult>>;
 
     fn resolve_agent_reference_in_directory<'a>(
         &'a self,
         request: AgentReferenceResolutionRequest,
-    ) -> ThreadServiceFuture<'a, CodexResult<AgentReferenceResolution>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentReferenceResolution>>;
 
     fn list_agent_subtree_thread_ids<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadId>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadId>>>;
 
     /// Returns copied directory metadata for exact thread IDs without performing
     /// a global agent-path directory scan.
     fn thread_directory_metadata<'a>(
         &'a self,
         thread_ids: Vec<ThreadId>,
-    ) -> ThreadServiceFuture<'a, CodexResult<Vec<ThreadDirectoryMetadata>>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<Vec<ThreadDirectoryMetadata>>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1021,7 +1021,7 @@ pub trait ThreadAgentDeletionRuntime: Send + Sync + 'static {
     fn delete_agent_subtree<'a>(
         &'a self,
         thread_id: ThreadId,
-    ) -> ThreadServiceFuture<'a, CodexResult<AgentSubtreeDeleteResult>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<AgentSubtreeDeleteResult>>;
 }
 
 /// Persisted thread metadata write surface.
@@ -1034,7 +1034,7 @@ pub trait PersistedThreadMetadataRuntime: Send + Sync + 'static {
         thread_id: ThreadId,
         patch: ThreadMetadataPatch,
         include_archived: bool,
-    ) -> ThreadServiceFuture<'a, CodexResult<StoredThread>>;
+    ) -> ThreadServiceFuture<'a, ProtocolResult<StoredThread>>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1938,23 +1938,23 @@ where
 /// status transitions owned by the concrete runtime.
 pub trait SessionCommandHandle: Send + Sync {
     /// Submit a high-level operation and let the runtime assign the submission id.
-    fn submit_op(&self, op: Op) -> impl Future<Output = CodexResult<String>> + Send + '_;
+    fn submit_op(&self, op: Op) -> impl Future<Output = ProtocolResult<String>> + Send + '_;
 
     /// Submit a high-level operation with optional request trace context.
     fn submit_op_with_trace(
         &self,
         op: Op,
         trace: Option<W3cTraceContext>,
-    ) -> impl Future<Output = CodexResult<String>> + Send + '_;
+    ) -> impl Future<Output = ProtocolResult<String>> + Send + '_;
 
     /// Submit a prebuilt submission with a caller-provided id.
     fn submit_with_id(
         &self,
         submission: Submission,
-    ) -> impl Future<Output = CodexResult<()>> + Send + '_;
+    ) -> impl Future<Output = ProtocolResult<()>> + Send + '_;
 
     /// Request shutdown through the normal session operation queue.
-    fn shutdown(&self) -> impl Future<Output = CodexResult<()>> + Send + '_;
+    fn shutdown(&self) -> impl Future<Output = ProtocolResult<()>> + Send + '_;
 
     /// Append a model-visible conversation item outside the normal user-input path.
     ///
@@ -1964,7 +1964,7 @@ pub trait SessionCommandHandle: Send + Sync {
     fn append_conversation_item(
         &self,
         item: ResponseItem,
-    ) -> impl Future<Output = CodexResult<String>> + Send + '_;
+    ) -> impl Future<Output = ProtocolResult<String>> + Send + '_;
 }
 
 /// Read-only live status surface for a session.

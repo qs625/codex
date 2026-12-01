@@ -225,5 +225,5 @@ pub trait CommandServiceApi: Send + Sync + 'static {
     fn run_user_shell_command<'a>(
         &'a self,
         request: UserShellRunRequest,
-    ) -> CommandServiceFuture<'a, protocol::error::Result<ExecToolCallOutput>>;
+    ) -> CommandServiceFuture<'a, protocol::error::ProtocolResult<ExecToolCallOutput>>;
 }

@@ -264,26 +264,26 @@ impl SandboxRuntime for DisabledSandboxRuntime {
     }
 }
 
-impl From<SandboxTransformError> for protocol::error::CodexErr {
+impl From<SandboxTransformError> for protocol::error::ProtocolErr {
     fn from(err: SandboxTransformError) -> Self {
         match err {
             SandboxTransformError::MissingLinuxSandboxExecutable => {
-                protocol::error::CodexErr::LandlockSandboxExecutableNotProvided
+                protocol::error::ProtocolErr::LandlockSandboxExecutableNotProvided
             }
             SandboxTransformError::SandboxRuntimeUnavailable => {
-                protocol::error::CodexErr::UnsupportedOperation(
+                protocol::error::ProtocolErr::UnsupportedOperation(
                     "sandbox runtime is unavailable".to_string(),
                 )
             }
             #[cfg(target_os = "linux")]
             SandboxTransformError::Wsl1UnsupportedForBubblewrap => {
-                protocol::error::CodexErr::UnsupportedOperation(
+                protocol::error::ProtocolErr::UnsupportedOperation(
                     manager::WSL1_BWRAP_WARNING.to_string(),
                 )
             }
             #[cfg(not(target_os = "macos"))]
             SandboxTransformError::SeatbeltUnavailable => {
-                protocol::error::CodexErr::UnsupportedOperation(
+                protocol::error::ProtocolErr::UnsupportedOperation(
                     "seatbelt sandbox is only available on macOS".to_string(),
                 )
             }

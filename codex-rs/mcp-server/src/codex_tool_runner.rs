@@ -23,7 +23,7 @@ use rmcp::model::CallToolResult;
 use rmcp::model::Content;
 use rmcp::model::RequestId;
 use serde_json::json;
-use thread_service::CodexThread;
+use thread_service::SessionThread;
 use thread_service::NewThread;
 use thread_service::ThreadService;
 use thread_service::config::Config as CodexConfig;
@@ -145,7 +145,7 @@ pub async fn run_codex_tool_session(
 
 pub async fn run_codex_tool_session_reply(
     thread_id: ThreadId,
-    thread: Arc<CodexThread>,
+    thread: Arc<SessionThread>,
     outgoing: Arc<OutgoingMessageSender>,
     request_id: RequestId,
     prompt: String,
@@ -195,7 +195,7 @@ pub async fn run_codex_tool_session_reply(
 
 async fn run_codex_tool_session_inner(
     thread_id: ThreadId,
-    thread: Arc<CodexThread>,
+    thread: Arc<SessionThread>,
     outgoing: Arc<OutgoingMessageSender>,
     request_id: RequestId,
     running_requests_id_to_codex_uuid: Arc<Mutex<HashMap<RequestId, ThreadId>>>,

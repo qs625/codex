@@ -1194,7 +1194,7 @@ impl Session {
         &self,
         sub_id: String,
         updates: SessionSettingsUpdate,
-    ) -> CodexResult<Arc<TurnContext>> {
+    ) -> ProtocolResult<Arc<TurnContext>> {
         // Mirrors the production handler: the lock only covers the settings
         // mutation; the snapshot build runs unlocked and re-validates the
         // settings revision before publishing.
@@ -1216,9 +1216,9 @@ impl Session {
         &self,
         sub_id: String,
         updates: &SessionSettingsUpdate,
-    ) -> CodexResult<TurnStartSnapshot> {
+    ) -> ProtocolResult<TurnStartSnapshot> {
         let notify_config_contributors = !self.services.extensions.config_contributors().is_empty();
-        let update_result: CodexResult<_> = {
+        let update_result: ProtocolResult<_> = {
             let mut state = self.state.lock().await;
             match state.session_configuration.clone().apply(updates) {
                 Ok(next) => {
@@ -1264,7 +1264,7 @@ impl Session {
                         new_config,
                     ))
                 }
-                Err(err) => Err(CodexErr::InvalidRequest(err.to_string())),
+                Err(err) => Err(ProtocolErr::InvalidRequest(err.to_string())),
             }
         };
 
@@ -1290,7 +1290,7 @@ impl Session {
                     }),
                 })
                 .await;
-                return Err(CodexErr::InvalidRequest(message));
+                return Err(ProtocolErr::InvalidRequest(message));
             }
         };
 
@@ -1341,7 +1341,7 @@ impl Session {
         &self,
         snapshot: TurnStartSnapshot,
         final_output_json_schema: Option<Option<Value>>,
-    ) -> CodexResult<Arc<TurnContext>> {
+    ) -> ProtocolResult<Arc<TurnContext>> {
         const MAX_UNLOCKED_ATTEMPTS: usize = 2;
         let mut snapshot = snapshot;
         for attempt in 0..MAX_UNLOCKED_ATTEMPTS {
@@ -1460,7 +1460,7 @@ impl Session {
         sub_id: String,
         turn_local_environments: Option<Vec<TurnEnvironmentSelection>>,
         fallback_environments: ResolvedTurnEnvironments,
-    ) -> CodexResult<TurnStartSnapshot> {
+    ) -> ProtocolResult<TurnStartSnapshot> {
         let (
             settings_revision,
             settings_commit_revision,
@@ -1508,7 +1508,7 @@ impl Session {
     pub(crate) fn resolve_turn_environments(
         &self,
         environments: &[TurnEnvironmentSelection],
-    ) -> CodexResult<ResolvedTurnEnvironments> {
+    ) -> ProtocolResult<ResolvedTurnEnvironments> {
         crate::environment_selection::resolve_environment_selections(
             self.services.environment_manager.as_ref(),
             environments,

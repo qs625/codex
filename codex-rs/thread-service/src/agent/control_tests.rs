@@ -1,5 +1,5 @@
 use super::*;
-use crate::CodexThread;
+use crate::SessionThread;
 use crate::PendingInputItem;
 use crate::StateDbHandle;
 use crate::ThreadService;
@@ -317,7 +317,7 @@ impl AgentControlHarness {
         }
     }
 
-    async fn start_thread(&self) -> (ThreadId, Arc<CodexThread>) {
+    async fn start_thread(&self) -> (ThreadId, Arc<SessionThread>) {
         let new_thread = self
             .manager
             .start_thread(self.config.clone())
@@ -345,7 +345,7 @@ async fn resume_agent_from_rollout_boxed(
     config: Config,
     thread_id: ThreadId,
     session_source: SessionSource,
-) -> CodexResult<ThreadId> {
+) -> ProtocolResult<ThreadId> {
     Box::pin(control.resume_agent_from_rollout(config, thread_id, session_source)).await
 }
 
@@ -415,7 +415,7 @@ fn history_contains_text(history_items: &[ResponseItem], needle: &str) -> bool {
     })
 }
 
-async fn no_subagent_notification(parent_thread: &Arc<CodexThread>) -> bool {
+async fn no_subagent_notification(parent_thread: &Arc<SessionThread>) -> bool {
     !timeout(Duration::from_millis(200), async {
         loop {
             let history_items = parent_thread
@@ -435,7 +435,7 @@ async fn no_subagent_notification(parent_thread: &Arc<CodexThread>) -> bool {
     .is_ok()
 }
 
-async fn persist_thread_for_tree_resume(thread: &Arc<CodexThread>, message: &str) {
+async fn persist_thread_for_tree_resume(thread: &Arc<SessionThread>, message: &str) {
     crate::thread::inject_user_message_without_turn_for_test(thread, message.to_string()).await;
     thread.codex.session.ensure_rollout_materialized().await;
     thread
@@ -520,7 +520,7 @@ async fn wait_for_live_thread_spawn_children(
 }
 
 async fn emit_turn_complete(
-    thread: &Arc<CodexThread>,
+    thread: &Arc<SessionThread>,
     last_agent_message: &str,
 ) -> Arc<TurnContext> {
     let turn = thread.codex.session.new_default_turn().await;
@@ -542,7 +542,7 @@ async fn emit_turn_complete(
     turn
 }
 
-async fn emit_system_error(thread: &Arc<CodexThread>, message: &str) -> Arc<TurnContext> {
+async fn emit_system_error(thread: &Arc<SessionThread>, message: &str) -> Arc<TurnContext> {
     let turn = thread.codex.session.new_default_turn().await;
     thread
         .codex
@@ -559,7 +559,7 @@ async fn emit_system_error(thread: &Arc<CodexThread>, message: &str) -> Arc<Turn
     turn
 }
 
-async fn emit_shutdown_complete(thread: &Arc<CodexThread>) -> Arc<TurnContext> {
+async fn emit_shutdown_complete(thread: &Arc<SessionThread>) -> Arc<TurnContext> {
     let turn = thread.codex.session.new_default_turn().await;
     thread
         .codex
@@ -1657,7 +1657,7 @@ async fn remove_live_thread_preserves_native_and_missing_semantics() {
     );
     assert_matches!(
         harness.manager.live_thread_info(native_thread_id).await,
-        Err(CodexErr::ThreadNotFound(id)) if id == native_thread_id
+        Err(ProtocolErr::ThreadNotFound(id)) if id == native_thread_id
     );
 
     assert!(!harness.manager.remove_live_thread(ThreadId::new()).await);
@@ -1681,7 +1681,7 @@ async fn runtime_status_preserves_native_and_missing_semantics() {
             .manager
             .live_thread_runtime_status(ThreadId::new())
             .await,
-        Err(CodexErr::ThreadNotFound(_))
+        Err(ProtocolErr::ThreadNotFound(_))
     ));
 }
 
@@ -1783,7 +1783,7 @@ async fn send_input_errors_when_thread_missing() {
         )
         .await
         .expect_err("send_input should fail for missing thread");
-    assert_matches!(err, CodexErr::ThreadNotFound(id) if id == thread_id);
+    assert_matches!(err, ProtocolErr::ThreadNotFound(id) if id == thread_id);
 }
 
 #[tokio::test]
@@ -1810,7 +1810,7 @@ async fn subscribe_status_errors_for_missing_thread() {
         .subscribe_status(thread_id)
         .await
         .expect_err("subscribe_status should fail for missing thread");
-    assert_matches!(err, CodexErr::ThreadNotFound(id) if id == thread_id);
+    assert_matches!(err, ProtocolErr::ThreadNotFound(id) if id == thread_id);
 }
 
 #[tokio::test]
@@ -2395,11 +2395,11 @@ async fn spawn_agent_respects_max_threads_limit() {
         )
         .await
         .expect_err("spawn_agent should respect max threads");
-    let CodexErr::AgentLimitReached {
+    let ProtocolErr::AgentLimitReached {
         max_threads: seen_max_threads,
     } = err
     else {
-        panic!("expected CodexErr::AgentLimitReached");
+        panic!("expected ProtocolErr::AgentLimitReached");
     };
     assert_eq!(seen_max_threads, max_threads);
 
@@ -2488,8 +2488,8 @@ async fn spawn_agent_limit_shared_across_clones() {
         )
         .await
         .expect_err("spawn_agent should respect shared guard");
-    let CodexErr::AgentLimitReached { max_threads } = err else {
-        panic!("expected CodexErr::AgentLimitReached");
+    let ProtocolErr::AgentLimitReached { max_threads } = err else {
+        panic!("expected ProtocolErr::AgentLimitReached");
     };
     assert_eq!(max_threads, 1);
 
@@ -2541,11 +2541,11 @@ async fn resume_agent_respects_max_threads_limit() {
     let err = resume_agent_from_rollout_boxed(&control, config, resumable_id, SessionSource::Exec)
         .await
         .expect_err("resume should respect max threads");
-    let CodexErr::AgentLimitReached {
+    let ProtocolErr::AgentLimitReached {
         max_threads: seen_max_threads,
     } = err
     else {
-        panic!("expected CodexErr::AgentLimitReached");
+        panic!("expected ProtocolErr::AgentLimitReached");
     };
     assert_eq!(seen_max_threads, max_threads);
 
@@ -3442,7 +3442,7 @@ async fn retained_native_resume_close_race_preserves_existing_owner_without_revi
             })
             .await
             .expect("controlled close race");
-            assert_matches!(result, Err(CodexErr::ThreadNotFound(_)));
+            assert_matches!(result, Err(ProtocolErr::ThreadNotFound(_)));
             assert!(harness.manager.get_thread(id).await.is_err());
             let db = harness.state_db.as_ref().unwrap();
             assert!(db.get_thread(id).await.unwrap().is_some());
@@ -4720,7 +4720,7 @@ async fn duplicated_persisted_root_paths_test_body() {
         .expect_err("duplicate roots must not restore an arbitrary owner");
     assert_matches!(
         resolve_error,
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::AgentPathAmbiguous {
             agent_path,
             thread_ids,
         } if agent_path == owner_path.as_str()
@@ -4738,7 +4738,7 @@ async fn duplicated_persisted_root_paths_test_body() {
         .expect_err("duplicate roots must be reported as directory ambiguity");
     assert_matches!(
         list_error,
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::AgentPathAmbiguous {
             agent_path,
             thread_ids,
         } if agent_path == owner_path.as_str()
@@ -4755,7 +4755,7 @@ async fn duplicated_persisted_root_paths_test_body() {
     };
     assert_matches!(
         spawn_error,
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::AgentPathAmbiguous {
             agent_path,
             thread_ids,
         } if agent_path == owner_path.as_str()
@@ -4934,7 +4934,7 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
         .expect_err("an exact duplicate prefix must retain typed ambiguity");
     assert_matches!(
         ambiguity,
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::AgentPathAmbiguous {
             agent_path,
             thread_ids,
         } if agent_path == duplicate_path.as_str()
@@ -5011,7 +5011,7 @@ async fn typed_projects_with_duplicate_cwd_basenames_test_body() {
         .expect_err("cold exact-prefix lookup must retain typed Project ambiguity");
     assert_matches!(
         ambiguity,
-        CodexErr::AgentPathAmbiguous {
+        ProtocolErr::AgentPathAmbiguous {
             agent_path,
             thread_ids,
         } if agent_path == duplicate_path.as_str()
@@ -5149,7 +5149,7 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
     .expect("resume deletion-race handshake should not hang");
     assert_matches!(
         resume_result,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == root.thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == root.thread_id
     );
     assert!(
         restarted_manager.list_thread_ids().await.is_empty(),
@@ -5297,7 +5297,7 @@ async fn subagent_resume_rejected_when_parent_starts_closing_before_registration
 
     assert_matches!(
         resume_result,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == child.thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == child.thread_id
     );
     assert!(
         restarted_manager.list_thread_ids().await.is_empty(),
@@ -5449,7 +5449,7 @@ async fn native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean
         .unwrap();
         let live = materialized.codex.session.live_thread().unwrap();
         if fail_edge {
-            assert_matches!(result, Err(CodexErr::ThreadNotFound(target)) if target == parent_id);
+            assert_matches!(result, Err(ProtocolErr::ThreadNotFound(target)) if target == parent_id);
             assert!(manager.get_thread(id).await.is_err());
             assert_matches!(live.flush().await,
                 Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
@@ -7625,7 +7625,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
             .control
             .read_agent(root_thread_id, &SessionSource::Exec, worker_thread_id)
             .await,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
     ));
     assert!(matches!(
         harness
@@ -7636,7 +7636,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
                 worker_path.as_str(),
             )
             .await,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
     ));
     harness
         .control
@@ -7733,7 +7733,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
         restarted_control
             .read_agent(root_thread_id, &SessionSource::Exec, worker_thread_id)
             .await,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
     ));
     assert!(matches!(
         restarted_control
@@ -7744,7 +7744,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
                 worker_thread_id,
             )
             .await,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
     ));
     let restored_root = restarted_manager
         .get_thread(root_thread_id)
@@ -7764,7 +7764,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
     assert_matches!(
         followup_error,
         FunctionCallError::RespondToModel(message)
-            if message == CodexErr::ThreadNotFound(worker_thread_id).to_string()
+            if message == ProtocolErr::ThreadNotFound(worker_thread_id).to_string()
     );
 }
 
@@ -8146,7 +8146,7 @@ async fn durable_blocked_deletion_remains_unavailable_after_restart() {
         restarted_control
             .read_agent(root_thread_id, &SessionSource::Exec, worker_thread_id)
             .await,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
     ));
     assert!(matches!(
         restarted_control
@@ -8157,7 +8157,7 @@ async fn durable_blocked_deletion_remains_unavailable_after_restart() {
                 worker_thread_id,
             )
             .await,
-        Err(CodexErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
+        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == worker_thread_id
     ));
     let followup_error = restarted_control
         .send_inter_agent_communication(
@@ -8174,7 +8174,7 @@ async fn durable_blocked_deletion_remains_unavailable_after_restart() {
         .expect_err("blocked agent followup must remain unavailable");
     assert!(matches!(
         followup_error,
-        CodexErr::ThreadNotFound(thread_id) if thread_id == worker_thread_id
+        ProtocolErr::ThreadNotFound(thread_id) if thread_id == worker_thread_id
     ));
     let delete_error = restarted_control
         .delete_agent_subtree(worker_thread_id)

@@ -72,7 +72,7 @@ pub struct ExecutionWindow {
 /// It is not a user/assistant message pair; conversation belongs in
 /// `ConversationItem`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CodexTurn {
+pub struct TraceTurn {
     pub codex_turn_id: TurnId,
     pub thread_id: AgentThreadId,
     pub execution: ExecutionWindow,

@@ -14,7 +14,7 @@ use extension_api::TurnItemContributionFuture;
 use extension_api::TurnItemContributor;
 use utils_absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::items::AgentMessageContent;
 use protocol::items::TurnItem;
 use protocol::memory_citation::MemoryCitation;
@@ -503,7 +503,7 @@ async fn save_image_generation_result_rejects_data_url_payload() {
     let err = save_image_generation_result(&codex_home, "session-1", "ig_456", result)
         .await
         .expect_err("data url payload should error");
-    assert!(matches!(err, CodexErr::InvalidRequest(_)));
+    assert!(matches!(err, ProtocolErr::InvalidRequest(_)));
 }
 
 #[tokio::test]
@@ -551,7 +551,7 @@ async fn save_image_generation_result_rejects_non_standard_base64() {
     let err = save_image_generation_result(&codex_home, "session-1", "ig_urlsafe", "_-8")
         .await
         .expect_err("non-standard base64 should error");
-    assert!(matches!(err, CodexErr::InvalidRequest(_)));
+    assert!(matches!(err, ProtocolErr::InvalidRequest(_)));
 }
 
 #[tokio::test]
@@ -566,5 +566,5 @@ async fn save_image_generation_result_rejects_non_base64_data_urls() {
     )
     .await
     .expect_err("non-base64 data url should error");
-    assert!(matches!(err, CodexErr::InvalidRequest(_)));
+    assert!(matches!(err, ProtocolErr::InvalidRequest(_)));
 }

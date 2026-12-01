@@ -94,7 +94,7 @@ mod thread_service_api;
 mod thread_skills;
 mod web_search;
 pub use rollout_api::ForkSnapshot;
-pub use thread::CodexThread;
+pub use thread::SessionThread;
 pub use thread::ThreadTurnContextOverrides;
 pub use thread::NativeDetachedReviewRuntime;
 pub use thread::NativeMemoryStartupConfigRuntime;

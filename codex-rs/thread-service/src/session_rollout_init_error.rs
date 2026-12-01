@@ -1,10 +1,10 @@
 use std::io::ErrorKind;
 use std::path::Path;
 
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use rollout_api::SESSIONS_SUBDIR;
 
-pub(crate) fn map_session_init_error(err: &anyhow::Error, codex_home: &Path) -> CodexErr {
+pub(crate) fn map_session_init_error(err: &anyhow::Error, codex_home: &Path) -> ProtocolErr {
     if let Some(mapped) = err
         .chain()
         .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
@@ -13,10 +13,10 @@ pub(crate) fn map_session_init_error(err: &anyhow::Error, codex_home: &Path) -> 
         return mapped;
     }
 
-    CodexErr::Fatal(format!("Failed to initialize session: {err:#}"))
+    ProtocolErr::Fatal(format!("Failed to initialize session: {err:#}"))
 }
 
-fn map_rollout_io_error(io_err: &std::io::Error, codex_home: &Path) -> Option<CodexErr> {
+fn map_rollout_io_error(io_err: &std::io::Error, codex_home: &Path) -> Option<ProtocolErr> {
     let sessions_dir = codex_home.join(SESSIONS_SUBDIR);
     let hint = match io_err.kind() {
         ErrorKind::PermissionDenied => format!(
@@ -43,7 +43,7 @@ fn map_rollout_io_error(io_err: &std::io::Error, codex_home: &Path) -> Option<Co
         _ => return None,
     };
 
-    Some(CodexErr::Fatal(format!(
+    Some(ProtocolErr::Fatal(format!(
         "{hint} (underlying error: {io_err})"
     )))
 }

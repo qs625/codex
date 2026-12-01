@@ -2415,10 +2415,10 @@ impl ThreadRequestProcessor {
             .update_live_thread_run_config(thread_id, params.run_config.clone())
             .await
             .map_err(|err| match err {
-                CodexErr::ThreadNotFound(thread_id) => {
+                ProtocolErr::ThreadNotFound(thread_id) => {
                     invalid_request(format!("thread not found: {thread_id}"))
                 }
-                CodexErr::InvalidRequest(message) => invalid_request(message),
+                ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!("failed to update thread run config: {err}")),
             })?;
         Ok(Some(

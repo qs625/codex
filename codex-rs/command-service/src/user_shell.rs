@@ -2,7 +2,7 @@ use command_service_api::ExecCapturePolicy;
 use command_service_api::UserShellRunRequest;
 use network_proxy_api::PROXY_ACTIVE_ENV_KEY;
 use network_proxy_api::PROXY_ENV_KEYS;
-use protocol::error::Result;
+use protocol::error::ProtocolResult as Result;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::models::PermissionProfile;
 use protocol::protocol::Event;
@@ -44,7 +44,7 @@ pub async fn run_user_shell_command(request: UserShellRunRequest) -> Result<Exec
         &UnifiedExecShellMode::Direct,
         /*allow_login_shell*/ true,
     )
-    .map_err(protocol::error::CodexErr::InvalidRequest)?
+    .map_err(protocol::error::ProtocolErr::InvalidRequest)?
     .command;
 
     let mut exec_env_map = create_env(&shell_environment_policy, Some(thread_id));

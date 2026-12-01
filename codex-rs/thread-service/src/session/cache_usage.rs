@@ -18,7 +18,7 @@ impl Session {
         &self,
         turn_id: &str,
         checkpoint: CacheUsageCheckpoint,
-    ) -> CodexResult<()> {
+    ) -> ProtocolResult<()> {
         let msg = EventMsg::TokenCount(TokenCountEvent {
             info: None,
             rate_limits: None,
@@ -27,10 +27,10 @@ impl Session {
         let items = [RolloutItem::EventMsg(msg.clone())];
         if let Some(live_thread) = self.live_thread() {
             live_thread.append_items(&items).await.map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!("failed to append cache checkpoint: {err}"))
+                ProtocolErr::DurableCheckpointFailed(format!("failed to append cache checkpoint: {err}"))
             })?;
             live_thread.flush().await.map_err(|err| {
-                CodexErr::DurableCheckpointFailed(format!("failed to flush cache checkpoint: {err}"))
+                ProtocolErr::DurableCheckpointFailed(format!("failed to flush cache checkpoint: {err}"))
             })?;
         }
         self.append_display_rollout_items(&items).await;
@@ -45,9 +45,9 @@ impl Session {
         turn_id: &str,
         observation: Box<dyn ModelUsageObservation>,
         cancellation_token: &CancellationToken,
-    ) -> CodexResult<CacheUsageGuard> {
+    ) -> ProtocolResult<CacheUsageGuard> {
         let _write = tokio::select! {
-            _ = cancellation_token.cancelled() => return Err(CodexErr::TurnAborted),
+            _ = cancellation_token.cancelled() => return Err(ProtocolErr::TurnAborted),
             guard = self.cache_usage_write.lock() => guard,
         };
         let scope = self.cache_usage
@@ -160,7 +160,7 @@ mod tests {
         let result = tokio::time::timeout(Duration::from_secs(1), worker).await
             .expect("cancel must not await another durability retry")
             .expect("retry task must not panic");
-        assert!(matches!(result, Err(CodexErr::TurnAborted)));
+        assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
     }
 
     #[tokio::test]
@@ -177,7 +177,7 @@ mod tests {
             Box::new(model_service_api::UnknownModelUsageObservation),
             &token,
         ).await;
-        assert!(matches!(result, Err(CodexErr::TurnAborted)));
+        assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
         assert_eq!(session.cache_usage.lock().unwrap().checkpoint(), before);
         drop(first_write);
     }

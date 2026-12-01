@@ -29,7 +29,7 @@ use protocol::config_types::Verbosity;
 use protocol::config_types::Personality;
 use protocol::models::BaseInstructions;
 use protocol::models::ResponseItem;
-use protocol::error::CodexErr;
+use protocol::error::ProtocolErr;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelPreset;
 use protocol::openai_models::ModelsResponse;
@@ -739,7 +739,7 @@ pub struct ModelRequestError {
     /// In-process adapters transfer the original error without reclassifying it.
     /// This is not a wire field; legacy serialized errors retain their fallback.
     #[serde(skip)]
-    original: Option<Box<CodexErr>>,
+    original: Option<Box<ProtocolErr>>,
 }
 
 /// Machine-readable request error category preserved across model-service adapters.
@@ -777,18 +777,18 @@ impl ModelRequestError {
         }
     }
 
-    pub fn from_codex_err(err: CodexErr) -> Self {
+    pub fn from_codex_err(err: ProtocolErr) -> Self {
         match err {
-            CodexErr::ContextWindowExceeded => Self::context_window_exceeded(),
-            CodexErr::RequestBodyTooLarge { bytes, limit } => {
+            ProtocolErr::ContextWindowExceeded => Self::context_window_exceeded(),
+            ProtocolErr::RequestBodyTooLarge { bytes, limit } => {
                 Self::request_body_too_large(bytes, limit)
             }
-            CodexErr::InvalidModelInput(error) => Self {
+            ProtocolErr::InvalidModelInput(error) => Self {
                 message: error.message.clone(),
                 kind: Some(ModelRequestErrorKind::InvalidModelInput(error)),
                 original: None,
             },
-            CodexErr::RefreshTokenFailed(error) => Self {
+            ProtocolErr::RefreshTokenFailed(error) => Self {
                 message: error.to_string(),
                 kind: Some(ModelRequestErrorKind::RefreshTokenFailed(error)),
                 original: None,
@@ -801,22 +801,22 @@ impl ModelRequestError {
         }
     }
 
-    pub fn into_codex_err(self) -> CodexErr {
+    pub fn into_codex_err(self) -> ProtocolErr {
         if let Some(original) = self.original {
             return *original;
         }
         match self.kind {
-            Some(ModelRequestErrorKind::ContextWindowExceeded) => CodexErr::ContextWindowExceeded,
+            Some(ModelRequestErrorKind::ContextWindowExceeded) => ProtocolErr::ContextWindowExceeded,
             Some(ModelRequestErrorKind::RequestBodyTooLarge { bytes, limit }) => {
-                CodexErr::RequestBodyTooLarge { bytes, limit }
+                ProtocolErr::RequestBodyTooLarge { bytes, limit }
             }
             Some(ModelRequestErrorKind::InvalidModelInput(error)) => {
-                CodexErr::InvalidModelInput(error)
+                ProtocolErr::InvalidModelInput(error)
             }
             Some(ModelRequestErrorKind::RefreshTokenFailed(error)) => {
-                CodexErr::RefreshTokenFailed(error)
+                ProtocolErr::RefreshTokenFailed(error)
             }
-            None => CodexErr::Stream(self.message, None),
+            None => ProtocolErr::Stream(self.message, None),
         }
     }
 }
@@ -1283,7 +1283,7 @@ mod tests {
         ] {
             let err = map(body);
             assert!(
-                matches!(err, CodexErr::ContextWindowExceeded),
+                matches!(err, ProtocolErr::ContextWindowExceeded),
                 "expected context window error for {body}, got {err:?}"
             );
         }
@@ -1296,7 +1296,7 @@ mod tests {
         ] {
             let err = map(body);
             assert!(
-                matches!(err, CodexErr::ContextWindowExceeded),
+                matches!(err, ProtocolErr::ContextWindowExceeded),
                 "expected context window error for {body}, got {err:?}"
             );
         }
@@ -1315,7 +1315,7 @@ mod tests {
         ] {
             let err = map(body);
             assert!(
-                !matches!(err, CodexErr::ContextWindowExceeded),
+                !matches!(err, ProtocolErr::ContextWindowExceeded),
                 "generic 413 must not map to context window error: {body}"
             );
             assert!(!err.is_retryable(), "413 must not be retryable: {body}");
@@ -1325,19 +1325,19 @@ mod tests {
     #[test]
     fn request_error_owned_source_preserves_stream_delay_and_io_details() {
         let delay = std::time::Duration::from_millis(137);
-        let original = CodexErr::Stream("stream fixture".into(), Some(delay));
+        let original = ProtocolErr::Stream("stream fixture".into(), Some(delay));
         let request = ModelRequestError::from_codex_err(original);
         assert_eq!(request.to_string(), "stream disconnected before completion: stream fixture");
-        assert!(std::error::Error::source(&request).unwrap().downcast_ref::<CodexErr>().is_some());
+        assert!(std::error::Error::source(&request).unwrap().downcast_ref::<ProtocolErr>().is_some());
         let restored = request.into_codex_err();
         assert!(restored.is_retryable());
-        assert!(matches!(restored, CodexErr::Stream(message, Some(wait))
+        assert!(matches!(restored, ProtocolErr::Stream(message, Some(wait))
             if message == "stream fixture" && wait == delay));
-        let restored = ModelRequestError::from_codex_err(CodexErr::Io(
+        let restored = ModelRequestError::from_codex_err(ProtocolErr::Io(
             std::io::Error::new(std::io::ErrorKind::ConnectionReset, "transient auth fixture"),
         )).into_codex_err();
         assert!(restored.is_retryable());
-        assert!(matches!(restored, CodexErr::Io(error)
+        assert!(matches!(restored, ProtocolErr::Io(error)
             if error.kind() == std::io::ErrorKind::ConnectionReset));
     }
 
@@ -1354,27 +1354,27 @@ mod tests {
                 call_id: "fixture_call".into(),
             }),
         };
-        let request = ModelRequestError::from_codex_err(CodexErr::InvalidModelInput(details.clone()));
+        let request = ModelRequestError::from_codex_err(ProtocolErr::InvalidModelInput(details.clone()));
         let request: ModelRequestError = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
-        assert!(matches!(request.into_codex_err(), CodexErr::InvalidModelInput(error) if error == details));
-        let request = ModelRequestError::from_codex_err(CodexErr::ContextWindowExceeded);
+        assert!(matches!(request.into_codex_err(), ProtocolErr::InvalidModelInput(error) if error == details));
+        let request = ModelRequestError::from_codex_err(ProtocolErr::ContextWindowExceeded);
         let request: ModelRequestError = serde_json::from_value(serde_json::to_value(request).unwrap()).unwrap();
-        assert!(matches!(request.into_codex_err(), CodexErr::ContextWindowExceeded));
+        assert!(matches!(request.into_codex_err(), ProtocolErr::ContextWindowExceeded));
         assert!(matches!(
-            ModelRequestError::from_codex_err(CodexErr::TurnAborted).into_codex_err(),
-            CodexErr::TurnAborted,
+            ModelRequestError::from_codex_err(ProtocolErr::TurnAborted).into_codex_err(),
+            ProtocolErr::TurnAborted,
         ));
     }
 
     #[test]
     fn request_error_legacy_serde_shape_and_fallback_remain_explicit() {
-        let error = ModelRequestError::from_codex_err(CodexErr::InvalidRequest("fixture".into()));
+        let error = ModelRequestError::from_codex_err(ProtocolErr::InvalidRequest("fixture".into()));
         let json = serde_json::to_value(&error).unwrap();
         assert_eq!(json, serde_json::json!({"message": "fixture"}));
         let deserialized: ModelRequestError = serde_json::from_value(json).unwrap();
         assert!(std::error::Error::source(&deserialized).is_none());
-        assert!(matches!(deserialized.into_codex_err(), CodexErr::Stream(_, None)));
-        assert!(matches!(ModelRequestError::new("legacy").into_codex_err(), CodexErr::Stream(_, None)));
+        assert!(matches!(deserialized.into_codex_err(), ProtocolErr::Stream(_, None)));
+        assert!(matches!(ModelRequestError::new("legacy").into_codex_err(), ProtocolErr::Stream(_, None)));
     }
 
     #[test]
@@ -1384,7 +1384,7 @@ mod tests {
             "external auth refresh returned the wrong workspace",
         );
         let request_error =
-            ModelRequestError::from_codex_err(CodexErr::RefreshTokenFailed(original.clone()));
+            ModelRequestError::from_codex_err(ProtocolErr::RefreshTokenFailed(original.clone()));
         assert_eq!(
             request_error.kind,
             Some(ModelRequestErrorKind::RefreshTokenFailed(original.clone()))
@@ -1396,7 +1396,7 @@ mod tests {
         let request_error: ModelRequestError =
             serde_json::from_str(&json).expect("request error should deserialize");
 
-        let CodexErr::RefreshTokenFailed(roundtripped) = request_error.into_codex_err() else {
+        let ProtocolErr::RefreshTokenFailed(roundtripped) = request_error.into_codex_err() else {
             panic!("expected refresh token failure");
         };
         assert_eq!(roundtripped, original);

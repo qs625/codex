@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use serde_json::json;
-use thread_service::CodexThread;
+use thread_service::SessionThread;
 use tracing::error;
 
 use crate::outgoing_message::OutgoingMessageSender;
@@ -47,7 +47,7 @@ pub(crate) async fn handle_patch_approval_request(
     grant_root: Option<PathBuf>,
     changes: HashMap<PathBuf, FileChange>,
     outgoing: Arc<OutgoingMessageSender>,
-    codex: Arc<CodexThread>,
+    codex: Arc<SessionThread>,
     request_id: RequestId,
     tool_call_id: String,
     event_id: String,
@@ -103,7 +103,7 @@ pub(crate) async fn handle_patch_approval_request(
 pub(crate) async fn on_patch_approval_response(
     approval_id: String,
     receiver: tokio::sync::oneshot::Receiver<serde_json::Value>,
-    codex: Arc<CodexThread>,
+    codex: Arc<SessionThread>,
 ) {
     let response = receiver.await;
     let value = match response {

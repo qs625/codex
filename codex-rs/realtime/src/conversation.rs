@@ -25,8 +25,8 @@ use model_service_api::RealtimeWebsocketWriterRuntime;
 use model_service_api::decoded_realtime_audio_samples_per_channel;
 use model_service_api::map_api_error;
 use model_service_api::model_provider_info_to_api_provider;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 use protocol::protocol::RealtimeAudioFrame;
 use protocol::protocol::RealtimeConversationVersion as RealtimeWsVersion;
 use protocol::protocol::RealtimeEvent;
@@ -247,7 +247,7 @@ impl RealtimeConversationManager {
         )
     }
 
-    pub async fn start(&self, start: RealtimeStart) -> CodexResult<RealtimeStartOutput> {
+    pub async fn start(&self, start: RealtimeStart) -> ProtocolResult<RealtimeStartOutput> {
         let previous_state = {
             let mut guard = self.state.lock().await;
             guard.take()
@@ -259,7 +259,7 @@ impl RealtimeConversationManager {
         self.start_inner(start).await
     }
 
-    async fn start_inner(&self, start: RealtimeStart) -> CodexResult<RealtimeStartOutput> {
+    async fn start_inner(&self, start: RealtimeStart) -> ProtocolResult<RealtimeStartOutput> {
         let RealtimeStart {
             api_provider,
             extra_headers,
@@ -300,7 +300,7 @@ impl RealtimeConversationManager {
                     extra_headers: extra_headers.unwrap_or_default(),
                 })
                 .await
-                .map_err(|err| CodexErr::InvalidRequest(err.to_string()))?;
+                .map_err(|err| ProtocolErr::InvalidRequest(err.to_string()))?;
             let task = spawn_webrtc_sideband_input_task(RealtimeWebrtcSidebandInputTask {
                 client,
                 session_config,
@@ -389,14 +389,14 @@ impl RealtimeConversationManager {
         }
     }
 
-    pub async fn audio_in(&self, frame: RealtimeAudioFrame) -> CodexResult<()> {
+    pub async fn audio_in(&self, frame: RealtimeAudioFrame) -> ProtocolResult<()> {
         let sender = {
             let guard = self.state.lock().await;
             guard.as_ref().map(|state| state.audio_tx.clone())
         };
 
         let Some(sender) = sender else {
-            return Err(CodexErr::InvalidRequest(
+            return Err(ProtocolErr::InvalidRequest(
                 "conversation is not running".to_string(),
             ));
         };
@@ -407,13 +407,13 @@ impl RealtimeConversationManager {
                 warn!("dropping input audio frame due to full queue");
                 Ok(())
             }
-            Err(TrySendError::Closed(_)) => Err(CodexErr::InvalidRequest(
+            Err(TrySendError::Closed(_)) => Err(ProtocolErr::InvalidRequest(
                 "conversation is not running".to_string(),
             )),
         }
     }
 
-    pub async fn text_in(&self, text: String) -> CodexResult<()> {
+    pub async fn text_in(&self, text: String) -> ProtocolResult<()> {
         let sender = {
             let guard = self.state.lock().await;
             guard
@@ -422,7 +422,7 @@ impl RealtimeConversationManager {
         };
 
         let Some((sender, session_kind)) = sender else {
-            return Err(CodexErr::InvalidRequest(
+            return Err(ProtocolErr::InvalidRequest(
                 "conversation is not running".to_string(),
             ));
         };
@@ -431,15 +431,15 @@ impl RealtimeConversationManager {
         sender
             .send(text)
             .await
-            .map_err(|_| CodexErr::InvalidRequest("conversation is not running".to_string()))?;
+            .map_err(|_| ProtocolErr::InvalidRequest("conversation is not running".to_string()))?;
         Ok(())
     }
 
-    pub async fn handoff_out(&self, output_text: String) -> CodexResult<()> {
+    pub async fn handoff_out(&self, output_text: String) -> ProtocolResult<()> {
         let handoff = {
             let guard = self.state.lock().await;
             let Some(state) = guard.as_ref() else {
-                return Err(CodexErr::InvalidRequest(
+                return Err(ProtocolErr::InvalidRequest(
                     "conversation is not running".to_string(),
                 ));
             };
@@ -463,11 +463,11 @@ impl RealtimeConversationManager {
                 output_text,
             })
             .await
-            .map_err(|_| CodexErr::InvalidRequest("conversation is not running".to_string()))?;
+            .map_err(|_| ProtocolErr::InvalidRequest("conversation is not running".to_string()))?;
         Ok(())
     }
 
-    pub async fn handoff_complete(&self) -> CodexResult<()> {
+    pub async fn handoff_complete(&self) -> ProtocolResult<()> {
         let handoff = {
             let guard = self.state.lock().await;
             guard.as_ref().map(|state| state.handoff.clone())
@@ -494,7 +494,7 @@ impl RealtimeConversationManager {
                 output_text,
             })
             .await
-            .map_err(|_| CodexErr::InvalidRequest("conversation is not running".to_string()))
+            .map_err(|_| ProtocolErr::InvalidRequest("conversation is not running".to_string()))
     }
 
     pub async fn active_handoff_id(&self) -> Option<String> {
@@ -516,7 +516,7 @@ impl RealtimeConversationManager {
         }
     }
 
-    pub async fn shutdown(&self) -> CodexResult<()> {
+    pub async fn shutdown(&self) -> ProtocolResult<()> {
         let state = {
             let mut guard = self.state.lock().await;
             guard.take()
@@ -558,7 +558,7 @@ pub fn build_realtime_api_provider(
     provider: &ModelProviderInfo,
     auth: Option<&auth_types::RequestAuthSnapshot>,
     realtime_ws_base_url: Option<&str>,
-) -> CodexResult<ApiProvider> {
+) -> ProtocolResult<ApiProvider> {
     let mut api_provider = model_provider_info_to_api_provider(provider, Some(AuthMode::ApiKey));
     if auth.is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend)
         && provider.is_openai()
@@ -601,7 +601,7 @@ pub fn prefix_realtime_v2_text(text: String, prefix: &str) -> String {
 pub fn validate_realtime_voice(
     version: RealtimeWsVersion,
     voice: RealtimeVoice,
-) -> CodexResult<()> {
+) -> ProtocolResult<()> {
     let voices = RealtimeVoicesList::builtin();
     let allowed = match version {
         RealtimeWsVersion::V1 => &voices.v1,
@@ -620,7 +620,7 @@ pub fn validate_realtime_voice(
         .map(|voice| voice.wire_name())
         .collect::<Vec<_>>()
         .join(", ");
-    Err(CodexErr::InvalidRequest(format!(
+    Err(ProtocolErr::InvalidRequest(format!(
         "realtime voice `{}` is not supported for {version}; supported voices: {allowed}",
         voice.wire_name()
     )))
@@ -674,7 +674,7 @@ fn escape_xml_text(input: &str) -> Cow<'_, str> {
 pub fn realtime_api_key(
     auth: Option<&auth_types::RequestAuthSnapshot>,
     provider: &ModelProviderInfo,
-) -> CodexResult<String> {
+) -> ProtocolResult<String> {
     if let Some(api_key) = provider.api_key()? {
         return Ok(api_key);
     }
@@ -698,7 +698,7 @@ pub fn realtime_api_key(
         return Ok(api_key);
     }
 
-    Err(CodexErr::InvalidRequest(
+    Err(ProtocolErr::InvalidRequest(
         "realtime conversation requires API key auth".to_string(),
     ))
 }
@@ -706,7 +706,7 @@ pub fn realtime_api_key(
 pub fn realtime_request_headers(
     realtime_session_id: Option<&str>,
     api_key: Option<&str>,
-) -> CodexResult<Option<HeaderMap>> {
+) -> ProtocolResult<Option<HeaderMap>> {
     let mut headers = HeaderMap::new();
 
     if let Some(realtime_session_id) = realtime_session_id
@@ -717,7 +717,7 @@ pub fn realtime_request_headers(
 
     if let Some(api_key) = api_key {
         let auth_value = HeaderValue::from_str(&format!("Bearer {api_key}")).map_err(|err| {
-            CodexErr::InvalidRequest(format!("invalid realtime api key header: {err}"))
+            ProtocolErr::InvalidRequest(format!("invalid realtime api key header: {err}"))
         })?;
         headers.insert(AUTHORIZATION, auth_value);
     }

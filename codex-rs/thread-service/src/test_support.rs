@@ -46,8 +46,8 @@ use model_service_api::map_api_error;
 use model_service_api::model_provider_info_to_api_provider;
 use model_service_api::resolve_provider_auth;
 use protocol::config_types::CollaborationModeMask;
-use protocol::error::CodexErr;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolErr;
+use protocol::error::ProtocolResult;
 use protocol::openai_models::ModelInfo;
 use protocol::openai_models::ModelPreset;
 use protocol::openai_models::ModelsResponse;
@@ -257,7 +257,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
         client_version: Option<&'life1 str>,
     ) -> Pin<
         Box<
-            dyn Future<Output = CodexResult<(Vec<ModelInfo>, Option<String>)>>
+            dyn Future<Output = ProtocolResult<(Vec<ModelInfo>, Option<String>)>>
                 + Send
                 + 'async_trait,
         >,
@@ -282,7 +282,7 @@ impl ModelsEndpointClient for TestModelsEndpoint {
                 client.list_models(client_version, HeaderMap::new()),
             )
             .await
-            .map_err(|_| CodexErr::Timeout)?
+            .map_err(|_| ProtocolErr::Timeout)?
             .map_err(map_api_error)
         })
     }
@@ -350,7 +350,7 @@ pub async fn start_thread_with_user_shell_override(
     thread_service: &ThreadService,
     config: Config,
     user_shell_override: crate::runtime_shell_model::Shell,
-) -> protocol::error::Result<crate::NewThread> {
+) -> protocol::error::ProtocolResult<crate::NewThread> {
     thread_service
         .start_thread_with_user_shell_override_for_tests(config, user_shell_override)
         .await
@@ -361,7 +361,7 @@ pub async fn resume_thread_from_rollout_with_user_shell_override(
     config: Config,
     rollout_path: PathBuf,
     user_shell_override: crate::runtime_shell_model::Shell,
-) -> protocol::error::Result<crate::NewThread> {
+) -> protocol::error::ProtocolResult<crate::NewThread> {
     thread_service
         .resume_thread_from_rollout_with_user_shell_override_for_tests(
             config,

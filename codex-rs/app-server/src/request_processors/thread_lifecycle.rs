@@ -1158,7 +1158,7 @@ mod tests {
         #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
         fn next_event<'a>(
             &'a self,
-        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Event>> {
+        ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Event>> {
             Box::pin(async move {
                 self.polls.fetch_add(1, Ordering::SeqCst);
                 let event = self.events.lock().await.recv().await.expect("sender is owned");
@@ -1173,13 +1173,13 @@ mod tests {
     impl LiveThreadListenerHandle for PendingListenerHandle {
         fn next_event<'a>(
             &'a self,
-        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<Event>> {
+        ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<Event>> {
             Box::pin(std::future::pending())
         }
     }
 
     struct FakeListenerRuntime {
-        info_results: std::sync::Mutex<VecDeque<CodexResult<LiveThreadInfo>>>,
+        info_results: std::sync::Mutex<VecDeque<ProtocolResult<LiveThreadInfo>>>,
         info_calls: AtomicUsize,
         snapshot_calls: AtomicUsize,
         listener_handle_calls: AtomicUsize,
@@ -1188,7 +1188,7 @@ mod tests {
     }
 
     impl FakeListenerRuntime {
-        fn new(info_results: Vec<CodexResult<LiveThreadInfo>>) -> Self {
+        fn new(info_results: Vec<ProtocolResult<LiveThreadInfo>>) -> Self {
             Self {
                 info_results: std::sync::Mutex::new(info_results.into()),
                 info_calls: AtomicUsize::new(0),
@@ -1222,7 +1222,7 @@ mod tests {
         fn live_thread_info(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadInfo>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<LiveThreadInfo>> {
             self.info_calls.fetch_add(1, Ordering::SeqCst);
             let result = self
                 .info_results
@@ -1236,7 +1236,7 @@ mod tests {
         fn live_thread_snapshot(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadSnapshot>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<LiveThreadSnapshot>> {
             self.snapshot_calls.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { panic!("listener attach must not materialize a live snapshot") })
         }
@@ -1244,7 +1244,7 @@ mod tests {
         fn live_thread_config_snapshot(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<ThreadConfigSnapshot>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<ThreadConfigSnapshot>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
@@ -1253,7 +1253,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<LiveThreadConfigRefreshSnapshot>,
+            ProtocolResult<LiveThreadConfigRefreshSnapshot>,
         > {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
@@ -1262,7 +1262,7 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _feature: features::Feature,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<bool>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<bool>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
     }
@@ -1273,7 +1273,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<Option<Arc<dyn LiveThreadListenerHandle>>>,
+            ProtocolResult<Option<Arc<dyn LiveThreadListenerHandle>>>,
         > {
             self.listener_handle_calls.fetch_add(1, Ordering::SeqCst);
             let listener_handle = self.listener_handle.clone();
@@ -1287,7 +1287,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<Vec<skill_service_api::SkillWatchPath>>,
+            ProtocolResult<Vec<skill_service_api::SkillWatchPath>>,
         > {
             Box::pin(async { Ok(Vec::new()) })
         }
@@ -1299,7 +1299,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<thread_service_api::LiveThreadPresentationIdentity>,
+            ProtocolResult<thread_service_api::LiveThreadPresentationIdentity>,
         > {
             Box::pin(async { Ok(Default::default()) })
         }
@@ -1307,7 +1307,7 @@ mod tests {
         fn live_thread_name(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<Option<String>>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<Option<String>>> {
             Box::pin(async { Ok(None) })
         }
     }
@@ -1316,7 +1316,7 @@ mod tests {
         fn live_thread_display_snapshot(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadDisplaySnapshot>>
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<LiveThreadDisplaySnapshot>>
         {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
@@ -1327,7 +1327,7 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _op: Op,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<String>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
@@ -1336,7 +1336,7 @@ mod tests {
             _thread_id: ThreadId,
             _op: Op,
             _trace: Option<protocol::protocol::W3cTraceContext>,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<String>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
@@ -1344,7 +1344,7 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _info: thread_service_api::AppServerClientInfo,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
     }
@@ -1354,7 +1354,7 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _context_usage_mode: thread_service_api::LiveThreadContextUsageMode,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<LiveThreadUsageSnapshot>>
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<LiveThreadUsageSnapshot>>
         {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
@@ -1364,7 +1364,7 @@ mod tests {
         fn prepare_thread_external_goal_mutation(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
@@ -1372,28 +1372,28 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _external_set: state_api::ExternalGoalSet,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
         fn apply_thread_external_goal_clear(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
         fn apply_thread_goal_resume_runtime_effects(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
 
         fn continue_thread_active_goal_if_idle(
             &self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<()>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>> {
             Box::pin(async { panic!("not used by listener attach tests") })
         }
     }
@@ -1423,7 +1423,7 @@ mod tests {
         fn shutdown_live_thread(
             &self,
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<String>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<String>> {
             self.lifecycle.shutdown_live_thread(thread_id)
         }
 
@@ -1443,7 +1443,7 @@ mod tests {
         fn live_thread_agent_status(
             &self,
             thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'_, CodexResult<AgentStatus>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<AgentStatus>> {
             self.lifecycle.live_thread_agent_status(thread_id)
         }
 
@@ -1452,7 +1452,7 @@ mod tests {
             thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<thread_service_api::ThreadRuntimeStatus>,
+            ProtocolResult<thread_service_api::ThreadRuntimeStatus>,
         > {
             self.lifecycle.live_thread_runtime_status(thread_id)
         }
@@ -1462,7 +1462,7 @@ mod tests {
             thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             '_,
-            CodexResult<watch::Receiver<AgentStatus>>,
+            ProtocolResult<watch::Receiver<AgentStatus>>,
         > {
             self.lifecycle.subscribe_live_thread_status(thread_id)
         }
@@ -1474,7 +1474,7 @@ mod tests {
         }
     }
 
-    fn live_info(session_id: SessionId) -> CodexResult<LiveThreadInfo> {
+    fn live_info(session_id: SessionId) -> ProtocolResult<LiveThreadInfo> {
         Ok(LiveThreadInfo {
             session_id,
             rollout_path: None,
@@ -1688,7 +1688,7 @@ mod tests {
             while weak.upgrade().is_some() {
                 tokio::task::yield_now().await;
             }
-        }).await.expect("real native CodexThread must lose its final strong owner");
+        }).await.expect("real native SessionThread must lose its final strong owner");
         assert!(!state.lock().await.listener_matches(session_id));
         assert_eq!(
             context.thread_state_manager.subscribed_connection_ids(thread_id).await,
@@ -1926,7 +1926,7 @@ mod tests {
         let connection_id = ConnectionId(14);
         let runtime = Arc::new(FakeListenerRuntime::new(vec![
             live_info(session_id),
-            Err(CodexErr::ThreadNotFound(thread_id)),
+            Err(ProtocolErr::ThreadNotFound(thread_id)),
         ]));
         let context = listener_test_context(runtime.clone(), thread_id, connection_id).await;
         let thread_state_manager = context.thread_state_manager.clone();
@@ -2031,7 +2031,7 @@ mod tests {
         fn shutdown_live_thread<'a>(
             &'a self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<String>> {
+        ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<String>> {
             Box::pin(async { Ok(String::new()) })
         }
 
@@ -2052,7 +2052,7 @@ mod tests {
         fn live_thread_agent_status<'a>(
             &'a self,
             _thread_id: ThreadId,
-        ) -> thread_service_api::ThreadServiceFuture<'a, CodexResult<AgentStatus>> {
+        ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<AgentStatus>> {
             Box::pin(async move {
                 if let Some(started) = self.status_read_started.lock().await.take() {
                     let _ = started.send(());
@@ -2069,7 +2069,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             'a,
-            CodexResult<thread_service_api::ThreadRuntimeStatus>,
+            ProtocolResult<thread_service_api::ThreadRuntimeStatus>,
         > {
             Box::pin(async { Ok(thread_service_api::ThreadRuntimeStatus::Complete) })
         }
@@ -2079,7 +2079,7 @@ mod tests {
             _thread_id: ThreadId,
         ) -> thread_service_api::ThreadServiceFuture<
             'a,
-            CodexResult<watch::Receiver<AgentStatus>>,
+            ProtocolResult<watch::Receiver<AgentStatus>>,
         > {
             let status = self.status.lock().expect("status lock").clone();
             Box::pin(async move { Ok(watch::channel(status).1) })

@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 #[allow(dead_code)]
 pub(crate) enum ToolError {
     Rejected(String),
-    Codex(protocol::error::CodexErr),
+    Codex(protocol::error::ProtocolErr),
 }
 
 pub(crate) fn managed_network_for_sandbox_permissions(

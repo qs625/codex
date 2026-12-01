@@ -17,7 +17,7 @@ use crate::model_provider_info_to_api_provider;
 use crate::unauthenticated_auth_provider;
 use auth_types::RequestAuthSnapshot;
 use protocol::account::ProviderAccount;
-use protocol::error::Result as CodexResult;
+use protocol::error::ProtocolResult;
 use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::WebSearchToolType;
 
@@ -233,7 +233,7 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
     fn account_state(&self) -> ProviderAccountResult;
 
     /// Resolve provider configuration and request auth from one auth snapshot.
-    fn request_setup(&self) -> ModelProviderFuture<'_, CodexResult<ModelProviderRequestSetup>> {
+    fn request_setup(&self) -> ModelProviderFuture<'_, ProtocolResult<ModelProviderRequestSetup>> {
         Box::pin(async move {
             let auth = self.auth().await;
             let api_provider = model_provider_info_to_api_provider(
@@ -267,7 +267,7 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
     }
 
     /// Returns provider configuration adapted for the API client.
-    fn api_provider(&self) -> ModelProviderFuture<'_, CodexResult<Provider>> {
+    fn api_provider(&self) -> ModelProviderFuture<'_, ProtocolResult<Provider>> {
         Box::pin(async move {
             let auth = self.auth().await;
             Ok(model_provider_info_to_api_provider(
@@ -278,12 +278,12 @@ pub trait ModelProvider: fmt::Debug + Send + Sync {
     }
 
     /// Returns the provider base URL that will be used at request time.
-    fn runtime_base_url(&self) -> ModelProviderFuture<'_, CodexResult<Option<String>>> {
+    fn runtime_base_url(&self) -> ModelProviderFuture<'_, ProtocolResult<Option<String>>> {
         Box::pin(async move { Ok(self.info().base_url.clone()) })
     }
 
     /// Returns the auth provider used to attach request credentials.
-    fn api_auth(&self) -> ModelProviderFuture<'_, CodexResult<SharedAuthProvider>> {
+    fn api_auth(&self) -> ModelProviderFuture<'_, ProtocolResult<SharedAuthProvider>> {
         Box::pin(async move {
             let auth = self.auth().await;
             resolve_provider_auth(auth.as_ref(), self.info())
@@ -340,7 +340,7 @@ pub type SharedModelProviderFactory = Arc<dyn ModelProviderFactory>;
 pub fn resolve_provider_auth(
     auth: Option<&RequestAuthSnapshot>,
     provider: &ModelProviderInfo,
-) -> CodexResult<SharedAuthProvider> {
+) -> ProtocolResult<SharedAuthProvider> {
     if let Some(auth) = bearer_auth_for_provider(provider)? {
         return Ok(Arc::new(auth));
     }
@@ -353,7 +353,7 @@ pub fn resolve_provider_auth(
 
 fn bearer_auth_for_provider(
     provider: &ModelProviderInfo,
-) -> CodexResult<Option<BearerAuthProvider>> {
+) -> ProtocolResult<Option<BearerAuthProvider>> {
     if let Some(api_key) = provider.api_key()? {
         return Ok(Some(BearerAuthProvider::new(api_key)));
     }
