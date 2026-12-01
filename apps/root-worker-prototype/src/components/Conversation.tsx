@@ -642,6 +642,13 @@ export const EventRow = memo(function EventRow({
           <strong>{entry.inputFact.title}</strong>
           {entry.inputFact.detail ? <span>{entry.inputFact.detail}</span> : null}
         </span>
+        {entry.orderedContent?.length ? (
+          <InterAgentOrderedContent
+            entry={entry}
+            isExpanded={true}
+            contentParts={entry.orderedContent}
+          />
+        ) : null}
         <time>{entry.timestamp}</time>
         {inspectable ? <span className="input-fact-inspect">{tConversation("inspect")}</span> : null}
       </>

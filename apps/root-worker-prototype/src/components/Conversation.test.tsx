@@ -2328,6 +2328,43 @@ test("subscription input facts never fabricate an inspector target", () => {
   assert.doesNotMatch(markup, /<button|Inspect|data-tool-transaction-id/);
 });
 
+test("command input facts render ordered content (text and image) after the copy", () => {
+  const entry: ConversationEntry = {
+    id: "cell:1",
+    kind: "event",
+    author: "root",
+    role: "system",
+    text: "Command output available",
+    timestamp: "09:41",
+    attachments: [],
+    inputFact: {
+      kind: "command",
+      title: "Command output available",
+      detail: null,
+      status: "received",
+      inspectItemId: "call-1",
+    },
+    orderedContent: [
+      { type: "text", text: "tail output line" },
+      { type: "image_ref", attachmentId: "cell:1:1", imageUrl: "data:image/png;base64,AA==" },
+    ],
+  };
+
+  const markup = renderToStaticMarkup(
+    <EventRow
+      entry={entry}
+      inspectableEntryIds={new Set(["call-1"])}
+      onInspectEntry={() => {}}
+    />,
+  );
+
+  assert.match(markup, /data-conversation-row="input-fact"/);
+  assert.match(markup, /data-input-fact-kind="command"/);
+  assert.match(markup, /Command output available/);
+  assert.match(markup, /tail output line/);
+  assert.match(markup, /<img[^>]+data:image\/png;base64,AA==/);
+});
+
 test("input facts keep a narrow-screen right edge with only a 12px indent", () => {
   const styles = readFileSync(
     new URL("../styles.css", import.meta.url),

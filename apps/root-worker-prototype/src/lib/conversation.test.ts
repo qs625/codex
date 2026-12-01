@@ -215,31 +215,91 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
-test("cell notifications preserve origin status and ordered images on live and replay", () => {
+test("cell notifications render as command input facts and preserve ordered content on live and replay", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const item: Thread["turns"][number]["items"][number] = {
+      type: "codeModeCellNotification",
+      id: "origin:call:cell:3",
+      originTurnId: "origin",
+      originCallId: "call",
+      cellId: "cell",
+      status: "failed",
+      content: [
+        { type: "input_text", text: "before λ" },
+        { type: "input_image", image_url: "data:image/png;base64,AA==" },
+        { type: "output_text", text: "error after" },
+      ],
+    };
+    const live = buildConversationEntries(makeThread([item]));
+    const replay = buildConversationEntries(makeThread(JSON.parse(JSON.stringify([item]))));
+    assert.deepEqual(live, replay);
+    assert.equal(live.length, 1);
+    assert.equal(live[0].kind, "event");
+    assert.equal(live[0].text, "Command failed");
+    assert.deepEqual(live[0].inputFact, {
+      kind: "command",
+      title: "Command failed",
+      detail: null,
+      status: "failed",
+      inspectItemId: "call",
+    });
+    assert.equal(live[0].inputFact?.inspectItemId, item.originCallId);
+    assert.deepEqual(live[0].orderedContent, [
+      { type: "text", text: "before λ" },
+      { type: "image_ref", attachmentId: `${item.id}:1`, imageUrl: "data:image/png;base64,AA==" },
+      { type: "text", text: "error after" },
+    ]);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("cell notification status maps to command input-fact status and title", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const make = (
+      status: Extract<Thread["turns"][number]["items"][number], { type: "codeModeCellNotification" }>["status"],
+    ): Thread["turns"][number]["items"][number] => ({
+      type: "codeModeCellNotification",
+      id: `c:${status}`,
+      originTurnId: "origin",
+      originCallId: "call-1",
+      cellId: "cell",
+      status,
+      content: [{ type: "output_text", text: `body-${status}` }],
+    });
+    const output = buildConversationEntries(makeThread([make("output")]))[0];
+    assert.equal(output.inputFact?.title, "Command output available");
+    assert.equal(output.inputFact?.status, "received");
+    const completed = buildConversationEntries(makeThread([make("completed")]))[0];
+    assert.equal(completed.inputFact?.title, "Command completed");
+    assert.equal(completed.inputFact?.status, "completed");
+    const failed = buildConversationEntries(makeThread([make("failed")]))[0];
+    assert.equal(failed.inputFact?.title, "Command failed");
+    assert.equal(failed.inputFact?.status, "failed");
+    const terminated = buildConversationEntries(makeThread([make("terminated")]))[0];
+    assert.equal(terminated.inputFact?.title, "Command failed");
+    assert.equal(terminated.inputFact?.status, "failed");
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("completed cell notification without content produces no entry", () => {
   const item: Thread["turns"][number]["items"][number] = {
     type: "codeModeCellNotification",
-    id: "origin:call:cell:3",
+    id: "origin:call:cell:empty",
     originTurnId: "origin",
     originCallId: "call",
     cellId: "cell",
-    status: "failed",
-    content: [
-      { type: "input_text", text: "before λ" },
-      { type: "input_image", image_url: "data:image/png;base64,AA==" },
-      { type: "output_text", text: "error after" },
-    ],
+    status: "completed",
+    content: [],
   };
-  const live = buildConversationEntries(makeThread([item]));
-  const replay = buildConversationEntries(makeThread(JSON.parse(JSON.stringify([item]))));
-  assert.deepEqual(live, replay);
-  assert.equal(live.length, 1);
-  assert.equal(live[0].kind, "event");
-  assert.match(live[0].text, /failed.*origin.*call/);
-  assert.deepEqual(live[0].orderedContent, [
-    { type: "text", text: "before λ" },
-    { type: "image_ref", attachmentId: `${item.id}:1`, imageUrl: "data:image/png;base64,AA==" },
-    { type: "text", text: "error after" },
-  ]);
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 0);
 });
 
 function makeInitContext(

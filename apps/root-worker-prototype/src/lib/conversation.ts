@@ -736,19 +736,41 @@ function buildConversationItemEntries(
   }
 
   if (item.type === "codeModeCellNotification") {
+    const orderedContent = item.content.map((part, index) =>
+      part.type === "input_image"
+        ? { type: "image_ref" as const, attachmentId: `${item.id}:${index}`, imageUrl: part.image_url }
+        : { type: "text" as const, text: part.text },
+    );
+    // A completed notification with no content has nothing to show; rendering it
+    // would leave an empty row. Output/failed/terminated notifications always
+    // carry content (or an explicit terminal status), so they still render.
+    if (orderedContent.length === 0 && item.status === "completed") {
+      return [];
+    }
+    const failed = item.status === "failed" || item.status === "terminated";
+    const title =
+      item.status === "output"
+        ? getTranslator("conversation")("commandOutputAvailable")
+        : item.status === "completed"
+          ? getTranslator("conversation")("commandCompleted")
+          : getTranslator("conversation")("commandFailed");
+    const status = item.status === "output" ? "received" : failed ? "failed" : "completed";
     return [{
       id: item.id,
       kind: "event" as const,
       author,
       role: "system" as const,
-      text: getTranslator("conversation")("cellNotification", { cell: item.cellId, status: item.status, turn: item.originTurnId, call: item.originCallId }),
+      text: title,
       timestamp,
       attachments: [],
-      orderedContent: item.content.map((part, index) =>
-        part.type === "input_image"
-          ? { type: "image_ref" as const, attachmentId: `${item.id}:${index}`, imageUrl: part.image_url }
-          : { type: "text" as const, text: part.text },
-      ),
+      orderedContent,
+      inputFact: {
+        kind: "command",
+        title,
+        detail: null,
+        status,
+        inspectItemId: item.originCallId,
+      },
     }];
   }
 
