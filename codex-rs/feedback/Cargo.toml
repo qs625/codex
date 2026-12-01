@@ -1,5 +1,5 @@
 [package]
-name = "codex-feedback"
+name = "feedback"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-feedback-api = { workspace = true }
+feedback-api = { workspace = true }
 protocol = { workspace = true }
 sentry = { version = "0.46" }
 tracing = { workspace = true }

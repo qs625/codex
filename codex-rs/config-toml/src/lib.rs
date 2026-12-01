@@ -8,7 +8,7 @@ pub mod schema;
 pub mod types;
 
 pub mod permissions_toml {
-    pub use codex_config_permissions::PermissionsToml;
+    pub use config_permissions::PermissionsToml;
 }
 
 pub use codex_config_types::Constrained;

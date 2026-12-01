@@ -1,6 +1,6 @@
-use codex_agent_roles::AgentCapabilityAllowlist;
-use codex_agent_roles::AgentRoleConfig;
-use codex_agent_roles::AgentRoleSource;
+use agent_roles::AgentCapabilityAllowlist;
+use agent_roles::AgentRoleConfig;
+use agent_roles::AgentRoleSource;
 
 use super::ContextualUserFragment;
 
@@ -157,9 +157,9 @@ mod tests {
     use std::collections::BTreeMap;
 
     use crate::ContextualUserFragment;
-    use codex_agent_roles::AgentCapabilityAllowlist;
-    use codex_agent_roles::AgentRoleConfig;
-    use codex_agent_roles::AgentRoleSource;
+    use agent_roles::AgentCapabilityAllowlist;
+    use agent_roles::AgentRoleConfig;
+    use agent_roles::AgentRoleSource;
 
     use super::AvailableAgentsInstructions;
     use super::MAX_RENDERED_AGENTS;

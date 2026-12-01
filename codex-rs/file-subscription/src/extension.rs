@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use codex_extension_api::ExtensionData;
-use codex_extension_api::ThreadLifecycleContributor;
-use codex_extension_api::ThreadStartInput;
-use codex_extension_api::ThreadStopInput;
-use codex_extension_api::ToolContributor;
+use extension_api::ExtensionData;
+use extension_api::ThreadLifecycleContributor;
+use extension_api::ThreadStartInput;
+use extension_api::ThreadStopInput;
+use extension_api::ToolContributor;
 use file_watcher::FileWatcher;
 use protocol::ThreadId;
 
@@ -60,7 +60,7 @@ impl<C> ThreadLifecycleContributor<C> for FsSubscriptionExtension {
         }
     }
 
-    fn on_thread_resume(&self, input: codex_extension_api::ThreadResumeInput<'_>) {
+    fn on_thread_resume(&self, input: extension_api::ThreadResumeInput<'_>) {
         let Ok(thread_id) = ThreadId::from_string(input.thread_store.level_id()) else {
             return;
         };
@@ -76,7 +76,7 @@ impl ToolContributor for FsSubscriptionExtension {
         &self,
         session_store: &ExtensionData,
         thread_store: &ExtensionData,
-    ) -> Vec<Arc<dyn codex_extension_api::ExtensionToolExecutor>> {
+    ) -> Vec<Arc<dyn extension_api::ExtensionToolExecutor>> {
         let Some(state) = thread_store.get::<ThreadSubscriptionState>() else {
             return Vec::new();
         };

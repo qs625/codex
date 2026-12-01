@@ -6,9 +6,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::Weak;
 
-use codex_analytics_api::GuardianApprovalRequestSource;
-use codex_guardian::GuardianApprovalRequest;
-use codex_guardian::GuardianNetworkAccessTrigger;
+use analytics_api::GuardianApprovalRequestSource;
+use guardian::GuardianApprovalRequest;
+use guardian::GuardianNetworkAccessTrigger;
 use codex_network_proxy_api::BlockedRequestObserver;
 use codex_network_proxy_api::NetworkPolicyDecider;
 use codex_utils_absolute_path::AbsolutePathBuf;

@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 codex-config-types = { workspace = true }
-codex-terminal-detection = { workspace = true }
+terminal-detection = { workspace = true }
 http = { workspace = true }
 os_info = { workspace = true }
 tracing = { workspace = true }

@@ -1,4 +1,4 @@
-use codex_guardian::GuardianApprovalRequest;
+use guardian::GuardianApprovalRequest;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewRequest;

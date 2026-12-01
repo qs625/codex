@@ -14,7 +14,7 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::anyhow;
 use config_service::CloudRequirementsLoader;
-use codex_extension_api::empty_extension_registry;
+use extension_api::empty_extension_registry;
 use codex_file_system::CreateDirectoryOptions;
 use codex_file_system::ExecutorFileSystem;
 use codex_file_system::RemoveOptions;
@@ -73,7 +73,7 @@ const SUBMIT_TURN_COMPLETE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug)]
 pub struct TestEnv {
-    environment: codex_exec_server::Environment,
+    environment: exec_server::Environment,
     exec_server_url: Option<String>,
     cwd: AbsolutePathBuf,
     local_cwd_temp_dir: Option<Arc<TempDir>>,
@@ -85,7 +85,7 @@ impl TestEnv {
         let local_cwd_temp_dir = Arc::new(TempDir::new()?);
         let cwd = local_cwd_temp_dir.abs();
         let environment =
-            codex_exec_server::Environment::create_for_tests(/*exec_server_url*/ None)?;
+            exec_server::Environment::create_for_tests(/*exec_server_url*/ None)?;
         Ok(Self {
             environment,
             exec_server_url: None,
@@ -99,7 +99,7 @@ impl TestEnv {
         &self.cwd
     }
 
-    pub fn environment(&self) -> &codex_exec_server::Environment {
+    pub fn environment(&self) -> &exec_server::Environment {
         &self.environment
     }
 
@@ -122,7 +122,7 @@ pub async fn test_env() -> Result<TestEnv> {
         Some(remote_env) => {
             let websocket_url = remote_exec_server_url()?;
             let environment =
-                codex_exec_server::Environment::create_for_tests(Some(websocket_url.clone()))?;
+                exec_server::Environment::create_for_tests(Some(websocket_url.clone()))?;
             let cwd = remote_aware_cwd_path();
             environment
                 .get_filesystem()
@@ -213,7 +213,7 @@ pub fn turn_permission_fields(
 }
 
 pub struct TestCodexBuilder {
-    code_mode_runtime: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+    code_mode_runtime: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
     config_mutators: Vec<Box<ConfigMutator>>,
     auth: CodexAuth,
     pre_build_hooks: Vec<Box<PreBuildHook>>,
@@ -227,7 +227,7 @@ pub struct TestCodexBuilder {
 impl TestCodexBuilder {
     pub fn with_code_mode_runtime(
         mut self,
-        factory: Arc<dyn codex_code_mode_api::CodeModeRuntimeFactory>,
+        factory: Arc<dyn code_mode_api::CodeModeRuntimeFactory>,
     ) -> Self {
         self.code_mode_runtime = factory;
         self
@@ -436,13 +436,13 @@ impl TestCodexBuilder {
             codex_linux_sandbox_exe,
         )?;
         let environment_manager = Arc::new(if include_local_environment {
-            codex_exec_server::EnvironmentManager::create_for_tests_with_local(
+            exec_server::EnvironmentManager::create_for_tests_with_local(
                 exec_server_url,
                 local_runtime_paths,
             )
             .await
         } else {
-            codex_exec_server::EnvironmentManager::create_for_tests(
+            exec_server::EnvironmentManager::create_for_tests(
                 exec_server_url,
                 local_runtime_paths,
             )
@@ -473,7 +473,7 @@ impl TestCodexBuilder {
         home: Arc<TempDir>,
         resume_from: Option<PathBuf>,
         test_env: TestEnv,
-        environment_manager: Arc<codex_exec_server::EnvironmentManager>,
+        environment_manager: Arc<exec_server::EnvironmentManager>,
     ) -> anyhow::Result<TestCodex> {
         let auth = self.auth.clone();
         let auth_manager = thread_service::test_support::auth_manager_from_auth(auth);
@@ -483,11 +483,11 @@ impl TestCodexBuilder {
         let environment_provider: Arc<dyn exec_server_api::ExecEnvironmentProvider> =
             environment_manager.clone();
         let thread_service = Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
-            let agent_tool_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
+            let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                 thread_service.clone();
-            let workflow_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
+            let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                 thread_service.clone();
-            let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
+            let workflow_service = Arc::new(workflow::WorkflowService::new(
                 config.codex_home.clone(),
                 workflow_thread_runtime,
             ));
@@ -495,7 +495,7 @@ impl TestCodexBuilder {
             let permissions_service = Arc::new(permissions_service::PermissionsService);
             let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
             let command_service = Arc::new(command_service::CommandService::new());
-            let tool_service = Arc::new(codex_tool_service::ToolService::new(
+            let tool_service = Arc::new(tool_service::ToolService::new(
                 approval_service,
                 command_service.clone(),
                 Arc::new(goal_service::GoalService),
@@ -525,10 +525,10 @@ impl TestCodexBuilder {
                 Arc::new(goal_service::GoalService),
                 Arc::new(mcp_service::DefaultMcpAuthRuntime),
                 Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-                Arc::new(codex_openai_files::ReqwestOpenAiFileUploader),
+                Arc::new(openai_files::ReqwestOpenAiFileUploader),
                 Arc::new(permissions_service::StarlarkExecPolicyLoader),
                 Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-                Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+                Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
                 Arc::new(codex_sandboxing::SandboxManager::new()),
                 Arc::new(codex_otel::OtelSessionTelemetryFactory),
                 Arc::new(hooks::DisabledHookRuntimeFactory),
@@ -1092,7 +1092,7 @@ fn function_call_output<'a>(bodies: &'a [Value], call_id: &str) -> &'a Value {
 
 pub fn test_codex() -> TestCodexBuilder {
     TestCodexBuilder {
-        code_mode_runtime: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        code_mode_runtime: Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         config_mutators: vec![],
         auth: CodexAuth::from_api_key("dummy"),
         pre_build_hooks: vec![],

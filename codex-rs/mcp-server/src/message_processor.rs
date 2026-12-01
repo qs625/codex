@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Weak;
 
-use codex_arg0::Arg0DispatchPaths;
-use codex_exec_server::EnvironmentManager;
-use codex_extension_api::empty_extension_registry;
+use arg0::Arg0DispatchPaths;
+use exec_server::EnvironmentManager;
+use extension_api::empty_extension_registry;
 use codex_login::AuthManager;
 use codex_login::default_client::USER_AGENT_SUFFIX;
 use codex_login::default_client::get_codex_user_agent;
 use codex_login::model_provider_auth_manager;
-use codex_terminal_detection::user_agent;
+use terminal_detection::user_agent;
 use protocol::ThreadId;
 use protocol::protocol::SessionSource;
 use protocol::protocol::Submission;
@@ -89,18 +89,18 @@ impl MessageProcessor {
             model_provider_auth_manager(Some(auth_manager)),
         );
         let thread_service = Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
-            let agent_tool_runtime: Weak<dyn codex_tool_service::AgentToolRuntime> =
+            let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                 thread_service.clone();
-            let workflow_thread_runtime: Weak<dyn codex_workflow::WorkflowThreadRuntime> =
+            let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                 thread_service.clone();
-            let workflow_service = Arc::new(codex_workflow::WorkflowService::new(
+            let workflow_service = Arc::new(workflow::WorkflowService::new(
                 config.codex_home.clone(),
                 workflow_thread_runtime,
             ));
             let approval_service = Arc::new(approval_service::ApprovalService);
             let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
             let command_service = Arc::new(command_service::CommandService::new());
-            let tool_service = Arc::new(codex_tool_service::ToolService::new(
+            let tool_service = Arc::new(tool_service::ToolService::new(
                 approval_service,
                 command_service.clone(),
                 Arc::new(goal_service::GoalService),
@@ -122,16 +122,16 @@ impl MessageProcessor {
                 installation_id,
                 /*attestation_provider*/ None,
                 Arc::new(model_service::DefaultModelProviderFactory),
-                Arc::new(codex_code_mode::V8CodeModeRuntimeFactory),
+                Arc::new(code_mode::V8CodeModeRuntimeFactory),
                 command_service,
                 Arc::new(approval_service::ApprovalService),
                 Arc::new(goal_service::GoalService),
                 Arc::new(mcp_service::DefaultMcpAuthRuntime),
                 Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
-                Arc::new(codex_openai_files::ReqwestOpenAiFileUploader),
+                Arc::new(openai_files::ReqwestOpenAiFileUploader),
                 Arc::new(permissions_service::StarlarkExecPolicyLoader),
                 Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-                Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+                Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
                 Arc::new(codex_sandboxing::SandboxManager::new()),
                 Arc::new(codex_otel::OtelSessionTelemetryFactory),
                 Arc::new(hooks::HooksRuntimeFactory),

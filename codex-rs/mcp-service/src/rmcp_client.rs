@@ -32,15 +32,15 @@ use crate::tools::filter_tools_shared;
 use anyhow::Result;
 use anyhow::anyhow;
 use async_channel::Sender;
-use codex_async_utils::CancelErr;
-use codex_async_utils::OrCancelExt;
+use async_utils::CancelErr;
+use async_utils::OrCancelExt;
 use codex_config_types::McpServerConfig;
 use codex_config_types::McpServerTransportConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
-use codex_rmcp_client::ExecutorStdioServerLauncher;
-use codex_rmcp_client::LocalStdioServerLauncher;
-use codex_rmcp_client::RmcpClient;
-use codex_rmcp_client::StdioServerLauncher;
+use rmcp_client::ExecutorStdioServerLauncher;
+use rmcp_client::LocalStdioServerLauncher;
+use rmcp_client::RmcpClient;
+use rmcp_client::StdioServerLauncher;
 use exec_server_api::HttpClient;
 use futures::future::BoxFuture;
 use futures::future::FutureExt;
@@ -959,7 +959,7 @@ mod tests {
         tasks: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
         fail_tools: Arc<AtomicBool>,
     }
-    impl codex_rmcp_client::InProcessTransportFactory for LocalTransport {
+    impl rmcp_client::InProcessTransportFactory for LocalTransport {
         fn open(&self) -> BoxFuture<'static, std::io::Result<tokio::io::DuplexStream>> {
             let tasks = Arc::clone(&self.tasks);
             let fail_tools = Arc::clone(&self.fail_tools);
@@ -1522,7 +1522,7 @@ mod tests {
         );
 
         let transport = Arc::new(LocalTransport::default());
-        let factory: Arc<dyn codex_rmcp_client::InProcessTransportFactory> = transport.clone();
+        let factory: Arc<dyn rmcp_client::InProcessTransportFactory> = transport.clone();
         let client = RmcpClient::new_in_process_client(factory).await.unwrap();
         let (tx_event, _rx_event) = async_channel::unbounded();
         let elicitation_requests = ElicitationRequestManager::new(
@@ -1576,21 +1576,21 @@ mod tests {
     impl exec_server_api::HttpClient for NoHttpClient {
         fn http_request(
             &self,
-            _params: codex_exec_server_protocol::HttpRequestParams,
+            _params: exec_server_protocol::HttpRequestParams,
         ) -> BoxFuture<
             '_,
-            exec_server_api::ExecRuntimeResult<codex_exec_server_protocol::HttpRequestResponse>,
+            exec_server_api::ExecRuntimeResult<exec_server_protocol::HttpRequestResponse>,
         > {
             async { Err(exec_server_api::ExecRuntimeError::Other("unused".into())) }.boxed()
         }
 
         fn http_request_stream(
             &self,
-            _params: codex_exec_server_protocol::HttpRequestParams,
+            _params: exec_server_protocol::HttpRequestParams,
         ) -> BoxFuture<
             '_,
             exec_server_api::ExecRuntimeResult<(
-                codex_exec_server_protocol::HttpRequestResponse,
+                exec_server_protocol::HttpRequestResponse,
                 exec_server_api::HttpResponseBodyStream,
             )>,
         > {
@@ -1604,7 +1604,7 @@ mod tests {
     impl exec_server_api::ExecBackend for NoExecBackend {
         fn start(
             &self,
-            _params: codex_exec_server_protocol::ExecParams,
+            _params: exec_server_protocol::ExecParams,
         ) -> BoxFuture<'_, exec_server_api::ExecRuntimeResult<exec_server_api::StartedExecProcess>>
         {
             async { Err(exec_server_api::ExecRuntimeError::Other("unused".into())) }.boxed()

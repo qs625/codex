@@ -2,16 +2,16 @@ use crate::runner_bridge::RunnerProcessState;
 use crate::runner_bridge::read_runner_stdout;
 use crate::runner_bridge::write_bootstrap;
 use crate::runner_bridge::write_workflow_shim;
-use codex_workflow_api::WorkflowRegistry;
-use codex_workflow_api::WorkflowRun;
-use codex_workflow_api::WorkflowRunController;
-use codex_workflow_api::WorkflowRunFuture;
-use codex_workflow_api::WorkflowRunStatus;
-use codex_workflow_api::WorkflowRunUpdateError;
-use codex_workflow_api::WorkflowRunUpdateFuture;
-use codex_workflow_api::WorkflowRunUpdateReceiver;
-use codex_workflow_api::WorkflowRuntimeBridge;
-use codex_workflow_api::WorkflowSummary;
+use workflow_api::WorkflowRegistry;
+use workflow_api::WorkflowRun;
+use workflow_api::WorkflowRunController;
+use workflow_api::WorkflowRunFuture;
+use workflow_api::WorkflowRunStatus;
+use workflow_api::WorkflowRunUpdateError;
+use workflow_api::WorkflowRunUpdateFuture;
+use workflow_api::WorkflowRunUpdateReceiver;
+use workflow_api::WorkflowRuntimeBridge;
+use workflow_api::WorkflowSummary;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -605,7 +605,7 @@ fn unix_timestamp_seconds() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_workflow_api::WorkflowAgentBinding;
+    use workflow_api::WorkflowAgentBinding;
     use pretty_assertions::assert_eq;
     use std::fs;
     use std::future::Future;
@@ -614,11 +614,11 @@ mod tests {
     use std::sync::Mutex as TestMutex;
     use tokio::sync::Notify;
 
-    use codex_workflow_api::WorkflowInputSpec;
-    use codex_workflow_api::WorkflowRuntimeBridge;
-    use codex_workflow_api::WorkflowRuntimeError;
-    use codex_workflow_api::WorkflowRuntimeRequest;
-    use codex_workflow_api::WorkflowSource;
+    use workflow_api::WorkflowInputSpec;
+    use workflow_api::WorkflowRuntimeBridge;
+    use workflow_api::WorkflowRuntimeError;
+    use workflow_api::WorkflowRuntimeRequest;
+    use workflow_api::WorkflowSource;
 
     fn registry_for(path: &Path) -> WorkflowRegistry {
         WorkflowRegistry {

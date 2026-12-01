@@ -1,5 +1,5 @@
 [package]
-name = "codex-openai-files"
+name = "openai-files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ description = "OpenAI file upload runtime helpers for Codex."
 
 [dependencies]
 transport-client = { workspace = true }
-codex-openai-files-api = { workspace = true }
+openai-files-api = { workspace = true }
 http = { workspace = true }
 reqwest = { workspace = true, features = ["json", "stream"] }
 serde = { workspace = true, features = ["derive"] }

@@ -9,7 +9,7 @@ mod tools;
 
 use std::sync::Arc;
 
-use codex_extension_api::ExtensionRegistryBuilder;
+use extension_api::ExtensionRegistryBuilder;
 use file_watcher::FileWatcher;
 use protocol::ThreadId;
 

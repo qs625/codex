@@ -1,7 +1,7 @@
 use super::*;
 use app_server_protocol::Model;
-use codex_agent_roles::DEFAULT_ROLE_NAME;
-use codex_agent_roles::built_in_configs;
+use agent_roles::DEFAULT_ROLE_NAME;
+use agent_roles::built_in_configs;
 use futures::StreamExt;
 use skill_service_api::SharedSkillServiceApi;
 use skill_service_api::SkillError;

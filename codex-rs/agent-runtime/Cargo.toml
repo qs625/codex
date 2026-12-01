@@ -1,5 +1,5 @@
 [package]
-name = "codex-agent-runtime"
+name = "agent-runtime"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,9 +9,9 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-agent-roles = { workspace = true }
+agent-roles = { workspace = true }
 config-service = { workspace = true }
-codex-config-toml = { workspace = true }
+config-toml = { workspace = true }
 codex-config-types = { workspace = true }
 codex-file-system = { workspace = true }
 metrics-api = { workspace = true }
@@ -19,7 +19,7 @@ protocol = { workspace = true }
 state-api = { workspace = true }
 codex-tool-service-api = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-template = { workspace = true }
+utils-template = { workspace = true }
 rand = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tokio = { workspace = true, features = ["fs", "sync"] }

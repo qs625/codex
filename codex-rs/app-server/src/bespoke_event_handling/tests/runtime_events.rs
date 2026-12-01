@@ -36,7 +36,7 @@ use super::*;
                 CodexAuth::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
-                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             ),
         );
         let thread_service::NewThread {
@@ -138,7 +138,7 @@ use super::*;
                 CodexAuth::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
-                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             ),
         );
         let thread_service::NewThread {
@@ -264,7 +264,7 @@ use super::*;
                 CodexAuth::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
-                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             ),
         );
         let thread_service::NewThread {
@@ -402,7 +402,7 @@ use super::*;
                 CodexAuth::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
-                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             ),
         );
         let thread_service::NewThread {
@@ -542,7 +542,7 @@ use super::*;
                 CodexAuth::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
-                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             ),
         );
         let thread_service::NewThread {
@@ -621,7 +621,7 @@ use super::*;
                 CodexAuth::create_dummy_chatgpt_auth_for_testing(),
                 config.model_provider.clone(),
                 config.codex_home.to_path_buf(),
-                Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
             ),
         );
         let thread_service::NewThread {

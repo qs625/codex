@@ -28,11 +28,11 @@ codex-login = { workspace = true }
 model-service-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
-codex-uds = { workspace = true }
+uds = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-backoff = { workspace = true }
+utils-backoff = { workspace = true }
 codex-utils-home-dir = { workspace = true }
-codex-utils-rustls-provider = { workspace = true }
+utils-rustls-provider = { workspace = true }
 constant_time_eq = { workspace = true }
 futures = { workspace = true }
 gethostname = { workspace = true }

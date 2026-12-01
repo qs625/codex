@@ -9,7 +9,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::PendingInputItem;
 use crate::TaskKind;
 use crate::TurnState;
-use codex_extension_api::ExtensionData;
+use extension_api::ExtensionData;
 
 use crate::session::turn_context::TurnContext;
 use crate::tasks::AnySessionTask;

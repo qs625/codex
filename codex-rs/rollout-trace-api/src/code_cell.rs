@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use codex_code_mode_api::RuntimeResponse;
+use code_mode_api::RuntimeResponse;
 use serde::Serialize;
 use tracing::warn;
 

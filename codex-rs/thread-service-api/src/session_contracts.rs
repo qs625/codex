@@ -19,8 +19,8 @@ use crate::ActiveEventSubscriptionTracker;
 use crate::ThreadCreatedEvent;
 use crate::ThreadRuntimeStatus;
 use crate::ThreadShutdownReport;
-use codex_code_mode_api::ExecuteRequest;
-use codex_code_mode_api::RuntimeResponse;
+use code_mode_api::ExecuteRequest;
+use code_mode_api::RuntimeResponse;
 use codex_connectors_api::AppInfo;
 use codex_file_system::FileSystemSandboxContext;
 use codex_sandboxing_api::ResolvedApplyPatchEnvironment;
@@ -1658,11 +1658,11 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     fn code_mode_execute(
         &self,
         request: ExecuteRequest,
-        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
-        host: Arc<dyn codex_code_mode_api::CodeModeTurnHost>,
+        cancellation: code_mode_api::CodeModeBoxFuture<'static, ()>,
+        host: Arc<dyn code_mode_api::CodeModeTurnHost>,
     ) -> SessionCapabilityFuture<
         '_,
-        Result<RuntimeResponse, codex_code_mode_api::CodeModeExecutionError>,
+        Result<RuntimeResponse, code_mode_api::CodeModeExecutionError>,
     >;
 
     fn code_mode_cancel(

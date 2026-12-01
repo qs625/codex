@@ -12,7 +12,7 @@
 //! appear to accept a remap while some handlers still respond to the old keys.
 
 use codex_config_types::TuiKeymap;
-use codex_terminal_detection::terminal_info;
+use terminal_detection::terminal_info;
 
 use super::ChatWidget;
 use super::queued_message_edit_hint_binding;

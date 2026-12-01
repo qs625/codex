@@ -1,7 +1,7 @@
 pub use codex_config_types::RequirementSource;
 pub use codex_config_types::ResidencyRequirement;
-use codex_config_permissions::FilesystemConstraints;
-use codex_config_permissions::PermissionsRequirementsToml;
+use config_permissions::FilesystemConstraints;
+use config_permissions::PermissionsRequirementsToml;
 use permissions_service_api::NetworkConstraints;
 use permissions_service_api::NetworkRequirementsToml;
 use permissions_service_api::RemoteSandboxConfigToml;
@@ -777,11 +777,11 @@ impl TryFrom<ConfigRequirementsWithSources> for ConfigRequirements {
 mod tests {
     use super::*;
     use anyhow::Result;
-    use codex_config_permissions::FilesystemDenyReadPattern;
-    use codex_config_permissions::NetworkDomainPermissionToml;
-    use codex_config_permissions::NetworkDomainPermissionsToml;
-    use codex_config_permissions::NetworkUnixSocketPermissionToml;
-    use codex_config_permissions::NetworkUnixSocketPermissionsToml;
+    use config_permissions::FilesystemDenyReadPattern;
+    use config_permissions::NetworkDomainPermissionToml;
+    use config_permissions::NetworkDomainPermissionsToml;
+    use config_permissions::NetworkUnixSocketPermissionToml;
+    use config_permissions::NetworkUnixSocketPermissionsToml;
     use codex_config_types::HookEventsToml;
     use permissions_service_api::Decision;
     use permissions_service_api::Evaluation;

@@ -12,7 +12,7 @@ name = "exec_server_api"
 workspace = true
 
 [dependencies]
-codex-exec-server-protocol = { workspace = true }
+exec-server-protocol = { workspace = true }
 codex-file-system = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 futures = { workspace = true, default-features = false, features = ["std"] }

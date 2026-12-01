@@ -50,9 +50,9 @@ use app_server_protocol::TurnStartedNotification;
 pub use cli::Cli;
 pub use cli::Command;
 pub use cli::ReviewArgs;
-use codex_arg0::Arg0DispatchPaths;
-use codex_cloud_requirements::cloud_requirements_loader_for_storage;
-use codex_feedback::CodexFeedback;
+use arg0::Arg0DispatchPaths;
+use cloud_requirements::cloud_requirements_loader_for_storage;
+use feedback::CodexFeedback;
 use codex_git_info::get_git_repo_root;
 use codex_login::AuthConfig;
 use codex_login::default_client::set_default_client_residency_requirement;
@@ -62,7 +62,7 @@ use codex_otel::set_parent_from_context;
 use codex_otel::traceparent_context_from_env;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use codex_utils_absolute_path::canonicalize_existing_preserving_symlinks;
-use codex_utils_cli::SharedCliOptions;
+use utils_cli::SharedCliOptions;
 use utils_oss::ensure_oss_provider_ready;
 use utils_oss::get_default_model_for_oss_provider;
 use config_service::ConfigLoadError;
@@ -480,8 +480,8 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     }
 
     let otel = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        codex_otel_init::build_provider(
-            codex_otel_init::OtelProviderConfig {
+        otel_init::build_provider(
+            otel_init::OtelProviderConfig {
                 codex_home: config.codex_home.as_path(),
                 otel: &config.otel,
                 analytics_enabled: config.analytics_enabled,
@@ -504,8 +504,8 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
             None
         }
     };
-    codex_otel_init::record_process_start(otel.as_ref(), "codex_exec");
-    codex_otel_init::install_sqlite_telemetry(otel.as_ref(), "codex_exec");
+    otel_init::record_process_start(otel.as_ref(), "codex_exec");
+    otel_init::install_sqlite_telemetry(otel.as_ref(), "codex_exec");
 
     let otel_logger_layer = otel.as_ref().and_then(|o| o.logger_layer());
 

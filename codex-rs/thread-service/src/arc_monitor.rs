@@ -1,7 +1,7 @@
 use std::env;
 use std::time::Duration;
 
-use codex_context_manager::is_contextual_user_message_content;
+use context_manager::is_contextual_user_message_content;
 use model_service_api::ArcMonitorResult;
 use model_service_api::ArcMonitorResultOutcome;
 use model_service_api::ArcMonitorRuntimeRequest;

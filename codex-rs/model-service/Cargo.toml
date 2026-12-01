@@ -23,15 +23,15 @@ codex-auth-types = { workspace = true }
 transport-client = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
-codex-feedback-api = { workspace = true }
+feedback-api = { workspace = true }
 codex-login = { workspace = true, features = ["model-provider-auth"] }
 realtime = { workspace = true }
 collaboration-mode-templates = { workspace = true }
 codex-otel = { workspace = true }
 codex-tool-service-api = { workspace = true }
-codex-utils-image = { workspace = true }
+utils-image = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
-codex-utils-template = { workspace = true }
+utils-template = { workspace = true }
 bytes = { workspace = true }
 base64 = { workspace = true }
 eventsource-stream = { workspace = true }
@@ -52,7 +52,7 @@ tracing = { workspace = true }
 tungstenite = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
-codex-utils-rustls-provider = { workspace = true }
+utils-rustls-provider = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }

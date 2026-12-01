@@ -1,4 +1,4 @@
-use codex_context_manager::ContextualUserFragment;
+use context_manager::ContextualUserFragment;
 use command_service_api::CommandNotificationFilter;
 use command_service_api::RunningCommandSnapshot;
 use protocol::subscriptions::PersistedSubscription;

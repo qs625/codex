@@ -1,5 +1,5 @@
 [package]
-name = "codex-openai-files-api"
+name = "openai-files-api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

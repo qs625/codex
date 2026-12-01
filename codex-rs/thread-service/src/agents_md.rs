@@ -11,8 +11,8 @@
 //! Canonical paths are deduplicated before all files share one byte budget.
 
 use crate::config::Config;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::UserInstructions;
+use context_manager::ContextualUserFragment;
+use context_manager::UserInstructions;
 use codex_features::Feature;
 use codex_file_system::ExecutorFileSystem;
 use codex_utils_absolute_path::AbsolutePathBuf;

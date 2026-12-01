@@ -9,10 +9,10 @@ use anyhow::Result;
 use anyhow::bail;
 use base64::Engine as _;
 use base64::engine::general_purpose;
-use codex_terminal_detection::Multiplexer;
-use codex_terminal_detection::TerminalInfo;
-use codex_terminal_detection::TerminalName;
-use codex_terminal_detection::terminal_info;
+use terminal_detection::Multiplexer;
+use terminal_detection::TerminalInfo;
+use terminal_detection::TerminalName;
+use terminal_detection::terminal_info;
 use image::imageops::FilterType;
 
 use super::sixel;

@@ -7,7 +7,7 @@ use crate::planning::ToolSpec;
 use crate::planning::create_list_mcp_resource_templates_tool;
 use crate::planning::create_list_mcp_resources_tool;
 use crate::planning::create_read_mcp_resource_tool;
-use codex_approval_service_api::ApprovalSessionCapability;
+use approval_service_api::ApprovalSessionCapability;
 use mcp_service_api::McpServiceApi;
 use mcp_types::ToolInfo;
 use protocol::mcp::ListResourceTemplatesResult;

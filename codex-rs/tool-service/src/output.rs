@@ -1,4 +1,4 @@
-use codex_context_manager::truncate_function_output_payload;
+use context_manager::truncate_function_output_payload;
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::formatted_truncate_text;
 use command_service_api::resolve_max_tokens;

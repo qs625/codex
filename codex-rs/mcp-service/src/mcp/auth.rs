@@ -4,9 +4,9 @@ use anyhow::Result;
 use codex_config_types::McpServerConfig;
 use codex_config_types::McpServerTransportConfig;
 use codex_config_types::OAuthCredentialsStoreMode;
-use codex_rmcp_client::OAuthProviderError;
-use codex_rmcp_client::determine_streamable_http_auth_status;
-use codex_rmcp_client::discover_streamable_http_oauth;
+use rmcp_client::OAuthProviderError;
+use rmcp_client::determine_streamable_http_auth_status;
+use rmcp_client::discover_streamable_http_oauth;
 use futures::future::join_all;
 use mcp_service_api::McpAuthFuture;
 use mcp_service_api::McpAuthRuntime;
@@ -38,7 +38,7 @@ impl McpAuthRuntime for DefaultMcpAuthRuntime {
         request: McpOAuthLoginRequest,
     ) -> McpAuthFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            codex_rmcp_client::perform_oauth_login(
+            rmcp_client::perform_oauth_login(
                 &request.server_name,
                 &request.server_url,
                 request.store_mode,

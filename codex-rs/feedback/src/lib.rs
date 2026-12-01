@@ -22,9 +22,9 @@ use tracing_subscriber::fmt::writer::MakeWriter;
 use tracing_subscriber::registry::LookupSpan;
 
 pub(crate) mod feedback_diagnostics;
-pub use codex_feedback_api::FeedbackRequestTags;
-pub use codex_feedback_api::emit_feedback_request_tags;
-pub use codex_feedback_api::emit_feedback_request_tags_with_auth_env;
+pub use feedback_api::FeedbackRequestTags;
+pub use feedback_api::emit_feedback_request_tags;
+pub use feedback_api::emit_feedback_request_tags_with_auth_env;
 pub use feedback_diagnostics::FEEDBACK_DIAGNOSTICS_ATTACHMENT_FILENAME;
 pub use feedback_diagnostics::FeedbackDiagnostic;
 pub use feedback_diagnostics::FeedbackDiagnostics;

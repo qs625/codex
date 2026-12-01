@@ -8,7 +8,7 @@ use codex_mcp_server::ExecApprovalElicitRequestParams;
 use codex_mcp_server::ExecApprovalResponse;
 use codex_mcp_server::PatchApprovalElicitRequestParams;
 use codex_mcp_server::PatchApprovalResponse;
-use codex_shell_utils::parse_command;
+use shell_utils::parse_command;
 use pretty_assertions::assert_eq;
 use protocol::protocol::FileChange;
 use protocol::protocol::ReviewDecision;

@@ -10,7 +10,7 @@ use crate::session::turn::send_request_body_too_large_error;
 use crate::session::turn::{built_tools, model_visible_tool_specs};
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
-use codex_extension_api::ExtensionData;
+use extension_api::ExtensionData;
 use protocol::models::ResponseInputItem;
 use protocol::models::ResponseItem;
 use protocol::error::CodexErr;

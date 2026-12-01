@@ -2197,11 +2197,11 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         model_service,
         Arc::new(hooks_api::DisabledHookRuntimeFactory),
         Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
-        Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+        Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
-        Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
+        Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
         AgentControl::default(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         /*analytics_events_client*/ None,
         thread_store_for_test_config(config.as_ref()),
         /*state_db*/ None,
@@ -2209,9 +2209,9 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         rollout_trace::ThreadTraceContext::disabled(),
         /*attestation_provider*/ None,
         Arc::new(crate::ActiveEventSubscriptionTracker::default()),
-        Arc::new(codex_openai_files_api::DisabledOpenAiFileUploader),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeService),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        Arc::new(openai_files_api::DisabledOpenAiFileUploader),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeService),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),
@@ -3115,16 +3115,16 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     let network_approval: Arc<dyn SessionNetworkApprovalApi> =
         Arc::new(NetworkApprovalService::default());
     let environment: Arc<dyn exec_server_api::ExecEnvironment> = Arc::new(
-        codex_exec_server::Environment::create_for_tests(/*exec_server_url*/ None)
+        exec_server::Environment::create_for_tests(/*exec_server_url*/ None)
             .expect("create environment"),
     );
     let command_service_state = Arc::new(command_service::CommandSessionState::new(
         config.background_terminal_max_timeout,
     ));
     let session_extension_data =
-        codex_extension_api::ExtensionData::new(agent_control.session_id().to_string());
+        extension_api::ExtensionData::new(agent_control.session_id().to_string());
     session_extension_data.insert(command_service_state.manager_handle());
-    let thread_extension_data = codex_extension_api::ExtensionData::new(thread_id.to_string());
+    let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
         codex_login::model_provider_auth_manager(Some(auth_manager.clone()));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
@@ -3204,7 +3204,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         mcp_auth_runtime: Arc::new(mcp_service::DefaultMcpAuthRuntime),
         mcp_connection_runtime_factory: Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         network_proxy_runtime_factory: Arc::new(
-            codex_network_proxy::DefaultNetworkProxyRuntimeFactory,
+            network_proxy::DefaultNetworkProxyRuntimeFactory,
         ),
         mcp_startup_cancellation_token: Mutex::new(CancellationToken::new()),
         command_service_state,
@@ -3244,7 +3244,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         mcp_service: Arc::new(mcp_service::McpService::new(Arc::new(
             approval_service::ApprovalService,
         ))),
-        extensions: Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
+        extensions: Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
         session_extension_data,
         thread_extension_data,
         agent_control,
@@ -3260,13 +3260,13 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         attestation_provider: None,
         active_event_subscriptions: Arc::new(crate::ActiveEventSubscriptionTracker::default()),
         model_client_api,
-        openai_file_uploader: Arc::new(codex_openai_files_api::DisabledOpenAiFileUploader),
-        code_mode_service: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeService),
-        code_mode_runtime_factory: Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        openai_file_uploader: Arc::new(openai_files_api::DisabledOpenAiFileUploader),
+        code_mode_service: Arc::new(code_mode_api::DisabledCodeModeRuntimeService),
+        code_mode_runtime_factory: Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         approval_service: Arc::new(approval_service::ApprovalService),
         goal_service: Arc::new(goal_service::GoalService),
         tool_service: Arc::new(DisabledToolServiceForTests),
-        environment_manager: Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        environment_manager: Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     };
 
     let effective_skill_roots = services
@@ -3358,7 +3358,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         unlocked_turn_build_hook: Mutex::new(None),
         mcp_policy_sync_count: std::sync::atomic::AtomicUsize::new(0),
         rollout_materialize_count: std::sync::atomic::AtomicUsize::new(0),
-        goal_runtime: codex_agent_runtime::GoalRuntimeState::new(),
+        goal_runtime: agent_runtime::GoalRuntimeState::new(),
         guardian_review_session: crate::session::session::approval_review_session_impl::GuardianReviewSessionManager::default(),
         services,
         next_internal_sub_id: AtomicU64::new(0),
@@ -3532,11 +3532,11 @@ async fn make_session_with_shared_plugin_runtime(
         model_service,
         Arc::new(hooks::HooksRuntimeFactory),
         Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
-        Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+        Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
-        Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
+        Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
         agent_control,
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         /*analytics_events_client*/ None,
         thread_store_for_test_config(config.as_ref()),
         /*state_db*/ None,
@@ -3544,9 +3544,9 @@ async fn make_session_with_shared_plugin_runtime(
         rollout_trace::ThreadTraceContext::disabled(),
         /*attestation_provider*/ None,
         Arc::new(crate::ActiveEventSubscriptionTracker::default()),
-        Arc::new(codex_openai_files_api::DisabledOpenAiFileUploader),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeService),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        Arc::new(openai_files_api::DisabledOpenAiFileUploader),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeService),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),
@@ -3736,11 +3736,11 @@ async fn make_session_with_history_source_agent_control_and_timings(
         model_service,
         Arc::new(hooks_api::DisabledHookRuntimeFactory),
         Arc::new(codex_sandboxing_api::DisabledSandboxRuntime),
-        Arc::new(codex_network_proxy::DefaultNetworkProxyRuntimeFactory),
+        Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
         command_service,
-        Arc::new(codex_extension_api::ExtensionRegistryBuilder::new().build()),
+        Arc::new(extension_api::ExtensionRegistryBuilder::new().build()),
         agent_control,
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         /*analytics_events_client*/ None,
         Arc::new(thread_store::LocalThreadStore::new(
             thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
@@ -3751,9 +3751,9 @@ async fn make_session_with_history_source_agent_control_and_timings(
         rollout_trace::ThreadTraceContext::disabled(),
         /*attestation_provider*/ None,
         Arc::new(crate::ActiveEventSubscriptionTracker::default()),
-        Arc::new(codex_openai_files_api::DisabledOpenAiFileUploader),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeService),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        Arc::new(openai_files_api::DisabledOpenAiFileUploader),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeService),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         Arc::new(approval_service::ApprovalService),
         Arc::new(goal_service::GoalService),
         Arc::new(DisabledToolServiceForTests),

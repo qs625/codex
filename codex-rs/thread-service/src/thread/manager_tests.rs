@@ -8,8 +8,8 @@ use crate::session::tests::make_session_and_context;
 use crate::state_db_bridge::init_state_db;
 use crate::tasks::SessionTask;
 use crate::tasks::SessionTaskContext;
-use codex_agent_runtime::AgentMetadata;
-use codex_extension_api::empty_extension_registry;
+use agent_runtime::AgentMetadata;
+use extension_api::empty_extension_registry;
 use codex_features::Feature;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
@@ -336,18 +336,18 @@ struct RuntimeRestartFailureHost {
     service: Weak<ThreadService>,
 }
 
-impl codex_tool_service::HostLifecycleToolRuntime for RuntimeRestartFailureHost {
+impl tool_service::HostLifecycleToolRuntime for RuntimeRestartFailureHost {
     fn request_client_relaunch<'a>(
-        &'a self, request: codex_tool_service::HostRelaunchRequest,
-    ) -> tool_service_api::ToolServiceFuture<'a, codex_tool_service::HostRelaunchResult> {
+        &'a self, request: tool_service::HostRelaunchRequest,
+    ) -> tool_service_api::ToolServiceFuture<'a, tool_service::HostRelaunchResult> {
         Box::pin(async move {
             self.service.upgrade().unwrap().notify_runtime_restart_failure(
                 ThreadId::from_string(request.requested_by_thread_id.as_deref().unwrap()).unwrap(),
                 request.request_id.clone(), "prepare stage: controlled Host rejection".into(),
             ).await.unwrap();
-            codex_tool_service::HostRelaunchResult {
+            tool_service::HostRelaunchResult {
                 request_id: request.request_id,
-                status: codex_tool_service::HostRelaunchStatus::Failed,
+                status: tool_service::HostRelaunchStatus::Failed,
                 accepted: false, restarting: false,
                 message: "prepare stage: controlled Host rejection".into(),
                 reason: request.reason, resume_strategy: "expected_restart_intent".into(),
@@ -368,13 +368,13 @@ impl SessionTask for RuntimeRestartLiveToolTask {
         _input: Vec<UserInput>, cancellation: CancellationToken,
     ) -> Option<String> {
         let session = session.clone_session();
-        let service = Arc::new(codex_tool_service::ToolService::new_with_host_lifecycle(
+        let service = Arc::new(tool_service::ToolService::new_with_host_lifecycle(
             session.services.approval_service.clone(),
             session.services.command_service_api.clone(),
             session.services.goal_service.clone(),
             session.services.mcp_service.clone(),
             Arc::new(permissions_service::PermissionsService),
-            Arc::new(codex_workflow::WorkflowService::new(
+            Arc::new(workflow::WorkflowService::new(
                 context.config.codex_home.clone(), self.service.clone(),
             )),
             self.service.clone(),
@@ -1291,7 +1291,7 @@ fn test_thread_service_manager_with_startup_factory(
         &config,
         crate::test_support::thread_auth_runtimes_from_auth_manager(auth_manager),
         SessionSource::Exec,
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         empty_extension_registry(),
         /*analytics_events_client*/ None,
         thread_store,
@@ -1300,7 +1300,7 @@ fn test_thread_service_manager_with_startup_factory(
         installation_id,
         /*attestation_provider*/ None,
         crate::test_support::model_provider_factory_for_tests(),
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         command_service,
         approval_service,
         Arc::new(goal_service::GoalService),
@@ -1674,7 +1674,7 @@ async fn shutdown_all_threads_bounded_submits_shutdown_to_every_thread() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let thread_1 = manager
         .start_thread(config.clone())
@@ -1715,7 +1715,7 @@ async fn start_thread_rejects_explicit_local_environment_when_default_provider_i
     )
     .expect("runtime paths");
     let environment_manager = Arc::new(
-        codex_exec_server::EnvironmentManager::create_for_tests(
+        exec_server::EnvironmentManager::create_for_tests(
             Some("none".to_string()),
             runtime_paths,
         )
@@ -1781,7 +1781,7 @@ args = ["dev", "cd /tmp && true"]
     )
     .expect("runtime paths");
     let environment_manager = Arc::new(
-        codex_exec_server::EnvironmentManager::from_codex_home(
+        exec_server::EnvironmentManager::from_codex_home(
             config.codex_home.clone(),
             runtime_paths,
         )
@@ -2134,7 +2134,7 @@ async fn start_thread_rejects_duplicate_root_scope_agent_path() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
@@ -2246,7 +2246,7 @@ async fn concurrent_start_thread_materializes_only_one_root_scope_agent_path() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
@@ -2290,7 +2290,7 @@ async fn concurrent_pathless_roots_with_the_same_cwd_materialize_only_one_derive
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
 
     let (first, second) = tokio::join!(
@@ -2551,7 +2551,7 @@ async fn detached_review_fork_with_parent_cwd_materializes_as_non_root() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let parent = manager
         .start_thread(config.clone())
@@ -2589,7 +2589,7 @@ async fn removed_root_scope_agent_path_can_be_reused() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
@@ -2634,7 +2634,7 @@ async fn shutdown_root_scope_agent_path_can_be_reused() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let agent_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let start_options = || StartThreadOptions {
@@ -2683,7 +2683,7 @@ async fn root_scope_project_agent_path_is_not_listed_under_root_prefix() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let alpha_path = AgentPath::try_from("/project_alpha").expect("agent path");
     let beta_path = AgentPath::try_from("/project_beta").expect("agent path");
@@ -2747,7 +2747,7 @@ async fn start_thread_keeps_internal_threads_hidden_from_normal_lookups() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let thread = manager
         .start_thread_with_options(StartThreadOptions {

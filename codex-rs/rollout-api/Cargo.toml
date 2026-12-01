@@ -10,7 +10,7 @@ name = "rollout_api"
 path = "src/lib.rs"
 
 [dependencies]
-codex-context-manager = { workspace = true }
+context-manager = { workspace = true }
 protocol = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
 

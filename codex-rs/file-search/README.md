@@ -1,4 +1,4 @@
-# codex_file_search
+# file_search
 
 Fast fuzzy file search tool for Codex.
 

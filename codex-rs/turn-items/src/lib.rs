@@ -35,9 +35,9 @@ use protocol::user_input::UserInput;
 use tracing::warn;
 use uuid::Uuid;
 
-use codex_context_manager::is_contextual_user_message_content;
-use codex_context_manager::is_instruction_context_text;
-use codex_context_manager::parse_visible_hook_prompt_message;
+use context_manager::is_contextual_user_message_content;
+use context_manager::is_instruction_context_text;
+use context_manager::parse_visible_hook_prompt_message;
 
 mod assistant_stream;
 mod plan_mode_stream;

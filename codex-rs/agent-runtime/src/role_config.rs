@@ -7,15 +7,15 @@
 //! which role to use; the multi-agent tool handler owns that orchestration.
 
 use anyhow::anyhow;
-use codex_agent_roles::AgentCapabilityAllowlist;
-use codex_agent_roles::AgentRoleConfig;
-use codex_agent_roles::DEFAULT_ROLE_NAME;
-use codex_agent_roles::built_in_config_file_contents;
-use codex_agent_roles::parse_agent_role_file_contents;
-use codex_agent_roles::resolve_role_config;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::deserialize_config_toml_with_base;
-use codex_config_toml::resolve_relative_paths_in_config_toml;
+use agent_roles::AgentCapabilityAllowlist;
+use agent_roles::AgentRoleConfig;
+use agent_roles::DEFAULT_ROLE_NAME;
+use agent_roles::built_in_config_file_contents;
+use agent_roles::parse_agent_role_file_contents;
+use agent_roles::resolve_role_config;
+use config_toml::config_toml::ConfigToml;
+use config_toml::deserialize_config_toml_with_base;
+use config_toml::resolve_relative_paths_in_config_toml;
 use codex_config_types::ConfigLayerSource;
 use codex_file_system::LOCAL_FS;
 use config_service::Config;

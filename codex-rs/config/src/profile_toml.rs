@@ -1,1 +1,1 @@
-pub use codex_config_toml::profile_toml::*;
+pub use config_toml::profile_toml::*;

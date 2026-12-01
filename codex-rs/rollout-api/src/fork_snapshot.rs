@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use codex_context_manager::ContextualUserFragment;
+use context_manager::ContextualUserFragment;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::EventMsg;

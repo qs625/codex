@@ -143,7 +143,7 @@ fn run_probe_posting_through_tls_intercepting_proxy(
 }
 
 fn spawn_tls13_test_server() -> Tls13TestServer {
-    codex_utils_rustls_provider::ensure_rustls_crypto_provider();
+    utils_rustls_provider::ensure_rustls_crypto_provider();
     let material = generate_tls13_material();
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .unwrap_or_else(|error| panic!("bind TLS test server: {error}"));
@@ -198,7 +198,7 @@ fn spawn_plain_http_origin() -> PlainHttpOrigin {
 }
 
 fn spawn_tls_intercepting_proxy() -> TlsInterceptingProxy {
-    codex_utils_rustls_provider::ensure_rustls_crypto_provider();
+    utils_rustls_provider::ensure_rustls_crypto_provider();
     let material = generate_tls13_material();
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .unwrap_or_else(|error| panic!("bind TLS intercepting proxy: {error}"));

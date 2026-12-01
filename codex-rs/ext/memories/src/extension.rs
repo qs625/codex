@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use codex_extension_api::ContextContributor;
-use codex_extension_api::ExtensionData;
-use codex_extension_api::ExtensionRegistryBuilder;
-use codex_extension_api::PromptFragment;
-use codex_extension_api::ThreadLifecycleContributor;
-use codex_extension_api::ThreadStartInput;
-use codex_extension_api::ToolContributor;
+use extension_api::ContextContributor;
+use extension_api::ExtensionData;
+use extension_api::ExtensionRegistryBuilder;
+use extension_api::PromptFragment;
+use extension_api::ThreadLifecycleContributor;
+use extension_api::ThreadStartInput;
+use extension_api::ToolContributor;
 use codex_features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use memory_service::LocalMemoriesBackend;
@@ -62,7 +62,7 @@ impl ToolContributor for MemoriesExtension {
         &self,
         _session_store: &ExtensionData,
         thread_store: &ExtensionData,
-    ) -> Vec<Arc<dyn codex_extension_api::ExtensionToolExecutor>> {
+    ) -> Vec<Arc<dyn extension_api::ExtensionToolExecutor>> {
         let Some(config) = thread_store.get::<MemoriesExtensionConfig>() else {
             return Vec::new();
         };

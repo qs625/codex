@@ -6,8 +6,8 @@ use std::time::Duration;
 use std::time::Instant;
 
 use codex_config_types::OAuthCredentialsStoreMode;
-use codex_exec_server::Environment;
-use codex_rmcp_client::RmcpClient;
+use exec_server::Environment;
+use rmcp_client::RmcpClient;
 use futures::FutureExt;
 use rmcp::model::{ClientCapabilities, Implementation, InitializeRequestParams, ProtocolVersion};
 use serde_json::{Value, json};

@@ -19,6 +19,6 @@ fn main() -> Result<()> {
             .join("config")
             .join("config.schema.json")
     });
-    codex_config_toml::schema::write_config_schema(&out_path)?;
+    config_toml::schema::write_config_schema(&out_path)?;
     Ok(())
 }

@@ -14,7 +14,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-codex-async-utils = { workspace = true }
+async-utils = { workspace = true }
 futures = { workspace = true }
 transport-client-types = { workspace = true }
 codex-auth-types = { workspace = true }
@@ -22,7 +22,7 @@ codex-connectors-api = { workspace = true }
 codex-tool-service-api = { workspace = true }
 config-service = { workspace = true }
 codex-config-types = { workspace = true }
-codex-context-manager = { workspace = true }
+context-manager = { workspace = true }
 skill-service-api = { workspace = true }
 metrics-api = { workspace = true }
 mcp-types = { workspace = true }

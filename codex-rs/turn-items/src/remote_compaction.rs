@@ -1,7 +1,7 @@
-use codex_context_manager::content_items_to_text;
-use codex_context_manager::estimate_response_item_model_visible_bytes;
-use codex_context_manager::insert_initial_context_before_last_real_user_or_summary;
-use codex_context_manager::is_legacy_compaction_warning_message;
+use context_manager::content_items_to_text;
+use context_manager::estimate_response_item_model_visible_bytes;
+use context_manager::insert_initial_context_before_last_real_user_or_summary;
+use context_manager::is_legacy_compaction_warning_message;
 use protocol::items::TurnItem;
 use protocol::models::ResponseItem;
 

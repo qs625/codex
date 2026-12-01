@@ -1,20 +1,20 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-config-state"
+name = "config-state"
 version.workspace = true
 description = "Lightweight configuration layer stack state shared across Codex crates."
 
 [lib]
 doctest = false
-name = "codex_config_state"
+name = "config_state"
 path = "src/lib.rs"
 
 [lints]
 workspace = true
 
 [dependencies]
-codex-config-requirements = { workspace = true }
+config-requirements = { workspace = true }
 codex-config-types = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 serde = { workspace = true }

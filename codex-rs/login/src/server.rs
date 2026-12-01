@@ -39,7 +39,7 @@ use chrono::Utc;
 use codex_auth_types::AuthMode;
 use transport_client::build_reqwest_client_with_custom_ca;
 use codex_config_types::AuthCredentialsStoreMode;
-use codex_utils_template::Template;
+use utils_template::Template;
 use rand::RngCore;
 use serde_json::Value as JsonValue;
 use tiny_http::Header;

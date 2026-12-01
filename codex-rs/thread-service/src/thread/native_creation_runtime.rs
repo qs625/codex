@@ -1,4 +1,4 @@
-use codex_agent_runtime::AgentMetadata;
+use agent_runtime::AgentMetadata;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::Config;
 use protocol::error::Result as CodexResult;

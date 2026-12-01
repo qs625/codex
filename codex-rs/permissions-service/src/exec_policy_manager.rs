@@ -1,4 +1,4 @@
-use codex_config_state::ConfigLayerStack;
+use config_state::ConfigLayerStack;
 use permissions_service_api::AmendError;
 use permissions_service_api::Decision;
 use permissions_service_api::Error as ExecPolicyRuleError;

@@ -1,7 +1,7 @@
 use crate::ConfigLoadOptions;
 use crate::ThreadConfigLoader;
 use crate::CloudRequirementsLoader;
-use codex_config_state::ConfigLayerStack;
+use config_state::ConfigLayerStack;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::future::Future;
 use std::io;

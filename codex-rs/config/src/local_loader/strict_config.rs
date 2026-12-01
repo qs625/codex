@@ -1,12 +1,12 @@
 //! Strict config validation built on top of serde's ignored-field tracking.
 
-use codex_config_state::ConfigDiagnosticSource;
-use codex_config_state::ConfigError;
-use codex_config_state::config_error_from_toml_for_source;
-use codex_config_state::default_range;
-use codex_config_state::span_for_config_path;
-use codex_config_state::span_for_toml_key_path;
-use codex_config_state::text_range_from_span;
+use config_state::ConfigDiagnosticSource;
+use config_state::ConfigError;
+use config_state::config_error_from_toml_for_source;
+use config_state::default_range;
+use config_state::span_for_config_path;
+use config_state::span_for_toml_key_path;
+use config_state::text_range_from_span;
 use codex_features::is_known_feature_key;
 use serde::de::DeserializeOwned;
 use std::path::Path;

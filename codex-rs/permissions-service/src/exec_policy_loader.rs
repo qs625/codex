@@ -4,8 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 
-use codex_config_state::ConfigLayerStack;
-use codex_config_state::ConfigLayerStackOrdering;
+use config_state::ConfigLayerStack;
+use config_state::ConfigLayerStackOrdering;
 use codex_config_types::ConfigLayerSource;
 use crate::PolicyParser;
 use permissions_service_api::Policy;

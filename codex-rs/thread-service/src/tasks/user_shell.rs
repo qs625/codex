@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use codex_async_utils::CancelErr;
-use codex_async_utils::OrCancelExt;
+use async_utils::CancelErr;
+use async_utils::OrCancelExt;
 use protocol::user_input::UserInput;
 use tokio_util::sync::CancellationToken;
 use tracing::error;
@@ -13,7 +13,7 @@ use crate::state::TaskKind;
 use crate::tool_output_utils::format_exec_output_str;
 use crate::turn_timing::now_unix_timestamp_ms;
 use crate::user_shell_command::user_shell_command_record_item;
-use codex_shell_utils::parse_command::parse_command;
+use shell_utils::parse_command::parse_command;
 use command_service_api::UserShellRunRequest;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;

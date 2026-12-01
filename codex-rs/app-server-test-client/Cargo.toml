@@ -14,9 +14,9 @@ app-server-protocol = { workspace = true }
 thread-service = { workspace = true }
 codex-features = { workspace = true }
 codex-otel = { workspace = true }
-codex-otel-init = { workspace = true }
+otel-init = { workspace = true }
 protocol = { workspace = true }
-codex-utils-cli = { workspace = true }
+utils-cli = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["rt"] }

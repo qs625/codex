@@ -2,5 +2,5 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "feedback-api",
-    crate_name = "codex_feedback_api",
+    crate_name = "feedback_api",
 )

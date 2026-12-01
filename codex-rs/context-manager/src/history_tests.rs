@@ -3037,7 +3037,7 @@ fn original_detail_images_are_capped_at_max_patch_count() {
     let estimated = estimate_response_item_model_visible_bytes(&item);
     let capped_original_detail_image_bytes =
         i64::try_from(codex_utils_output_truncation::approx_bytes_for_tokens(
-            codex_utils_image::ORIGINAL_IMAGE_MAX_PATCHES,
+            utils_image::ORIGINAL_IMAGE_MAX_PATCHES,
         ))
         .unwrap();
     let expected = raw_len - payload.len() as i64 + capped_original_detail_image_bytes;

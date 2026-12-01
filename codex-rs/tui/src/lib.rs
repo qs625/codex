@@ -37,9 +37,9 @@ use app_server_protocol::ThreadSortKey as AppServerThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use app_server_session::AppServerSession;
 use codex_auth_types::AuthMode as AppServerAuthMode;
-use codex_cloud_requirements::cloud_requirements_loader_for_storage;
-use codex_exec_server::EnvironmentManager;
-use codex_exec_server::ExecServerRuntimePaths;
+use cloud_requirements::cloud_requirements_loader_for_storage;
+use exec_server::EnvironmentManager;
+use exec_server::ExecServerRuntimePaths;
 use codex_login::AuthConfig;
 use codex_login::default_client::originator;
 use codex_login::default_client::set_default_client_residency_requirement;
@@ -276,7 +276,7 @@ use crate::startup_hooks_review::StartupHooksReviewOutcome;
 use crate::startup_hooks_review::maybe_run_startup_hooks_review;
 use crate::tui::Tui;
 pub use cli::Cli;
-use codex_arg0::Arg0DispatchPaths;
+use arg0::Arg0DispatchPaths;
 pub use markdown_render::render_markdown_text;
 pub use public_widgets::composer_input::ComposerAction;
 pub use public_widgets::composer_input::ComposerInput;
@@ -294,7 +294,7 @@ async fn start_embedded_app_server(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
     cloud_requirements: CloudRequirementsLoader,
-    feedback: codex_feedback::CodexFeedback,
+    feedback: feedback::CodexFeedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
@@ -482,7 +482,7 @@ async fn start_app_server(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
     cloud_requirements: CloudRequirementsLoader,
-    feedback: codex_feedback::CodexFeedback,
+    feedback: feedback::CodexFeedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
@@ -520,7 +520,7 @@ pub(crate) async fn start_app_server_for_picker(
         LoaderOverrides::default(),
         /*strict_config*/ false,
         CloudRequirementsLoader::default(),
-        codex_feedback::CodexFeedback::new(),
+        feedback::CodexFeedback::new(),
         /*log_db*/ None,
         state_db,
         environment_manager,
@@ -551,7 +551,7 @@ async fn start_embedded_app_server_with<F, Fut>(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
     cloud_requirements: CloudRequirementsLoader,
-    feedback: codex_feedback::CodexFeedback,
+    feedback: feedback::CodexFeedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     environment_manager: Arc<EnvironmentManager>,
@@ -817,7 +817,7 @@ pub async fn run_main(
     // gpt-oss:20b) and ensure it is present locally. Also, force the built‑in
     let raw_overrides = cli.config_overrides.raw_overrides.clone();
     // `oss` model provider.
-    let overrides_cli = codex_utils_cli::CliConfigOverrides { raw_overrides };
+    let overrides_cli = utils_cli::CliConfigOverrides { raw_overrides };
     let cli_kv_overrides = match overrides_cli.parse_overrides() {
         // Parse `-c` overrides from the CLI.
         Ok(v) => v,
@@ -988,8 +988,8 @@ pub async fn run_main(
 
     let otel_originator = originator().value;
     let otel = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        codex_otel_init::build_provider(
-            codex_otel_init::OtelProviderConfig {
+        otel_init::build_provider(
+            otel_init::OtelProviderConfig {
                 codex_home: config.codex_home.as_path(),
                 otel: &config.otel,
                 analytics_enabled: config.analytics_enabled,
@@ -1018,8 +1018,8 @@ pub async fn run_main(
             None
         }
     };
-    codex_otel_init::record_process_start(otel.as_ref(), otel_originator.as_str());
-    codex_otel_init::install_sqlite_telemetry(otel.as_ref(), otel_originator.as_str());
+    otel_init::record_process_start(otel.as_ref(), otel_originator.as_str());
+    otel_init::install_sqlite_telemetry(otel.as_ref(), otel_originator.as_str());
     let state_db = init_state_db_for_app_server_target(&config, &app_server_target).await?;
 
     let effective_toml = config.config_layer_stack.effective_config();
@@ -1135,7 +1135,7 @@ pub async fn run_main(
     // use RUST_LOG env var, default to info for codex crates.
     let env_filter = || {
         EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-            EnvFilter::new("codex_core=info,codex_tui=info,codex_rmcp_client=info")
+            EnvFilter::new("codex_core=info,codex_tui=info,rmcp_client=info")
         })
     };
 
@@ -1152,7 +1152,7 @@ pub async fn run_main(
         )
         .with_filter(env_filter());
 
-    let feedback = codex_feedback::CodexFeedback::new();
+    let feedback = feedback::CodexFeedback::new();
     let feedback_layer = feedback.logger_layer();
     let feedback_metadata_layer = feedback.metadata_layer();
 
@@ -1227,7 +1227,7 @@ async fn run_ratatui_app(
     overrides: ConfigOverrides,
     cli_kv_overrides: Vec<(String, toml::Value)>,
     mut cloud_requirements: CloudRequirementsLoader,
-    feedback: codex_feedback::CodexFeedback,
+    feedback: feedback::CodexFeedback,
     log_db: Option<log_db::LogDbLayer>,
     state_db: Option<StateDbHandle>,
     remote_endpoint: Option<RemoteAppServerEndpoint>,
@@ -1874,7 +1874,7 @@ mod tests {
             LoaderOverrides::default(),
             /*strict_config*/ false,
             CloudRequirementsLoader::default(),
-            codex_feedback::CodexFeedback::new(),
+            feedback::CodexFeedback::new(),
             /*log_db*/ None,
             state_db,
             Arc::new(EnvironmentManager::default_for_tests()),
@@ -2438,7 +2438,7 @@ mod tests {
             LoaderOverrides::default(),
             /*strict_config*/ false,
             CloudRequirementsLoader::default(),
-            codex_feedback::CodexFeedback::new(),
+            feedback::CodexFeedback::new(),
             /*log_db*/ None,
             /*state_db*/ None,
             Arc::new(EnvironmentManager::default_for_tests()),

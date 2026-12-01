@@ -4,8 +4,8 @@ use crate::extension::FsSubscriptionExtension;
 use crate::extension::ThreadSubscriptionState;
 use crate::registry::FsSubscriptionRegistry;
 use crate::runtime::UnavailableFileSubscriptionThreadRuntime;
-use codex_extension_api::ExtensionData;
-use codex_extension_api::ToolContributor;
+use extension_api::ExtensionData;
+use extension_api::ToolContributor;
 use file_watcher::FileWatcher;
 
 fn make_thread_store(registry: Arc<FsSubscriptionRegistry>) -> ExtensionData {

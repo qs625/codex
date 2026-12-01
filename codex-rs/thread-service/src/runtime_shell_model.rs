@@ -1,6 +1,6 @@
 use crate::runtime_shell_detect::detect_shell_type;
 use crate::runtime_shell_snapshot::ShellSnapshot;
-use codex_shell_utils::resolve_executable_in_path;
+use shell_utils::resolve_executable_in_path;
 use command_service_api::RuntimeShell;
 use command_service_api::RuntimeShellSnapshot;
 use serde::Deserialize;

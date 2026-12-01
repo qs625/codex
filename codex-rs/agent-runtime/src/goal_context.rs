@@ -1,6 +1,6 @@
-use codex_utils_template::Template;
-use codex_utils_template::TemplateParseError;
-use codex_utils_template::TemplateRenderError;
+use utils_template::Template;
+use utils_template::TemplateParseError;
+use utils_template::TemplateRenderError;
 use protocol::config_types::ModeKind;
 use protocol::models::ContentItem;
 use protocol::models::ResponseInputItem;

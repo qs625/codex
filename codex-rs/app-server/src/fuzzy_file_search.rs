@@ -10,7 +10,7 @@ use app_server_protocol::FuzzyFileSearchResult;
 use app_server_protocol::FuzzyFileSearchSessionCompletedNotification;
 use app_server_protocol::FuzzyFileSearchSessionUpdatedNotification;
 use app_server_protocol::ServerNotification;
-use codex_file_search as file_search;
+use file_search as file_search;
 use tracing::warn;
 
 use crate::outgoing_message::OutgoingMessageSender;

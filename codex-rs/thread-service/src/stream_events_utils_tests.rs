@@ -9,9 +9,9 @@ use super::scoped_model_stream_item_id;
 use crate::session::history_test_support::SessionHistoryTestSupport;
 use crate::session::tests::make_session_and_context;
 use crate::session::tests::test_tool_inputs;
-use codex_extension_api::ExtensionData;
-use codex_extension_api::TurnItemContributionFuture;
-use codex_extension_api::TurnItemContributor;
+use extension_api::ExtensionData;
+use extension_api::TurnItemContributionFuture;
+use extension_api::TurnItemContributor;
 use codex_utils_absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
 use protocol::error::CodexErr;
@@ -137,7 +137,7 @@ impl TurnItemContributor for RewriteAgentMessageContributor {
 #[tokio::test]
 async fn handle_non_tool_response_item_runs_turn_item_contributors_only_when_requested() {
     let (mut session, turn_context) = make_session_and_context().await;
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.turn_item_contributor(Arc::new(TestTurnItemContributor));
     session.services.extensions = Arc::new(builder.build());
     let turn_store = ExtensionData::new(turn_context.sub_id.clone());
@@ -189,7 +189,7 @@ async fn handle_non_tool_response_item_runs_turn_item_contributors_only_when_req
 #[tokio::test]
 async fn handle_output_item_done_returns_contributed_last_agent_message() {
     let (mut session, turn_context) = make_session_and_context().await;
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.turn_item_contributor(Arc::new(RewriteAgentMessageContributor));
     session.services.extensions = Arc::new(builder.build());
     let session = Arc::new(session);
@@ -428,7 +428,7 @@ async fn malformed_tool_search_with_duplicate_call_id_only_excludes_current_item
 #[tokio::test]
 async fn finalized_turn_item_defers_mailbox_for_contributed_visible_text() {
     let (mut session, turn_context) = make_session_and_context().await;
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.turn_item_contributor(Arc::new(RewriteAgentMessageContributor));
     session.services.extensions = Arc::new(builder.build());
     let turn_store = ExtensionData::new(turn_context.sub_id.clone());
@@ -454,7 +454,7 @@ async fn finalized_turn_item_defers_mailbox_for_contributed_visible_text() {
 #[tokio::test]
 async fn finalized_turn_item_keeps_mailbox_open_for_commentary_text() {
     let (mut session, turn_context) = make_session_and_context().await;
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::new();
     builder.turn_item_contributor(Arc::new(RewriteAgentMessageContributor));
     session.services.extensions = Arc::new(builder.build());
     let turn_store = ExtensionData::new(turn_context.sub_id.clone());

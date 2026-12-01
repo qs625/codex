@@ -13,7 +13,7 @@ doctest = false
 workspace = true
 
 [dependencies]
-codex-extension-api = { workspace = true }
+extension-api = { workspace = true }
 codex-features = { workspace = true }
 memory-service = { workspace = true }
 codex-utils-absolute-path = { workspace = true }

@@ -3,8 +3,8 @@ use crate::agent::AgentStatus;
 use crate::session::Codex;
 use crate::session::SessionSettingsUpdate;
 use crate::session::SteerInputError;
-use codex_agent_runtime::ThreadIdleReason;
-use codex_agent_runtime::ThreadPostTurnState;
+use agent_runtime::ThreadIdleReason;
+use agent_runtime::ThreadPostTurnState;
 use codex_features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::Config;
@@ -243,7 +243,7 @@ impl CodexThread {
             .extensions
             .thread_lifecycle_contributors()
         {
-            contributor.on_thread_resume(codex_extension_api::ThreadResumeInput {
+            contributor.on_thread_resume(extension_api::ThreadResumeInput {
                 session_store: &self.codex.session.services.session_extension_data,
                 thread_store: &self.codex.session.services.thread_extension_data,
             });

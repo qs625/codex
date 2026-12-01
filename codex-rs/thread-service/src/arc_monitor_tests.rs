@@ -14,7 +14,7 @@ use wiremock::matchers::path;
 
 use super::*;
 use crate::session::tests::make_session_and_context;
-use codex_context_manager::ContextualUserFragment;
+use context_manager::ContextualUserFragment;
 use protocol::models::ContentItem;
 use protocol::models::LocalShellAction;
 use protocol::models::LocalShellExecAction;
@@ -72,7 +72,7 @@ async fn build_arc_monitor_request_includes_relevant_history_and_null_policies()
     session
         .record_into_history(
             &[ContextualUserFragment::into(
-                codex_context_manager::EnvironmentContext::new(
+                context_manager::EnvironmentContext::new(
                     Vec::new(),
                     /*current_date*/ None,
                     /*timezone*/ None,

@@ -8047,7 +8047,7 @@
       "type": "object"
     },
     "FuzzyFileSearchResult": {
-      "description": "Superset of [`codex_file_search::FileMatch`]",
+      "description": "Superset of [`file_search::FileMatch`]",
       "properties": {
         "file_name": {
           "type": "string"

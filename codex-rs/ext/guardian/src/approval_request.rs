@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use codex_analytics_api::GuardianReviewedAction;
+use analytics_api::GuardianReviewedAction;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::GuardianAssessmentAction;
 use protocol::approvals::GuardianCommandSource;
@@ -201,7 +201,7 @@ fn command_assessment_action(
 ) -> GuardianAssessmentAction {
     GuardianAssessmentAction::Command {
         source,
-        command: codex_shell_utils::shlex_join(command),
+        command: shell_utils::shlex_join(command),
         cwd: cwd.clone(),
     }
 }

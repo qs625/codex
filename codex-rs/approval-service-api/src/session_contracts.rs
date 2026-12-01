@@ -53,7 +53,7 @@ pub enum ReviewRuntimeOutcome {
 #[derive(Debug)]
 pub struct ReviewRuntimeResult {
     pub outcome: ReviewRuntimeOutcome,
-    pub analytics_result: codex_analytics_api::GuardianReviewAnalyticsResult,
+    pub analytics_result: analytics_api::GuardianReviewAnalyticsResult,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,8 +105,8 @@ pub trait ApprovalSessionCapability: ThreadContextCapability {
 
     fn track_review_analytics<'a>(
         &'a self,
-        tracking: codex_analytics_api::GuardianReviewTrackContext,
-        result: codex_analytics_api::GuardianReviewAnalyticsResult,
+        tracking: analytics_api::GuardianReviewTrackContext,
+        result: analytics_api::GuardianReviewAnalyticsResult,
         completed_at_ms: u64,
     ) -> ApprovalSessionFuture<'a, ()>;
 

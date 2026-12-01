@@ -1,4 +1,4 @@
-use codex_file_search::FileMatch;
+use file_search::FileMatch;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::widgets::WidgetRef;

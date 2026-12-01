@@ -25,10 +25,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use codex_exec_server_protocol::ExecOutputStream;
-use codex_exec_server_protocol::ProcessId;
-use codex_exec_server_protocol::ProcessOutputChunk;
-use codex_exec_server_protocol::WriteStatus;
+use exec_server_protocol::ExecOutputStream;
+use exec_server_protocol::ProcessId;
+use exec_server_protocol::ProcessOutputChunk;
+use exec_server_protocol::WriteStatus;
 use exec_server_api::ExecProcess;
 use exec_server_api::ExecProcessEvent;
 use exec_server_api::ExecProcessEventReceiver;

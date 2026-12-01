@@ -5,9 +5,9 @@ use crate::ConfigLockSessionResolvedFields;
 use crate::build_config_lockfile_toml;
 use crate::config_lock_to_pretty_toml;
 use anyhow::Context;
-use codex_config_toml::ConfigLockReplayOptions;
-use codex_config_toml::config_toml::ConfigToml;
-use codex_config_toml::validate_config_lock_replay;
+use config_toml::ConfigLockReplayOptions;
+use config_toml::config_toml::ConfigToml;
+use config_toml::validate_config_lock_replay;
 use codex_config_types::ConfigLockfileToml;
 use protocol::ThreadId;
 
@@ -135,7 +135,7 @@ fn config_lock_build_input(sc: &SessionConfiguration) -> anyhow::Result<ConfigLo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_config_toml::CONFIG_LOCK_VERSION;
+    use config_toml::CONFIG_LOCK_VERSION;
     use codex_features::FeatureToml;
     use codex_features::MultiAgentV2ConfigToml;
     use pretty_assertions::assert_eq;

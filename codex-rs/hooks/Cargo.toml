@@ -15,10 +15,10 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-codex-analytics-api = { workspace = true }
-codex-config-state = { workspace = true }
+analytics-api = { workspace = true }
+config-state = { workspace = true }
 codex-config-types = { workspace = true }
-codex-context-manager = { workspace = true }
+context-manager = { workspace = true }
 hooks-api = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }

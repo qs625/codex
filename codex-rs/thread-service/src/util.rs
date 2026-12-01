@@ -3,13 +3,13 @@ use std::path::PathBuf;
 
 use tracing::error;
 
-pub use codex_utils_backoff::backoff;
-pub use codex_utils_backoff::capped_backoff;
+pub use utils_backoff::backoff;
+pub use utils_backoff::capped_backoff;
 
 /// Emit structured feedback metadata as key/value pairs.
 ///
 /// This logs a tracing event with `target: "feedback_tags"`. If
-/// `codex_feedback::CodexFeedback::metadata_layer()` is installed, these fields are captured and
+/// `feedback::CodexFeedback::metadata_layer()` is installed, these fields are captured and
 /// later attached as tags when feedback is uploaded.
 ///
 /// Values are wrapped with [`tracing::field::DebugValue`], so the expression only needs to

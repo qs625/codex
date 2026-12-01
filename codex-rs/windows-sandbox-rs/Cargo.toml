@@ -34,7 +34,7 @@ chrono = { version = "0.4.42", default-features = false, features = [
 ] }
 metrics-api = { workspace = true }
 codex-sandboxing-api = { workspace = true }
-codex-utils-pty = { workspace = true }
+utils-pty = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-string = { workspace = true }
 codex-otel = { workspace = true, optional = true }

@@ -1,4 +1,4 @@
-use codex_extension_api::ExtensionData;
+use extension_api::ExtensionData;
 use protocol::protocol::TurnAbortReason;
 
 use crate::session::session::Session;
@@ -6,7 +6,7 @@ use crate::session::session::Session;
 impl Session {
     pub(super) fn emit_turn_start_lifecycle(&self, turn_store: &ExtensionData) {
         for contributor in self.services.extensions.turn_lifecycle_contributors() {
-            contributor.on_turn_start(codex_extension_api::TurnStartInput {
+            contributor.on_turn_start(extension_api::TurnStartInput {
                 session_store: &self.services.session_extension_data,
                 thread_store: &self.services.thread_extension_data,
                 turn_store,
@@ -16,7 +16,7 @@ impl Session {
 
     pub(super) fn emit_turn_stop_lifecycle(&self, turn_store: &ExtensionData) {
         for contributor in self.services.extensions.turn_lifecycle_contributors() {
-            contributor.on_turn_stop(codex_extension_api::TurnStopInput {
+            contributor.on_turn_stop(extension_api::TurnStopInput {
                 session_store: &self.services.session_extension_data,
                 thread_store: &self.services.thread_extension_data,
                 turn_store,
@@ -30,7 +30,7 @@ impl Session {
         turn_store: &ExtensionData,
     ) {
         for contributor in self.services.extensions.turn_lifecycle_contributors() {
-            contributor.on_turn_abort(codex_extension_api::TurnAbortInput {
+            contributor.on_turn_abort(extension_api::TurnAbortInput {
                 reason: reason.clone(),
                 session_store: &self.services.session_extension_data,
                 thread_store: &self.services.thread_extension_data,

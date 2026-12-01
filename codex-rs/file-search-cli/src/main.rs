@@ -5,10 +5,10 @@ use std::path::PathBuf;
 
 use clap::ArgAction;
 use clap::Parser;
-use codex_file_search::FileMatch;
-use codex_file_search::FileSearchOptions;
-use codex_file_search::FileSearchResults;
-use codex_file_search::run;
+use file_search::FileMatch;
+use file_search::FileSearchOptions;
+use file_search::FileSearchResults;
+use file_search::run;
 use serde_json::json;
 use tokio::process::Command;
 

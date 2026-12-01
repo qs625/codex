@@ -18,12 +18,12 @@ use std::time::Instant;
 
 use anyhow::Context as _;
 use codex_config_types::OAuthCredentialsStoreMode;
-use codex_exec_server::Environment;
-use codex_exec_server::ExecServerClient;
-use codex_exec_server::RemoteExecServerConnectArgs;
-use codex_rmcp_client::ElicitationAction;
-use codex_rmcp_client::ElicitationResponse;
-use codex_rmcp_client::RmcpClient;
+use exec_server::Environment;
+use exec_server::ExecServerClient;
+use exec_server::RemoteExecServerConnectArgs;
+use rmcp_client::ElicitationAction;
+use rmcp_client::ElicitationResponse;
+use rmcp_client::RmcpClient;
 use codex_utils_cargo_bin::CargoBinError;
 use futures::FutureExt as _;
 use pretty_assertions::assert_eq;

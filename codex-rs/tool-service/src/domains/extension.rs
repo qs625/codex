@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-use codex_extension_api::ExtensionToolExecutor;
-use codex_extension_api::ToolOutput;
+use extension_api::ExtensionToolExecutor;
+use extension_api::ToolOutput;
 use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
@@ -170,7 +170,7 @@ fn arguments_from_payload(payload: &ToolPayload) -> Option<&str> {
 fn post_tool_use_payload(
     executor: &dyn ExtensionToolExecutor,
     call: &ToolCall,
-    result: &codex_extension_api::ExtensionToolOutput,
+    result: &extension_api::ExtensionToolOutput,
 ) -> Option<PostToolUsePayload> {
     let arguments = arguments_from_payload(&call.payload)?;
     Some(PostToolUsePayload {

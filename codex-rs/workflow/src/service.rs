@@ -33,32 +33,32 @@ use tool_types::FunctionCallError;
 
 use crate::workflow_runs::WorkflowRunManager;
 
-use codex_workflow_api::WorkflowAbortArgs;
-use codex_workflow_api::WorkflowAgentBinding;
-use codex_workflow_api::WorkflowApi;
-use codex_workflow_api::WorkflowDescribeArgs;
-use codex_workflow_api::WorkflowDetails;
-use codex_workflow_api::WorkflowDiscoveryContext;
-use codex_workflow_api::WorkflowExecutionContext;
-use codex_workflow_api::WorkflowProgressFuture;
-use codex_workflow_api::WorkflowProgressSink;
-use codex_workflow_api::WorkflowRegistry;
-use codex_workflow_api::WorkflowResumeArgs;
-use codex_workflow_api::WorkflowRunController;
-use codex_workflow_api::WorkflowRunFuture;
-use codex_workflow_api::WorkflowRunStatus;
-use codex_workflow_api::WorkflowRunUpdateError;
-use codex_workflow_api::WorkflowRunUpdateReceiver;
-use codex_workflow_api::WorkflowRuntimeBridge;
-use codex_workflow_api::WorkflowRuntimeError;
-use codex_workflow_api::WorkflowRuntimeRequest;
-use codex_workflow_api::WorkflowStartArgs;
-use codex_workflow_api::WorkflowStatusArgs;
-use codex_workflow_api::workflow_followup_task_tool_call;
-use codex_workflow_api::workflow_legacy_agent_wait_tool_call;
-use codex_workflow_api::workflow_poll_event_tool_call;
-use codex_workflow_api::workflow_spawn_agent_tool_call;
-use codex_workflow_api::workflow_tool_call_id;
+use workflow_api::WorkflowAbortArgs;
+use workflow_api::WorkflowAgentBinding;
+use workflow_api::WorkflowApi;
+use workflow_api::WorkflowDescribeArgs;
+use workflow_api::WorkflowDetails;
+use workflow_api::WorkflowDiscoveryContext;
+use workflow_api::WorkflowExecutionContext;
+use workflow_api::WorkflowProgressFuture;
+use workflow_api::WorkflowProgressSink;
+use workflow_api::WorkflowRegistry;
+use workflow_api::WorkflowResumeArgs;
+use workflow_api::WorkflowRunController;
+use workflow_api::WorkflowRunFuture;
+use workflow_api::WorkflowRunStatus;
+use workflow_api::WorkflowRunUpdateError;
+use workflow_api::WorkflowRunUpdateReceiver;
+use workflow_api::WorkflowRuntimeBridge;
+use workflow_api::WorkflowRuntimeError;
+use workflow_api::WorkflowRuntimeRequest;
+use workflow_api::WorkflowStartArgs;
+use workflow_api::WorkflowStatusArgs;
+use workflow_api::workflow_followup_task_tool_call;
+use workflow_api::workflow_legacy_agent_wait_tool_call;
+use workflow_api::workflow_poll_event_tool_call;
+use workflow_api::workflow_spawn_agent_tool_call;
+use workflow_api::workflow_tool_call_id;
 
 pub struct WorkflowService {
     workflow_runs: Arc<dyn WorkflowRunController>,
@@ -301,7 +301,7 @@ impl WorkflowApi for WorkflowService {
 }
 
 pub fn load_registry(context: &WorkflowDiscoveryContext) -> WorkflowRegistry {
-    codex_workflow_api::load_workflow_registry(context)
+    workflow_api::load_workflow_registry(context)
 }
 
 fn record_terminal_workflow_progress(

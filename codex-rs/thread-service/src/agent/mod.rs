@@ -6,10 +6,10 @@ pub(crate) mod role;
 mod spawn_support;
 
 pub(crate) mod registry {
-    pub(crate) use codex_agent_runtime::AgentMode;
-    pub(crate) use codex_agent_runtime::SpawnAgentOptions;
-    pub(crate) use codex_agent_runtime::exceeds_thread_spawn_depth_limit;
-    pub(crate) use codex_agent_runtime::next_thread_spawn_depth;
+    pub(crate) use agent_runtime::AgentMode;
+    pub(crate) use agent_runtime::SpawnAgentOptions;
+    pub(crate) use agent_runtime::exceeds_thread_spawn_depth_limit;
+    pub(crate) use agent_runtime::next_thread_spawn_depth;
 }
 
 pub(crate) mod status {
@@ -17,8 +17,8 @@ pub(crate) mod status {
     use protocol::protocol::ThreadLifecycleFinalStatus;
     use protocol::protocol::ThreadLifecycleStatus;
 
-    pub(crate) use codex_agent_runtime::agent_status_from_event;
-    pub(crate) use codex_agent_runtime::is_final;
+    pub(crate) use agent_runtime::agent_status_from_event;
+    pub(crate) use agent_runtime::is_final;
 
     const MAX_CHILD_COMPLETION_CONTENT_CHARS: usize = 12_000;
 

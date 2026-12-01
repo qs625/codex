@@ -17,7 +17,7 @@ anyhow = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 transport-client-identity = { workspace = true }
-codex-file-search = { workspace = true }
+file-search = { workspace = true }
 codex-git-info = { workspace = true }
 metrics-api = { workspace = true }
 memchr = { workspace = true }
@@ -25,7 +25,7 @@ protocol = { workspace = true }
 rollout-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
-codex-utils-path = { workspace = true }
+utils-path = { workspace = true }
 codex-utils-string = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }

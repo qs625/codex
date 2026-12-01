@@ -1,5 +1,5 @@
 use super::*;
-use codex_feedback::FeedbackAttachment;
+use feedback::FeedbackAttachment;
 use futures::StreamExt;
 use protocol::protocol::SessionSource;
 use std::collections::BTreeMap;

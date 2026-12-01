@@ -23,8 +23,8 @@ use agent_identity::AgentIdentityJwtClaims;
 use agent_identity::decode_agent_identity_jwt;
 use codex_auth_types::AuthMode;
 use codex_config_types::AuthCredentialsStoreMode;
-use codex_keyring_store::DefaultKeyringStore;
-use codex_keyring_store::KeyringStore;
+use keyring_store::DefaultKeyringStore;
+use keyring_store::KeyringStore;
 use once_cell::sync::Lazy;
 use protocol::account::PlanType as AccountPlanType;
 

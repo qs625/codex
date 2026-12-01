@@ -1,14 +1,14 @@
 #[cfg(test)]
-use codex_analytics_api::GuardianApprovalRequestSource;
-use codex_analytics_api::GuardianReviewAnalyticsResult;
+use analytics_api::GuardianApprovalRequestSource;
+use analytics_api::GuardianReviewAnalyticsResult;
 #[cfg(test)]
-use codex_analytics_api::GuardianReviewDecision;
+use analytics_api::GuardianReviewDecision;
 #[cfg(test)]
-use codex_analytics_api::GuardianReviewFailureReason;
+use analytics_api::GuardianReviewFailureReason;
 #[cfg(test)]
-use codex_analytics_api::GuardianReviewTerminalStatus;
+use analytics_api::GuardianReviewTerminalStatus;
 #[cfg(test)]
-use codex_analytics_api::GuardianReviewTrackContext;
+use analytics_api::GuardianReviewTrackContext;
 #[cfg(test)]
 use protocol::protocol::EventMsg;
 #[cfg(test)]
@@ -38,25 +38,25 @@ use crate::session::session::approval_review_session_impl::GuardianReviewSession
 use crate::session::session::approval_review_session_impl::GuardianReviewSessionReuseKey;
 use crate::session::session::approval_review_session_impl::build_guardian_review_session_config;
 #[cfg(test)]
-use codex_guardian::GUARDIAN_REVIEW_TIMEOUT;
-use codex_guardian::GuardianApprovalRequest;
-use codex_guardian::GuardianAssessment;
+use guardian::GUARDIAN_REVIEW_TIMEOUT;
+use guardian::GuardianApprovalRequest;
+use guardian::GuardianAssessment;
 #[cfg(test)]
-use codex_guardian::GuardianRejection;
+use guardian::GuardianRejection;
 #[cfg(test)]
-use codex_guardian::GuardianRejectionCircuitBreakerAction;
-use codex_guardian::GuardianReviewSessionParams;
+use guardian::GuardianRejectionCircuitBreakerAction;
+use guardian::GuardianReviewSessionParams;
 #[cfg(test)]
-use codex_guardian::guardian_assessment_action;
+use guardian::guardian_assessment_action;
 #[cfg(test)]
-use codex_guardian::guardian_output_schema;
+use guardian::guardian_output_schema;
 #[cfg(test)]
-use codex_guardian::guardian_request_target_item_id;
+use guardian::guardian_request_target_item_id;
 #[cfg(test)]
-use codex_guardian::guardian_request_turn_id;
+use guardian::guardian_request_turn_id;
 #[cfg(test)]
-use codex_guardian::guardian_reviewed_action;
-use codex_guardian::parse_guardian_assessment;
+use guardian::guardian_reviewed_action;
+use guardian::parse_guardian_assessment;
 #[cfg(test)]
 use protocol::protocol::GuardianAssessmentOutcome;
 #[cfg(test)]
@@ -171,7 +171,7 @@ pub(crate) async fn record_review_rejection(
             EventMsg::GuardianWarning(WarningEvent {
                 message: format!(
                     "Automatic approval review rejected too many approval requests for this turn ({consecutive_denials} consecutive, {recent_denials} in the last {} reviews); interrupting the turn.",
-                    codex_guardian::AUTO_REVIEW_DENIAL_WINDOW_SIZE,
+                    guardian::AUTO_REVIEW_DENIAL_WINDOW_SIZE,
                 ),
             }),
         )

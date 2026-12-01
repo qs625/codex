@@ -2,5 +2,5 @@ load("//:defs.bzl", "codex_rust_crate")
 
 codex_rust_crate(
     name = "arg0",
-    crate_name = "codex_arg0",
+    crate_name = "arg0",
 )

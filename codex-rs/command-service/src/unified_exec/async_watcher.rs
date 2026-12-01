@@ -26,7 +26,7 @@ use super::events::emit_unified_exec_end_with_output;
 use super::resolve_aggregated_output;
 use super::split_valid_utf8_prefix;
 use crate::time_utils::now_unix_timestamp_ms;
-use codex_shell_utils::parse_command::parse_command;
+use shell_utils::parse_command::parse_command;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;

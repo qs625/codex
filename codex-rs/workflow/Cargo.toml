@@ -1,5 +1,5 @@
 [package]
-name = "codex-workflow"
+name = "workflow"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,7 @@ protocol = { workspace = true }
 tool-types = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 thread-service-api = { workspace = true }
-codex-workflow-api = { workspace = true }
+workflow-api = { workspace = true }
 once_cell = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

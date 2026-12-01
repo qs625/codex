@@ -1,7 +1,7 @@
 use super::*;
 use crate::session::tests::make_session_and_context;
-use codex_context_manager::ContextualUserFragment;
-use codex_context_manager::UserShellCommand;
+use context_manager::ContextualUserFragment;
+use context_manager::UserShellCommand;
 use pretty_assertions::assert_eq;
 use protocol::exec_output::StreamOutput;
 use protocol::models::ContentItem;

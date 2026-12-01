@@ -9,8 +9,8 @@ mod tool_display;
 use std::sync::Arc;
 use std::sync::Weak;
 
-use codex_approval_service_api::ApprovalServiceApi;
-use codex_workflow_api::WorkflowApi;
+use approval_service_api::ApprovalServiceApi;
+use workflow_api::WorkflowApi;
 use command_service_api::CommandServiceApi;
 use goal_service_api::GoalServiceApi;
 use mcp_service_api::McpServiceApi;
@@ -476,7 +476,7 @@ mod dispatch_inventory_tests {
             )
             .await;
         let agent: Arc<dyn AgentToolRuntime> = runtime.clone();
-        let workflow: Arc<dyn codex_workflow::WorkflowThreadRuntime> = runtime;
+        let workflow: Arc<dyn workflow::WorkflowThreadRuntime> = runtime;
         let approvals = Arc::new(approval_service::ApprovalService);
         let service = ToolService::new(
             approvals.clone(),
@@ -484,7 +484,7 @@ mod dispatch_inventory_tests {
             Arc::new(goal_service::GoalService),
             Arc::new(mcp_service::McpService::new(approvals)),
             Arc::new(permissions_service::PermissionsService),
-            Arc::new(codex_workflow::WorkflowService::new(
+            Arc::new(workflow::WorkflowService::new(
                 turn.config.codex_home.clone(),
                 Arc::downgrade(&workflow),
             )),

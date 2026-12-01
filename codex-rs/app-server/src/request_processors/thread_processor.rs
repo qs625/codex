@@ -483,7 +483,7 @@ fn collect_resume_override_mismatches(
 
 pub(super) fn native_agent_role_for_resume<'a>(
     session_source: Option<&'a protocol::protocol::SessionSource>,
-    agent_metadata: Option<&'a codex_agent_runtime::AgentMetadata>,
+    agent_metadata: Option<&'a agent_runtime::AgentMetadata>,
 ) -> Option<&'a str> {
     let role = if let Some(protocol::protocol::SessionSource::SubAgent(
         protocol::protocol::SubAgentSource::ThreadSpawn {
@@ -822,7 +822,7 @@ pub(super) struct ResumeConfigTimings {
     pub(super) load_for_cwd: Option<std::time::Duration>,
     pub(super) retain_live_flags: Option<std::time::Duration>,
     pub(super) apply_role: Option<std::time::Duration>,
-    pub(super) role: Option<codex_agent_runtime::RoleConfigTimings>,
+    pub(super) role: Option<agent_runtime::RoleConfigTimings>,
     pub(super) total: Option<std::time::Duration>,
 }
 
@@ -911,8 +911,8 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
     let role_started = timings.as_ref().map(|_| std::time::Instant::now());
     let mut role_timings = timings
         .as_ref()
-        .map(|_| codex_agent_runtime::RoleConfigTimings::default());
-    let role_result = codex_agent_runtime::apply_role_to_config_with_timings(
+        .map(|_| agent_runtime::RoleConfigTimings::default());
+    let role_result = agent_runtime::apply_role_to_config_with_timings(
         &mut config,
         Some(agent_role),
         role_timings.as_mut(),
@@ -958,7 +958,7 @@ pub(super) async fn load_resume_config_for_agent_role_with_live_layers_timed(
                 if clear_reasoning_effort {
                     config.model_reasoning_effort = None;
                 }
-                match codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
+                match agent_runtime::apply_role_to_config(&mut config, Some(agent_role)).await
                 {
                     Ok(()) => {
                         // `apply_role_to_config` rebuilds `Config` and drops

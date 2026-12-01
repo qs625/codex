@@ -1,8 +1,8 @@
 use crate::AGENT_TYPE_UNAVAILABLE_ERROR;
 use crate::apply_role_to_config;
 use crate::load_agent_role_layer;
-use codex_agent_roles::AgentCapabilityAllowlist;
-use codex_agent_roles::AgentRoleConfig;
+use agent_roles::AgentCapabilityAllowlist;
+use agent_roles::AgentRoleConfig;
 use codex_config_types::ConfigLayerSource;
 use config_service::CONFIG_TOML_FILE;
 use config_service::Config;

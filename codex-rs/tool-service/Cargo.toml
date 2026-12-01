@@ -1,7 +1,7 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-tool-service"
+name = "tool-service"
 version.workspace = true
 
 [lib]
@@ -15,15 +15,15 @@ workspace = true
 config-service = { workspace = true }
 anyhow = { workspace = true }
 chrono = { workspace = true }
-codex-agent-runtime = { workspace = true }
-codex-approval-service-api = { workspace = true }
-codex-apply-patch = { workspace = true }
+agent-runtime = { workspace = true }
+approval-service-api = { workspace = true }
+apply-patch = { workspace = true }
 codex-auth-types = { workspace = true }
-codex-code-mode-api = { workspace = true }
+code-mode-api = { workspace = true }
 command-service-api = { workspace = true }
 codex-config-types = { workspace = true }
 codex-connectors-api = { workspace = true }
-codex-extension-api = { workspace = true }
+extension-api = { workspace = true }
 codex-file-system = { workspace = true }
 hooks-api = { workspace = true }
 mcp-types = { workspace = true }
@@ -38,11 +38,11 @@ state-api = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 codex-tool-service-api = { workspace = true }
-codex-shell-utils = { workspace = true }
+shell-utils = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-image = { workspace = true }
+utils-image = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
-codex-workflow-api = { workspace = true }
+workflow-api = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
@@ -51,7 +51,7 @@ tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 futures = { workspace = true }
-codex-context-manager = { workspace = true }
+context-manager = { workspace = true }
 codex-utils-string = { workspace = true }
 secrets = { workspace = true }
 
@@ -61,7 +61,7 @@ command-service = { workspace = true }
 goal-service = { workspace = true }
 mcp-service = { workspace = true }
 permissions-service = { workspace = true }
-codex-workflow = { workspace = true }
+workflow = { workspace = true }
 codex-features = { workspace = true }
 pretty_assertions = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }

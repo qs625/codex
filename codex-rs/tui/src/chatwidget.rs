@@ -139,11 +139,11 @@ use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
-use codex_chatgpt::connectors as chatgpt_connectors;
+use chatgpt::connectors as chatgpt_connectors;
 use config_service::ConfigLayerStackOrdering;
 use codex_config_types::Notifications;
 use codex_config_types::WindowsSandboxModeToml;
-use codex_exec_server::EnvironmentManager;
+use exec_server::EnvironmentManager;
 use codex_features::FEATURES;
 use codex_features::Feature;
 #[cfg(test)]
@@ -153,12 +153,12 @@ use codex_git_info::get_git_repo_root;
 use codex_git_info::local_git_branches;
 use codex_git_info::recent_commits;
 use codex_otel::SessionTelemetry;
-use codex_terminal_detection::Multiplexer;
-use codex_terminal_detection::TerminalInfo;
-use codex_terminal_detection::TerminalName;
-use codex_terminal_detection::terminal_info;
+use terminal_detection::Multiplexer;
+use terminal_detection::TerminalInfo;
+use terminal_detection::TerminalName;
+use terminal_detection::terminal_info;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_cli::resume_command;
+use utils_cli::resume_command;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -442,7 +442,7 @@ use ::protocol::openai_models::ModelPreset;
 use ::protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use app_server_protocol::AskForApproval;
 use chrono::Local;
-use codex_file_search::FileMatch;
+use file_search::FileMatch;
 use utils_approval_presets::ApprovalPreset;
 use utils_approval_presets::builtin_approval_presets;
 use strum::IntoEnumIterator;
@@ -469,7 +469,7 @@ pub(crate) struct ChatWidgetInit {
     pub(crate) enhanced_keys_supported: bool,
     pub(crate) has_chatgpt_account: bool,
     pub(crate) model_catalog: Arc<ModelCatalog>,
-    pub(crate) feedback: codex_feedback::CodexFeedback,
+    pub(crate) feedback: feedback::CodexFeedback,
     pub(crate) is_first_run: bool,
     pub(crate) status_account_display: Option<StatusAccountDisplay>,
     pub(crate) runtime_model_provider_base_url: Option<String>,
@@ -645,7 +645,7 @@ pub(crate) struct ChatWidget {
     turn_runtime_metrics: RuntimeMetricsSummary,
     last_rendered_width: std::cell::Cell<Option<usize>>,
     // Feedback sink for /feedback
-    feedback: codex_feedback::CodexFeedback,
+    feedback: feedback::CodexFeedback,
     // Current session rollout path (if known)
     current_rollout_path: Option<PathBuf>,
     // Current working directory (if known)

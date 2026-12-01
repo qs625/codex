@@ -4,7 +4,7 @@ use app_server_protocol::{
     ConfigWorkspaceContext, ConfigWorkspaceProvider, ConfigWorkspaceReadParams,
     ConfigWorkspaceReadResponse, ConfigWorkspaceScope, ConfigWorkspaceTarget,
 };
-use codex_config_toml::config_toml::ConfigToml;
+use config_toml::config_toml::ConfigToml;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::{CompactPromptSource, ConfigLayerEntry, ConfigLayerStackOrdering};
 use protocol::ThreadId;
@@ -510,7 +510,7 @@ impl ConfigRequestProcessor {
             None
         } else {
             let resolution = Config::resolve_compact_prompt_preview(
-                codex_exec_server::LOCAL_FS.as_ref(), inline, explicit,
+                exec_server::LOCAL_FS.as_ref(), inline, explicit,
                 verified_cwd.as_ref().filter(|_| params.scope == ConfigWorkspaceScope::Thread), &home,
             ).await;
             match resolution {
@@ -589,7 +589,7 @@ impl ConfigRequestProcessor {
         let paths = if project {
             match self.load_latest_config(cwd.map(|path| path.as_path().to_path_buf())).await {
                 Ok(config) => thread_service::AgentsMdManager::new(&config)
-                    .instruction_sources(codex_exec_server::LOCAL_FS.as_ref()).await,
+                    .instruction_sources(exec_server::LOCAL_FS.as_ref()).await,
                 Err(_) => {
                     instructions.unavailable_reason = Some("Instruction configuration could not be resolved.".into());
                     vec![]
@@ -606,7 +606,7 @@ impl ConfigRequestProcessor {
                 }
             };
             thread_service::AgentsMdManager::user_instruction_sources(
-                codex_exec_server::LOCAL_FS.as_ref(), home, &configured,
+                exec_server::LOCAL_FS.as_ref(), home, &configured,
             ).await.unwrap_or_else(|_| {
                 instructions.unavailable_reason = Some("Some User instruction sources could not be inspected.".into());
                 vec![]
@@ -620,7 +620,7 @@ impl ConfigRequestProcessor {
         match Config::plugin_discovery_input(&resource_stack) {
             Ok(input) => {
                 if let Ok(cfg) = resource_cfg {
-                    let chatgpt = codex_chatgpt::ChatGptConfig {
+                    let chatgpt = chatgpt::ChatGptConfig {
                         codex_home: home.as_path().to_path_buf(),
                         cli_auth_credentials_store_mode: Config::discovery_auth_credentials_store_mode(
                             cfg.cli_auth_credentials_store.unwrap_or_default(),

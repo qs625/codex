@@ -13,5 +13,5 @@ doctest = false
 workspace = true
 
 [dependencies]
-codex-arg0 = { workspace = true }
+arg0 = { workspace = true }
 tempfile = { workspace = true }

@@ -11,8 +11,8 @@ use std::io;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use codex_exec_server_protocol::HttpHeader;
-use codex_exec_server_protocol::HttpRequestParams;
+use exec_server_protocol::HttpHeader;
+use exec_server_protocol::HttpRequestParams;
 use exec_server_api::ExecRuntimeError;
 use exec_server_api::HttpClient;
 use exec_server_api::HttpResponseBodyStream;
@@ -427,8 +427,8 @@ fn sse_stream_from_body(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_exec_server_protocol::ByteChunk;
-    use codex_exec_server_protocol::HttpRequestResponse;
+    use exec_server_protocol::ByteChunk;
+    use exec_server_protocol::HttpRequestResponse;
     use exec_server_api::ExecRuntimeResult;
     use exec_server_api::HttpResponseBody;
     use futures::future::BoxFuture;
@@ -439,7 +439,7 @@ mod tests {
     /// exercised without a live server.
     struct StatusClient {
         status: u16,
-        headers: Vec<codex_exec_server_protocol::HttpHeader>,
+        headers: Vec<exec_server_protocol::HttpHeader>,
         seen_methods: Mutex<Vec<String>>,
     }
 
@@ -465,7 +465,7 @@ mod tests {
                 status,
                 headers: headers
                     .iter()
-                    .map(|(name, value)| codex_exec_server_protocol::HttpHeader {
+                    .map(|(name, value)| exec_server_protocol::HttpHeader {
                         name: name.to_string(),
                         value: value.to_string(),
                     })

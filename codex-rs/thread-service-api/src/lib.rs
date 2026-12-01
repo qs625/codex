@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 
-use codex_config_state::ConfigLayerEntry;
+use config_state::ConfigLayerEntry;
 use codex_config_types::ConstraintResult;
 use codex_features::Feature;
 use codex_utils_absolute_path::AbsolutePathBuf;

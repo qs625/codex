@@ -69,7 +69,7 @@ use clap::Parser;
 use clap::Subcommand;
 use codex_otel::OtelProvider;
 use codex_otel::current_span_w3c_trace_context;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::W3cTraceContext;
 use serde::Serialize;
@@ -2135,8 +2135,8 @@ impl TestClientTracing {
         let config = Config::load_with_cli_overrides(cli_kv_overrides)
             .await
             .context("error loading config")?;
-        let otel_provider = codex_otel_init::build_provider(
-            codex_otel_init::OtelProviderConfig {
+        let otel_provider = otel_init::build_provider(
+            otel_init::OtelProviderConfig {
                 codex_home: config.codex_home.as_path(),
                 otel: &config.otel,
                 analytics_enabled: config.analytics_enabled,

@@ -1,6 +1,6 @@
 use super::*;
 use app_server_protocol::ThreadStats;
-use codex_agent_runtime::AgentMetadata;
+use agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 #[cfg(test)]
 use thread_service_api::ActiveEventSubscriptionTracker;

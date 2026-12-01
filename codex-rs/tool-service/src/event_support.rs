@@ -1,6 +1,6 @@
 use crate::output::format_exec_output_for_model_structured;
 use crate::support::ToolError;
-use codex_apply_patch::AppliedPatchDelta;
+use apply_patch::AppliedPatchDelta;
 use codex_utils_output_truncation::TruncationPolicy;
 use protocol::error::CodexErr;
 use protocol::error::SandboxErr;

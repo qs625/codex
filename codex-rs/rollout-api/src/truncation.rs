@@ -1,7 +1,7 @@
 //! Helpers for truncating rollouts based on turn boundaries.
 
-use codex_context_manager::is_real_user_message_boundary;
-use codex_context_manager::is_user_turn_boundary;
+use context_manager::is_real_user_message_boundary;
+use context_manager::is_user_turn_boundary;
 use protocol::models::ResponseItem;
 use protocol::protocol::EventMsg;
 use protocol::protocol::InitialHistory;

@@ -1,20 +1,20 @@
 [package]
 edition.workspace = true
 license.workspace = true
-name = "codex-config-requirements"
+name = "config-requirements"
 version.workspace = true
 description = "Configuration requirements API types and loader helpers shared across Codex crates."
 
 [lib]
 doctest = false
-name = "codex_config_requirements"
+name = "config_requirements"
 path = "src/lib.rs"
 
 [lints]
 workspace = true
 
 [dependencies]
-codex-config-permissions = { workspace = true }
+config-permissions = { workspace = true }
 codex-config-types = { workspace = true }
 permissions-service-api = { workspace = true }
 protocol = { workspace = true }

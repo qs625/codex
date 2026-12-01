@@ -1,6 +1,6 @@
 use collaboration_mode_templates::DEFAULT as COLLABORATION_MODE_DEFAULT;
 use collaboration_mode_templates::PLAN as COLLABORATION_MODE_PLAN;
-use codex_utils_template::Template;
+use utils_template::Template;
 use protocol::config_types::CollaborationModeMask;
 use protocol::config_types::ModeKind;
 use protocol::config_types::TUI_VISIBLE_COLLABORATION_MODES;

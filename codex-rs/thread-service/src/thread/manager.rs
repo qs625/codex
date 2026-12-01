@@ -11,17 +11,17 @@ use crate::session::INITIAL_SUBMIT_ID;
 use crate::session::SteerInputError;
 use crate::tasks::interrupted_turn_history_marker_from_config;
 use crate::thread::CodexThread;
-use codex_agent_runtime::AgentMetadata;
-use codex_agent_runtime::AgentRegistry;
-use codex_agent_runtime::LiveAgentShutdownAction;
-use codex_agent_runtime::live_agent_shutdown_action;
-use codex_analytics_api::AnalyticsEventsClient;
-use codex_approval_service_api::ApprovalServiceApi;
+use agent_runtime::AgentMetadata;
+use agent_runtime::AgentRegistry;
+use agent_runtime::LiveAgentShutdownAction;
+use agent_runtime::live_agent_shutdown_action;
+use analytics_api::AnalyticsEventsClient;
+use approval_service_api::ApprovalServiceApi;
 use codex_auth_types::SharedAuthRuntime;
-use codex_code_mode_api::CodeModeRuntimeFactory;
-use codex_extension_api::ExtensionRegistry;
+use code_mode_api::CodeModeRuntimeFactory;
+use extension_api::ExtensionRegistry;
 #[cfg(any(test, feature = "test-support"))]
-use codex_extension_api::empty_extension_registry;
+use extension_api::empty_extension_registry;
 use codex_features::Feature;
 #[cfg(any(test, feature = "test-support"))]
 use codex_login::AuthManager;
@@ -31,8 +31,8 @@ use codex_login::CodexAuth;
 use codex_login::model_provider_auth_manager;
 use codex_network_proxy_api::DisabledNetworkProxyRuntimeFactory;
 use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
-use codex_openai_files_api::DisabledOpenAiFileUploader;
-use codex_openai_files_api::SharedOpenAiFileUploader;
+use openai_files_api::DisabledOpenAiFileUploader;
+use openai_files_api::SharedOpenAiFileUploader;
 use codex_sandboxing_api::DisabledSandboxRuntime;
 use codex_sandboxing_api::SharedSandboxRuntime;
 use codex_utils_absolute_path::AbsolutePathBuf;
@@ -901,7 +901,7 @@ impl ThreadService {
                 ),
                 api_runtime_factory: Arc::new(DisabledApiRuntimeFactory),
                 network_proxy_runtime_factory: Arc::new(
-                    codex_network_proxy::DefaultNetworkProxyRuntimeFactory,
+                    network_proxy::DefaultNetworkProxyRuntimeFactory,
                 ),
                 sandbox_runtime: Arc::new(DisabledSandboxRuntime),
                 command_service_api: Arc::new(command_service::CommandService::new()),
@@ -924,7 +924,7 @@ impl ThreadService {
                 active_event_subscriptions: Arc::new(ActiveEventSubscriptionTracker::default()),
                 model_provider_factory,
                 code_mode_runtime_factory: Arc::new(
-                    codex_code_mode_api::DisabledCodeModeRuntimeFactory,
+                    code_mode_api::DisabledCodeModeRuntimeFactory,
                 ),
                 approval_service: Arc::new(approval_service::ApprovalService),
                 goal_service: Arc::new(goal_service::GoalService),

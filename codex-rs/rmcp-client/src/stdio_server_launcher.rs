@@ -29,12 +29,12 @@ use std::time::Duration;
 use anyhow::Result;
 use anyhow::anyhow;
 use codex_config_types::McpServerEnvVar;
-use codex_exec_server_protocol::ExecEnvPolicy;
-use codex_exec_server_protocol::ExecParams;
+use exec_server_protocol::ExecEnvPolicy;
+use exec_server_protocol::ExecParams;
 #[cfg(unix)]
-use codex_utils_pty::process_group::kill_process_group;
+use utils_pty::process_group::kill_process_group;
 #[cfg(unix)]
-use codex_utils_pty::process_group::terminate_process_group;
+use utils_pty::process_group::terminate_process_group;
 use exec_server_api::ExecBackend;
 use exec_server_api::ExecProcess;
 use futures::FutureExt;

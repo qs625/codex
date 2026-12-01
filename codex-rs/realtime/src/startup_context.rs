@@ -1,5 +1,5 @@
 use chrono::Utc;
-use codex_context_manager::is_contextual_user_message_content;
+use context_manager::is_contextual_user_message_content;
 use codex_file_system::LOCAL_FS;
 use codex_git_info::resolve_root_git_project_for_trust;
 use codex_utils_absolute_path::AbsolutePathBuf;

@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::time::Duration;
 
-use codex_exec_server::HttpHeader;
-use codex_exec_server::HttpRequestBodyDeltaNotification;
-use codex_exec_server::HttpRequestParams;
-use codex_exec_server::HttpRequestResponse;
-use codex_exec_server::InitializeParams;
+use exec_server::HttpHeader;
+use exec_server::HttpRequestBodyDeltaNotification;
+use exec_server::HttpRequestParams;
+use exec_server::HttpRequestResponse;
+use exec_server::InitializeParams;
 use common::exec_server::ExecServerHarness;
 use common::exec_server::exec_server;
 use jsonrpc_types::JSONRPCError;

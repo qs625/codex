@@ -3,10 +3,10 @@ use std::sync::Weak;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
-use codex_code_mode_api::CodeModeBoxResultFuture;
-use codex_code_mode_api::CodeModeNestedToolCall;
-use codex_code_mode_api::CodeModeTurnHost;
-use codex_code_mode_api::RuntimeResponse;
+use code_mode_api::CodeModeBoxResultFuture;
+use code_mode_api::CodeModeNestedToolCall;
+use code_mode_api::CodeModeTurnHost;
+use code_mode_api::RuntimeResponse;
 use protocol::models::CodeModeCellStatus;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
@@ -72,7 +72,7 @@ impl CodeModeTurnHost for CellHost {
     fn invoke_tool(
         &self,
         invocation: CodeModeNestedToolCall,
-        cancellation: codex_code_mode_api::CodeModeBoxFuture<'static, ()>,
+        cancellation: code_mode_api::CodeModeBoxFuture<'static, ()>,
     ) -> CodeModeBoxResultFuture<'_, serde_json::Value> {
         Box::pin(async move {
             let session = self.session.upgrade().ok_or("exec session has shut down")?;
@@ -132,17 +132,17 @@ impl CodeModeTurnHost for CellHost {
                 }
             };
             let mut content = items.into_iter().map(|item| match item {
-                codex_code_mode_api::FunctionCallOutputContentItem::InputText { text } =>
+                code_mode_api::FunctionCallOutputContentItem::InputText { text } =>
                     ContentItem::InputText { text },
-                codex_code_mode_api::FunctionCallOutputContentItem::InputImage { image_url, detail } => {
+                code_mode_api::FunctionCallOutputContentItem::InputImage { image_url, detail } => {
                     let detail = detail.map(|detail| match detail {
-                        codex_code_mode_api::ImageDetail::Auto => protocol::models::ImageDetail::Auto,
-                        codex_code_mode_api::ImageDetail::Low => protocol::models::ImageDetail::Low,
-                        codex_code_mode_api::ImageDetail::High => protocol::models::ImageDetail::High,
-                        codex_code_mode_api::ImageDetail::Original
+                        code_mode_api::ImageDetail::Auto => protocol::models::ImageDetail::Auto,
+                        code_mode_api::ImageDetail::Low => protocol::models::ImageDetail::Low,
+                        code_mode_api::ImageDetail::High => protocol::models::ImageDetail::High,
+                        code_mode_api::ImageDetail::Original
                             if self.origin.can_request_original_image_detail() =>
                                 protocol::models::ImageDetail::Original,
-                        codex_code_mode_api::ImageDetail::Original =>
+                        code_mode_api::ImageDetail::Original =>
                             protocol::models::DEFAULT_IMAGE_DETAIL,
                     }).or(Some(protocol::models::DEFAULT_IMAGE_DETAIL));
                     ContentItem::InputImage { image_url, detail }

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::anyhow;
-use codex_analytics_api::GuardianReviewAnalyticsResult;
-use codex_analytics_api::GuardianReviewSessionKind;
+use analytics_api::GuardianReviewAnalyticsResult;
+use analytics_api::GuardianReviewSessionKind;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
 use protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;

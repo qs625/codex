@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use clap::Parser;
 use codex_git_info::ApplyGitRequest;
 use codex_git_info::apply_git_patch;
-use codex_utils_cli::CliConfigOverrides;
+use utils_cli::CliConfigOverrides;
 use thread_service::config::Config;
 
 use crate::ChatGptConfig;

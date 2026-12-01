@@ -4,8 +4,8 @@ use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::Duration;
 
-use codex_utils_pty::ExecCommandSession;
-use codex_utils_pty::TerminalSize;
+use utils_pty::ExecCommandSession;
+use utils_pty::TerminalSize;
 use exec_server_api::ExecProcessEventLog;
 use exec_server_api::ExecRuntimeError;
 use futures::FutureExt;
@@ -166,7 +166,7 @@ impl LocalProcess {
 
         let env = child_env(&params);
         let spawned_result = if params.tty {
-            codex_utils_pty::spawn_pty_process(
+            utils_pty::spawn_pty_process(
                 program,
                 args,
                 params.cwd.as_path(),
@@ -176,7 +176,7 @@ impl LocalProcess {
             )
             .await
         } else if params.pipe_stdin {
-            codex_utils_pty::spawn_pipe_process(
+            utils_pty::spawn_pipe_process(
                 program,
                 args,
                 params.cwd.as_path(),
@@ -185,7 +185,7 @@ impl LocalProcess {
             )
             .await
         } else {
-            codex_utils_pty::spawn_pipe_process_no_stdin(
+            utils_pty::spawn_pipe_process_no_stdin(
                 program,
                 args,
                 params.cwd.as_path(),
@@ -729,7 +729,7 @@ fn notification_sender(inner: &Inner) -> Option<RpcNotificationSender> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_utils_pty::ProcessDriver;
+    use utils_pty::ProcessDriver;
     use pretty_assertions::assert_eq;
     use protocol::config_types::ShellEnvironmentPolicyInherit;
     use tokio::sync::oneshot;
@@ -953,7 +953,7 @@ mod tests {
         let (_stderr_tx, stderr_rx) = tokio::sync::broadcast::channel(1);
         let (_exit_tx, exit_rx) = oneshot::channel();
 
-        codex_utils_pty::spawn_from_driver(ProcessDriver {
+        utils_pty::spawn_from_driver(ProcessDriver {
             writer_tx,
             stdout_rx,
             stderr_rx: Some(stderr_rx),

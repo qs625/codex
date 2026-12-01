@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use crate::session::PreviousTurnSettings;
 use crate::session::session::SessionConfiguration;
 use crate::session_startup_prewarm::SessionStartupPrewarmHandle;
-use codex_context_manager::ContextManager;
+use context_manager::ContextManager;
 use protocol::protocol::RateLimitSnapshot;
 use protocol::protocol::ThreadContextUsage;
 use protocol::protocol::ThreadSkill;
@@ -19,7 +19,7 @@ use protocol::protocol::TurnContextItem;
 
 /// Inputs that decide the result of a context-usage projection.
 ///
-/// The history's own [`codex_context_manager::ContextManager::usage_revision`]
+/// The history's own [`context_manager::ContextManager::usage_revision`]
 /// covers every history mutation (append, rewrite, removal, in-place image
 /// rewrite, token info, registered tool metadata, reasoning replay). Everything
 /// else here is session-owned and has no revision of its own, so it is compared
@@ -247,7 +247,7 @@ impl SessionState {
 
     pub(crate) fn reference_user_instructions_view(
         &self,
-    ) -> Option<codex_context_manager::ReferenceUserInstructionsView> {
+    ) -> Option<context_manager::ReferenceUserInstructionsView> {
         self.history.reference_user_instructions_view()
     }
 
@@ -315,7 +315,7 @@ impl SessionState {
     pub(crate) fn compact_token_usage_estimate(
         &self,
         retain_reasoning: bool,
-    ) -> codex_context_manager::TokenUsageEstimate {
+    ) -> context_manager::TokenUsageEstimate {
         self.history.token_usage_estimate_for_model_input_with_coverage(
             self.server_reasoning_coverage(), retain_reasoning,
         )

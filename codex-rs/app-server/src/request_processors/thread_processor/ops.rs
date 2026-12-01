@@ -15,7 +15,7 @@ use app_server_protocol::item_event_to_server_notification;
 use app_server_protocol::item_event_to_server_notification_at;
 use app_server_protocol::thread_item_from_legacy_agent_message;
 use app_server_protocol::thread_item_from_legacy_user_message;
-use codex_agent_runtime::AgentMetadata;
+use agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::EventMsg;
@@ -1032,7 +1032,7 @@ impl ThreadRequestProcessor {
             .as_ref()
             .and_then(|agent| agent.agent_role.as_deref())
         {
-            codex_agent_runtime::apply_role_to_config(&mut config, Some(agent_role))
+            agent_runtime::apply_role_to_config(&mut config, Some(agent_role))
                 .await
                 .map_err(invalid_request)?;
         }

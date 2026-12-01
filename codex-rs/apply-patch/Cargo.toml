@@ -1,11 +1,11 @@
 [package]
-name = "codex-apply-patch"
+name = "apply-patch"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "codex_apply_patch"
+name = "apply_patch"
 path = "src/lib.rs"
 doctest = false
 

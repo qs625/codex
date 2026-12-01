@@ -1,5 +1,5 @@
-use codex_analytics_api::CompactionPhase;
-use codex_analytics_api::CompactionReason;
+use analytics_api::CompactionPhase;
+use analytics_api::CompactionReason;
 use protocol::config_types::WebSearchMode;
 use protocol::error::CodexErr;
 use protocol::items::TurnItem;
@@ -473,7 +473,7 @@ async fn new_async_tool_image_notification_keeps_raw_audit_and_reloads_safe_cont
             truncation_policy: TruncationPolicy::Tokens(10_000), summary_prefix: None,
         },
     );
-    let mut history = codex_context_manager::ContextManager::new();
+    let mut history = context_manager::ContextManager::new();
     history.replace(replay.history);
     let projected = history.for_prompt(&[protocol::openai_models::InputModality::Text, protocol::openai_models::InputModality::Image]);
     let notifications = projected.iter().filter(|item| matches!(item,
@@ -3010,7 +3010,7 @@ fn recovery_trim_reaches_byte_target_for_front_loaded_images_in_one_step() {
         .iter()
         .chain(&items[plan.prefix_len..plan.suffix_end])
         .chain(&items[plan.protected_start..plan.protected_end])
-        .map(codex_context_manager::estimate_response_item_wire_bytes)
+        .map(context_manager::estimate_response_item_wire_bytes)
         .sum();
     assert!(
         sent_bytes <= limit / 2,
@@ -3097,7 +3097,7 @@ pub(crate) fn test_tool_inputs(
     let session_capability: Arc<dyn thread_service_api::ThreadContextCapability> =
         Arc::clone(&session) as Arc<dyn thread_service_api::ThreadContextCapability>;
     let default_agent_type_description =
-        codex_agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
+        agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
     let result = crate::session::turn::TurnToolInputs {
         session_capability: Arc::downgrade(&session_capability),
         mcp_tools: Vec::new(),
@@ -6089,7 +6089,7 @@ async fn built_tools_include_custom_agent_roles_in_default_agent_type_descriptio
         |config| {
             config.agent_roles.insert(
                 "custom".to_string(),
-                codex_agent_roles::AgentRoleConfig {
+                agent_roles::AgentRoleConfig {
                     description: Some("Custom agent role.".to_string()),
                     ..Default::default()
                 },
@@ -6299,7 +6299,7 @@ async fn start_managed_network_proxy_applies_execpolicy_network_rules() -> anyho
         /*justification*/ None,
     )?;
 
-    let network_proxy_runtime_factory = codex_network_proxy::DefaultNetworkProxyRuntimeFactory;
+    let network_proxy_runtime_factory = network_proxy::DefaultNetworkProxyRuntimeFactory;
     let (started_proxy, _) = Session::start_managed_network_proxy(
         &spec,
         &network_proxy_runtime_factory,
@@ -6345,7 +6345,7 @@ async fn start_managed_network_proxy_ignores_invalid_execpolicy_network_rules() 
         /*justification*/ None,
     )?;
 
-    let network_proxy_runtime_factory = codex_network_proxy::DefaultNetworkProxyRuntimeFactory;
+    let network_proxy_runtime_factory = network_proxy::DefaultNetworkProxyRuntimeFactory;
     let (started_proxy, _) = Session::start_managed_network_proxy(
         &spec,
         &network_proxy_runtime_factory,
@@ -6386,7 +6386,7 @@ async fn managed_network_proxy_decider_survives_full_access_start() -> anyhow::R
         }
     });
 
-    let network_proxy_runtime_factory = codex_network_proxy::DefaultNetworkProxyRuntimeFactory;
+    let network_proxy_runtime_factory = network_proxy::DefaultNetworkProxyRuntimeFactory;
     let (started_proxy, _) = Session::start_managed_network_proxy(
         &spec,
         &network_proxy_runtime_factory,
@@ -6460,7 +6460,7 @@ async fn new_turn_refreshes_managed_network_proxy_for_sandbox_change() -> anyhow
         Some(requirements),
         &permission_profile_for_sandbox_policy(&initial_policy),
     )?;
-    let network_proxy_runtime_factory = codex_network_proxy::DefaultNetworkProxyRuntimeFactory;
+    let network_proxy_runtime_factory = network_proxy::DefaultNetworkProxyRuntimeFactory;
     let (started_proxy, _) = Session::start_managed_network_proxy(
         &spec,
         &network_proxy_runtime_factory,
@@ -9022,7 +9022,7 @@ async fn thread_context_usage_ignores_legacy_compaction_replacement_seed() {
         .await;
 
     let compact_seed_bytes =
-        codex_context_manager::estimate_response_item_model_visible_bytes(&compact_seed);
+        context_manager::estimate_response_item_model_visible_bytes(&compact_seed);
     let usage = session
         .usage_snapshot(thread_service_api::LiveThreadContextUsageMode::Include)
         .await
@@ -9330,12 +9330,12 @@ async fn record_token_usage_info_notifies_extension_contributors() {
         records: Arc<std::sync::Mutex<Vec<RecordedTokenUsage>>>,
     }
 
-    impl codex_extension_api::TokenUsageContributor for TokenUsageRecorder {
+    impl extension_api::TokenUsageContributor for TokenUsageRecorder {
         fn on_token_usage(
             &self,
-            session_store: &codex_extension_api::ExtensionData,
-            thread_store: &codex_extension_api::ExtensionData,
-            turn_store: &codex_extension_api::ExtensionData,
+            session_store: &extension_api::ExtensionData,
+            thread_store: &extension_api::ExtensionData,
+            turn_store: &extension_api::ExtensionData,
             token_usage: &TokenUsageInfo,
         ) {
             self.records
@@ -9354,7 +9354,7 @@ async fn record_token_usage_info_notifies_extension_contributors() {
 
     let (mut session, turn_context) = make_session_and_context().await;
     let records = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
     builder.token_usage_contributor(Arc::new(TokenUsageRecorder {
         records: Arc::clone(&records),
     }));
@@ -9445,11 +9445,11 @@ async fn config_change_contributor_observes_effective_config_changes() {
         records: Arc<std::sync::Mutex<Vec<RecordedConfigChange>>>,
     }
 
-    impl codex_extension_api::ConfigContributor<crate::config::Config> for ConfigRecorder {
+    impl extension_api::ConfigContributor<crate::config::Config> for ConfigRecorder {
         fn on_config_changed(
             &self,
-            session_store: &codex_extension_api::ExtensionData,
-            thread_store: &codex_extension_api::ExtensionData,
+            session_store: &extension_api::ExtensionData,
+            thread_store: &extension_api::ExtensionData,
             previous_config: &crate::config::Config,
             new_config: &crate::config::Config,
         ) {
@@ -9469,7 +9469,7 @@ async fn config_change_contributor_observes_effective_config_changes() {
 
     let (mut session, _turn_context) = make_session_and_context().await;
     let records = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut builder = codex_extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
+    let mut builder = extension_api::ExtensionRegistryBuilder::<crate::config::Config>::new();
     builder.config_contributor(Arc::new(ConfigRecorder {
         records: Arc::clone(&records),
     }));

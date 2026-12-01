@@ -2,14 +2,14 @@
 
 mod common;
 
-use codex_exec_server::ExecResponse;
-use codex_exec_server::InitializeParams;
-use codex_exec_server::InitializeResponse;
-use codex_exec_server::ProcessId;
-use codex_exec_server::ReadResponse;
-use codex_exec_server::TerminateResponse;
-use codex_exec_server::WriteResponse;
-use codex_exec_server::WriteStatus;
+use exec_server::ExecResponse;
+use exec_server::InitializeParams;
+use exec_server::InitializeResponse;
+use exec_server::ProcessId;
+use exec_server::ReadResponse;
+use exec_server::TerminateResponse;
+use exec_server::WriteResponse;
+use exec_server::WriteStatus;
 use common::exec_server::exec_server;
 use jsonrpc_types::JSONRPCMessage;
 use jsonrpc_types::JSONRPCResponse;

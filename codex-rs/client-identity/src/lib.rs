@@ -1,6 +1,6 @@
 //! Shared Codex client identity headers and User-Agent helpers.
 
-use codex_terminal_detection::user_agent;
+use terminal_detection::user_agent;
 use http::HeaderMap;
 use http::HeaderValue;
 use std::sync::LazyLock;

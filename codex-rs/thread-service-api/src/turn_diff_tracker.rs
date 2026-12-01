@@ -3,10 +3,10 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
 
-use codex_apply_patch::AppliedPatchChange;
-use codex_apply_patch::AppliedPatchDelta;
-use codex_apply_patch::AppliedPatchFileChange;
-use codex_apply_patch::unified_diff_from_texts;
+use apply_patch::AppliedPatchChange;
+use apply_patch::AppliedPatchDelta;
+use apply_patch::AppliedPatchFileChange;
+use apply_patch::unified_diff_from_texts;
 use codex_git_info::git_blob_oid;
 
 const ZERO_OID: &str = "0000000000000000000000000000000000000000";

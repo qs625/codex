@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use codex_approval_service_api::ApprovalServiceApi;
-use codex_approval_service_api::is_guardian_reviewer_source;
+use approval_service_api::ApprovalServiceApi;
+use approval_service_api::is_guardian_reviewer_source;
 use exec_server_api::ExecEnvironmentProvider;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
@@ -25,7 +25,7 @@ use crate::session::turn::built_tools;
 use crate::state_db_bridge::StateDbHandle;
 use crate::thread::ThreadAuthRuntimes;
 use crate::thread::ThreadService;
-use codex_extension_api::empty_extension_registry;
+use extension_api::empty_extension_registry;
 
 /// Build the model-visible `input` list for a single debug turn.
 #[doc(hidden)]
@@ -60,7 +60,7 @@ pub async fn build_prompt_input(
         installation_id,
         /*attestation_provider*/ None,
         model_provider_factory,
-        Arc::new(codex_code_mode_api::DisabledCodeModeRuntimeFactory),
+        Arc::new(code_mode_api::DisabledCodeModeRuntimeFactory),
         Arc::new(command_service::CommandService::new()),
         Arc::clone(&approval_service),
         Arc::new(goal_service::GoalService),

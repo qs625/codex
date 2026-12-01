@@ -161,7 +161,7 @@ pub(super) async fn make_chatwidget_manual(
     let model_catalog = test_model_catalog(&cfg);
     let common = ChatWidgetInit {
         config: cfg,
-        environment_manager: Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        environment_manager: Arc::new(exec_server::EnvironmentManager::default_for_tests()),
         frame_requester: FrameRequester::test_dummy(),
         app_event_tx,
         workspace_command_runner: None,
@@ -169,7 +169,7 @@ pub(super) async fn make_chatwidget_manual(
         enhanced_keys_supported: false,
         has_chatgpt_account: false,
         model_catalog,
-        feedback: codex_feedback::CodexFeedback::new(),
+        feedback: feedback::CodexFeedback::new(),
         is_first_run: true,
         status_account_display: None,
         runtime_model_provider_base_url: None,
@@ -807,13 +807,13 @@ pub(super) fn begin_exec_with_source(
     // Build the full command vec and parse it using core's parser,
     // then convert to protocol variants for the event payload.
     let command = vec!["bash".to_string(), "-lc".to_string(), raw_cmd.to_string()];
-    let command_actions = codex_shell_utils::parse_command::parse_command(&command)
+    let command_actions = shell_utils::parse_command::parse_command(&command)
         .into_iter()
         .map(|parsed| AppServerCommandAction::from_core_with_cwd(parsed, &chat.config.cwd))
         .collect();
     let item = AppServerThreadItem::CommandExecution {
         id: call_id.to_string(),
-        command: codex_shell_utils::shlex_join(&command),
+        command: shell_utils::shlex_join(&command),
         cwd: chat.config.cwd.clone(),
         process_id: None,
         source,
@@ -838,7 +838,7 @@ pub(super) fn begin_unified_exec_startup(
     let command = vec!["bash".to_string(), "-lc".to_string(), raw_cmd.to_string()];
     let item = AppServerThreadItem::CommandExecution {
         id: call_id.to_string(),
-        command: codex_shell_utils::shlex_join(&command),
+        command: shell_utils::shlex_join(&command),
         cwd: chat.config.cwd.clone(),
         process_id: Some(process_id.to_string()),
         source: ExecCommandSource::UnifiedExecStartup,

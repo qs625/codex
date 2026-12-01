@@ -21,10 +21,10 @@ use app_server_protocol::ServerNotification;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
-use codex_utils_pty::ProcessHandle;
-use codex_utils_pty::SpawnedProcess;
-use codex_utils_pty::TerminalSize;
+use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
+use utils_pty::ProcessHandle;
+use utils_pty::SpawnedProcess;
+use utils_pty::TerminalSize;
 use command_service_api::ExecExpiration;
 use command_service_api::ExecExpirationOutcome;
 use command_service_api::IO_DRAIN_TIMEOUT_MS;
@@ -370,7 +370,7 @@ impl ProcessExecManager {
         }
 
         let spawned = if tty {
-            codex_utils_pty::spawn_pty_process(
+            utils_pty::spawn_pty_process(
                 program,
                 args,
                 cwd.as_path(),
@@ -380,9 +380,9 @@ impl ProcessExecManager {
             )
             .await
         } else if stream_stdin {
-            codex_utils_pty::spawn_pipe_process(program, args, cwd.as_path(), &env, &arg0).await
+            utils_pty::spawn_pipe_process(program, args, cwd.as_path(), &env, &arg0).await
         } else {
-            codex_utils_pty::spawn_pipe_process_no_stdin(program, args, cwd.as_path(), &env, &arg0)
+            utils_pty::spawn_pipe_process_no_stdin(program, args, cwd.as_path(), &env, &arg0)
                 .await
         };
         let spawned = match spawned {

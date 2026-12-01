@@ -1,7 +1,7 @@
 use super::*;
-use codex_config_state::TextPosition;
-use codex_config_state::TextRange;
-use codex_config_toml::config_toml::ConfigToml;
+use config_state::TextPosition;
+use config_state::TextRange;
+use config_toml::config_toml::ConfigToml;
 use pretty_assertions::assert_eq;
 use std::path::PathBuf;
 

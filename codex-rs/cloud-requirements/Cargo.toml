@@ -1,5 +1,5 @@
 [package]
-name = "codex-cloud-requirements"
+name = "cloud-requirements"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,7 +17,7 @@ codex-config-types = { workspace = true }
 codex-login = { workspace = true }
 codex-otel = { workspace = true }
 protocol = { workspace = true }
-codex-utils-backoff = { workspace = true }
+utils-backoff = { workspace = true }
 hmac = "0.12.1"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

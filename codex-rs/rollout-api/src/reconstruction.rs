@@ -1,7 +1,7 @@
 //! Rollout replay and model-visible history reconstruction.
 
-use codex_context_manager::ContextManager;
-use codex_context_manager::is_user_turn_boundary;
+use context_manager::ContextManager;
+use context_manager::is_user_turn_boundary;
 use codex_utils_output_truncation::TruncationPolicy;
 use protocol::models::ResponseItem;
 use protocol::protocol::CompactedItem;

@@ -1,21 +1,21 @@
-use codex_analytics_api::GuardianApprovalRequestSource;
-use codex_analytics_api::GuardianReviewAnalyticsResult;
-use codex_analytics_api::GuardianReviewDecision;
-use codex_analytics_api::GuardianReviewFailureReason;
-use codex_analytics_api::GuardianReviewTerminalStatus;
-use codex_analytics_api::GuardianReviewTrackContext;
-use codex_approval_service_api::ApprovalSessionCapability;
-pub use codex_approval_service_api::GUARDIAN_REVIEWER_NAME;
-use codex_approval_service_api::ReviewRejectionRecord;
-use codex_approval_service_api::ReviewRuntimeError;
-use codex_approval_service_api::ReviewRuntimeOutcome;
-pub use codex_approval_service_api::is_guardian_reviewer_source;
-pub use codex_approval_service_api::routes_approval_to_guardian;
-use codex_guardian::GuardianApprovalRequest;
-use codex_guardian::guardian_assessment_action;
-use codex_guardian::guardian_request_target_item_id;
-use codex_guardian::guardian_request_turn_id;
-use codex_guardian::guardian_reviewed_action;
+use analytics_api::GuardianApprovalRequestSource;
+use analytics_api::GuardianReviewAnalyticsResult;
+use analytics_api::GuardianReviewDecision;
+use analytics_api::GuardianReviewFailureReason;
+use analytics_api::GuardianReviewTerminalStatus;
+use analytics_api::GuardianReviewTrackContext;
+use approval_service_api::ApprovalSessionCapability;
+pub use approval_service_api::GUARDIAN_REVIEWER_NAME;
+use approval_service_api::ReviewRejectionRecord;
+use approval_service_api::ReviewRuntimeError;
+use approval_service_api::ReviewRuntimeOutcome;
+pub use approval_service_api::is_guardian_reviewer_source;
+pub use approval_service_api::routes_approval_to_guardian;
+use guardian::GuardianApprovalRequest;
+use guardian::guardian_assessment_action;
+use guardian::guardian_request_target_item_id;
+use guardian::guardian_request_turn_id;
+use guardian::guardian_reviewed_action;
 use thread_service_api::ThreadTurnCapability;
 
 #[derive(serde::Serialize)]
@@ -60,7 +60,7 @@ enum GuardianApprovalRequestPayload {
         host: String,
         protocol: protocol::approvals::NetworkApprovalProtocol,
         port: u16,
-        trigger: Option<codex_guardian::GuardianNetworkAccessTrigger>,
+        trigger: Option<guardian::GuardianNetworkAccessTrigger>,
     },
     McpToolCall {
         id: String,
@@ -72,7 +72,7 @@ enum GuardianApprovalRequestPayload {
         connector_description: Option<String>,
         tool_title: Option<String>,
         tool_description: Option<String>,
-        annotations: Option<codex_guardian::GuardianMcpAnnotations>,
+        annotations: Option<guardian::GuardianMcpAnnotations>,
     },
     RequestPermissions {
         id: String,
@@ -91,7 +91,7 @@ pub async fn guardian_rejection_message(
     review_id: &str,
 ) -> String {
     let rejection = session.take_review_rejection(review_id).await;
-    codex_approval_service_api::guardian_rejection_message_from_rationale(
+    approval_service_api::guardian_rejection_message_from_rationale(
         rejection
             .as_ref()
             .map(|rejection| rejection.rationale.as_str()),
@@ -99,7 +99,7 @@ pub async fn guardian_rejection_message(
 }
 
 pub fn guardian_timeout_message() -> String {
-    codex_approval_service_api::guardian_timeout_message()
+    approval_service_api::guardian_timeout_message()
 }
 
 pub async fn review_approval_request(
@@ -158,7 +158,7 @@ async fn run_guardian_review(
         target_item_id.clone(),
         approval_request_source,
         guardian_reviewed_action(&request),
-        codex_guardian::GUARDIAN_REVIEW_TIMEOUT.as_millis() as u64,
+        guardian::GUARDIAN_REVIEW_TIMEOUT.as_millis() as u64,
     );
     let started_at_ms: i64 = review_tracking.started_at_ms.try_into().unwrap_or_default();
 

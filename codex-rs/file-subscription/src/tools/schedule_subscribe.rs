@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use codex_extension_api::ExtensionToolOutput;
-use codex_extension_api::FunctionCallError;
-use codex_extension_api::JsonToolOutput;
-use codex_extension_api::ToolCall;
-use codex_extension_api::ToolExecutor;
-use codex_extension_api::ToolName;
-use codex_extension_api::ToolSpec;
+use extension_api::ExtensionToolOutput;
+use extension_api::FunctionCallError;
+use extension_api::JsonToolOutput;
+use extension_api::ToolCall;
+use extension_api::ToolExecutor;
+use extension_api::ToolName;
+use extension_api::ToolSpec;
 use protocol::ThreadId;
 use protocol::subscriptions::ScheduleSpec;
 use schemars::JsonSchema;
@@ -87,7 +87,7 @@ impl ToolExecutor<ToolCall> for ScheduleSubscribeTool {
     fn handle<'a>(
         &'a self,
         call: ToolCall,
-    ) -> codex_extension_api::ToolExecutorFuture<'a, Self::Output>
+    ) -> extension_api::ToolExecutorFuture<'a, Self::Output>
     where
         Self: 'a,
     {
@@ -123,8 +123,8 @@ impl ToolExecutor<ToolCall> for ScheduleSubscribeTool {
 mod tests {
     use std::collections::BTreeMap;
 
-    use codex_extension_api::ResponsesApiTool;
-    use codex_extension_api::ToolPayload;
+    use extension_api::ResponsesApiTool;
+    use extension_api::ToolPayload;
     use pretty_assertions::assert_eq;
     use serde_json::Value;
 

@@ -52,7 +52,7 @@ use protocol::request_permissions::RequestPermissionsResponse;
 use protocol::request_user_input::RequestUserInputResponse;
 
 use crate::user_turn_submission_from_op;
-use codex_context_manager::is_user_turn_boundary;
+use context_manager::is_user_turn_boundary;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use protocol::dynamic_tools::DynamicToolResponse;
@@ -789,7 +789,7 @@ struct ShutdownPhaseTimings {
 
 fn emit_thread_stop_lifecycle(sess: &Session) {
     for contributor in sess.services.extensions.thread_lifecycle_contributors() {
-        contributor.on_thread_stop(codex_extension_api::ThreadStopInput {
+        contributor.on_thread_stop(extension_api::ThreadStopInput {
             session_store: &sess.services.session_extension_data,
             thread_store: &sess.services.thread_extension_data,
         });
@@ -1274,7 +1274,7 @@ async fn approve_guardian_denied_action(sess: &Arc<Session>, event: GuardianAsse
             return;
         }
     };
-    let approval_prefix = codex_guardian::AUTO_REVIEW_DENIED_ACTION_APPROVAL_DEVELOPER_PREFIX;
+    let approval_prefix = guardian::AUTO_REVIEW_DENIED_ACTION_APPROVAL_DEVELOPER_PREFIX;
     let text = format!(
         r#"{approval_prefix}
 

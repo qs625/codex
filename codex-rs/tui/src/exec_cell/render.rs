@@ -17,7 +17,7 @@ use crate::wrapping::adaptive_wrap_line;
 use crate::wrapping::adaptive_wrap_lines;
 use app_server_protocol::CommandExecutionSource as ExecCommandSource;
 use ansi_escape::ansi_escape_line;
-use codex_shell_utils::bash::extract_bash_command;
+use shell_utils::bash::extract_bash_command;
 use utils_elapsed::format_duration;
 use itertools::Itertools;
 use protocol::parse_command::ParsedCommand;

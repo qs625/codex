@@ -37,10 +37,10 @@ async fn goal_display_three_inputs_keep_raw_bytes_and_replay_stable_occurrences(
         updated_at: 2,
     };
     let inputs = vec![
-        codex_agent_runtime::goal_continuation_input_item(&goal, None).expect("render"),
-        codex_agent_runtime::goal_objective_updated_steering_item(&goal, None).expect("render"),
-        codex_agent_runtime::goal_budget_limit_steering_item(&goal, None).expect("render"),
-        codex_agent_runtime::goal_continuation_input_item(&goal, None).expect("render"),
+        agent_runtime::goal_continuation_input_item(&goal, None).expect("render"),
+        agent_runtime::goal_objective_updated_steering_item(&goal, None).expect("render"),
+        agent_runtime::goal_budget_limit_steering_item(&goal, None).expect("render"),
+        agent_runtime::goal_continuation_input_item(&goal, None).expect("render"),
     ];
     let mut expected_raw = Vec::new();
     let started = RolloutItem::EventMsg(EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
@@ -54,7 +54,7 @@ async fn goal_display_three_inputs_keep_raw_bytes_and_replay_stable_occurrences(
     for input in inputs {
         let raw: ResponseItem = input.into();
         assert!(parse_turn_item(&raw).is_none(), "model/hook classification stays contextual");
-        assert!(!codex_context_manager::is_real_user_message_boundary(&raw));
+        assert!(!context_manager::is_real_user_message_boundary(&raw));
         let before = session.history_len().await;
         let inspected = hooks::inspect_pending_input(
             &session, &context, PendingInputItem::GoalContext(raw.clone()),
@@ -337,13 +337,13 @@ fn observed_response_item_id_preserves_variant_and_borrowed_id_semantics() {
 async fn registered_metadata_uses_effective_tool_projection_including_hidden_override() {
     let (mut session, mut turn) = make_session_and_context().await;
     let runtime = std::sync::Weak::<crate::ThreadService>::new();
-    session.services.tool_service = Arc::new(codex_tool_service::ToolService::new(
+    session.services.tool_service = Arc::new(tool_service::ToolService::new(
         Arc::clone(&session.services.approval_service),
         Arc::clone(&session.services.command_service_api),
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(codex_workflow::WorkflowService::new(
+        Arc::new(workflow::WorkflowService::new(
             turn.config.codex_home.clone(), runtime.clone(),
         )),
         runtime,
@@ -1155,7 +1155,7 @@ async fn fresh_compact_initial_context_uses_loaded_root_agent_role_metadata() {
     {
         let mut state = session.state.lock().await;
         state.session_configuration.root_agent_metadata =
-            Some(codex_agent_runtime::AgentMetadata {
+            Some(agent_runtime::AgentMetadata {
                 agent_id: Some(session.conversation_id),
                 agent_path: Some("/root".parse().expect("agent path")),
                 agent_role: Some("loaded-root-role".to_string()),
@@ -2581,7 +2581,7 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
         let mut state = session.state.lock().await;
         state.session_configuration.user_instructions = startup;
         state.session_configuration.root_agent_metadata =
-            Some(codex_agent_runtime::AgentMetadata {
+            Some(agent_runtime::AgentMetadata {
                 agent_id: Some(session.conversation_id),
                 agent_path: Some("/root".parse().unwrap()),
                 agent_role: Some("file-role".into()),
@@ -2864,7 +2864,7 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
     {
         let mut state = session.state.lock().await;
         state.session_configuration.root_agent_metadata =
-            Some(codex_agent_runtime::AgentMetadata {
+            Some(agent_runtime::AgentMetadata {
                 agent_id: Some(session.conversation_id),
                 agent_path: Some("/root".parse().expect("agent path")),
                 agent_role: Some("ordinary-role".to_string()),
@@ -2968,7 +2968,7 @@ async fn persisted_resume_metadata_path_conflict_does_not_drift_session_metadata
     session
         .services
         .agent_control
-        .register_root_scope_agent_metadata(codex_agent_runtime::AgentMetadata {
+        .register_root_scope_agent_metadata(agent_runtime::AgentMetadata {
             agent_id: Some(owner_thread_id),
             agent_path: Some(claimed_path.clone()),
             ..Default::default()
@@ -3114,7 +3114,7 @@ async fn persisted_resume_metadata_cannot_take_an_active_path_reservation() {
     drop(state);
 
     reservation
-        .commit(codex_agent_runtime::AgentMetadata {
+        .commit(agent_runtime::AgentMetadata {
             agent_id: Some(reserved_thread_id),
             agent_path: Some(claimed_path.clone()),
             ..Default::default()
@@ -4518,7 +4518,7 @@ async fn compact_task_continues_pending_input_with_regularized_metadata() {
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, tc, rx) = make_session_and_context_with_auth_config_home_and_rx(
         CodexAuth::from_api_key("Test API Key"),
@@ -6725,7 +6725,7 @@ async fn pending_command_output_and_exit_record_bounded_model_visible_facts() {
         history.raw_items().iter().any(|item| matches!(
             item,
             ResponseItem::Message { content, .. }
-                if codex_context_manager::is_contextual_user_message_content(content)
+                if context_manager::is_contextual_user_message_content(content)
                     && turn_items::parse_turn_item(item).is_none()
         )),
         "command async facts should be model-visible contextual input, not user-visible conversation rows"
@@ -6889,7 +6889,7 @@ async fn poll_event_user_input_and_command_event_drain_once_without_visible_asyn
         history.raw_items().iter().any(|item| matches!(
             item,
             ResponseItem::Message { content, .. }
-                if codex_context_manager::is_contextual_user_message_content(content)
+                if context_manager::is_contextual_user_message_content(content)
                     && turn_items::parse_turn_item(item).is_none()
         )),
         "async event fact should be context-only for display projection, even when it carries output"
@@ -7208,7 +7208,7 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, tc, rx) = make_session_and_context_with_auth_config_home_and_rx(
         CodexAuth::from_api_key("Test API Key"),
@@ -7250,7 +7250,7 @@ async fn deferred_command_exit_display_waits_for_request_construction_consumptio
         command: command.clone(),
         #[allow(deprecated)]
         cwd: tc.cwd.clone(),
-        parsed_cmd: codex_shell_utils::parse_command::parse_command(&command),
+        parsed_cmd: shell_utils::parse_command::parse_command(&command),
         source: protocol::protocol::ExecCommandSource::UnifiedExecStartup,
         interaction_input: None,
         initial_wait_ms: Some(1000),
@@ -7387,7 +7387,7 @@ async fn leftover_command_exit_display_does_not_enter_provider_request_history_i
         manager_config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
-        Arc::new(codex_exec_server::EnvironmentManager::default_for_tests()),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     let (sess, rx) = make_session_with_config_home_and_agent_control_and_rx(
         codex_home.path(),
@@ -7422,7 +7422,7 @@ async fn leftover_command_exit_display_does_not_enter_provider_request_history_i
         command: command.clone(),
         #[allow(deprecated)]
         cwd: tc.cwd.clone(),
-        parsed_cmd: codex_shell_utils::parse_command::parse_command(&command),
+        parsed_cmd: shell_utils::parse_command::parse_command(&command),
         source: protocol::protocol::ExecCommandSource::UnifiedExecStartup,
         interaction_input: None,
         initial_wait_ms: Some(0),
@@ -7890,7 +7890,7 @@ async fn tool_calls_reopen_async_input_for_current_turn() {
     let mut ctx = HandleOutputCtx {
         sess: Arc::clone(&sess),
         turn_context: Arc::clone(&tc),
-        turn_store: Arc::new(codex_extension_api::ExtensionData::new(tc.sub_id.clone())),
+        turn_store: Arc::new(extension_api::ExtensionData::new(tc.sub_id.clone())),
         tool_inputs: test_tool_inputs(Arc::clone(&sess), Arc::clone(&tc)),
         turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
         cancellation_token: CancellationToken::new(),
@@ -8018,7 +8018,7 @@ async fn sample_rollout(
             .and_then(|m| m.get_personality_message(Some(p)).filter(|s| !s.is_empty()))
     {
         let msg = ContextualUserFragment::into(
-            codex_context_manager::PersonalitySpecInstructions::new(personality_message),
+            context_manager::PersonalitySpecInstructions::new(personality_message),
         );
         let insert_at = initial_context
             .iter()
@@ -8151,13 +8151,13 @@ async fn rejects_escalated_permissions_when_policy_not_on_request() {
 
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
     let thread_runtime = std::sync::Weak::<crate::ThreadService>::new();
-    session.services.tool_service = Arc::new(codex_tool_service::ToolService::new(
+    session.services.tool_service = Arc::new(tool_service::ToolService::new(
         Arc::clone(&session.services.approval_service),
         Arc::clone(&session.services.command_service_api),
         Arc::clone(&session.services.goal_service),
         Arc::clone(&session.services.mcp_service),
         Arc::new(permissions_service::PermissionsService),
-        Arc::new(codex_workflow::WorkflowService::new(
+        Arc::new(workflow::WorkflowService::new(
             turn_context_raw.config.codex_home.clone(),
             thread_runtime.clone(),
         )),

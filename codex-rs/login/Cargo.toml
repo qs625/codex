@@ -20,10 +20,10 @@ codex-auth-types = { workspace = true }
 transport-client = { workspace = true }
 transport-client-identity = { workspace = true }
 codex-config-types = { workspace = true }
-codex-keyring-store = { workspace = true }
+keyring-store = { workspace = true }
 model-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-utils-template = { workspace = true }
+utils-template = { workspace = true }
 once_cell = { workspace = true }
 rand = { workspace = true }
 reqwest = { workspace = true, features = ["json", "blocking"] }

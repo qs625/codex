@@ -9,8 +9,8 @@ use tool_config::ToolsConfig;
 
 /// Pure code-mode planning result derived from model-visible nested tool specs.
 pub struct CodeModeExecPlan {
-    pub enabled_tools: Vec<codex_code_mode_api::ToolDefinition>,
-    pub namespace_descriptions: BTreeMap<String, codex_code_mode_api::ToolNamespaceDescription>,
+    pub enabled_tools: Vec<code_mode_api::ToolDefinition>,
+    pub namespace_descriptions: BTreeMap<String, code_mode_api::ToolNamespaceDescription>,
 }
 
 pub fn hosted_model_tool_specs(config: &ToolsConfig) -> Vec<ToolSpec> {
@@ -85,7 +85,7 @@ pub fn code_mode_exec_plan_for_specs(specs: &[ToolSpec]) -> CodeModeExecPlan {
 
 fn code_mode_namespace_descriptions(
     specs: &[ToolSpec],
-) -> BTreeMap<String, codex_code_mode_api::ToolNamespaceDescription> {
+) -> BTreeMap<String, code_mode_api::ToolNamespaceDescription> {
     let mut namespace_descriptions = BTreeMap::new();
     for spec in specs {
         let ToolSpec::Namespace(namespace) = spec else {
@@ -94,7 +94,7 @@ fn code_mode_namespace_descriptions(
 
         let entry = namespace_descriptions
             .entry(namespace.name.clone())
-            .or_insert_with(|| codex_code_mode_api::ToolNamespaceDescription {
+            .or_insert_with(|| code_mode_api::ToolNamespaceDescription {
                 name: namespace.name.clone(),
                 description: namespace.description.clone(),
             });
@@ -106,9 +106,9 @@ fn code_mode_namespace_descriptions(
 }
 
 fn compare_code_mode_tools(
-    left: &codex_code_mode_api::ToolDefinition,
-    right: &codex_code_mode_api::ToolDefinition,
-    namespace_descriptions: &BTreeMap<String, codex_code_mode_api::ToolNamespaceDescription>,
+    left: &code_mode_api::ToolDefinition,
+    right: &code_mode_api::ToolDefinition,
+    namespace_descriptions: &BTreeMap<String, code_mode_api::ToolNamespaceDescription>,
 ) -> std::cmp::Ordering {
     let left_namespace = code_mode_namespace_name(left, namespace_descriptions);
     let right_namespace = code_mode_namespace_name(right, namespace_descriptions);
@@ -120,8 +120,8 @@ fn compare_code_mode_tools(
 }
 
 fn code_mode_namespace_name<'a>(
-    tool: &codex_code_mode_api::ToolDefinition,
-    namespace_descriptions: &'a BTreeMap<String, codex_code_mode_api::ToolNamespaceDescription>,
+    tool: &code_mode_api::ToolDefinition,
+    namespace_descriptions: &'a BTreeMap<String, code_mode_api::ToolNamespaceDescription>,
 ) -> Option<&'a str> {
     tool.tool_name
         .namespace

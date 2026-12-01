@@ -13,7 +13,7 @@ path = "src/lib.rs"
 doctest = false
 
 [dependencies]
-codex-context-manager = { workspace = true }
+context-manager = { workspace = true }
 memory-service-api = { workspace = true }
 protocol = { workspace = true }
 utils-stream-parser = { workspace = true }

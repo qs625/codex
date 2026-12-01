@@ -23,17 +23,17 @@ use app_server_protocol::WorkflowStartParams;
 use app_server_protocol::WorkflowStartResponse;
 use app_server_protocol::WorkflowStatusParams;
 use app_server_protocol::WorkflowStatusResponse;
-use codex_workflow_api::WorkflowApi;
-use codex_workflow_api::WorkflowDetails;
-use codex_workflow_api::WorkflowDiagnostic;
-use codex_workflow_api::WorkflowDiscoveryContext;
-use codex_workflow_api::WorkflowExecutionContext;
-use codex_workflow_api::WorkflowInputSpec;
-use codex_workflow_api::WorkflowRun;
-use codex_workflow_api::WorkflowRunStatus;
-use codex_workflow_api::WorkflowRunUpdateError;
-use codex_workflow_api::WorkflowSource;
-use codex_workflow_api::WorkflowSummary;
+use workflow_api::WorkflowApi;
+use workflow_api::WorkflowDetails;
+use workflow_api::WorkflowDiagnostic;
+use workflow_api::WorkflowDiscoveryContext;
+use workflow_api::WorkflowExecutionContext;
+use workflow_api::WorkflowInputSpec;
+use workflow_api::WorkflowRun;
+use workflow_api::WorkflowRunStatus;
+use workflow_api::WorkflowRunUpdateError;
+use workflow_api::WorkflowSource;
+use workflow_api::WorkflowSummary;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -69,7 +69,7 @@ struct WorkflowAbortRequest {
 
 struct StartedWorkflowRun {
     run: WorkflowRun,
-    updates: Box<dyn codex_workflow_api::WorkflowRunUpdateReceiver>,
+    updates: Box<dyn workflow_api::WorkflowRunUpdateReceiver>,
 }
 
 #[derive(Clone)]
@@ -189,7 +189,7 @@ impl WorkflowRequestProcessor {
             .await
             .map_err(|err| internal_error(format!("failed to load workflow config: {err}")))?;
         Ok(
-            codex_workflow_api::workflow_discovery_context_from_config_layers(
+            workflow_api::workflow_discovery_context_from_config_layers(
                 config.codex_home.as_ref(),
                 config.cwd.as_ref(),
                 config
@@ -233,7 +233,7 @@ impl WorkflowRequestProcessor {
     async fn list_workflows(
         &self,
         discovery: WorkflowDiscoveryContext,
-    ) -> Result<codex_workflow_api::WorkflowRegistry, JSONRPCErrorError> {
+    ) -> Result<workflow_api::WorkflowRegistry, JSONRPCErrorError> {
         self.workflow_api
             .list_workflows(discovery)
             .await
@@ -247,7 +247,7 @@ impl WorkflowRequestProcessor {
         self.workflow_api
             .describe_workflow(
                 request.discovery,
-                codex_workflow_api::WorkflowDescribeArgs {
+                workflow_api::WorkflowDescribeArgs {
                     workflow: request.workflow,
                 },
             )
@@ -264,7 +264,7 @@ impl WorkflowRequestProcessor {
             .workflow_api
             .start_workflow(
                 WorkflowExecutionContext::new(request.discovery, None),
-                codex_workflow_api::WorkflowStartArgs {
+                workflow_api::WorkflowStartArgs {
                     workflow: request.workflow,
                     inputs: Some(request.inputs),
                 },
@@ -279,7 +279,7 @@ impl WorkflowRequestProcessor {
         request: WorkflowStatusRequest,
     ) -> Result<WorkflowRun, JSONRPCErrorError> {
         self.workflow_api
-            .workflow_status(codex_workflow_api::WorkflowStatusArgs {
+            .workflow_status(workflow_api::WorkflowStatusArgs {
                 run_id: request.run_id,
             })
             .await
@@ -295,7 +295,7 @@ impl WorkflowRequestProcessor {
             .workflow_api
             .resume_workflow(
                 WorkflowExecutionContext::new(empty_discovery_context(), None),
-                codex_workflow_api::WorkflowResumeArgs {
+                workflow_api::WorkflowResumeArgs {
                     run_id: request.run_id,
                     inputs: request.inputs,
                 },
@@ -312,7 +312,7 @@ impl WorkflowRequestProcessor {
         self.workflow_api
             .abort_workflow(
                 WorkflowExecutionContext::new(empty_discovery_context(), None),
-                codex_workflow_api::WorkflowAbortArgs {
+                workflow_api::WorkflowAbortArgs {
                     run_id: request.run_id,
                     reason: request.reason,
                 },
@@ -367,7 +367,7 @@ impl WorkflowRunNotifications {
     async fn finish_started_run(
         &self,
         run: WorkflowRun,
-        updates: Box<dyn codex_workflow_api::WorkflowRunUpdateReceiver>,
+        updates: Box<dyn workflow_api::WorkflowRunUpdateReceiver>,
     ) -> ApiWorkflowRun {
         let run_id = run.run_id.clone();
         let response_run = run.clone();
@@ -395,7 +395,7 @@ impl WorkflowRunNotifications {
     fn spawn_terminal_run_notification(
         &self,
         run_id: String,
-        mut updates: Box<dyn codex_workflow_api::WorkflowRunUpdateReceiver>,
+        mut updates: Box<dyn workflow_api::WorkflowRunUpdateReceiver>,
     ) {
         let outgoing = Arc::clone(&self.outgoing);
         tokio::spawn(async move {
@@ -532,7 +532,7 @@ mod tests {
         }
     }
 
-    impl codex_workflow_api::WorkflowRunUpdateReceiver for TestWorkflowRunUpdates {
+    impl workflow_api::WorkflowRunUpdateReceiver for TestWorkflowRunUpdates {
         fn recv(
             &mut self,
         ) -> Pin<Box<dyn Future<Output = Result<WorkflowRun, WorkflowRunUpdateError>> + Send + '_>>

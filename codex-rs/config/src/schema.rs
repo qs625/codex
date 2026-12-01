@@ -1,1 +1,1 @@
-pub use codex_config_toml::schema::*;
+pub use config_toml::schema::*;

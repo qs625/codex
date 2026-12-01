@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use codex_utils_image::ImageProcessingError;
-use codex_utils_image::PromptImageMode;
-use codex_utils_image::load_for_prompt_bytes;
+use utils_image::ImageProcessingError;
+use utils_image::PromptImageMode;
+use utils_image::load_for_prompt_bytes;
 use protocol::items::ModelInputProvenance;
 use protocol::items::ModelInputProvenanceSegment;
 use protocol::models::ContentItem;

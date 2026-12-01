@@ -1,5 +1,5 @@
 use codex_file_system::LOCAL_FS;
-use codex_utils_path::normalize_for_path_comparison;
+use utils_path::normalize_for_path_comparison;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use core_test_support::skip_if_sandbox;
