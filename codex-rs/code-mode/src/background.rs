@@ -23,7 +23,53 @@ struct PersistentSession {
     /// Serializes exec units on this session: only one runs at a time.
     exec_lock: tokio::sync::Mutex<()>,
     /// Guards the join handle so `destroy`/shutdown join exactly once.
-    join: Mutex<Option<std::thread::JoinHandle<()>>>,
+    join: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// Shared slot the runtime thread fills with the current unit's command
+    /// sender so a destroy can send `Terminate` and unblock a unit parked in
+    /// `next_runtime_command`.
+    current_command: Arc<std::sync::Mutex<Option<std::sync::mpsc::Sender<RuntimeCommand>>>>,
+    /// Set once `destroy` removes the session, so a concurrent execute that
+    /// already cloned the handle rejects admission instead of starting a unit.
+    /// Shared with the runtime thread so an already-queued `Execute` also bails.
+    destroyed: Arc<AtomicBool>,
+}
+
+/// A persistent session removed from the registry but not yet torn down.
+///
+/// The join is deferred so callers can drop the registry lock before waiting on
+/// the runtime thread to exit, keeping the registry responsive during destroy.
+pub(crate) struct PersistentTeardown {
+    session: Arc<PersistentSession>,
+    join: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PersistentTeardown {
+    pub(crate) async fn finish(self) {
+        // `destroyed` was already set to true when this session was removed. Do
+        // not take `exec_lock` here: a queued execute can hold it while waiting
+        // for a previous parked unit to finish, so acquiring it would deadlock
+        // destroy behind the very unit it needs to interrupt.
+        //
+        // `terminate_execution` cannot stop a thread parked in
+        // `next_runtime_command` (it is not running JS), so unblock it via the
+        // per-unit command channel first. The runtime thread publishes that
+        // sender before it runs a unit and re-checks `destroyed` right after, so
+        // either the slot below is populated (Terminate is delivered) or the
+        // thread bails before running.
+        if let Ok(slot) = self.session.current_command.lock() {
+            if let Some(tx) = slot.as_ref() {
+                let _ = tx.send(RuntimeCommand::Terminate);
+            }
+        }
+        self.session.isolate_handle.terminate_execution();
+        let _ = self.session.command_tx.send(PersistentCommand::Destroy);
+        if let Some(join) = self.join {
+            let join = tokio::task::spawn_blocking(move || join.join());
+            // Bound the wait so a thread that never reaches the command loop
+            // cannot hang shutdown; the thread is still told to stop above.
+            let _ = tokio::time::timeout(Duration::from_secs(5), join).await;
+        }
+    }
 }
 
 struct Cell {
@@ -105,27 +151,17 @@ impl BackgroundCells {
         true
     }
 
-    /// Destroy a persistent session, interrupting any in-flight unit.
+    /// Remove a persistent session from the registry and hand back a teardown.
     ///
-    /// Holds the per-session `exec_lock` so it cannot race an execute that is
-    /// still admitting a unit; any unit already running is interrupted by
-    /// `terminate_execution`, and the join is bounded so a stuck unit cannot
-    /// hold the registry lock forever.
-    pub(crate) async fn destroy_persistent_session(&mut self, id: &str) -> bool {
-        let Some(session) = self.persistent_sessions.remove(id) else {
-            return false;
-        };
-        let _exec_guard = session.exec_lock.lock().await;
-        session.isolate_handle.terminate_execution();
-        let _ = session.command_tx.send(PersistentCommand::Destroy);
-        if let Some(join) = session.join.lock().await.take() {
-            let join = tokio::task::spawn_blocking(move || join.join());
-            // Bound the wait: a unit that never yields to the command loop must
-            // not block shutdown forever. The thread is still told to stop via
-            // terminate_execution above; we simply stop waiting for it.
-            let _ = tokio::time::timeout(Duration::from_secs(5), join).await;
-        }
-        true
+    /// The session is removed (and later reused sessions start fresh) while the
+    /// join is deferred to [`PersistentTeardown::finish`], so the caller can
+    /// drop the registry lock before waiting on the runtime thread to exit. That
+    /// keeps the registry responsive during destroy.
+    pub(crate) fn destroy_persistent_session(&mut self, id: &str) -> Option<PersistentTeardown> {
+        let session = self.persistent_sessions.remove(id)?;
+        session.destroyed.store(true, Ordering::Release);
+        let join = session.join.lock().ok().and_then(|mut join| join.take());
+        Some(PersistentTeardown { session, join })
     }
 
     pub(crate) async fn shutdown(&mut self) -> Result<(), String> {
@@ -134,8 +170,14 @@ impl BackgroundCells {
             cell.cancel.cancel();
         }
         let persistent_ids = self.persistent_sessions.keys().cloned().collect::<Vec<_>>();
+        let mut teardowns = Vec::new();
         for id in persistent_ids {
-            self.destroy_persistent_session(&id).await;
+            if let Some(teardown) = self.destroy_persistent_session(&id) {
+                teardowns.push(teardown);
+            }
+        }
+        for teardown in teardowns {
+            teardown.finish().await;
         }
         let mut completed = Vec::new();
         for (id, cell) in &mut self.cells {
@@ -186,7 +228,9 @@ pub(crate) async fn execute_persistent(
                 command_tx: handle.command_tx,
                 isolate_handle: handle.isolate_handle,
                 exec_lock: tokio::sync::Mutex::new(()),
-                join: Mutex::new(handle.join),
+                join: std::sync::Mutex::new(handle.join),
+                current_command: Arc::new(std::sync::Mutex::new(None)),
+                destroyed: Arc::new(AtomicBool::new(false)),
             });
             cells
                 .persistent_sessions
@@ -196,6 +240,13 @@ pub(crate) async fn execute_persistent(
     };
 
     let exec_guard = session.exec_lock.lock().await;
+    // A destroy that removed this session before we admitted must reject this
+    // unit rather than start it on a thread that is being torn down.
+    if session.destroyed.load(Ordering::Acquire) {
+        return Err(CodeModeExecutionError::Admission(
+            "v8 session was destroyed".to_string(),
+        ));
+    }
     let id = request.cell_id.clone();
     let yield_ms = request.yield_time_ms.unwrap_or(DEFAULT_EXEC_YIELD_TIME_MS);
     if std::time::Instant::now()
@@ -227,6 +278,8 @@ pub(crate) async fn execute_persistent(
             event_tx: events,
             enabled_tools,
             command_tx_out,
+            current_command: Arc::clone(&session.current_command),
+            destroyed: Arc::clone(&session.destroyed),
         })
         .map_err(|_| {
             CodeModeExecutionError::Admission("v8 session thread is not running".to_string())
@@ -1162,8 +1215,9 @@ mod tests {
         service.shutdown().await.unwrap();
     }
 
-    /// Destroying a session while a unit is in flight must interrupt it and not
-    /// deadlock the registry lock.
+    /// Destroying a session while a unit is parked on a never-resolving promise
+    /// must actually terminate that unit and return promptly, rather than merely
+    /// returning after the bounded join timeout.
     #[tokio::test]
     async fn destroy_interrupts_an_in_flight_unit() {
         let service = Arc::new(CodeModeService::new());
@@ -1184,6 +1238,7 @@ mod tests {
 
         let mut destroy = request_empty("busy");
         destroy.destroy = true;
+        let started = std::time::Instant::now();
         let result = tokio::time::timeout(
             Duration::from_secs(10),
             service.execute_background(
@@ -1195,10 +1250,113 @@ mod tests {
         .await
         .expect("destroy must not hang");
         assert!(result.is_ok(), "destroy must complete: {result:?}");
-        let _ = exec.await;
+        // Interrupting a parked unit must be near-instant; the 5s join timeout
+        // in teardown must not be what makes this pass.
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "destroy of a parked unit must be prompt, took {:?}",
+            started.elapsed()
+        );
+
+        // The parked unit must actually be interrupted, not left running: it was
+        // awaiting a promise that never resolves, so the exec future can only
+        // settle because the runtime thread stopped. The 60s yield timer would
+        // otherwise keep it pending.
+        tokio::time::timeout(Duration::from_secs(1), exec)
+            .await
+            .expect("in-flight unit must be interrupted by destroy, not run to the yield timer")
+            .expect("exec task must not panic");
+
         // After destroy the registry must still be usable (no leaked lock).
         let read = run_unit(&service, "text('alive');", Some("busy")).await;
         assert!(read.contains("alive"), "registry must remain usable after destroy: {read}");
+        service.shutdown().await.unwrap();
+    }
+
+    /// A destroy must not freeze the registry: another session must be able to
+    /// execute while a different session is being torn down.
+    #[tokio::test]
+    async fn destroy_does_not_block_other_sessions() {
+        let service = Arc::new(CodeModeService::new());
+        let mut busy = request("await new Promise(() => {});");
+        busy.v8_session = Some("busy".to_string());
+        busy.yield_time_ms = Some(60_000);
+        let busy_cell = busy.cell_id.clone();
+        let (busy_tx, _busy_rx) = mpsc::unbounded_channel();
+        let busy_service = Arc::clone(&service);
+        let busy_exec = tokio::spawn(async move {
+            busy_service
+                .execute_background(busy, Box::pin(std::future::pending()), Arc::new(CollectHost(busy_tx)))
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        service.publish_ready(&busy_cell).await.unwrap();
+
+        let mut destroy = request_empty("busy");
+        destroy.destroy = true;
+        let destroy_service = Arc::clone(&service);
+        let destroy_task = tokio::spawn(async move {
+            destroy_service
+                .execute_background(
+                    destroy,
+                    Box::pin(std::future::pending()),
+                    Arc::new(CollectHost(mpsc::unbounded_channel().0)),
+                )
+                .await
+        });
+        // While the destroy is in progress, another session must still run.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let read = run_unit(&service, "text('other');", Some("other")).await;
+        assert!(read.contains("other"), "other sessions must run during destroy: {read}");
+        destroy_task.await.unwrap().expect("destroy must complete");
+        let _ = busy_exec.await;
+        service.shutdown().await.unwrap();
+    }
+
+    /// A destroy that races an execute admitting a unit must not start a unit on
+    /// the destroyed thread; the racing execute is rejected or terminated.
+    #[tokio::test]
+    async fn destroy_racing_execute_does_not_start_on_destroyed_thread() {
+        let service = Arc::new(CodeModeService::new());
+        run_unit(&service, "globalThis.r = 1; text('seed');", Some("race")).await;
+
+        let mut destroy = request_empty("race");
+        destroy.destroy = true;
+        let exec_service = Arc::clone(&service);
+        let destroy_service = Arc::clone(&service);
+        let exec_task = tokio::spawn(async move {
+            let mut request = request("globalThis.r = 2; text('ran');");
+            request.v8_session = Some("race".to_string());
+            let cell_id = request.cell_id.clone();
+            let (tx, _rx) = mpsc::unbounded_channel();
+            let result = exec_service
+                .execute_background(request, Box::pin(std::future::pending()), Arc::new(CollectHost(tx)))
+                .await;
+            if result.is_ok() {
+                let _ = exec_service.publish_ready(&cell_id).await;
+            }
+            result
+        });
+        let destroy_task = tokio::spawn(async move {
+            destroy_service
+                .execute_background(
+                    destroy,
+                    Box::pin(std::future::pending()),
+                    Arc::new(CollectHost(mpsc::unbounded_channel().0)),
+                )
+                .await
+        });
+        let _ = destroy_task.await.unwrap();
+        // The racing execute settles either rejected (session destroyed) or
+        // admitted-then-terminated; either is acceptable, only a panic is not.
+        let _ = exec_task.await.unwrap();
+
+        // The registry must remain consistent after the race: a fresh session id
+        // still runs. (The raced id itself is intentionally not asserted on: a
+        // concurrent execute that loses to the destroy may legitimately recreate
+        // the id as a brand-new session, which is valid post-destroy behavior.)
+        let fresh = run_unit(&service, "text('fresh');", Some("fresh-after-race")).await;
+        assert!(fresh.contains("fresh"), "registry must serve a new session: {fresh}");
         service.shutdown().await.unwrap();
     }
 

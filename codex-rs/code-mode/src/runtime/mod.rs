@@ -136,6 +136,14 @@ pub(crate) enum PersistentCommand {
         event_tx: mpsc::UnboundedSender<RuntimeEvent>,
         enabled_tools: Vec<EnabledToolMetadata>,
         command_tx_out: std_mpsc::Sender<std_mpsc::Sender<RuntimeCommand>>,
+        /// Shared slot the thread fills with the current unit's command sender
+        /// so a destroy can send `Terminate` and unblock a unit parked in
+        /// `next_runtime_command`.
+        current_command: std::sync::Arc<std::sync::Mutex<Option<std_mpsc::Sender<RuntimeCommand>>>>,
+        /// Set by a concurrent destroy before it queues `Destroy`; the thread
+        /// checks it at unit start so an already-queued `Execute` does not run
+        /// on a session that is being torn down.
+        destroyed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
     /// Tear down the thread and drop the isolate.
     Destroy,
@@ -224,13 +232,38 @@ fn run_persistent_session(
             event_tx,
             enabled_tools,
             command_tx_out,
+            current_command,
+            destroyed,
         } = command
         else {
             break;
         };
 
+        // A destroy that raced this `Execute` already removed the session; do
+        // not start a unit on a thread that is being torn down.
+        if destroyed.load(std::sync::atomic::Ordering::Acquire) {
+            break;
+        }
+
         let (runtime_command_tx, runtime_command_rx) = std_mpsc::channel::<RuntimeCommand>();
         let (_control_tx, control_rx) = std_mpsc::channel::<RuntimeControlCommand>();
+        // Publish the current unit's command sender before handing the unit to
+        // the caller, so any admitted unit is interruptible by a destroy. A
+        // leftover sender on the caller-gone path is harmless: the next unit
+        // overwrites it and a destroy's `Terminate` to a dropped channel is a
+        // no-op.
+        if let Ok(mut slot) = current_command.lock() {
+            *slot = Some(runtime_command_tx.clone());
+        }
+        // Re-check after publishing: a destroy may have set `destroyed` between
+        // our first check and the publish, in which case it could not have seen
+        // this unit's sender. Bail before running so it is not orphaned.
+        if destroyed.load(std::sync::atomic::Ordering::Acquire) {
+            if let Ok(mut slot) = current_command.lock() {
+                *slot = None;
+            }
+            break;
+        }
         if command_tx_out.send(runtime_command_tx.clone()).is_err() {
             // The caller went away; skip this unit but keep the session alive.
             continue;
@@ -259,6 +292,9 @@ fn run_persistent_session(
             PendingRuntimeMode::Continue,
             true,
         );
+        if let Ok(mut slot) = current_command.lock() {
+            *slot = None;
+        }
     }
 }
 

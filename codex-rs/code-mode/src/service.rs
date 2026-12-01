@@ -428,13 +428,19 @@ impl CodeModeRuntimeService for CodeModeService {
                     ));
                 }
                 let cell_id = request.cell_id.clone();
-                let destroyed = self
+                // Remove the session from the registry under the lock, then join
+                // its thread with the lock released so destroy never freezes
+                // other sessions or shutdown.
+                let teardown = self
                     .inner
                     .background
                     .lock()
                     .await
-                    .destroy_persistent_session(&session_id)
-                    .await;
+                    .destroy_persistent_session(&session_id);
+                let destroyed = teardown.is_some();
+                if let Some(teardown) = teardown {
+                    teardown.finish().await;
+                }
                 let message = if destroyed {
                     format!("v8 session `{session_id}` destroyed")
                 } else {
