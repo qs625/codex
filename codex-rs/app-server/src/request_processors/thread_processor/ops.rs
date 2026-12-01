@@ -502,9 +502,9 @@ impl ThreadRequestProcessor {
     pub(super) async fn prepare_thread_for_archive(&self, thread_id: ThreadId) {
         // Opt-in phase timing for the archive path. A real archive spent 5.4s
         // here with no instrumentation; these laps split it into the live
-        // shutdown, the removal, and the teardown finalize. Gated by the same
-        // provider-phase marker as the rest of the performance events.
-        let trace_enabled = model_service::ProviderPhase::enabled();
+        // shutdown, the removal, and the teardown finalize. Gated by the
+        // performance-timings marker as the rest of the cheap performance events.
+        let trace_enabled = model_service::performance_timings_enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
         let mut live = false;
         let mut shutdown = None;
@@ -1744,7 +1744,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadArchiveParams,
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
-        let trace_enabled = model_service::ProviderPhase::enabled();
+        let trace_enabled = model_service::performance_timings_enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
         let thread_id = ThreadId::from_string(&params.thread_id)
             .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;

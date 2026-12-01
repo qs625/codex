@@ -464,7 +464,7 @@ pub(crate) struct ResumedThreadMaterializationReservation<'a> {
 /// wrapper work around it (restart permit, stale-session teardown, env
 /// resolution, finalize, resume lifecycle) was unmeasured. These laps tile that
 /// wrapper in call order, so their sum is bounded by `spawn_thread`. The clock
-/// is read only when `enabled` (provider-phase gate on) is true; otherwise the
+/// is read only when `enabled` (performance-timings gate on) is true; otherwise the
 /// whole struct is inert and `start()` reads no clock.
 struct RestoreSpawnThreadLaps {
     enabled: bool,
@@ -3373,7 +3373,7 @@ impl ThreadServiceState {
         // before submitting the op, the op submission, and the session loop
         // termination that follows. A real archive blocked 5.4s here with no
         // instrumentation, so this says which of the three it was.
-        let trace_enabled = model_service::ProviderPhase::enabled();
+        let trace_enabled = model_service::performance_timings_enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
         if let Ok(thread) = self.get_thread(thread_id).await {
             thread.codex.session.ensure_rollout_materialized().await;
@@ -3731,9 +3731,9 @@ impl ThreadServiceState {
         // `Codex::spawn`; everything in this wrapper around it (restart permit,
         // stale-session teardown, env resolution, finalize, resume lifecycle)
         // was previously invisible. Each clock is read only when the
-        // provider-phase gate is on, so a normal install reads none. The shared
+        // performance-timings gate is on, so a normal install reads none. The shared
         // `spawn_id` ties these laps to the inner event without wall-clock joins.
-        let trace = timings.is_some() && model_service::ProviderPhase::enabled();
+        let trace = timings.is_some() && model_service::performance_timings_enabled();
         let spawn_id = trace.then(protocol::ThreadId::new);
         let mut laps = RestoreSpawnThreadLaps::start(trace);
         let _restart_permit = self.acquire_runtime_restart_permit().await?;

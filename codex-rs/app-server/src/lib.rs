@@ -686,12 +686,16 @@ pub async fn run_main_with_transport_options(
     let feedback_metadata_layer = feedback.metadata_layer();
     let provider_phase_trace_enabled =
         model_service::initialize_provider_phase_trace(&config.codex_home);
+    // Cheap clock-lap timings are a separate opt-in so latency attribution can
+    // stay on while the expensive provider-phase diagnostics stay off.
+    model_service::initialize_performance_timings(&config.codex_home);
     // `skill-service` cannot depend on `model-service` (cycle), so it reads the
-    // same opt-in gate through this injected hook.
-    skill_service_api::install_phase_trace_hook(model_service::ProviderPhase::enabled);
-    // `thread-store` reads the same opt-in gate so the loaded-resume projected
-    // read can report phase buckets without pulling in the provider stack.
-    thread_store::install_phase_trace_hook(model_service::ProviderPhase::enabled);
+    // cheap-timings gate through this injected hook; it only feeds clock laps.
+    skill_service_api::install_phase_trace_hook(model_service::performance_timings_enabled);
+    // `thread-store` reads the same cheap-timings gate so the loaded-resume
+    // projected read can report phase buckets without pulling in the provider
+    // stack; it only feeds clock laps.
+    thread_store::install_phase_trace_hook(model_service::performance_timings_enabled);
     let log_db = state_db.clone().map(log_db::start);
     // The persisted log keeps WARN by default so routine chatter stays out of
     // the database. Performance diagnostics are the exception: `thread/read`

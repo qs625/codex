@@ -108,7 +108,8 @@ impl Session {
         // Each leg times itself. `tokio::join!` runs them concurrently, so the
         // individual values overlap; they are reported as-is (not summed) and
         // only when tracing is enabled.
-        let leg_clock = || model_service::ProviderPhase::enabled().then(std::time::Instant::now);
+        let leg_clock =
+            || model_service::performance_timings_enabled().then(std::time::Instant::now);
         let thread_persistence_fut = async {
             let started = leg_clock();
             if config.ephemeral {

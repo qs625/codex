@@ -3899,10 +3899,11 @@ impl Session {
     ) -> AssembledInitContext {
         // Opt-in segment timing for the cold-start initial-context build, which
         // is the single largest cost of a new thread's first spawn (840-1063ms
-        // measured on the installed Capsule). Gated by the provider-phase
+        // measured on the installed Capsule). Gated by the performance-timings
         // marker so a normal install never reads the clock. The total is already
         // emitted as `initial_context_build_ms`; these laps split it.
-        let mut laps = InitialContextBuildLaps::start(model_service::ProviderPhase::enabled());
+        let mut laps =
+            InitialContextBuildLaps::start(model_service::performance_timings_enabled());
         let mut developer_sections = Vec::<String>::with_capacity(8);
         let mut contextual_user_sections = Vec::<String>::with_capacity(2);
         let mut separate_developer_sections = Vec::<String>::new();
@@ -6396,7 +6397,7 @@ mod legacy_delivery_tests {
     #[test]
     fn initial_context_build_laps_are_inert_when_disabled() {
         // A normal install must not read the clock: every lap stays None and no
-        // timestamp is taken when the provider-phase gate is off.
+        // timestamp is taken when the performance-timings gate is off.
         let mut laps = InitialContextBuildLaps::start(false);
         assert!(!laps.enabled);
         assert!(laps.total_started.is_none());

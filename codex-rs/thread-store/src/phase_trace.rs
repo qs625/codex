@@ -2,7 +2,7 @@
 //!
 //! `thread-store` must not depend on `model-service` (that would pull the
 //! provider stack into every storage consumer), so the host injects the
-//! existing provider-phase gate once at startup. Until then, and in every
+//! cheap performance-timings gate once at startup. Until then, and in every
 //! non-diagnostic run, this is a single relaxed atomic load returning `false`,
 //! so callers can guard clock reads behind it and pay nothing extra.
 

@@ -41,7 +41,7 @@ use thread_service_api::ThreadLifecycleRuntime;
 
 /// Opt-in handler phase timing for `turn/start`.
 ///
-/// Gated by the existing provider-phase marker so a normal install pays only a
+/// Gated by the performance-timings marker so a normal install pays only a
 /// few `Instant::now()` calls and emits no events. Every lap is recorded even
 /// when the request fails, so a slow error path is attributable too.
 #[derive(Default)]
@@ -89,7 +89,7 @@ struct ResumePhases {
     cold_resume_thread: Option<std::time::Duration>,
     // Sub-laps of `cold_resume_thread`, filled by the thread service through
     // `RestoreTimings` (the same buckets the `thread/read` path collects).
-    // All `None` unless the provider-phase gate is on, so a normal install
+    // All `None` unless the performance-timings gate is on, so a normal install
     // reads no clock inside the restore.
     cold_restore_preamble: Option<std::time::Duration>,
     cold_restore_probe: Option<std::time::Duration>,
@@ -97,7 +97,7 @@ struct ResumePhases {
     cold_restore_agent_path: Option<std::time::Duration>,
     cold_restore_spawn_thread: Option<std::time::Duration>,
     // Sub-laps of `cold_restore_spawn_thread`, filled by the thread service.
-    // `None` unless the provider-phase gate is on; together they tile the lap.
+    // `None` unless the performance-timings gate is on; together they tile the lap.
     cold_restore_spawn_thread_permit: Option<std::time::Duration>,
     cold_restore_spawn_thread_live: Option<std::time::Duration>,
     cold_restore_spawn_thread_env: Option<std::time::Duration>,
@@ -213,7 +213,7 @@ impl ResumePhases {
 
 impl TurnStartPhases {
     fn start() -> Self {
-        let enabled = model_service::ProviderPhase::enabled();
+        let enabled = model_service::performance_timings_enabled();
         Self {
             enabled,
             lap: enabled.then(std::time::Instant::now),
@@ -1705,7 +1705,7 @@ impl TurnRequestProcessor {
         };
         mark(&mut cold_lap, &mut phases.resume.cold_display_input);
         // The thread service fills these sub-laps through the existing
-        // `RestoreTimings` sink; `None` unless the provider-phase gate is on, so
+        // `RestoreTimings` sink; `None` unless the performance-timings gate is on, so
         // no clock is read inside the restore on a normal install.
         let mut restore_timings = phases
             .enabled
@@ -2774,6 +2774,52 @@ mod tests {
             capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
         assert!(result.is_ok());
         assert!(events.is_empty(), "the disabled gate must emit no events");
+    }
+
+    /// `TurnStartPhases::start()` must follow the cheap performance-timings gate,
+    /// not the provider-phase gate, so `turn_start_phases` stays observable while
+    /// the expensive provider diagnostics are off.
+    #[test]
+    #[serial_test::serial(app_server_tracing)]
+    fn turn_start_phases_start_follows_the_timings_gate_not_the_provider_gate() {
+        struct ResetGate(std::path::PathBuf);
+        impl Drop for ResetGate {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(self.0.join("diagnostics/performance-timings.flag"));
+                model_service::initialize_performance_timings(&self.0);
+            }
+        }
+        let home = tempfile::tempdir().expect("temp home");
+        let flag = home.path().join("diagnostics/performance-timings.flag");
+        std::fs::create_dir_all(flag.parent().expect("flag parent")).expect("flag dir");
+        let _reset = ResetGate(home.path().to_path_buf());
+
+        // The provider gate must be off for the whole test so we prove the
+        // cheap timing event does not depend on it.
+        assert!(
+            !model_service::ProviderPhase::enabled(),
+            "provider gate must be off; the timings event must not rely on it"
+        );
+
+        // timings off -> start() records no lap and stays silent.
+        model_service::initialize_performance_timings(home.path());
+        let phases = super::TurnStartPhases::start();
+        assert!(!phases.enabled, "timings off must disable the phase clock");
+        assert!(phases.lap.is_none());
+
+        // timings on -> start() records a lap; the emitted event is INFO under
+        // app_server.performance even though the provider gate is untouched.
+        std::fs::write(&flag, b"1").expect("write flag");
+        model_service::initialize_performance_timings(home.path());
+        let mut phases = super::TurnStartPhases::start();
+        assert!(phases.enabled, "timings on must enable the phase clock");
+        assert!(phases.lap.is_some());
+        phases.thread_id = Some("thread-1".to_string());
+        let (_, events) =
+            capture_events(|| super::finish_turn_start::<()>(phases, "loaded_projected", Ok(())));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].fields["event"], "turn_start_phases");
+        assert_eq!(events[0].level, tracing::Level::INFO);
     }
 
     #[test]

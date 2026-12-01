@@ -1969,6 +1969,44 @@ mod compact_trigger_trace_tests {
             assert!(text.contains(fact), "missing {fact}: {text}");
         }
     }
+
+    /// The suffix-trimmed compact attempt must not serialize the bodies when the
+    /// provider-phase diagnostic is off. The closure is the only place the
+    /// `serde_json::to_vec` walk lives, so a gate-off run must never call it.
+    #[test]
+    #[serial_test::serial(compact_trigger_trace)]
+    fn suffix_trimmed_sent_bytes_skips_serialization_when_gate_is_off() {
+        let home = tempfile::tempdir().unwrap();
+        struct Reset(std::path::PathBuf);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                model_service::initialize_provider_phase_trace(&self.0);
+            }
+        }
+        let _reset = Reset(home.path().to_path_buf());
+        // Gate off (no marker file).
+        model_service::initialize_provider_phase_trace(home.path());
+        let mut calls = 0;
+        let bytes = suffix_trimmed_sent_bytes(|| {
+            calls += 1;
+            1234
+        });
+        assert_eq!(bytes, None, "gate off must report no measurement");
+        assert_eq!(calls, 0, "gate off must not run the serialization closure");
+
+        // Gate on: the marker must contain exactly b"1".
+        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
+        std::fs::write(&flag, b"1").unwrap();
+        model_service::initialize_provider_phase_trace(home.path());
+        let mut calls = 0;
+        let bytes = suffix_trimmed_sent_bytes(|| {
+            calls += 1;
+            1234
+        });
+        assert_eq!(bytes, Some(1234), "gate on must return the measured bytes");
+        assert_eq!(calls, 1, "gate on must run the closure exactly once");
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -2812,6 +2850,19 @@ async fn run_auto_compact_with_retained_suffix(
     Ok(false)
 }
 
+/// Measure the bytes a suffix-trimmed compact attempt actually sends.
+///
+/// The measurement serializes both bodies in full, so it must only run when the
+/// provider-phase diagnostic is on. Returning `None` (without calling `measure`)
+/// when the gate is off keeps the `serde_json::to_vec` walk from ever running.
+fn suffix_trimmed_sent_bytes(measure: impl FnOnce() -> usize) -> Option<usize> {
+    if model_service::ProviderPhase::enabled() {
+        Some(measure())
+    } else {
+        None
+    }
+}
+
 async fn run_suffix_trimmed_context_limit_compact(
     sess: &Arc<Session>,
     turn_context: &Arc<TurnContext>,
@@ -2858,9 +2909,13 @@ async fn run_suffix_trimmed_context_limit_compact(
     // Diagnostic-only: a real recovery loop ran 17 times without the sent
     // request shrinking, so record what each attempt actually sends.
     let sent_items = prefix.len() + suffix.len();
-    let sent_bytes = serde_json::to_vec(&prefix).map(|b| b.len()).unwrap_or(0)
-        + serde_json::to_vec(&suffix).map(|b| b.len()).unwrap_or(0);
-    if model_service::ProviderPhase::enabled() {
+    // Serializing prefix+suffix is a full walk of both bodies; the helper only
+    // runs it when the provider-phase diagnostic is on. `sent_items` above is
+    // just a length sum, so it stays outside the gate.
+    if let Some(sent_bytes) = suffix_trimmed_sent_bytes(|| {
+        serde_json::to_vec(&prefix).map(|b| b.len()).unwrap_or(0)
+            + serde_json::to_vec(&suffix).map(|b| b.len()).unwrap_or(0)
+    }) {
         tracing::info!(
             target: "app_server.performance",
             event = "context_window_recovery_attempt",

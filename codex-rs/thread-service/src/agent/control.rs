@@ -4071,11 +4071,12 @@ impl AgentControl {
         // The child-status probe is the expensive part of the post-turn state
         // check: it resolves each open child's lifecycle, which for a native
         // child reads that child's rollout. Measure only this segment, under
-        // the existing provider-phase gate so a normal install never reads the
+        // the performance-timings gate so a normal install never reads the
         // clock here. This covers this function alone (external check +
         // open-child enumeration + per-child lifecycle), not the other phases
         // of `view_lifecycle_overlay`.
-        let started = model_service::ProviderPhase::enabled().then(std::time::Instant::now);
+        let started =
+            model_service::performance_timings_enabled().then(std::time::Instant::now);
         if self.external_agents.direct_children_are_active(agent_id) {
             Self::emit_child_status_probe(agent_id, started, "external_children", 0, true);
             return true;

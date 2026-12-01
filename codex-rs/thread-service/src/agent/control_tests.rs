@@ -15465,8 +15465,8 @@ async fn child_status_probe_emits_only_when_gate_is_on() {
     struct ResetGate(std::path::PathBuf);
     impl Drop for ResetGate {
         fn drop(&mut self) {
-            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
-            model_service::initialize_provider_phase_trace(&self.0);
+            let _ = std::fs::remove_file(self.0.join("diagnostics/performance-timings.flag"));
+            model_service::initialize_performance_timings(&self.0);
         }
     }
 
@@ -15501,13 +15501,13 @@ async fn child_status_probe_emits_only_when_gate_is_on() {
     }
 
     let home = tempfile::tempdir().unwrap();
-    let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+    let flag = home.path().join("diagnostics/performance-timings.flag");
     std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
     let _reset = ResetGate(home.path().to_path_buf());
 
     // Gate on: the event is emitted with the expected fields.
     std::fs::write(&flag, b"1").unwrap();
-    model_service::initialize_provider_phase_trace(home.path());
+    model_service::initialize_performance_timings(home.path());
     let (captured, _guard) = capture();
     probe_once().await;
     let logged = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();
@@ -15528,7 +15528,7 @@ async fn child_status_probe_emits_only_when_gate_is_on() {
 
     // Gate off: nothing is emitted.
     std::fs::remove_file(&flag).unwrap();
-    model_service::initialize_provider_phase_trace(home.path());
+    model_service::initialize_performance_timings(home.path());
     let (captured, _guard) = capture();
     probe_once().await;
     let logged = String::from_utf8_lossy(&captured.lock().unwrap()).into_owned();

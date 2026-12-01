@@ -16,7 +16,7 @@ pub(crate) struct QueuedSubmission {
 pub(crate) struct SubmissionAdmission(Arc<AtomicUsize>);
 
 /// Opt-in timing for the catalog lookups a new session performs before it can
-/// build a model client. Gated by the existing provider-phase marker, so a
+/// build a model client. Gated by the performance-timings marker, so a
 /// normal install only reads the clock when tracing is explicitly enabled.
 ///
 /// `resolve_default_model` resolves against the catalog internally, so its lap
@@ -37,7 +37,7 @@ struct CatalogTiming {
 
 impl CatalogTiming {
     fn start() -> Self {
-        let enabled = model_service::ProviderPhase::enabled();
+        let enabled = model_service::performance_timings_enabled();
         Self {
             enabled,
             lap: enabled.then(std::time::Instant::now),
@@ -99,7 +99,7 @@ pub(crate) struct SubmissionReceiver(pub(crate) Receiver<QueuedSubmission>);
 /// `unaccounted_ms`. `total_ms` is the whole span, so `total_ms` minus the named
 /// laps stays visible instead of silently going missing.
 ///
-/// Gated by the same provider-phase marker as [`CatalogTiming`]: when tracing is
+/// Gated by the same performance-timings marker as [`CatalogTiming`]: when tracing is
 /// off, every field stays `None` and the clock is never read.
 #[derive(Clone, Copy)]
 enum SpawnPhase {
@@ -254,7 +254,7 @@ struct SpawnPhases {
 
 impl SpawnPhases {
     fn start() -> Self {
-        let enabled = model_service::ProviderPhase::enabled();
+        let enabled = model_service::performance_timings_enabled();
         let started = enabled.then(std::time::Instant::now);
         Self {
             enabled,
@@ -1230,8 +1230,8 @@ mod spawn_phase_tests {
 
     impl Drop for ResetGate {
         fn drop(&mut self) {
-            let _ = std::fs::remove_file(self.0.join("diagnostics/provider-phase-trace.flag"));
-            model_service::initialize_provider_phase_trace(&self.0);
+            let _ = std::fs::remove_file(self.0.join("diagnostics/performance-timings.flag"));
+            model_service::initialize_performance_timings(&self.0);
         }
     }
 
@@ -1268,11 +1268,11 @@ mod spawn_phase_tests {
         spawn_id: Option<ThreadId>,
     ) -> String {
         let home = tempfile::tempdir().unwrap();
-        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        let flag = home.path().join("diagnostics/performance-timings.flag");
         std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
         let _reset = ResetGate(home.path().to_path_buf());
         std::fs::write(&flag, b"1").unwrap();
-        model_service::initialize_provider_phase_trace(home.path());
+        model_service::initialize_performance_timings(home.path());
         let (captured, _guard) = capture();
         let mut phases = SpawnPhases::start();
         phases.spawn_id = spawn_id;
@@ -1291,11 +1291,11 @@ mod spawn_phase_tests {
         split: Option<(std::time::Duration, std::time::Duration, std::time::Duration)>,
     ) -> String {
         let home = tempfile::tempdir().unwrap();
-        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        let flag = home.path().join("diagnostics/performance-timings.flag");
         std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
         let _reset = ResetGate(home.path().to_path_buf());
         std::fs::write(&flag, b"1").unwrap();
-        model_service::initialize_provider_phase_trace(home.path());
+        model_service::initialize_performance_timings(home.path());
         let (captured, _guard) = capture();
         let mut phases = SpawnPhases::start();
         let mut timings = SessionInitTimings::default();
@@ -1368,13 +1368,13 @@ mod spawn_phase_tests {
         policy: crate::StartupPrewarmPolicy,
     ) -> String {
         let home = tempfile::tempdir().unwrap();
-        let flag = home.path().join("diagnostics/provider-phase-trace.flag");
+        let flag = home.path().join("diagnostics/performance-timings.flag");
         std::fs::create_dir_all(flag.parent().unwrap()).unwrap();
         let _reset = ResetGate(home.path().to_path_buf());
         if enabled {
             std::fs::write(&flag, b"1").unwrap();
         }
-        model_service::initialize_provider_phase_trace(home.path());
+        model_service::initialize_performance_timings(home.path());
         let (captured, _guard) = capture();
         emit_one(thread_id, policy);
         let bytes = captured.lock().unwrap().clone();

@@ -91,9 +91,9 @@ pub(super) async fn load_auth_and_mcp(
     HashMap<String, McpAuthStatusEntry>,
     crate::session::codex_runtime::SessionInitTimings,
 ) {
-    // Gated by the provider-phase marker so a normal install never reads the
+    // Gated by the cheap-timings marker so a normal install never reads the
     // clock. `None` means "not measured" and is skipped when emitting.
-    let enabled = model_service::ProviderPhase::enabled();
+    let enabled = model_service::performance_timings_enabled();
     let total_started = enabled.then(std::time::Instant::now);
     let lap = enabled.then(std::time::Instant::now);
     let mut timings = crate::session::codex_runtime::SessionInitTimings::default();
