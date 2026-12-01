@@ -56,6 +56,7 @@ use app_server_protocol::ExperimentalFeatureListResponse;
 use app_server_protocol::ExperimentalFeatureStage as ApiExperimentalFeatureStage;
 use app_server_protocol::FeedbackUploadParams;
 use app_server_protocol::FeedbackUploadResponse;
+use app_server_protocol::AuthFailure;
 use app_server_protocol::GetAccountParams;
 use app_server_protocol::GetAccountRateLimitsResponse;
 use app_server_protocol::GetAccountResponse;

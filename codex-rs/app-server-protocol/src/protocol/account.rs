@@ -2,6 +2,7 @@ use crate::protocol::common::AuthMode;
 use codex_experimental_api_macros::ExperimentalApi;
 use protocol::account::PlanType;
 use protocol::account::ProviderAccount;
+use protocol::auth::RefreshTokenFailedReason;
 use protocol::protocol::CreditsSnapshot as CoreCreditsSnapshot;
 use protocol::protocol::RateLimitReachedType as CoreRateLimitReachedType;
 use protocol::protocol::RateLimitSnapshot as CoreRateLimitSnapshot;
@@ -255,6 +256,28 @@ pub struct GetAccountParams {
 pub struct GetAccountResponse {
     pub account: Option<Account>,
     pub requires_openai_auth: bool,
+    /// Set only when the cached ChatGPT credentials can no longer be refreshed
+    /// for a permanent reason (expired / exhausted / revoked refresh token).
+    ///
+    /// Transient refresh failures (network, 5xx) never populate this field, and
+    /// a failure recorded for a different auth value is not projected here. The
+    /// client uses it to prompt a single re-login; it is omitted entirely when
+    /// absent so older clients see an unchanged payload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "schema-export", ts(optional = nullable))]
+    pub auth_failure: Option<AuthFailure>,
+}
+
+/// A permanent credential failure that requires the user to sign in again.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct AuthFailure {
+    /// Reuses the login crate's `RefreshTokenFailedReason` semantics verbatim.
+    pub reason: RefreshTokenFailedReason,
+    /// Human-readable explanation for display alongside the re-login prompt.
+    pub message: String,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -388,4 +411,62 @@ pub struct AccountLoginCompletedNotification {
     pub login_id: Option<String>,
     pub success: bool,
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod auth_failure_tests {
+    use super::*;
+
+    fn response(auth_failure: Option<AuthFailure>) -> GetAccountResponse {
+        GetAccountResponse {
+            account: None,
+            requires_openai_auth: true,
+            auth_failure,
+        }
+    }
+
+    /// Backward compatibility: with no failure the key must not appear at all,
+    /// so older clients deserialize an unchanged payload.
+    #[test]
+    fn absent_failure_omits_the_key_from_json() {
+        let json = serde_json::to_value(response(None)).expect("serialize");
+        assert!(
+            json.get("authFailure").is_none(),
+            "authFailure must be skipped when None: {json}"
+        );
+        assert_eq!(json.get("requiresOpenaiAuth"), Some(&serde_json::json!(true)));
+    }
+
+    /// Every permanent reason maps to the login crate's snake_case spelling
+    /// rather than a re-defined string vocabulary.
+    #[test]
+    fn each_reason_serializes_with_the_login_crate_spelling() {
+        for (reason, expected) in [
+            (RefreshTokenFailedReason::Expired, "expired"),
+            (RefreshTokenFailedReason::Exhausted, "exhausted"),
+            (RefreshTokenFailedReason::Revoked, "revoked"),
+            (RefreshTokenFailedReason::Other, "other"),
+        ] {
+            let json = serde_json::to_value(response(Some(AuthFailure {
+                reason,
+                message: "m".to_string(),
+            })))
+            .expect("serialize");
+            assert_eq!(json["authFailure"]["reason"], serde_json::json!(expected));
+            assert_eq!(json["authFailure"]["message"], serde_json::json!("m"));
+        }
+    }
+
+    /// The new field round-trips, so app-server tests and clients can rely on
+    /// deserializing it.
+    #[test]
+    fn auth_failure_round_trips() {
+        let original = response(Some(AuthFailure {
+            reason: RefreshTokenFailedReason::Revoked,
+            message: "please sign in again".to_string(),
+        }));
+        let json = serde_json::to_string(&original).expect("serialize");
+        let decoded: GetAccountResponse = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(decoded, original);
+    }
 }

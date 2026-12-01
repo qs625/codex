@@ -831,7 +831,7 @@ impl AccountRequestProcessor {
     ) -> Result<GetAccountResponse, JSONRPCErrorError> {
         let do_refresh = params.refresh_token;
 
-        self.refresh_token_if_requested(do_refresh).await;
+        let _refresh_outcome = self.refresh_token_if_requested(do_refresh).await;
 
         let provider = create_model_provider(
             self.config.model_provider.clone(),
@@ -847,9 +847,29 @@ impl AccountRequestProcessor {
         };
         let account = account_state.account.map(Account::from);
 
+        // Project only a *permanent* refresh failure, and only when it belongs
+        // to the auth value currently cached. `refresh_failure_for_auth` already
+        // filters by auth equality and only stores permanent failures, so a
+        // transient/network error or a failure recorded for a previous auth is
+        // never surfaced here. This covers both the proactive
+        // `refresh_token=true` path (the failure was just recorded above) and
+        // the passive path where a prior turn already hit it.
+        let auth_failure = self
+            .auth_manager
+            .auth_cached()
+            .and_then(|auth| {
+                self.auth_manager
+                    .refresh_failure_for_auth(&auth)
+                    .map(|failure| AuthFailure {
+                        reason: failure.reason,
+                        message: failure.message,
+                    })
+            });
+
         Ok(GetAccountResponse {
             account,
             requires_openai_auth: account_state.requires_openai_auth,
+            auth_failure,
         })
     }
 

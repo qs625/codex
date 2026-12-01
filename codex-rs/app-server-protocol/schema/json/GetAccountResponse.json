@@ -61,6 +61,28 @@
         }
       ]
     },
+    "AuthFailure": {
+      "description": "A permanent credential failure that requires the user to sign in again.",
+      "properties": {
+        "message": {
+          "description": "Human-readable explanation for display alongside the re-login prompt.",
+          "type": "string"
+        },
+        "reason": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/RefreshTokenFailedReason"
+            }
+          ],
+          "description": "Reuses the login crate's `RefreshTokenFailedReason` semantics verbatim."
+        }
+      },
+      "required": [
+        "message",
+        "reason"
+      ],
+      "type": "object"
+    },
     "PlanType": {
       "enum": [
         "free",
@@ -77,6 +99,15 @@
         "unknown"
       ],
       "type": "string"
+    },
+    "RefreshTokenFailedReason": {
+      "enum": [
+        "expired",
+        "exhausted",
+        "revoked",
+        "other"
+      ],
+      "type": "string"
     }
   },
   "properties": {
@@ -89,6 +120,17 @@
           "type": "null"
         }
       ]
+    },
+    "authFailure": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/AuthFailure"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Set only when the cached ChatGPT credentials can no longer be refreshed for a permanent reason (expired / exhausted / revoked refresh token).\n\nTransient refresh failures (network, 5xx) never populate this field, and a failure recorded for a different auth value is not projected here. The client uses it to prompt a single re-login; it is omitted entirely when absent so older clients see an unchanged payload."
     },
     "requiresOpenaiAuth": {
       "type": "boolean"

@@ -314,6 +314,7 @@ async fn set_auth_token_updates_account_and_notifies() -> Result<()> {
                 plan_type: AccountPlanType::Pro,
             }),
             requires_openai_auth: true,
+            auth_failure: None,
         }
     );
 
@@ -381,6 +382,7 @@ async fn account_read_refresh_token_is_noop_in_external_mode() -> Result<()> {
                 plan_type: AccountPlanType::Pro,
             }),
             requires_openai_auth: true,
+            auth_failure: None,
         }
     );
 
@@ -1606,6 +1608,7 @@ async fn get_account_with_api_key() -> Result<()> {
     let expected = GetAccountResponse {
         account: Some(Account::ApiKey {}),
         requires_openai_auth: true,
+        auth_failure: None,
     };
     assert_eq!(received, expected);
     Ok(())
@@ -1640,6 +1643,7 @@ async fn get_account_when_auth_not_required() -> Result<()> {
     let expected = GetAccountResponse {
         account: None,
         requires_openai_auth: false,
+        auth_failure: None,
     };
     assert_eq!(received, expected);
     Ok(())
@@ -1681,6 +1685,7 @@ region = "us-west-2"
     let expected = GetAccountResponse {
         account: Some(Account::AmazonBedrock {}),
         requires_openai_auth: false,
+        auth_failure: None,
     };
     assert_eq!(received, expected);
     Ok(())
@@ -1725,6 +1730,7 @@ async fn get_account_with_chatgpt() -> Result<()> {
             plan_type: AccountPlanType::Pro,
         }),
         requires_openai_auth: true,
+        auth_failure: None,
     };
     assert_eq!(received, expected);
     Ok(())
@@ -1790,12 +1796,85 @@ async fn get_account_omits_chatgpt_after_permanent_refresh_failure() -> Result<(
     .await??;
     let received: GetAccountResponse = to_response(resp)?;
 
+    assert_eq!(received.account, None);
+    assert!(received.requires_openai_auth);
+    // A `refresh_token_reused` response is a *permanent* failure and must be
+    // projected in the same response that triggered the refresh.
+    let failure = received
+        .auth_failure
+        .expect("permanent failure must populate authFailure");
     assert_eq!(
-        received,
-        GetAccountResponse {
-            account: None,
-            requires_openai_auth: true,
-        }
+        failure.reason,
+        protocol::auth::RefreshTokenFailedReason::Exhausted
+    );
+    assert!(
+        failure.message.contains("refresh token"),
+        "authFailure must carry the refresh failure message: {failure:?}"
+    );
+    server.verify().await;
+    Ok(())
+}
+
+/// A transient refresh failure (server 5xx) is not a permanent credential
+/// problem: it must not populate `authFailure`, so the client does not tell the
+/// user to sign in again for a recoverable error.
+#[tokio::test]
+async fn get_account_omits_auth_failure_after_transient_refresh_error() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            requires_openai_auth: Some(true),
+            ..Default::default()
+        },
+    )?;
+    write_chatgpt_auth(
+        codex_home.path(),
+        ChatGptAuthFixture::new("stale-access-token")
+            .refresh_token("stale-refresh-token")
+            .account_id(WORKSPACE_ID_STALE)
+            .email("user@example.com")
+            .plan_type("pro")
+            .last_refresh(Some(Utc::now() - ChronoDuration::days(9))),
+        AuthCredentialsStoreMode::File,
+    )?;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+
+    let refresh_url = format!("{}/oauth/token", server.uri());
+    let mut mcp = McpProcess::new_with_env(
+        codex_home.path(),
+        &[
+            ("OPENAI_API_KEY", None),
+            (
+                REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR,
+                Some(refresh_url.as_str()),
+            ),
+        ],
+    )
+    .await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let request_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: true,
+        })
+        .await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let received: GetAccountResponse = to_response(resp)?;
+
+    assert!(
+        received.auth_failure.is_none(),
+        "a transient 5xx refresh error must not surface as a permanent auth failure: {received:?}"
     );
     server.verify().await;
     Ok(())
@@ -1838,6 +1917,7 @@ async fn get_account_with_chatgpt_missing_plan_claim_returns_unknown() -> Result
             plan_type: AccountPlanType::Unknown,
         }),
         requires_openai_auth: true,
+        auth_failure: None,
     };
     assert_eq!(received, expected);
     Ok(())
