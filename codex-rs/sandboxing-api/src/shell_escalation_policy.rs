@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 use crate::shell_escalation::EscalationDecision;
 

@@ -69,7 +69,7 @@ thread-store = { workspace = true }
 tool-config = { workspace = true }
 tool-service = { workspace = true }
 codex-tui = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-path = { workspace = true }
 workflow = { workspace = true }
 crossterm = { workspace = true }

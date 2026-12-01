@@ -1,7 +1,7 @@
 use anyhow::Result;
 use codex_config_types::MemoriesConfig;
 use otel::Timer;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
 use protocol::models::BaseInstructions;
 use protocol::models::ResponseItem;

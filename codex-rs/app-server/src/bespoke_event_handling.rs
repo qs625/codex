@@ -84,7 +84,7 @@ use app_server_protocol::item_event_to_server_notification;
 use app_server_protocol::item_event_to_server_notification_at;
 use sandboxing_api::policy_transforms::intersect_permission_profiles;
 use shell_utils::shlex_join;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
 #[cfg(test)]
 use protocol::items::parse_hook_prompt_message;

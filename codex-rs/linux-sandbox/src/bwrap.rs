@@ -24,7 +24,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use globset::GlobBuilder;
 use globset::GlobSet;
 use globset::GlobSetBuilder;
@@ -1328,7 +1328,7 @@ fn find_first_non_existent_component(target_path: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use protocol::protocol::FileSystemAccessMode;
     use protocol::protocol::FileSystemPath;

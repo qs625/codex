@@ -5,7 +5,7 @@ use std::sync::Arc;
 use chrono::DateTime;
 use chrono::SecondsFormat;
 use chrono::Utc;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
 use serde::Serialize;
 use serde::Serializer;
@@ -105,8 +105,8 @@ pub enum HookEvent {
 mod tests {
     use chrono::TimeZone;
     use chrono::Utc;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
     use protocol::ThreadId;
     use serde_json::json;

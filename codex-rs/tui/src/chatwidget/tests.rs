@@ -156,7 +156,7 @@ pub(super) use otel::SessionTelemetry;
 pub(super) use terminal_detection::Multiplexer;
 pub(super) use terminal_detection::TerminalInfo;
 pub(super) use terminal_detection::TerminalName;
-pub(super) use codex_utils_absolute_path::AbsolutePathBuf;
+pub(super) use utils_absolute_path::AbsolutePathBuf;
 pub(super) use utils_approval_presets::builtin_approval_presets;
 pub(super) use config_service::AppRequirementToml;
 pub(super) use config_service::AppsRequirementsToml;

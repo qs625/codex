@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use app_server_protocol::AskForApproval;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::ThreadId;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::PermissionProfile;

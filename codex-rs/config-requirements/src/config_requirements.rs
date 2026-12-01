@@ -786,8 +786,8 @@ mod tests {
     use permissions_service_api::Decision;
     use permissions_service_api::Evaluation;
     use permissions_service_api::RuleMatch;
-    use codex_utils_absolute_path::AbsolutePathBuf;
-    use codex_utils_absolute_path::AbsolutePathBufGuard;
+    use utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBufGuard;
     use pretty_assertions::assert_eq;
     use protocol::protocol::NetworkAccess;
     use protocol::protocol::SandboxPolicy;

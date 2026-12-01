@@ -1,6 +1,6 @@
 use crate::protocol::NetworkApprovalProtocol;
 use crate::protocol::RequestPermissionProfile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::GuardianAssessmentAction as CoreGuardianAssessmentAction;
 use protocol::approvals::GuardianAssessmentDecisionSource as CoreGuardianAssessmentDecisionSource;
 use protocol::approvals::GuardianCommandSource as CoreGuardianCommandSource;

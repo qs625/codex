@@ -21,7 +21,7 @@ use crate::planning::request_permissions_tool_description;
 use crate::planning::request_user_input_tool_description;
 use crate::planning::request_user_input_unavailable_message;
 use sandboxing_api::policy_transforms::normalize_additional_permissions;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use utils_absolute_path::AbsolutePathBufGuard;
 use utils_image::PromptImageMode;
 use utils_image::load_for_prompt_bytes;
 use protocol::config_types::ModeKind;
@@ -439,7 +439,7 @@ where
 
 fn parse_arguments_with_base_path<T>(
     arguments: &str,
-    base_path: &codex_utils_absolute_path::AbsolutePathBuf,
+    base_path: &utils_absolute_path::AbsolutePathBuf,
 ) -> Result<T, FunctionCallError>
 where
     T: DeserializeOwned,

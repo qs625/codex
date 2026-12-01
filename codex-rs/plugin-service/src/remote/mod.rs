@@ -16,7 +16,7 @@ use transport_client_types::Request;
 use auth_types::RequestAuthSnapshot;
 use config_service::PluginConfigEdit;
 use config_service::apply_user_plugin_config_edits;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use http::Method;
 use model_service_api::ModelSelectionPolicy;
 use model_service_api::ModelServiceApi;

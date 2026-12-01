@@ -27,7 +27,7 @@ use sandboxing_api::ResolvedApplyPatchEnvironment;
 use sandboxing_api::ResolvedExecCommandEnvironment;
 use sandboxing_api::SharedSandboxRuntime;
 use sandboxing_api::ToolSandboxContext;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use mcp_types::CodexAppsAuthContext;
 use mcp_types::ElicitationResponse;

@@ -958,7 +958,7 @@ mod tests {
     use app_server_protocol::ToolRequestUserInputParams;
     use app_server_protocol::ToolRequestUserInputQuestion;
     use uds::UnixListener;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use config_service::ThreadConfigLoadErrorCode;
     use futures::SinkExt;
     use futures::StreamExt;

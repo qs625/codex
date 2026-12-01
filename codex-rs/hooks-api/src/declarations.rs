@@ -45,8 +45,8 @@ mod tests {
     use codex_config_types::HookEventsToml;
     use codex_config_types::HookHandlerConfig;
     use codex_config_types::MatcherGroup;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use plugin_service_api::PluginId;
     use pretty_assertions::assert_eq;
 

@@ -1,7 +1,7 @@
 use crate::installed_marketplaces::marketplace_install_root;
 use config_service::RemoveMarketplaceConfigOutcome;
 use config_service::remove_user_marketplace_config;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::validate_plugin_segment;
 use std::fs;
 use std::path::Path;

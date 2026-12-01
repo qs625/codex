@@ -141,7 +141,7 @@ mod tests {
     use app_server_protocol::CommandExecutionSource;
     use app_server_protocol::CommandExecutionStatus;
     use app_server_protocol::ThreadItem;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
 
     use super::*;

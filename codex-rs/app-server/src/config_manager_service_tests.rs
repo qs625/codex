@@ -4,7 +4,7 @@ use app_server_protocol::AppConfig;
 use app_server_protocol::AppToolApproval;
 use app_server_protocol::AppsConfig;
 use app_server_protocol::AskForApproval;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::CloudRequirementsLoader;
 use config_service::FeatureRequirementsToml;
 use config_service::LoaderOverrides;

@@ -34,7 +34,7 @@ use app_server_protocol::PluginReadResponse;
 use app_server_protocol::PluginSummary;
 use app_server_protocol::PluginUninstallResponse;
 use features::Feature;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;

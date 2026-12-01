@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use analytics_api::GuardianReviewedAction;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::GuardianAssessmentAction;
 use protocol::approvals::GuardianCommandSource;
 use protocol::approvals::NetworkApprovalProtocol;

@@ -25,7 +25,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
     fn file_system_sandbox_context(
         &self,
         additional_permissions: Option<protocol::models::AdditionalPermissionProfile>,
-        cwd: &codex_utils_absolute_path::AbsolutePathBuf,
+        cwd: &utils_absolute_path::AbsolutePathBuf,
     ) -> file_system::FileSystemSandboxContext {
         TurnContext::file_system_sandbox_context(self, additional_permissions, cwd)
     }
@@ -56,7 +56,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
     fn maybe_emit_implicit_skill_invocation<'a>(
         &'a self,
         command: &'a str,
-        workdir: &'a codex_utils_absolute_path::AbsolutePathBuf,
+        workdir: &'a utils_absolute_path::AbsolutePathBuf,
     ) -> thread_service_api::SessionCapabilityFuture<'a, ()> {
         Box::pin(async move {
             crate::skills::maybe_emit_implicit_skill_invocation(
@@ -114,14 +114,14 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
     fn resolve_shell_workdir(
         &self,
         workdir: Option<String>,
-    ) -> codex_utils_absolute_path::AbsolutePathBuf {
+    ) -> utils_absolute_path::AbsolutePathBuf {
         TurnContext::resolve_shell_workdir(self, workdir)
     }
 
     fn resolve_turn_path(
         &self,
         path: Option<String>,
-    ) -> codex_utils_absolute_path::AbsolutePathBuf {
+    ) -> utils_absolute_path::AbsolutePathBuf {
         #[allow(deprecated)]
         TurnContext::resolve_path(self, path)
     }

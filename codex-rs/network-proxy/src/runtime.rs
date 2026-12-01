@@ -21,7 +21,7 @@ pub use network_proxy_api::BlockedRequestObserver;
 pub use network_proxy_api::NetworkProxyAuditMetadata;
 use network_proxy_api::NetworkProxyConstraints;
 use network_proxy_api::validate_policy_against_constraints;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use globset::GlobSet;
 use std::collections::HashSet;
 use std::collections::VecDeque;

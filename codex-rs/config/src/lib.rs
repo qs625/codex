@@ -158,7 +158,7 @@ pub use local_loader::host_name;
 pub use config_state::version_for_toml;
 pub use codex_config_types::CONFIG_TOML_FILE;
 pub use codex_config_types::ConfigLayerSource;
-pub use codex_utils_absolute_path::AbsolutePathBuf;
+pub use utils_absolute_path::AbsolutePathBuf;
 pub use config_requirements::AppRequirementToml;
 pub use config_requirements::AppToolRequirementToml;
 pub use config_requirements::AppToolsRequirementsToml;

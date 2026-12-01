@@ -6,7 +6,7 @@ use super::super::RemotePluginCatalogError;
 use super::super::RemotePluginServiceConfig;
 use super::local_paths;
 use crate::marketplace;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelServiceApi;
 use plugin_service_api::PluginAuthPolicy;
 use plugin_service_api::PluginId;

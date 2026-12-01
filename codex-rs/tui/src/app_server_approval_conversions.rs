@@ -56,7 +56,7 @@ mod tests {
     use crate::diff_model::FileChange;
     use app_server_protocol::FileUpdateChange;
     use app_server_protocol::PatchChangeKind;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use protocol::request_permissions::RequestPermissionProfile as CoreRequestPermissionProfile;
     use std::collections::HashMap;

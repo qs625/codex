@@ -24,7 +24,7 @@ use sandboxing_api::SandboxExecRequest;
 use sandboxing_api::SandboxType;
 use sandboxing_api::WindowsSandboxFilesystemOverrides;
 use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
 
 #[derive(Debug)]

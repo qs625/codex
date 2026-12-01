@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use context_manager::ContextualUserFragment;
 use context_manager::HookAdditionalContext;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use hooks_api::PermissionRequestDecision;
 use hooks_api::PermissionRequestOutcome;
 use hooks_api::PermissionRequestRequest;

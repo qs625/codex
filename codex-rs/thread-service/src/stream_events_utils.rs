@@ -20,7 +20,7 @@ use crate::session::turn_context::TurnContext;
 use crate::state_db_bridge as state_db;
 use context_manager::ContextualUserFragment;
 use context_manager::ImageGenerationInstructions;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_image::decode_base64_image_bytes;
 use futures::Future;
 use memory_service_api::citations::parse_memory_citation;

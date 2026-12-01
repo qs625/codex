@@ -192,7 +192,7 @@ fn command_label(command: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use std::path::PathBuf;
 
     #[test]

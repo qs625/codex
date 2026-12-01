@@ -89,7 +89,7 @@ mod tests {
     use crate::loader::StaticThreadConfigLoader;
     use crate::loader::ThreadConfigSource;
     use crate::loader::UserThreadConfig;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use model_service_api::ModelProviderInfo;
     use model_service_api::WireApi;
     use pretty_assertions::assert_eq;

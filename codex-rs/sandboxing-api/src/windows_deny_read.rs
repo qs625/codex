@@ -3,7 +3,7 @@ use protocol::permissions::FileSystemAccessMode;
 use protocol::permissions::FileSystemPath;
 use protocol::permissions::FileSystemSandboxEntry;
 use protocol::permissions::FileSystemSandboxPolicy;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashSet;
 use std::path::Path;
 use std::path::PathBuf;
@@ -193,7 +193,7 @@ mod tests {
     use protocol::permissions::FileSystemPath;
     use protocol::permissions::FileSystemSandboxEntry;
     use protocol::permissions::FileSystemSandboxPolicy;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use std::collections::HashSet;
     use std::path::PathBuf;

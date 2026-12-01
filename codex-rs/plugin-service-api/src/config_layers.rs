@@ -1,5 +1,5 @@
 use codex_config_types::ConfigLayerSource;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use toml::Value as TomlValue;
 
 /// Plugin-specific view of one loaded config layer.

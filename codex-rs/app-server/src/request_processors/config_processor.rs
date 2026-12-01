@@ -739,7 +739,7 @@ mod tests {
     use app_server_protocol::NetworkUnixSocketPermission;
     use app_server_protocol::WriteStatus;
     use login::CodexAuth;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigRequirementsToml;
     use config_service::NetworkDomainPermissionToml;
     use config_service::NetworkDomainPermissionsToml;

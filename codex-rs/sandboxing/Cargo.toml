@@ -23,7 +23,7 @@ metrics-api = { workspace = true }
 network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 sandboxing-api = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-string = { workspace = true }
 dunce = { workspace = true }
 libc = { workspace = true }

@@ -24,7 +24,7 @@ use guardian::GuardianApprovalRequest;
 use sandboxing_api::ResolvedApplyPatchEnvironment;
 use sandboxing_api::SharedSandboxRuntime;
 use sandboxing_api::ToolSandboxContext;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use hooks::PreToolUseHookResult;
 use hooks::run_permission_request_hooks;

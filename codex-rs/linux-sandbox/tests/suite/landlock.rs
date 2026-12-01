@@ -1,6 +1,6 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used)]
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use command_service::ExecCapturePolicy;
 use command_service::ExecParams;
 use command_service::create_env;

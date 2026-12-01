@@ -13,7 +13,7 @@ use super::backend::ReadMemoryResponse;
 use super::backend::SearchMatchMode;
 use super::backend::SearchMemoriesRequest;
 use super::backend::SearchMemoriesResponse;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_output_truncation::TruncationPolicy;
 use utils_output_truncation::truncate_text;
 use std::borrow::Cow;

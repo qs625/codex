@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use codex_config_types::SkillsConfig;
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginSkillRoot;
 
 use crate::SkillConfigLayerStack;

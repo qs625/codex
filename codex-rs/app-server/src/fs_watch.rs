@@ -14,7 +14,7 @@ use file_watcher::FileWatcherSubscriber;
 use file_watcher::Receiver;
 use file_watcher::WatchPath;
 use file_watcher::WatchRegistration;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::hash_map::Entry;
@@ -379,7 +379,7 @@ fn changed_paths_for_event(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
 

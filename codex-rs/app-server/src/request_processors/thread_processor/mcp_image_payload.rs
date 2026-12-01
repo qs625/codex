@@ -143,7 +143,7 @@ mod tests {
             updated_at: 0,
             lifecycle_status: app_server_protocol::ThreadLifecycleStatus::NotLoaded,
             path: Some(PathBuf::from("/tmp/rollout.jsonl")),
-            cwd: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path("/tmp")
+            cwd: utils_absolute_path::AbsolutePathBuf::from_absolute_path("/tmp")
                 .expect("absolute"),
             cli_version: "test".to_string(),
             source: Default::default(),

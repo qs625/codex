@@ -1,7 +1,7 @@
 use super::super::RemotePluginAuth;
 use super::*;
 use login::CodexAuth;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginAuthPolicy;
 use plugin_service_api::PluginInstallPolicy;
 use plugin_service_api::PluginInterface;

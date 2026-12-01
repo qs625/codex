@@ -3,7 +3,7 @@ use context_manager::estimate_response_item_model_visible_bytes;
 use context_manager::is_contextual_dev_message_content;
 use context_manager::is_contextual_user_fragment;
 use context_manager::is_contextual_user_message_content;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::models::ContentItem;
 use protocol::models::FunctionCallOutputContentItem;
 use protocol::models::LocalShellAction;

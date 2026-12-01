@@ -13,7 +13,7 @@ use config_service::record_user_marketplace;
 use codex_config_types::CONFIG_TOML_FILE;
 use codex_config_types::MarketplaceConfig;
 use codex_config_types::MarketplaceSourceType;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::validate_plugin_segment;
 use std::collections::HashMap;
 use std::path::Path;

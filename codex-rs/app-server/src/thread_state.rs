@@ -6,7 +6,7 @@ use thread_history::ThreadHistoryBuilder;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnError;
 use crate::skills_watcher::ThreadSkillWatchRegistration;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::SessionId;
 use protocol::ThreadId;
 use protocol::protocol::EventMsg;

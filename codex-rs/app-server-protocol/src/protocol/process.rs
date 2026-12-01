@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 #[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
 use schemars::JsonSchema;

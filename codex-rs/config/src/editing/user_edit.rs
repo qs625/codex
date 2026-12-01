@@ -2,7 +2,7 @@ use anyhow::Context;
 use codex_config_types::McpServerConfig;
 use codex_config_types::SessionPickerViewMode;
 use codex_config_types::ToolSuggestDisabledTool;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_path::resolve_symlink_write_paths;
 use utils_path::write_atomically;
 use std::collections::BTreeMap;

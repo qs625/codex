@@ -34,7 +34,7 @@ git-info = { workspace = true }
 hooks-api = { workspace = true }
 http = { workspace = true }
 protocol = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 chrono = { workspace = true }
 dirs = { workspace = true }
 flate2 = { workspace = true }

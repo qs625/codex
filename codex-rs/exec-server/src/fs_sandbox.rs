@@ -5,8 +5,8 @@ use sandboxing_api::SandboxCommand;
 use sandboxing_api::SandboxExecRequest;
 use sandboxing_api::SandboxTransformRequest;
 use sandboxing_api::SandboxablePreference;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::canonicalize_preserving_symlinks;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::canonicalize_preserving_symlinks;
 use jsonrpc_types::JSONRPCErrorError;
 use protocol::models::PermissionProfile;
 use protocol::permissions::FileSystemAccessMode;
@@ -316,7 +316,7 @@ mod tests {
     use std::collections::HashMap;
     use std::ffi::OsString;
 
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use protocol::models::PermissionProfile;
     use protocol::permissions::FileSystemAccessMode;

@@ -2,7 +2,7 @@ use file_system::ExecutorFileSystem;
 use file_system::FileSystemSandboxContext;
 use file_system::LocalFileSystem;
 use file_system::ReadDirectoryEntry;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::collections::BTreeSet;
 
 fn abs(path: &std::path::Path) -> AbsolutePathBuf {

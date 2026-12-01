@@ -57,7 +57,7 @@ use features::NetworkProxyConfigToml;
 use file_system::ExecutorFileSystem;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use mcp_types::McpConfig;

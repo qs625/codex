@@ -21,7 +21,7 @@ network-proxy-api = { workspace = true }
 permissions-service = { workspace = true }
 protocol = { workspace = true }
 session-telemetry-api = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-path = { workspace = true }
 dunce = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

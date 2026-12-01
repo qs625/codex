@@ -114,7 +114,7 @@ pub(crate) fn parse_collab_input(
 /// The returned config reloads cwd-scoped layers from the child cwd, preserves session flags, and
 /// then reapplies runtime-owned fields carried on `turn`, including model selection, reasoning
 /// settings, approval policy, and sandbox. Role-specific overrides are layered after this step.
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 pub(crate) async fn build_agent_spawn_config(
     base_instructions: &BaseInstructions,
@@ -381,7 +381,7 @@ mod tests {
     use crate::agent::role::apply_role_to_config;
     use crate::config::AgentRoleConfig;
     use codex_config_types::ConfigLayerSource;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigLayerStackOrdering;
     use model_service_api::ModelProviderInfo;
     use pretty_assertions::assert_eq;

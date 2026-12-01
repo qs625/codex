@@ -63,7 +63,7 @@ state-api = { workspace = true }
 terminal-detection = { workspace = true }
 thread-store = { workspace = true }
 utils-approval-presets = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-cli = { workspace = true }
 utils-elapsed = { workspace = true }
 utils-fuzzy-match = { workspace = true }

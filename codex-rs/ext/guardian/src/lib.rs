@@ -173,7 +173,7 @@ fn split_guardian_truncation_bounds(
 
 #[cfg(test)]
 mod tests {
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use protocol::approvals::NetworkApprovalProtocol;
     use protocol::models::SandboxPermissions;
 

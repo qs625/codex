@@ -1805,7 +1805,7 @@ fn effective_reasoning_effort(
 mod skill_cache_freshness_tests {
     use super::TurnEnvironment;
     use super::skill_cache_needs_per_turn_clear;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use std::sync::Arc;
 
     fn turn_environment(remote_url: Option<String>) -> TurnEnvironment {

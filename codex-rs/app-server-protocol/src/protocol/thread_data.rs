@@ -3,7 +3,7 @@ use super::ThreadItem;
 use super::ThreadLifecycleStatus;
 use super::ThreadTokenUsage;
 use super::TurnStatus;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::SessionSource as CoreSessionSource;
 use protocol::protocol::SubAgentSource as CoreSubAgentSource;

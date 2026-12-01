@@ -6,7 +6,7 @@ use crate::loader::ProjectConfig;
 use crate::local_loader::load_requirements_toml;
 use codex_config_types::ConfigLayerSource;
 use file_system::LOCAL_FS;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::CloudRequirementsLoadError;
 use config_service::CloudRequirementsLoader;
 use config_service::ConfigError;
@@ -335,7 +335,7 @@ async fn returns_config_error_for_schema_error_in_user_config() {
         .expect_err("expected error");
 
     let config_error = config_error_from_io(&err);
-    let _guard = codex_utils_absolute_path::AbsolutePathBufGuard::new(tmp.path());
+    let _guard = utils_absolute_path::AbsolutePathBufGuard::new(tmp.path());
     let expected_config_error =
         config_service::config_error_from_typed_toml::<ConfigToml>(&config_path, contents)
             .expect("schema error");
@@ -560,7 +560,7 @@ collaboration_modes = "true""#;
     let config_path = tmp.path().join(CONFIG_TOML_FILE);
     std::fs::write(&config_path, contents).expect("write config");
 
-    let _guard = codex_utils_absolute_path::AbsolutePathBufGuard::new(tmp.path());
+    let _guard = utils_absolute_path::AbsolutePathBufGuard::new(tmp.path());
     let error = config_service::config_error_from_typed_toml::<ConfigToml>(&config_path, contents)
         .expect("schema error");
 
@@ -3165,7 +3165,7 @@ async fn project_root_markers_supports_alternate_markers() -> std::io::Result<()
 mod requirements_exec_policy_tests {
     use crate::exec_policy::load_exec_policy;
     use codex_config_types::ConfigLayerSource;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use config_service::ConfigLayerEntry;
     use config_service::ConfigLayerStack;
     use config_service::ConfigRequirements;

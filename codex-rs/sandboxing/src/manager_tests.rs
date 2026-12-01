@@ -4,7 +4,7 @@ use crate::SandboxTransformRequest;
 use crate::SandboxType;
 use crate::SandboxablePreference;
 use crate::get_platform_sandbox;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use dunce::canonicalize;
 use pretty_assertions::assert_eq;
 use protocol::config_types::WindowsSandboxLevel;

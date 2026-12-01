@@ -213,7 +213,7 @@ pub(crate) fn config_path_for_config(config: &Config) -> PathBuf {
     config
         .config_layer_stack
         .get_user_config_file()
-        .map(codex_utils_absolute_path::AbsolutePathBuf::to_path_buf)
+        .map(utils_absolute_path::AbsolutePathBuf::to_path_buf)
         .unwrap_or_else(|| config.codex_home.join(CONFIG_TOML_FILE).to_path_buf())
 }
 

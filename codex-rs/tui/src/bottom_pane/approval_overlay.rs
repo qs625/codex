@@ -51,7 +51,7 @@ use app_server_protocol::NetworkApprovalProtocol;
 use app_server_protocol::NetworkPolicyRuleAction;
 use app_server_protocol::RequestId;
 use features::Features;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -1121,7 +1121,7 @@ mod tests {
     use app_server_protocol::ExecPolicyAmendment;
     use app_server_protocol::NetworkApprovalProtocol;
     use app_server_protocol::NetworkPolicyAmendment;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use crossterm::event::KeyModifiers;
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;

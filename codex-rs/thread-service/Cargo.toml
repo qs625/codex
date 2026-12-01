@@ -110,7 +110,7 @@ tool-service-api = { workspace = true }
 turn-items = { workspace = true }
 turn-metadata = { workspace = true }
 user-info = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
 utils-home-dir = { workspace = true }

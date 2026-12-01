@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 
@@ -60,7 +60,7 @@ pub use plugin_service_api::SkillInterface;
 #[cfg(test)]
 mod skill_interface_tests {
     use super::SkillInterface;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use serde_json::json;
 
     #[test]

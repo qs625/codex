@@ -1,4 +1,4 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::protocol::TurnContextItem;
 use protocol::protocol::TurnContextNetworkItem;
 

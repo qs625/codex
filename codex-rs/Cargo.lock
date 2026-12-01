@@ -277,7 +277,6 @@ name = "agent-roles"
 version = "0.0.0"
 dependencies = [
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-state",
  "config-toml",
  "file-system",
@@ -286,6 +285,7 @@ dependencies = [
  "tempfile",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -296,7 +296,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-service",
  "config-toml",
  "file-system",
@@ -312,6 +311,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tool-service-api",
  "tracing",
+ "utils-absolute-path",
  "utils-template",
 ]
 
@@ -395,7 +395,6 @@ version = "0.0.0"
 dependencies = [
  "analytics-api",
  "app-server-protocol",
- "codex-utils-absolute-path",
  "git-info",
  "login",
  "model-service-api",
@@ -410,6 +409,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tracing-test",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -540,7 +540,6 @@ dependencies = [
  "cloud-requirements",
  "code-mode",
  "codex-config-types",
- "codex-utils-absolute-path",
  "command-service",
  "command-service-api",
  "config-service",
@@ -624,6 +623,7 @@ dependencies = [
  "tracing-subscriber",
  "turn-metadata",
  "url",
+ "utils-absolute-path",
  "utils-cargo-bin",
  "utils-cli",
  "utils-json-to-toml",
@@ -642,7 +642,6 @@ dependencies = [
  "app-server-protocol",
  "arg0",
  "base64 0.22.1",
- "codex-utils-absolute-path",
  "config-service",
  "exec-server",
  "feedback",
@@ -664,6 +663,7 @@ dependencies = [
  "tracing",
  "uds",
  "url",
+ "utils-absolute-path",
  "utils-rustls-provider",
 ]
 
@@ -698,7 +698,6 @@ dependencies = [
  "chrono",
  "clap",
  "codex-config-types",
- "codex-utils-absolute-path",
  "connectors-api",
  "experimental-api-macros",
  "inventory",
@@ -715,6 +714,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ts-rs",
+ "utils-absolute-path",
  "utils-cargo-bin",
  "uuid",
 ]
@@ -754,7 +754,6 @@ dependencies = [
  "chrono",
  "clap",
  "codex-config-types",
- "codex-utils-absolute-path",
  "constant_time_eq 0.3.1",
  "futures",
  "gethostname",
@@ -778,6 +777,7 @@ dependencies = [
  "tracing",
  "uds",
  "url",
+ "utils-absolute-path",
  "utils-backoff",
  "utils-home-dir",
  "utils-rustls-provider",
@@ -816,7 +816,6 @@ dependencies = [
  "anyhow",
  "assert_cmd",
  "assert_matches",
- "codex-utils-absolute-path",
  "file-system",
  "pretty_assertions",
  "similar",
@@ -825,6 +824,7 @@ dependencies = [
  "tokio",
  "tree-sitter",
  "tree-sitter-bash",
+ "utils-absolute-path",
  "utils-cargo-bin",
 ]
 
@@ -834,7 +834,6 @@ version = "0.0.0"
 dependencies = [
  "analytics-api",
  "approval-service-api",
- "codex-utils-absolute-path",
  "core_test_support",
  "guardian",
  "hooks-api",
@@ -849,6 +848,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "utils-absolute-path",
  "uuid",
 ]
 
@@ -857,7 +857,6 @@ name = "approval-service-api"
 version = "0.0.0"
 dependencies = [
  "analytics-api",
- "codex-utils-absolute-path",
  "guardian",
  "hooks-api",
  "network-proxy-api",
@@ -868,6 +867,7 @@ dependencies = [
  "thread-service-api",
  "tokio",
  "tokio-util",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -916,13 +916,13 @@ dependencies = [
  "anyhow",
  "apply-patch",
  "codex-linux-sandbox",
- "codex-utils-absolute-path",
  "command-service",
  "dotenvy",
  "exec-server",
  "sandboxing",
  "tempfile",
  "tokio",
+ "utils-absolute-path",
  "utils-home-dir",
 ]
 
@@ -2416,7 +2416,6 @@ dependencies = [
  "codex-responses-api-proxy",
  "codex-stdio-to-uds",
  "codex-tui",
- "codex-utils-absolute-path",
  "codex-windows-sandbox",
  "command-service",
  "config-service",
@@ -2468,6 +2467,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
+ "utils-absolute-path",
  "utils-cargo-bin",
  "utils-cli",
  "utils-path",
@@ -2487,7 +2487,6 @@ dependencies = [
 name = "codex-config-types"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "pretty_assertions",
  "protocol",
  "schemars 0.8.22",
@@ -2498,6 +2497,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tracing",
  "ts-rs",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -2524,7 +2524,6 @@ dependencies = [
  "assert_cmd",
  "clap",
  "cloud-requirements",
- "codex-utils-absolute-path",
  "command-service",
  "config-service",
  "core_test_support",
@@ -2555,6 +2554,7 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "ts-rs",
+ "utils-absolute-path",
  "utils-cargo-bin",
  "utils-cli",
  "utils-oss",
@@ -2580,7 +2580,6 @@ name = "codex-linux-sandbox"
 version = "0.0.0"
 dependencies = [
  "clap",
- "codex-utils-absolute-path",
  "command-service",
  "globset",
  "landlock",
@@ -2597,6 +2596,7 @@ dependencies = [
  "thread-service",
  "tokio",
  "url",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -2608,7 +2608,6 @@ dependencies = [
  "arg0",
  "code-mode",
  "codex-config-types",
- "codex-utils-absolute-path",
  "command-service",
  "core_test_support",
  "exec-server",
@@ -2648,6 +2647,7 @@ dependencies = [
  "tool-service",
  "tracing",
  "tracing-subscriber",
+ "utils-absolute-path",
  "utils-cli",
  "utils-json-to-toml",
  "wiremock",
@@ -2702,7 +2702,6 @@ dependencies = [
  "cloud-requirements",
  "codex-cli",
  "codex-config-types",
- "codex-utils-absolute-path",
  "codex-windows-sandbox",
  "color-eyre",
  "config-service",
@@ -2778,6 +2777,7 @@ dependencies = [
  "unicode-width 0.2.1",
  "url",
  "urlencoding",
+ "utils-absolute-path",
  "utils-approval-presets",
  "utils-cargo-bin",
  "utils-cli",
@@ -2799,27 +2799,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-utils-absolute-path"
-version = "0.0.0"
-dependencies = [
- "dirs",
- "dunce",
- "pretty_assertions",
- "schemars 0.8.22",
- "serde",
- "serde_json",
- "tempfile",
- "ts-rs",
-]
-
-[[package]]
 name = "codex-windows-sandbox"
 version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "codex-utils-absolute-path",
  "dirs-next",
  "dunce",
  "glob",
@@ -2833,6 +2818,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "utils-absolute-path",
  "utils-pty",
  "utils-string",
  "windows 0.58.0",
@@ -2900,7 +2886,6 @@ dependencies = [
  "anyhow",
  "approval-service-api",
  "async-channel",
- "codex-utils-absolute-path",
  "codex-windows-sandbox",
  "command-service-api",
  "exec-server-api",
@@ -2930,6 +2915,7 @@ dependencies = [
  "tool-config",
  "tool-service-api",
  "tracing",
+ "utils-absolute-path",
  "utils-home-dir",
  "utils-output-truncation",
  "utils-path",
@@ -2944,7 +2930,6 @@ dependencies = [
  "approval-service-api",
  "async-channel",
  "chardetng",
- "codex-utils-absolute-path",
  "encoding_rs",
  "exec-server-api",
  "network-proxy-api",
@@ -2958,6 +2943,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tool-config",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -2991,11 +2977,11 @@ dependencies = [
 name = "config-permissions"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "network-proxy-api",
  "protocol",
  "schemars 0.8.22",
  "serde",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -3004,13 +2990,13 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-permissions",
  "permissions-service-api",
  "pretty_assertions",
  "protocol",
  "serde",
  "toml 0.9.11+spec-1.1.0",
+ "utils-absolute-path",
  "wildmatch",
 ]
 
@@ -3024,7 +3010,6 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "codex-config-types",
- "codex-utils-absolute-path",
  "command-service-api",
  "compact-service-api",
  "config-permissions",
@@ -3071,6 +3056,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tracing",
+ "utils-absolute-path",
  "utils-cargo-bin",
  "utils-home-dir",
  "utils-path",
@@ -3083,7 +3069,6 @@ name = "config-state"
 version = "0.0.0"
 dependencies = [
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-requirements",
  "pretty_assertions",
  "serde",
@@ -3095,6 +3080,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "toml_edit 0.24.0+spec-1.1.0",
  "tracing",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -3104,7 +3090,6 @@ dependencies = [
  "anyhow",
  "auth-types",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-permissions",
  "features",
  "model-service-api",
@@ -3116,6 +3101,7 @@ dependencies = [
  "tokio",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
+ "utils-absolute-path",
  "utils-path",
 ]
 
@@ -3215,7 +3201,6 @@ version = "0.0.0"
 dependencies = [
  "agent-roles",
  "base64 0.22.1",
- "codex-utils-absolute-path",
  "connectors-api",
  "image",
  "mcp-types",
@@ -3227,6 +3212,7 @@ dependencies = [
  "serde_json",
  "skill-service-api",
  "tracing",
+ "utils-absolute-path",
  "utils-image",
  "utils-output-truncation",
  "utils-template",
@@ -3237,12 +3223,12 @@ dependencies = [
 name = "context-usage"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "context-manager",
  "pretty_assertions",
  "protocol",
  "serde_json",
  "skill-service-api",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -3347,7 +3333,6 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "code-mode-api",
- "codex-utils-absolute-path",
  "command-service",
  "config-service",
  "ctor 0.6.3",
@@ -3395,6 +3380,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "utils-absolute-path",
  "utils-cargo-bin",
  "walkdir",
  "wiremock",
@@ -4495,7 +4481,6 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "codex-utils-absolute-path",
  "ctor 0.6.3",
  "exec-server-api",
  "exec-server-protocol",
@@ -4521,6 +4506,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tracing",
  "transport-client",
+ "utils-absolute-path",
  "utils-pty",
  "utils-rustls-provider",
  "uuid",
@@ -4531,13 +4517,13 @@ dependencies = [
 name = "exec-server-api"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "exec-server-protocol",
  "file-system",
  "futures",
  "pretty_assertions",
  "thiserror 2.0.18",
  "tokio",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -4545,12 +4531,12 @@ name = "exec-server-protocol"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "codex-utils-absolute-path",
  "file-system",
  "pretty_assertions",
  "protocol",
  "serde",
  "serde_json",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -4753,11 +4739,11 @@ dependencies = [
 name = "file-system"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "protocol",
  "serde",
  "tempfile",
  "tokio",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -5236,7 +5222,6 @@ dependencies = [
 name = "git-info"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "core_test_support",
  "file-system",
  "futures",
@@ -5252,6 +5237,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "ts-rs",
+ "utils-absolute-path",
  "utils-path",
 ]
 
@@ -6220,7 +6206,6 @@ version = "0.0.0"
 dependencies = [
  "analytics-api",
  "anyhow",
- "codex-utils-absolute-path",
  "context-manager",
  "protocol",
  "serde",
@@ -6229,6 +6214,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "utils-absolute-path",
  "utils-output-truncation",
 ]
 
@@ -6466,7 +6452,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-service",
  "config-state",
  "context-manager",
@@ -6485,6 +6470,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tracing",
  "turn-items",
+ "utils-absolute-path",
  "utils-output-truncation",
  "uuid",
 ]
@@ -6495,13 +6481,13 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "codex-config-types",
- "codex-utils-absolute-path",
  "plugin-service-api",
  "pretty_assertions",
  "protocol",
  "serde",
  "serde_json",
  "toml 0.9.11+spec-1.1.0",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -8038,7 +8024,6 @@ dependencies = [
 name = "memories-extension"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "extension-api",
  "features",
  "memory-service",
@@ -8047,6 +8032,7 @@ dependencies = [
  "tempfile",
  "thread-service",
  "tokio",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -8056,7 +8042,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "codex-config-types",
- "codex-utils-absolute-path",
  "core_test_support",
  "extension-api",
  "futures",
@@ -8085,6 +8070,7 @@ dependencies = [
  "tool-service-api",
  "tracing",
  "turn-metadata",
+ "utils-absolute-path",
  "utils-output-truncation",
  "utils-template",
  "uuid",
@@ -8097,11 +8083,11 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-config-types",
- "codex-utils-absolute-path",
  "otel",
  "protocol",
  "serde_json",
  "state-api",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -8240,7 +8226,6 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "chrono",
- "codex-utils-absolute-path",
  "futures",
  "http 1.4.0",
  "maplit",
@@ -8255,6 +8240,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tool-types",
  "transport-client-types",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -8346,7 +8332,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
- "codex-utils-absolute-path",
  "globset",
  "network-proxy-api",
  "pretty_assertions",
@@ -8365,6 +8350,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "utils-absolute-path",
  "utils-home-dir",
  "utils-rustls-provider",
 ]
@@ -9207,7 +9193,6 @@ dependencies = [
  "auth-types",
  "chrono",
  "codex-config-types",
- "codex-utils-absolute-path",
  "gethostname",
  "http 1.4.0",
  "metrics-api",
@@ -9229,6 +9214,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "utils-absolute-path",
  "utils-string",
 ]
 
@@ -9420,7 +9406,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-requirements",
  "config-state",
  "globset",
@@ -9438,13 +9423,13 @@ dependencies = [
  "tokio-util",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
+ "utils-absolute-path",
 ]
 
 [[package]]
 name = "permissions-service-api"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "config-permissions",
  "multimap",
  "pretty_assertions",
@@ -9454,6 +9439,7 @@ dependencies = [
  "shlex",
  "tempfile",
  "thiserror 2.0.18",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -9596,7 +9582,6 @@ dependencies = [
  "auth-types",
  "chrono",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-service",
  "connectors-api",
  "context-manager",
@@ -9632,6 +9617,7 @@ dependencies = [
  "tracing-test",
  "transport-client-types",
  "url",
+ "utils-absolute-path",
  "wiremock",
  "zip 2.4.2",
 ]
@@ -9641,7 +9627,6 @@ name = "plugin-service-api"
 version = "0.0.0"
 dependencies = [
  "codex-config-types",
- "codex-utils-absolute-path",
  "file-system",
  "schemars 0.8.22",
  "serde",
@@ -9651,6 +9636,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tool-types",
  "ts-rs",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -9987,7 +9973,6 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "codex-utils-absolute-path",
  "http 1.4.0",
  "landlock",
  "network-proxy-api",
@@ -10004,6 +9989,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "ts-rs",
+ "utils-absolute-path",
  "utils-string",
  "uuid",
 ]
@@ -10615,7 +10601,6 @@ dependencies = [
  "async-channel",
  "auth-types",
  "chrono",
- "codex-utils-absolute-path",
  "context-manager",
  "core_test_support",
  "file-system",
@@ -10632,6 +10617,7 @@ dependencies = [
  "tracing",
  "transport-client-identity",
  "user-info",
+ "utils-absolute-path",
  "utils-home-dir",
  "utils-output-truncation",
 ]
@@ -11247,7 +11233,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "codex-config-types",
- "codex-utils-absolute-path",
  "codex-windows-sandbox",
  "config-service",
  "config-toml",
@@ -11267,6 +11252,7 @@ dependencies = [
  "tracing",
  "transport-client-identity",
  "url",
+ "utils-absolute-path",
  "utils-string",
  "which 8.0.0",
 ]
@@ -11276,7 +11262,6 @@ name = "sandboxing-api"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-utils-absolute-path",
  "dunce",
  "exec-server-api",
  "file-system",
@@ -11291,6 +11276,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "utils-absolute-path",
  "utils-path",
 ]
 
@@ -11977,7 +11963,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
- "codex-utils-absolute-path",
  "once_cell",
  "pretty_assertions",
  "protocol",
@@ -11988,6 +11973,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-bash",
  "url",
+ "utils-absolute-path",
  "which 8.0.0",
 ]
 
@@ -12088,7 +12074,6 @@ dependencies = [
  "async-utils",
  "auth-types",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-service",
  "dunce",
  "file-system",
@@ -12108,6 +12093,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "transport-client-types",
+ "utils-absolute-path",
  "utils-home-dir",
  "zip 2.4.2",
 ]
@@ -12117,7 +12103,6 @@ name = "skill-service-api"
 version = "0.0.0"
 dependencies = [
  "codex-config-types",
- "codex-utils-absolute-path",
  "connectors-api",
  "file-system",
  "metrics-api",
@@ -12129,6 +12114,7 @@ dependencies = [
  "tempfile",
  "toml 0.9.11+spec-1.1.0",
  "tracing",
+ "utils-absolute-path",
  "utils-output-truncation",
 ]
 
@@ -12136,9 +12122,9 @@ dependencies = [
 name = "skills"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "include_dir",
  "thiserror 2.0.18",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -13042,10 +13028,10 @@ name = "thread-history"
 version = "0.0.0"
 dependencies = [
  "app-server-protocol",
- "codex-utils-absolute-path",
  "protocol",
  "serde_json",
  "tracing",
+ "utils-absolute-path",
  "uuid",
 ]
 
@@ -13073,7 +13059,6 @@ dependencies = [
  "code-mode",
  "code-mode-api",
  "codex-config-types",
- "codex-utils-absolute-path",
  "codex-windows-sandbox",
  "command-service",
  "command-service-api",
@@ -13178,6 +13163,7 @@ dependencies = [
  "turn-items",
  "turn-metadata",
  "user-info",
+ "utils-absolute-path",
  "utils-backoff",
  "utils-home-dir",
  "utils-image",
@@ -13206,7 +13192,6 @@ dependencies = [
  "auth-types",
  "code-mode-api",
  "codex-config-types",
- "codex-utils-absolute-path",
  "config-state",
  "connectors-api",
  "features",
@@ -13227,6 +13212,7 @@ dependencies = [
  "tokio-util",
  "tool-config",
  "tool-types",
+ "utils-absolute-path",
  "utils-output-truncation",
  "uuid",
 ]
@@ -13612,11 +13598,11 @@ dependencies = [
 name = "tool-config"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "features",
  "model-service-api",
  "protocol",
  "tracing",
+ "utils-absolute-path",
  "utils-pty",
 ]
 
@@ -13633,7 +13619,6 @@ dependencies = [
  "chrono",
  "code-mode-api",
  "codex-config-types",
- "codex-utils-absolute-path",
  "command-service",
  "command-service-api",
  "config-service",
@@ -13669,6 +13654,7 @@ dependencies = [
  "tool-service-api",
  "tracing",
  "url",
+ "utils-absolute-path",
  "utils-image",
  "utils-output-truncation",
  "utils-string",
@@ -14057,7 +14043,6 @@ dependencies = [
 name = "turn-metadata"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "core_test_support",
  "git-info",
  "pretty_assertions",
@@ -14067,6 +14052,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "utils-absolute-path",
  "utils-string",
 ]
 
@@ -14337,6 +14323,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
+name = "utils-absolute-path"
+version = "0.0.0"
+dependencies = [
+ "dirs",
+ "dunce",
+ "pretty_assertions",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ts-rs",
+]
+
+[[package]]
 name = "utils-approval-presets"
 version = "0.0.0"
 dependencies = [
@@ -14383,10 +14383,10 @@ version = "0.0.0"
 name = "utils-home-dir"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "dirs",
  "pretty_assertions",
  "tempfile",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -14435,10 +14435,10 @@ dependencies = [
 name = "utils-path"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "dunce",
  "pretty_assertions",
  "tempfile",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -14479,9 +14479,9 @@ dependencies = [
 name = "utils-sandbox-summary"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "pretty_assertions",
  "protocol",
+ "utils-absolute-path",
 ]
 
 [[package]]
@@ -15591,7 +15591,6 @@ dependencies = [
 name = "workflow"
 version = "0.0.0"
 dependencies = [
- "codex-utils-absolute-path",
  "once_cell",
  "pretty_assertions",
  "protocol",
@@ -15601,6 +15600,7 @@ dependencies = [
  "thread-service-api",
  "tokio",
  "tool-types",
+ "utils-absolute-path",
  "workflow-api",
 ]
 

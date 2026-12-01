@@ -20,7 +20,7 @@ use guardian::collect_guardian_transcript_entries;
 use guardian::guardian_policy_prompt;
 use guardian::guardian_policy_prompt_with_config;
 use network_proxy_api::NetworkProxyConfig;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;

@@ -3,7 +3,7 @@ use crate::build_skill_service_input_from_config;
 use crate::config::AgentRoleConfig;
 use crate::config::Config;
 use crate::config::ConfigBuilder;
-use codex_utils_absolute_path::test_support::PathExt;
+use utils_absolute_path::test_support::PathExt;
 use plugin_service::PluginsManager;
 use plugin_service_api::PluginRuntime;
 use pretty_assertions::assert_eq;

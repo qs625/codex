@@ -306,7 +306,7 @@ pub(crate) mod tests {
     use file_watcher::FileWatcher;
     use login::AuthManager;
     use login::CodexAuth;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use config_service::CloudRequirementsLoader;
     use config_service::LoaderOverrides;
     use config_service::ThreadConfigContext;

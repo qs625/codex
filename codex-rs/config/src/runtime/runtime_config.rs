@@ -23,7 +23,7 @@ use codex_config_types::TuiKeymap;
 use codex_config_types::TuiNotificationSettings;
 use codex_config_types::TuiPetAnchor;
 use codex_config_types::UriBasedFileOpener;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelOptionToml;
 use model_service_api::ModelProviderInfo;
 use protocol::config_types::AltScreenMode;

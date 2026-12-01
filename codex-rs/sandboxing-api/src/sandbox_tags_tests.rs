@@ -14,7 +14,7 @@ use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
 use protocol::protocol::NetworkAccess;
 use protocol::protocol::SandboxPolicy;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::path::Path;
 

@@ -15,7 +15,7 @@ use file_system::CreateDirectoryOptions;
 use file_system::ExecutorFileSystem;
 use file_system::FileSystemSandboxContext;
 use file_system::RemoveOptions;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 pub use parser::Hunk;
 pub use parser::ParseError;
 use parser::ParseError::*;
@@ -892,7 +892,7 @@ pub fn print_summary(
 mod tests {
     use super::*;
     use file_system::LOCAL_FS;
-    use codex_utils_absolute_path::test_support::PathExt;
+    use utils_absolute_path::test_support::PathExt;
     use pretty_assertions::assert_eq;
     use std::fs;
     use std::string::ToString;

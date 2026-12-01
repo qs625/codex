@@ -20,7 +20,7 @@ hooks-api = { workspace = true }
 network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 thread-service-api = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }

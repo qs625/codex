@@ -23,7 +23,7 @@ use network_proxy_api::NetworkMode;
 use network_proxy_api::NetworkProxyConfig;
 #[cfg(test)]
 use network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;

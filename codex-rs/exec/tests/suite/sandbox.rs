@@ -1,6 +1,6 @@
 #![cfg(unix)]
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::test_support::PathBufExt;
 use protocol::protocol::SandboxPolicy;
 use std::collections::HashMap;
 use std::future::Future;

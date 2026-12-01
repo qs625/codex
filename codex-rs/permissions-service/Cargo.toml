@@ -19,7 +19,7 @@ config-state = { workspace = true }
 codex-config-types = { workspace = true }
 network-proxy-api = { workspace = true }
 shell-utils = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 globset = { workspace = true }
 multimap = { workspace = true }
 shlex = { workspace = true }

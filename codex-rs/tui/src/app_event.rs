@@ -27,7 +27,7 @@ use app_server_protocol::RateLimitSnapshot;
 use app_server_protocol::SkillsListResponse;
 use app_server_protocol::ThreadGoalStatus;
 use file_search::FileMatch;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_approval_presets::ApprovalPreset;
 use protocol::ThreadId;
 use protocol::openai_models::ModelPreset;

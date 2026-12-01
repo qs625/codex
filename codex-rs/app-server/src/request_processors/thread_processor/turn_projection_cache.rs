@@ -383,8 +383,8 @@ mod tests {
     }
 
     fn thread_fixture(thread_id: ThreadId) -> app_server_protocol::Thread {
-        use codex_utils_absolute_path::test_support::PathBufExt;
-        use codex_utils_absolute_path::test_support::test_path_buf;
+        use utils_absolute_path::test_support::PathBufExt;
+        use utils_absolute_path::test_support::test_path_buf;
         app_server_protocol::Thread {
             id: thread_id.to_string(),
             session_id: thread_id.to_string(),

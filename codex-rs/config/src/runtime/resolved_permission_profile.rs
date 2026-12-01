@@ -1,6 +1,6 @@
 use codex_config_types::Constrained;
 use codex_config_types::ConstraintResult;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::models::ActivePermissionProfile;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;

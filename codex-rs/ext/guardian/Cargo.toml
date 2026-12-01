@@ -18,7 +18,7 @@ analytics-api = { workspace = true }
 context-manager = { workspace = true }
 protocol = { workspace = true }
 shell-utils = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-output-truncation = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

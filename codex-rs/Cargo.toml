@@ -311,7 +311,7 @@ turn-metadata = { path = "turn-metadata" }
 uds = { path = "uds" }
 user-info = { path = "user-info" }
 workflow-api = { path = "workflow-api" }
-codex-utils-absolute-path = { path = "utils/absolute-path" }
+utils-absolute-path = { path = "utils/absolute-path" }
 utils-approval-presets = { path = "utils/approval-presets" }
 utils-backoff = { path = "utils/backoff" }
 utils-cargo-bin = { path = "utils/cargo-bin" }

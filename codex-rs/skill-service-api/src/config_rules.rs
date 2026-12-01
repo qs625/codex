@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use codex_config_types::ConfigLayerSource;
 use codex_config_types::SkillConfig;
 use codex_config_types::SkillsConfig;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use tracing::warn;
 
 use crate::SkillMetadata;

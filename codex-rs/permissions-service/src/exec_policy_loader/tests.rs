@@ -7,7 +7,7 @@ use config_requirements::RequirementsExecPolicy;
 use config_requirements::Sourced;
 use config_state::ConfigLayerEntry;
 use codex_config_types::ConfigLayerSource;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use permissions_service_api::Decision;
 use permissions_service_api::Evaluation;
 use permissions_service_api::NetworkRuleProtocol;

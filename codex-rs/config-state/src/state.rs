@@ -7,7 +7,7 @@ use config_requirements::ConfigRequirementsToml;
 use codex_config_types::ConfigLayer;
 use codex_config_types::ConfigLayerMetadata;
 use codex_config_types::ConfigLayerSource;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 use toml::Value as TomlValue;

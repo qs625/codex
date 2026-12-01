@@ -33,7 +33,7 @@ use features::Features;
 use login::AuthManager;
 use login::default_client::set_default_originator;
 use login::model_provider_auth_manager;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use model_service::DefaultModelProviderFactory;
 use model_service_api::OPENAI_PROVIDER_ID;
 use model_service_api::built_in_model_providers;

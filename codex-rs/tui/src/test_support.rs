@@ -1,5 +1,5 @@
-pub(crate) use codex_utils_absolute_path::test_support::PathBufExt;
-pub(crate) use codex_utils_absolute_path::test_support::test_path_buf;
+pub(crate) use utils_absolute_path::test_support::PathBufExt;
+pub(crate) use utils_absolute_path::test_support::test_path_buf;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 

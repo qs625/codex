@@ -7,7 +7,7 @@ use protocol::permissions::FileSystemSandboxKind;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
 use protocol::protocol::SandboxPolicy;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_path::normalize_for_native_workdir;
 
 use crate::SandboxType;
@@ -282,7 +282,7 @@ pub fn resolve_windows_elevated_filesystem_overrides(
     let split_readable_roots: Vec<PathBuf> = file_system_sandbox_policy
         .get_readable_roots_with_cwd(sandbox_policy_cwd)
         .into_iter()
-        .map(codex_utils_absolute_path::AbsolutePathBuf::into_path_buf)
+        .map(utils_absolute_path::AbsolutePathBuf::into_path_buf)
         .map(&normalize_path)
         .collect();
     let split_root_paths: Vec<PathBuf> = split_writable_roots

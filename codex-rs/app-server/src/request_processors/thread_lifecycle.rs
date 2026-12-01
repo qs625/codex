@@ -1562,7 +1562,7 @@ mod tests {
                 approvals_reviewer: protocol::config_types::ApprovalsReviewer::User,
                 permission_profile: protocol::models::PermissionProfile::Disabled,
                 active_permission_profile: None,
-                cwd: codex_utils_absolute_path::AbsolutePathBuf::try_from(PathBuf::from("/tmp")).expect("absolute"),
+                cwd: utils_absolute_path::AbsolutePathBuf::try_from(PathBuf::from("/tmp")).expect("absolute"),
                 workspace_roots: Vec::new(),
                 ephemeral: false,
                 reasoning_effort: None,

@@ -2,7 +2,7 @@ use chrono::Utc;
 use context_manager::is_contextual_user_message_content;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_home_dir::home_dir;
 use utils_output_truncation::TruncationPolicy;
 use utils_output_truncation::truncate_text;

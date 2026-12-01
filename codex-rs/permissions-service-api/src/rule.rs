@@ -3,7 +3,7 @@ use crate::error::Error;
 use crate::error::Result;
 use crate::policy::MatchOptions;
 use crate::policy::Policy;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 use shlex::try_join;

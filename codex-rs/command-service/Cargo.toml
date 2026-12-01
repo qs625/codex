@@ -35,7 +35,7 @@ shell-utils = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 tool-service-api = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-home-dir = { workspace = true }
 utils-output-truncation = { workspace = true }
 utils-path = { workspace = true }

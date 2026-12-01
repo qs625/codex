@@ -8,7 +8,7 @@ use crate::protocol::FileChange;
 use crate::protocol::InterAgentCommunication;
 use crate::protocol::PatchApplyStatus;
 use crate::user_input::UserInput;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;

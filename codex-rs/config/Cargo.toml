@@ -46,7 +46,7 @@ tokio = { workspace = true, features = ["fs", "rt"] }
 toml_edit = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-home-dir = { workspace = true }
 utils-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

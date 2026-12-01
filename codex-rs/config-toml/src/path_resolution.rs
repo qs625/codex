@@ -1,5 +1,5 @@
 use crate::config_toml::ConfigToml;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use utils_absolute_path::AbsolutePathBufGuard;
 use std::io;
 use std::path::Path;
 use toml::Value as TomlValue;

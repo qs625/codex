@@ -1,7 +1,7 @@
 use super::plugin_outcome_config_projection;
 use crate::config_layers::PluginConfigLayerStack;
 use codex_config_types::ConfigLayerSource;
-use codex_utils_absolute_path::test_support::PathExt;
+use utils_absolute_path::test_support::PathExt;
 use config_service::version_for_toml;
 use plugin_service_api::PluginConfigLayerEntry;
 

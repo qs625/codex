@@ -6,7 +6,7 @@ use super::start_control_socket_acceptor;
 use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::JSONRPCNotification;
 use uds::UnixStream;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_home_dir::find_codex_home;
 use futures::SinkExt;
 use futures::StreamExt;

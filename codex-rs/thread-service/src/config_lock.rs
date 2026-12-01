@@ -206,7 +206,7 @@ pub fn config_lock_to_pretty_toml(lock: &ConfigLockfileToml<ConfigToml>) -> anyh
 mod tests {
     use super::*;
     use features::Feature;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use protocol::config_types::ReasoningSummary;
     use protocol::config_types::Verbosity;
     use protocol::openai_models::ReasoningEffort;

@@ -75,7 +75,7 @@ mod tests {
     use super::*;
     use app_server_protocol::InjectedContextSection;
     use app_server_protocol::UserInput;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
 
     fn turn(items: Vec<ThreadItem>) -> Turn {
         Turn {
@@ -141,7 +141,7 @@ mod tests {
         ThreadItem::CommandExecution {
             id: id.to_string(),
             command: "cargo test".to_string(),
-            cwd: codex_utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
             process_id: Some("process-1".to_string()),
             source: app_server_protocol::CommandExecutionSource::Agent,
             status: app_server_protocol::CommandExecutionStatus::Completed,

@@ -40,7 +40,7 @@ jsonrpc-types = { workspace = true }
 mcp-types = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

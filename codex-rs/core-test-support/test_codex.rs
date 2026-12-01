@@ -20,7 +20,7 @@ use file_system::ExecutorFileSystem;
 use file_system::RemoveOptions;
 use login::AuthManager;
 use login::CodexAuth;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use futures::future::BoxFuture;
 use model_service::bundled_models_response;
 use model_service_api::ModelProviderInfo;

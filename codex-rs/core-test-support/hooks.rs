@@ -1,7 +1,7 @@
 use config_service::CONFIG_TOML_FILE;
 use config_service::ConfigLayerStack;
 use features::Feature;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use hooks::HookListEntry;
 use thread_service::config::Config;
 use toml::Value as TomlValue;

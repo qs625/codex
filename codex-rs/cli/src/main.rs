@@ -30,7 +30,7 @@ use codex_tui::AppExitInfo;
 use codex_tui::Cli as TuiCli;
 use codex_tui::ExitReason;
 use codex_tui::UpdateAction;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_cli::CliConfigOverrides;
 use utils_cli::ProfileV2Name;
 use utils_cli::resume_command;

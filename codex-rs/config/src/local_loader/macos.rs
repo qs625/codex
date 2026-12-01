@@ -9,7 +9,7 @@ use config_requirements::ConfigRequirementsToml;
 use config_requirements::ConfigRequirementsWithSources;
 use config_requirements::RequirementSource;
 use config_toml::config_toml::ConfigToml;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use utils_absolute_path::AbsolutePathBufGuard;
 use core_foundation::base::TCFType;
 use core_foundation::string::CFString;
 use core_foundation::string::CFStringRef;

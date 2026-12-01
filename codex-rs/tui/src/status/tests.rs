@@ -24,7 +24,7 @@ use chrono::Duration as ChronoDuration;
 use chrono::TimeZone;
 use chrono::Utc;
 use config_service::LoaderOverrides;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use insta::assert_snapshot;
 use model_service_api::ModelProviderAwsAuthInfo;
 use model_service_api::ModelProviderInfo;

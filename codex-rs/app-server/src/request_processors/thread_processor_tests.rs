@@ -1,7 +1,7 @@
 mod ephemeral_startup_projection_tests {
     #[test]
     fn ephemeral_startup_projection_keeps_memory_root_identity_without_rollout() {
-        let cwd = codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(
+        let cwd = utils_absolute_path::AbsolutePathBuf::from_absolute_path(
             std::env::temp_dir(),
         ).expect("absolute temp path");
         let snapshot = thread_service_api::ThreadConfigSnapshot {
@@ -37,7 +37,7 @@ mod ephemeral_startup_projection_tests {
 mod thread_list_cwd_filter_tests {
     use super::super::normalize_thread_list_cwd_filters;
     use app_server_protocol::ThreadListCwdFilter;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use std::path::PathBuf;
 
@@ -126,8 +126,8 @@ mod thread_processor_behavior_tests {
     use chrono::DateTime;
     use chrono::Utc;
     use git_info::GitSha;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use config_service::CloudRequirementsLoader;
     use config_service::LoaderOverrides;
     use config_service::SessionThreadConfig;

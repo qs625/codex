@@ -6,7 +6,7 @@ use crate::session::SteerInputError;
 use agent_runtime::ThreadIdleReason;
 use agent_runtime::ThreadPostTurnState;
 use features::Feature;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::Config;
 use config_service::ConstraintResult;
 use mcp_service_api::McpToolRuntime;

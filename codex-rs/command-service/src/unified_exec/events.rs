@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shell_utils::parse_command::parse_command;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::exec_output::StreamOutput;
 use protocol::protocol::EventMsg;

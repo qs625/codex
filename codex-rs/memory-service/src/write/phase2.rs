@@ -297,7 +297,7 @@ mod agent {
         claim: Claim,
         new_watermark: i64,
         selected_outputs: Vec<Stage1Output>,
-        memory_root: codex_utils_absolute_path::AbsolutePathBuf,
+        memory_root: utils_absolute_path::AbsolutePathBuf,
         agent: Box<dyn MemoryConsolidationAgent>,
         phase_two_e2e_timer: Option<otel::Timer>,
     ) {

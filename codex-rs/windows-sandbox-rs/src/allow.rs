@@ -95,7 +95,7 @@ pub fn compute_allow_paths(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use protocol::protocol::SandboxPolicy;
     use std::fs;
     use tempfile::TempDir;

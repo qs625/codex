@@ -369,7 +369,7 @@ use otel::set_parent_from_w3c_trace_context;
 use sandboxing::WindowsSandboxLevelExt;
 use sandboxing_api::SharedSandboxRuntime;
 use turn_items::realtime_text_for_event;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecCommandRunOutput;
 use command_service_api::ExecCommandRunRequest;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;

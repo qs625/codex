@@ -4,7 +4,7 @@ use crate::store::PluginStore;
 use crate::store::PluginStoreError;
 use crate::store::validate_plugin_version_segment;
 use transport_client_types::Request;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use flate2::read::GzDecoder;
 use model_service_api::HttpClientApi;
 use plugin_service_api::PluginId;

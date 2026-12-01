@@ -106,9 +106,9 @@ use serde::Deserialize;
 use tempfile::tempdir;
 
 use super::*;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::test_support::PathBufExt;
-use codex_utils_absolute_path::test_support::PathExt;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::PathExt;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;

@@ -2,7 +2,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 pub type MemoryReadFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

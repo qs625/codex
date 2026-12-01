@@ -38,7 +38,7 @@ use app_server_protocol::Result as JsonRpcResult;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
 use uds::UnixStream;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_rustls_provider::ensure_rustls_crypto_provider;
 use futures::SinkExt;
 use futures::StreamExt;

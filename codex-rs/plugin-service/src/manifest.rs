@@ -1,7 +1,7 @@
 use codex_config_types::HooksFile;
 use codex_config_types::HooksFileLenient;
 use codex_config_types::SkippedHookHandler;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::find_plugin_manifest_path;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;

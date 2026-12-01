@@ -1,6 +1,6 @@
 use super::*;
 use permissions_service_api::Decision;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use protocol::permissions::FileSystemAccessMode;
 use protocol::permissions::FileSystemPath;

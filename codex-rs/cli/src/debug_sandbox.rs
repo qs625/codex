@@ -13,7 +13,7 @@ use sandboxing::landlock::create_linux_sandbox_command_args_for_permission_profi
 use sandboxing::seatbelt::CreateSeatbeltCommandArgsParams;
 #[cfg(target_os = "macos")]
 use sandboxing::seatbelt::create_seatbelt_command_args;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_cli::CliConfigOverrides;
 use command_service::create_env;
 use protocol::config_types::SandboxMode;

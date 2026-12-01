@@ -130,7 +130,7 @@ use exec_server::EnvironmentManager;
 use features::Feature;
 use otel::SessionTelemetry;
 use terminal_detection::user_agent;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use crossterm::event::KeyCode;

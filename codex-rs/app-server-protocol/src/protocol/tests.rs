@@ -1,7 +1,7 @@
 use super::*;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::test_support::PathBufExt;
-use codex_utils_absolute_path::test_support::test_path_buf;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::test_path_buf;
 use protocol::approvals::ElicitationRequest as CoreElicitationRequest;
 use protocol::models::AdditionalPermissionProfile as CoreAdditionalPermissionProfile;
 use protocol::models::FileSystemPermissions as CoreFileSystemPermissions;

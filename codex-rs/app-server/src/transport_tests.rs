@@ -5,7 +5,7 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadGoal;
 use app_server_protocol::ThreadGoalStatus;
 use app_server_protocol::ThreadGoalUpdatedNotification;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use tokio::time::Duration;

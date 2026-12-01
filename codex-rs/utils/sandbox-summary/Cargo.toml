@@ -9,10 +9,10 @@ workspace = true
 
 [dependencies]
 protocol = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 
 [dev-dependencies]
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 pretty_assertions = { workspace = true }
 
 [lib]

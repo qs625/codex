@@ -1,7 +1,7 @@
 //! Plugin manifest path and namespace helpers shared by plugin and skill runtimes.
 
 use file_system::ExecutorFileSystem;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -82,7 +82,7 @@ mod tests {
     use super::find_plugin_manifest_path;
     use super::plugin_namespace_for_skill_path;
     use file_system::LOCAL_FS;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
     use std::fs;
     use tempfile::tempdir;
 

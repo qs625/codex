@@ -16,7 +16,7 @@ workspace = true
 extension-api = { workspace = true }
 features = { workspace = true }
 memory-service = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 thread-service = { workspace = true }
 
 [dev-dependencies]

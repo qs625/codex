@@ -30,7 +30,7 @@ otel-init = { workspace = true }
 protocol = { workspace = true }
 sandboxing = { workspace = true }
 uds = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-rustls-provider = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }

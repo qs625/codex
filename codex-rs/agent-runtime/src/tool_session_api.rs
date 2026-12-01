@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::InterAgentCommunication;

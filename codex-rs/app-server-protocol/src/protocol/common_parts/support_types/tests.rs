@@ -1,8 +1,8 @@
 use super::*;
 use anyhow::Result;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::test_support::PathBufExt;
-use codex_utils_absolute_path::test_support::test_path_buf;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::test_path_buf;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use protocol::account::PlanType;

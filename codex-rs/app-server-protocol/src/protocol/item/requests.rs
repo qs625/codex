@@ -6,7 +6,7 @@ use super::FileChangeApprovalDecision;
 use crate::protocol::NetworkApprovalContext;
 use crate::protocol::NetworkPolicyAmendment;
 use experimental_api_macros::ExperimentalApi;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 #[cfg(feature = "schema-export")]
 use schemars::JsonSchema;
 use serde::Deserialize;

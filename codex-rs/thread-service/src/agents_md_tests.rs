@@ -10,7 +10,7 @@ use file_system::FileSystemSandboxContext;
 use file_system::LOCAL_FS;
 use file_system::ReadDirectoryEntry;
 use file_system::RemoveOptions;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigLayerStack;
 use config_service::config_toml::ConfigToml;

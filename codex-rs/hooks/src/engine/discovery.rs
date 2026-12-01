@@ -10,7 +10,7 @@ use codex_config_types::HookStateToml;
 use codex_config_types::ManagedHooksRequirementsToml;
 use codex_config_types::MatcherGroup;
 use codex_config_types::RequirementSource;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::PluginHookSource;
 use serde::Deserialize;
 use serde::Serialize;
@@ -651,9 +651,9 @@ fn hook_source_for_requirement_source(source: Option<&RequirementSource>) -> Hoo
 mod tests {
     use config_service::ConfigLayerSource;
     use config_service::HookEventsToml;
-    use codex_utils_absolute_path::AbsolutePathBuf;
-    use codex_utils_absolute_path::test_support::PathBufExt;
-    use codex_utils_absolute_path::test_support::test_path_buf;
+    use utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
     use protocol::protocol::HookEventName;
     use protocol::protocol::HookSource;

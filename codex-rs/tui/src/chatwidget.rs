@@ -157,7 +157,7 @@ use terminal_detection::Multiplexer;
 use terminal_detection::TerminalInfo;
 use terminal_detection::TerminalName;
 use terminal_detection::terminal_info;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use utils_cli::resume_command;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;

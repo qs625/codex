@@ -29,7 +29,7 @@ model-service-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
 uds = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-home-dir = { workspace = true }
 utils-rustls-provider = { workspace = true }

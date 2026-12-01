@@ -1514,7 +1514,7 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
 
 fn turn_environments_for_tests(
     environment: &Arc<dyn exec_server_api::ExecEnvironment>,
-    cwd: &codex_utils_absolute_path::AbsolutePathBuf,
+    cwd: &utils_absolute_path::AbsolutePathBuf,
 ) -> crate::environment_selection::ResolvedTurnEnvironments {
     crate::environment_selection::ResolvedTurnEnvironments {
         turn_environments: vec![TurnEnvironment {
@@ -1643,7 +1643,7 @@ async fn session_configuration_apply_permission_profile_accepts_direct_write_roo
     session_configuration.cwd = cwd.path().abs();
     let external_write_dir = tempfile::tempdir().expect("create external write root");
     let external_write_path = AbsolutePathBuf::from_absolute_path(
-        codex_utils_absolute_path::canonicalize_preserving_symlinks(external_write_dir.path())
+        utils_absolute_path::canonicalize_preserving_symlinks(external_write_dir.path())
             .expect("canonical temp dir"),
     )
     .expect("canonical temp dir should be absolute");
@@ -4333,7 +4333,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     );
     // The loader canonicalizes skill paths (on macOS `/var/...` resolves to
     // `/private/var/...`), so compare against the canonical path.
-    let canonical_skill_path = codex_utils_absolute_path::AbsolutePathBuf::try_from(
+    let canonical_skill_path = utils_absolute_path::AbsolutePathBuf::try_from(
         skill_path.canonicalize().expect("canonical skill path"),
     )
     .expect("absolute skill path");
@@ -4341,7 +4341,7 @@ async fn resume_rebuild_keeps_skill_cache_when_config_is_unchanged() {
     async fn load_description(
         session: &Session,
         input: &skill_service_api::SkillsLoadInput,
-        skill_path: &codex_utils_absolute_path::AbsolutePathBuf,
+        skill_path: &utils_absolute_path::AbsolutePathBuf,
     ) -> String {
         let outcome = session
             .services
@@ -4549,7 +4549,7 @@ async fn resume_metadata_rebuild_hooks_policy_republishes_hook_runtime() {
 /// `(config_version, plugin_hooks_enabled)` key and counts a real load on a
 /// miss, while `clear_cache()` drops the cache and is counted.
 struct CountingPluginRuntime {
-    root: codex_utils_absolute_path::AbsolutePathBuf,
+    root: utils_absolute_path::AbsolutePathBuf,
     loads: std::sync::atomic::AtomicUsize,
     clears: std::sync::atomic::AtomicUsize,
     cached: std::sync::Mutex<Option<String>>,
@@ -4558,7 +4558,7 @@ struct CountingPluginRuntime {
 impl CountingPluginRuntime {
     fn new(root: std::path::PathBuf) -> Self {
         Self {
-            root: codex_utils_absolute_path::AbsolutePathBuf::try_from(root)
+            root: utils_absolute_path::AbsolutePathBuf::try_from(root)
                 .expect("absolute plugin root"),
             loads: std::sync::atomic::AtomicUsize::new(0),
             clears: std::sync::atomic::AtomicUsize::new(0),

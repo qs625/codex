@@ -4,7 +4,7 @@ use crate::status::StatusAccountDisplay;
 use crate::text_formatting;
 use chrono::DateTime;
 use chrono::Local;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use protocol::account::PlanType;
 use std::path::Path;
 use unicode_width::UnicodeWidthStr;
@@ -187,7 +187,7 @@ mod tests {
     use super::*;
     use crate::legacy_core::DEFAULT_AGENTS_MD_FILENAME;
     use crate::legacy_core::LOCAL_AGENTS_MD_FILENAME;
-    use codex_utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathBufExt;
     use pretty_assertions::assert_eq;
     use tempfile::TempDir;
 

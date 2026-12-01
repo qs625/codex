@@ -35,7 +35,7 @@ use openai_files_api::DisabledOpenAiFileUploader;
 use openai_files_api::SharedOpenAiFileUploader;
 use sandboxing_api::DisabledSandboxRuntime;
 use sandboxing_api::SharedSandboxRuntime;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::CommandServiceApi;
 use config_service::Config;
 use config_service::ConfigLayerStackOrdering;

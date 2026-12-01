@@ -18,7 +18,7 @@ config-permissions = { workspace = true }
 codex-config-types = { workspace = true }
 permissions-service-api = { workspace = true }
 protocol = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+utils-absolute-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 wildmatch = { workspace = true }
 

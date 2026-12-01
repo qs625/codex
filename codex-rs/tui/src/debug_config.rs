@@ -541,7 +541,7 @@ mod tests {
     use codex_config_types::MatcherGroup;
     use codex_config_types::RequirementSource;
     use codex_config_types::ResidencyRequirement;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
     use protocol::config_types::ApprovalsReviewer;
     use protocol::config_types::WebSearchMode;
     use protocol::models::PermissionProfile;

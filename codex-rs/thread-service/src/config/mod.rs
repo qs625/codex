@@ -64,7 +64,7 @@ pub(crate) async fn test_config() -> Config {
     Config::load_from_base_config_with_overrides(
         config_toml::config_toml::ConfigToml::default(),
         ConfigOverrides::default(),
-        codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(codex_home.path())
+        utils_absolute_path::AbsolutePathBuf::from_absolute_path(codex_home.path())
             .expect("temp dir should resolve"),
     )
     .await

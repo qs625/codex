@@ -2,7 +2,7 @@ use apply_patch::ApplyPatchAction;
 use apply_patch::ApplyPatchFileChange;
 use sandboxing_api::ApplyPatchEnvironment;
 use sandboxing_api::get_platform_sandbox;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecApprovalRequirement;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::error::CodexErr;
