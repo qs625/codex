@@ -8,7 +8,7 @@ use std::sync::Arc;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
 use exec_server::ExecServerRuntimePaths;
-use codex_login::default_client::set_default_client_residency_requirement;
+use login::default_client::set_default_client_residency_requirement;
 use utils_cli::CliConfigOverrides;
 use thread_service::config::ConfigBuilder;
 use thread_service::resolve_installation_id;

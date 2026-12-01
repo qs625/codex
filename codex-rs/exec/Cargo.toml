@@ -34,9 +34,9 @@ permissions-service = { workspace = true }
 feedback = { workspace = true }
 features = { workspace = true }
 git-info = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 model-service-api = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
@@ -70,7 +70,7 @@ uuid = { workspace = true }
 assert_cmd = { workspace = true }
 apply-patch = { workspace = true }
 command-service = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 core_test_support = { workspace = true }
 libc = { workspace = true }
 opentelemetry = { workspace = true }

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::app_event::ConnectorsSnapshot;
-use codex_login::AuthManager;
+use login::AuthManager;
 
 #[derive(Debug, Clone, Default)]
 pub(super) enum ConnectorsCacheState {
@@ -53,7 +53,7 @@ impl ChatWidget {
             let auth_manager =
                 AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await;
             let auth = auth_manager.auth().await;
-            let auth_snapshot = auth.as_ref().map(codex_login::CodexAuth::request_auth_snapshot);
+            let auth_snapshot = auth.as_ref().map(login::CodexAuth::request_auth_snapshot);
             let mcp_auth_runtime = mcp_service::DefaultMcpAuthRuntime;
             let mcp_connection_runtime_factory = mcp_service::DefaultMcpConnectionRuntimeFactory;
             let plugin_runtime =

@@ -32,14 +32,14 @@ features = { workspace = true }
 goal-service = { workspace = true }
 file-system = { workspace = true }
 hooks = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
 model-service-api = { workspace = true }
 model-service = { workspace = true }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
 codex-sandboxing = { workspace = true }
@@ -50,7 +50,7 @@ tool-config = { workspace = true }
 tool-service = { workspace = true }
 workflow = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 ctor = { workspace = true }
 futures = { workspace = true }
 notify = { workspace = true }

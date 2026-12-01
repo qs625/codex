@@ -15,12 +15,12 @@ use crate::state::build_config_state;
 use anyhow::Context;
 use anyhow::Result;
 use async_trait::async_trait;
-pub use codex_network_proxy_api::BlockedRequest;
-pub use codex_network_proxy_api::BlockedRequestArgs;
-pub use codex_network_proxy_api::BlockedRequestObserver;
-pub use codex_network_proxy_api::NetworkProxyAuditMetadata;
-use codex_network_proxy_api::NetworkProxyConstraints;
-use codex_network_proxy_api::validate_policy_against_constraints;
+pub use network_proxy_api::BlockedRequest;
+pub use network_proxy_api::BlockedRequestArgs;
+pub use network_proxy_api::BlockedRequestObserver;
+pub use network_proxy_api::NetworkProxyAuditMetadata;
+use network_proxy_api::NetworkProxyConstraints;
+use network_proxy_api::validate_policy_against_constraints;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use globset::GlobSet;
 use std::collections::HashSet;
@@ -784,7 +784,7 @@ mod tests {
     use crate::policy::compile_allowlist_globset;
     use crate::policy::compile_denylist_globset;
     use crate::state::build_config_state;
-    use codex_network_proxy_api::NetworkProxyConstraints;
+    use network_proxy_api::NetworkProxyConstraints;
     use pretty_assertions::assert_eq;
 
     fn strings(entries: &[&str]) -> Vec<String> {

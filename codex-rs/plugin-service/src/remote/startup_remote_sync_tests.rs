@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::PluginsManager;
 use crate::startup_sync::curated_plugins_repo_path;
 use config_service::CONFIG_TOML_FILE;
-use codex_login::CodexAuth;
+use login::CodexAuth;
 use pretty_assertions::assert_eq;
 use tempfile::tempdir;
 use wiremock::Mock;

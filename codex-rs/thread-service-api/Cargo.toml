@@ -26,7 +26,7 @@ features = { workspace = true }
 file-system = { workspace = true }
 git-info = { workspace = true }
 mcp-types = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 codex-sandboxing-api = { workspace = true }
 session-telemetry-api = { workspace = true }

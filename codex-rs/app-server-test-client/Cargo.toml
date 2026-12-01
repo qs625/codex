@@ -13,7 +13,7 @@ clap = { workspace = true, features = ["derive", "env"] }
 app-server-protocol = { workspace = true }
 thread-service = { workspace = true }
 features = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 utils-cli = { workspace = true }

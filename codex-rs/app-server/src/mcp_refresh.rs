@@ -304,8 +304,8 @@ pub(crate) mod tests {
     use arg0::Arg0DispatchPaths;
     use exec_server::EnvironmentManager;
     use file_watcher::FileWatcher;
-    use codex_login::AuthManager;
-    use codex_login::CodexAuth;
+    use login::AuthManager;
+    use login::CodexAuth;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use config_service::CloudRequirementsLoader;
     use config_service::LoaderOverrides;
@@ -755,7 +755,7 @@ pub(crate) mod tests {
                 ));
                 let auth_runtimes = thread_service::ThreadAuthRuntimes::from_auth_runtime(
                     auth_manager.clone(),
-                    codex_login::model_provider_auth_manager(Some(auth_manager.clone())),
+                    login::model_provider_auth_manager(Some(auth_manager.clone())),
                 );
                 let file_subscription_host: Weak<dyn FileSubscriptionThreadHost> =
                     Weak::<ThreadService>::clone(thread_service);
@@ -787,7 +787,7 @@ pub(crate) mod tests {
                     Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                     Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
                     Arc::new(codex_sandboxing::SandboxManager::new()),
-                    Arc::new(codex_otel::OtelSessionTelemetryFactory),
+                    Arc::new(otel::OtelSessionTelemetryFactory),
                     Arc::new(hooks::HooksRuntimeFactory),
                     Arc::new(memory_service::FsMemoryToolDeveloperInstructionsProvider),
                     match skill_service.clone() {

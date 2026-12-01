@@ -2161,7 +2161,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         /*bundled_skills_enabled*/ true,
     ));
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service = build_test_model_service_with_transport_state(
@@ -2192,7 +2192,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        Arc::new(otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
         Arc::new(hooks_api::DisabledHookRuntimeFactory),
@@ -3126,7 +3126,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
     session_extension_data.insert(command_service_state.manager_handle());
     let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
-        codex_login::model_provider_auth_manager(Some(auth_manager.clone()));
+        login::model_provider_auth_manager(Some(auth_manager.clone()));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory::default());
@@ -3228,7 +3228,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         model_transport_state,
         model_provider_factory,
         api_runtime_factory,
-        session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        session_telemetry_factory: Arc::new(otel::OtelSessionTelemetryFactory),
         memory_tool_developer_instructions_provider: Arc::new(
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),
@@ -3291,7 +3291,7 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         thread_id,
         SessionId::from(thread_id),
         Some(auth_runtime),
-        codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
+        login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
         services.model_provider_factory.as_ref(),
         &session_telemetry,
         session_configuration.provider.clone(),
@@ -3493,7 +3493,7 @@ async fn make_session_with_shared_plugin_runtime(
         /*bundled_skills_enabled*/ true,
     ));
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service = build_test_model_service_with_transport_state(
@@ -3527,7 +3527,7 @@ async fn make_session_with_shared_plugin_runtime(
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        Arc::new(otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
         Arc::new(hooks::HooksRuntimeFactory),
@@ -3697,7 +3697,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
             .expect("state db should initialize");
 
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let model_transport_state = Arc::new(model_service::ModelTransportStateRegistry::default());
     let model_service = build_test_model_service_with_transport_state(
@@ -3731,7 +3731,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
         Arc::new(mcp_service::DefaultMcpAuthRuntime),
         Arc::new(mcp_service::DefaultMcpConnectionRuntimeFactory),
         Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        Arc::new(otel::OtelSessionTelemetryFactory),
         Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
         model_service,
         Arc::new(hooks_api::DisabledHookRuntimeFactory),

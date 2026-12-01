@@ -9,8 +9,8 @@ use std::sync::Weak;
 use analytics_api::GuardianApprovalRequestSource;
 use guardian::GuardianApprovalRequest;
 use guardian::GuardianNetworkAccessTrigger;
-use codex_network_proxy_api::BlockedRequestObserver;
-use codex_network_proxy_api::NetworkPolicyDecider;
+use network_proxy_api::BlockedRequestObserver;
+use network_proxy_api::NetworkPolicyDecider;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use permissions_service_api::Decision as ExecPolicyDecision;
 use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
@@ -390,8 +390,8 @@ pub trait ApprovalServiceApi: Send + Sync + 'static {
 #[cfg(test)]
 mod network_approval_context_tests {
     use super::*;
-    use codex_network_proxy_api::NetworkDecisionSource;
-    use codex_network_proxy_api::NetworkPolicyDecision;
+    use network_proxy_api::NetworkDecisionSource;
+    use network_proxy_api::NetworkPolicyDecision;
     use protocol::approvals::NetworkApprovalProtocol;
 
     #[test]

@@ -1,10 +1,10 @@
 use crate::harness::attributes_to_map;
 use crate::harness::find_metric;
-use codex_otel::MetricsClient;
-use codex_otel::MetricsConfig;
-use codex_otel::Result;
-use codex_otel::SessionTelemetry;
-use codex_otel::TelemetryAuthMode;
+use otel::MetricsClient;
+use otel::MetricsConfig;
+use otel::Result;
+use otel::SessionTelemetry;
+use otel::TelemetryAuthMode;
 use opentelemetry_sdk::metrics::InMemoryMetricExporter;
 use opentelemetry_sdk::metrics::data::AggregatedMetrics;
 use opentelemetry_sdk::metrics::data::MetricData;

@@ -1,14 +1,14 @@
 use super::*;
 use chrono::Utc;
 use auth_types::AuthMode;
-use codex_login::AuthCredentialsStoreMode;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::ExternalAuth;
-use codex_login::ExternalAuthRefreshContext;
-use codex_login::ExternalAuthRefreshError;
-use codex_login::ExternalAuthTokens;
-use codex_login::TokenData;
+use login::AuthCredentialsStoreMode;
+use login::AuthManager;
+use login::CodexAuth;
+use login::ExternalAuth;
+use login::ExternalAuthRefreshContext;
+use login::ExternalAuthRefreshError;
+use login::ExternalAuthTokens;
+use login::TokenData;
 use model_service_api::ModelProviderAuthFuture;
 use model_service_api::ModelProviderAuthManager;
 use model_service_api::ModelProviderUnauthorizedRecovery;
@@ -405,11 +405,11 @@ fn static_manager_for_tests(model_catalog: ModelsResponse) -> StaticModelsManage
 }
 
 async fn chatgpt_auth_tokens_for_tests(codex_home: &Path) -> CodexAuth {
-    let auth_dot_json = codex_login::AuthDotJson {
+    let auth_dot_json = login::AuthDotJson {
         auth_mode: Some(AuthMode::ChatgptAuthTokens),
         openai_api_key: None,
         tokens: Some(TokenData {
-            id_token: codex_login::token_data::parse_chatgpt_jwt_claims(
+            id_token: login::token_data::parse_chatgpt_jwt_claims(
                 "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.\
 eyJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20iLCJodHRwczovL2FwaS5vcGVuYWkuY29tL2F1dGgiOnsiY2hhdGdwdF9wbGFuX3R5cGUiOiJwcm8iLCJjaGF0Z3B0X3VzZXJfaWQiOiJ1c2VyLWlkIiwiY2hhdGdwdF9hY2NvdW50X2lkIjoiYWNjb3VudC1pZCJ9fQ.\
 c2ln",

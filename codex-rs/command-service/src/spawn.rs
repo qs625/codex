@@ -1,4 +1,4 @@
-use codex_network_proxy_api::NetworkProxyRuntime;
+use network_proxy_api::NetworkProxyRuntime;
 use protocol::permissions::NetworkSandboxPolicy;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::collections::HashMap;

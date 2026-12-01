@@ -23,7 +23,7 @@ workspace = true
 
 [features]
 default = ["wfp-otel"]
-wfp-otel = ["dep:codex-otel"]
+wfp-otel = ["dep:otel"]
 
 [dependencies]
 anyhow = "1.0"
@@ -37,7 +37,7 @@ codex-sandboxing-api = { workspace = true }
 utils-pty = { workspace = true }
 codex-utils-absolute-path = { workspace = true }
 codex-utils-string = { workspace = true }
-codex-otel = { workspace = true, optional = true }
+otel = { workspace = true, optional = true }
 dunce = "1.0"
 glob = { workspace = true }
 serde = { version = "1.0", features = ["derive"] }

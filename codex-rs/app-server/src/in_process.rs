@@ -79,7 +79,7 @@ use analytics::AppServerRpcTransport;
 use arg0::Arg0DispatchPaths;
 use exec_server::EnvironmentManager;
 use feedback::CodexFeedback;
-use codex_login::AuthManager;
+use login::AuthManager;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::ThreadConfigLoader;

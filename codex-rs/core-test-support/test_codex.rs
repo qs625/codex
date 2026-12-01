@@ -18,8 +18,8 @@ use extension_api::empty_extension_registry;
 use file_system::CreateDirectoryOptions;
 use file_system::ExecutorFileSystem;
 use file_system::RemoveOptions;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
+use login::AuthManager;
+use login::CodexAuth;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use futures::future::BoxFuture;
 use model_service::bundled_models_response;
@@ -530,7 +530,7 @@ impl TestCodexBuilder {
                 Arc::new(model_service::DefaultApiRuntimeFactory::default()),
                 Arc::new(network_proxy::DefaultNetworkProxyRuntimeFactory),
                 Arc::new(codex_sandboxing::SandboxManager::new()),
-                Arc::new(codex_otel::OtelSessionTelemetryFactory),
+                Arc::new(otel::OtelSessionTelemetryFactory),
                 Arc::new(hooks::DisabledHookRuntimeFactory),
                 Arc::new(memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider),
                 Arc::new(skill_service_api::DisabledSkillService),
@@ -611,9 +611,9 @@ impl TestCodexBuilder {
         config
             .model_providers
             .insert(config.model_provider_id.clone(), config.model_provider.clone());
-        if let Ok(path) = codex_utils_cargo_bin::cargo_bin("codex") {
+        if let Ok(path) = utils_cargo_bin::cargo_bin("codex") {
             config.codex_self_exe = Some(path);
-        } else if let Ok(path) = codex_utils_cargo_bin::cargo_bin("codex-exec") {
+        } else if let Ok(path) = utils_cargo_bin::cargo_bin("codex-exec") {
             // `codex-exec` also supports `--codex-run-as-apply-patch`, so use it
             // when the multitool binary is not available in test builds.
             config.codex_self_exe = Some(path);

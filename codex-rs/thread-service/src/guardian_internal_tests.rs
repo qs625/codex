@@ -17,7 +17,7 @@ use guardian::GuardianPromptMode;
 use guardian::GuardianTranscriptCursor;
 use guardian::format_guardian_action_pretty;
 use guardian::guardian_request_target_item_id;
-use codex_network_proxy_api::NetworkProxyConfig;
+use network_proxy_api::NetworkProxyConfig;
 use config_service::ConfigLayerStack;
 use config_service::FeatureRequirementsToml;
 use config_service::NetworkConstraints;
@@ -1433,7 +1433,7 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
 
     let codex_home = TempDir::new()?;
     let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-        codex_login::CodexAuth::from_api_key("Test API Key"),
+        login::CodexAuth::from_api_key("Test API Key"),
         ModelProviderInfo::create_openai_provider(Some(format!("{}/v1", server.uri()))),
         crate::test_support::model_provider_factory_for_tests(),
         codex_home.path().to_path_buf(),
@@ -1441,7 +1441,7 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
     );
     let (session, turn, rx) =
         crate::session::tests::make_session_and_context_with_auth_config_home_and_rx(
-            codex_login::CodexAuth::from_api_key("Test API Key"),
+            login::CodexAuth::from_api_key("Test API Key"),
             Vec::new(),
             codex_home.path(),
             Some(manager.agent_control()),

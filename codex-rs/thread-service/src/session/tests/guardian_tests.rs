@@ -7,7 +7,7 @@ use crate::test_support::create_model_provider_for_tests_with_provider_auth;
 use codex_config_types::ConfigLayerSource;
 use exec_server::EnvironmentManager;
 use features::Feature;
-use codex_login::AuthManager;
+use login::AuthManager;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigRequirements;
 use config_service::ConfigRequirementsToml;
@@ -615,7 +615,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
 
     let auth_manager = AuthManager::from_auth_for_testing(CodexAuth::from_api_key("Test API Key"));
     let auth_runtime: auth_types::SharedAuthRuntime = auth_manager.clone();
-    let provider_auth_manager = codex_login::model_provider_auth_manager(Some(auth_manager));
+    let provider_auth_manager = login::model_provider_auth_manager(Some(auth_manager));
     let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
     let skill_service = Arc::new(SkillService::new(
         config.codex_home.clone(),
@@ -635,7 +635,7 @@ async fn guardian_subagent_does_not_inherit_parent_exec_policy_rules() {
         model_transport_state: Arc::new(model_service::ModelTransportStateRegistry::default()),
         model_provider_factory: crate::test_support::model_provider_factory_for_tests(),
         api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-        session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        session_telemetry_factory: Arc::new(otel::OtelSessionTelemetryFactory),
         memory_tool_developer_instructions_provider: Arc::new(
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),

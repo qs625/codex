@@ -208,7 +208,7 @@ async fn run_debug_prompt_input_command(
         AuthManager::shared_from_config(&config, /*enable_codex_api_key_env*/ false).await;
     let auth_runtimes = ThreadAuthRuntimes::from_auth_runtime(
         auth_manager.clone(),
-        codex_login::model_provider_auth_manager(Some(auth_manager)),
+        login::model_provider_auth_manager(Some(auth_manager)),
     );
     let missing_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
         Weak::<thread_service::ThreadService>::new();
@@ -281,7 +281,7 @@ async fn run_debug_models_command(
             codex_home: config.codex_home.to_path_buf(),
             config_model_catalog: config.model_catalog.clone(),
             api_runtime_factory: Arc::new(model_service::DefaultApiRuntimeFactory::default()),
-            provider_auth_manager: codex_login::model_provider_auth_manager(Some(auth_manager)),
+            provider_auth_manager: login::model_provider_auth_manager(Some(auth_manager)),
             model_provider_factory: Arc::new(model_service::DefaultModelProviderFactory),
             default_provider_id: Some(config.model_provider_id.clone()),
             default_provider: Some(config.model_provider.clone()),

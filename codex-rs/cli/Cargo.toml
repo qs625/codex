@@ -43,7 +43,7 @@ permissions-service = { workspace = true }
 features = { workspace = true }
 goal-service = { workspace = true }
 install-context = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 mcp-service = { workspace = true }
 mcp-service-api = { workspace = true }
@@ -102,7 +102,7 @@ codex_windows_sandbox = { package = "codex-windows-sandbox", path = "../windows-
 [dev-dependencies]
 assert_cmd = { workspace = true }
 assert_matches = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 predicates = { workspace = true }
 pretty_assertions = { workspace = true }
 sqlx = { workspace = true }

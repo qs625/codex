@@ -23,7 +23,7 @@ cloud-tasks-client = { workspace = true }
 cloud-tasks-mock-client = { workspace = true }
 thread-service = { workspace = true }
 git-info = { workspace = true }
-codex-login = { path = "../login" }
+login = { path = "../login" }
 model-service-api = { workspace = true }
 codex-tui = { workspace = true }
 utils-cli = { workspace = true }

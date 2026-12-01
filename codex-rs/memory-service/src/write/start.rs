@@ -5,7 +5,7 @@ use crate::metrics::MEMORY_STARTUP;
 use crate::phase1;
 use crate::phase2;
 use crate::runtime::MemoryStartupContext;
-use codex_login::AuthManager;
+use login::AuthManager;
 use memory_service_api::MemoryStartupRuntime;
 use memory_service_api::MemoryStartupSettings;
 use protocol::ThreadId;

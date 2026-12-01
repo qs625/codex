@@ -35,7 +35,7 @@ gethostname = { workspace = true }
 mcp-types = { workspace = true }
 memory-service-api = { workspace = true }
 model-service-api = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 protocol = { workspace = true }
 rollout-api = { workspace = true }
 codex-sandboxing-api = { workspace = true }
@@ -75,7 +75,7 @@ windows-sys = { version = "0.52", features = [
 assert_matches = { workspace = true }
 permissions-service = { workspace = true }
 model-service = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 dirs = { workspace = true }
 pretty_assertions = { workspace = true }
 serde_json = { workspace = true }

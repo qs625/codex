@@ -41,7 +41,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
 use auth_types::AuthMode;
-use codex_otel::current_span_w3c_trace_context;
+use otel::current_span_w3c_trace_context;
 use model_service_api::ApiError;
 use model_service_api::AuthProvider;
 use model_service_api::ChatCompletionsPath as ApiChatCompletionsPath;

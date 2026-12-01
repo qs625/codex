@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::Context;
-use codex_login::CodexAuth;
+use login::CodexAuth;
 use serde::Deserialize;
 
 use crate::ChatGptConfig;

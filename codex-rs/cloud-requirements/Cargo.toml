@@ -14,8 +14,8 @@ chrono = { workspace = true, features = ["serde"] }
 openai-backend-client = { workspace = true }
 config-service = { workspace = true }
 codex-config-types = { workspace = true }
-codex-login = { workspace = true }
-codex-otel = { workspace = true }
+login = { workspace = true }
+otel = { workspace = true }
 protocol = { workspace = true }
 utils-backoff = { workspace = true }
 hmac = "0.12.1"

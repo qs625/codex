@@ -1,16 +1,16 @@
 use command_service_api::ExecCapturePolicy;
 use command_service_api::UserShellRunRequest;
-use codex_network_proxy_api::PROXY_ACTIVE_ENV_KEY;
-use codex_network_proxy_api::PROXY_ENV_KEYS;
+use network_proxy_api::PROXY_ACTIVE_ENV_KEY;
+use network_proxy_api::PROXY_ENV_KEYS;
 use protocol::error::Result;
 use protocol::exec_output::ExecToolCallOutput;
 use protocol::models::PermissionProfile;
 use protocol::protocol::Event;
 use tool_config::UnifiedExecShellMode;
 #[cfg(target_os = "macos")]
-use codex_network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
+use network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
 #[cfg(target_os = "macos")]
-use codex_network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
+use network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
 use codex_sandboxing_api::SandboxType;
 
 use crate::ExecRequest;

@@ -1,10 +1,10 @@
 use super::*;
 use crate::config::Config;
 use crate::config::ConfigOverrides;
-use codex_network_proxy_api::NetworkDomainPermission;
-use codex_network_proxy_api::NetworkDomainPermissionEntry;
-use codex_network_proxy_api::NetworkDomainPermissions;
-use codex_network_proxy_api::NetworkUnixSocketPermissions;
+use network_proxy_api::NetworkDomainPermission;
+use network_proxy_api::NetworkDomainPermissionEntry;
+use network_proxy_api::NetworkDomainPermissions;
+use network_proxy_api::NetworkUnixSocketPermissions;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::config_toml::ConfigToml;
 use config_service::permissions_toml::FilesystemPermissionToml;

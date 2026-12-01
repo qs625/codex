@@ -1,5 +1,5 @@
 use super::*;
-use codex_otel::set_parent_from_w3c_trace_context;
+use otel::set_parent_from_w3c_trace_context;
 use codex_utils_absolute_path::test_support::PathBufExt;
 use codex_utils_absolute_path::test_support::test_path_buf;
 use opentelemetry::trace::TraceContextExt;

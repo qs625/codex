@@ -19,8 +19,8 @@ openai-backend-client = { workspace = true }
 codex-config-types = { workspace = true }
 extension-api = { workspace = true }
 git-baseline = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
-codex-otel = { workspace = true }
+login = { workspace = true, features = ["model-provider-auth"] }
+otel = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }
 secrets = { workspace = true }

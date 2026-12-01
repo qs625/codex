@@ -7,7 +7,7 @@ use rmcp_client::ElicitationAction;
 use rmcp_client::ElicitationResponse;
 use rmcp_client::LocalStdioServerLauncher;
 use rmcp_client::RmcpClient;
-use codex_utils_cargo_bin::CargoBinError;
+use utils_cargo_bin::CargoBinError;
 use futures::FutureExt as _;
 use rmcp::model::AnnotateAble;
 use rmcp::model::ClientCapabilities;
@@ -24,7 +24,7 @@ use serde_json::json;
 const RESOURCE_URI: &str = "memo://codex/example-note";
 
 fn stdio_server_bin() -> Result<PathBuf, CargoBinError> {
-    codex_utils_cargo_bin::cargo_bin("test_stdio_server")
+    utils_cargo_bin::cargo_bin("test_stdio_server")
 }
 
 fn init_params() -> InitializeRequestParams {

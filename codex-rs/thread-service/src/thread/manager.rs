@@ -24,13 +24,13 @@ use extension_api::ExtensionRegistry;
 use extension_api::empty_extension_registry;
 use features::Feature;
 #[cfg(any(test, feature = "test-support"))]
-use codex_login::AuthManager;
+use login::AuthManager;
 #[cfg(any(test, feature = "test-support"))]
-use codex_login::CodexAuth;
+use login::CodexAuth;
 #[cfg(any(test, feature = "test-support"))]
-use codex_login::model_provider_auth_manager;
-use codex_network_proxy_api::DisabledNetworkProxyRuntimeFactory;
-use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
+use login::model_provider_auth_manager;
+use network_proxy_api::DisabledNetworkProxyRuntimeFactory;
+use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::DisabledOpenAiFileUploader;
 use openai_files_api::SharedOpenAiFileUploader;
 use codex_sandboxing_api::DisabledSandboxRuntime;

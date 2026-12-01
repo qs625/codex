@@ -543,7 +543,7 @@ impl OpenAiModelsManager {
         }
 
         let _timer =
-            codex_otel::start_global_timer("codex.remote_models.load_cache.duration_ms", &[]);
+            otel::start_global_timer("codex.remote_models.load_cache.duration_ms", &[]);
         let client_version = self.inner.catalog_client_version;
         info!(
             client_version = ?client_version,

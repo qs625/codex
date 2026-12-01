@@ -16,9 +16,9 @@ use std::time::Duration;
 use code_mode_api::DisabledCodeModeRuntimeFactory;
 #[cfg(any(test, feature = "test-support"))]
 use features::Feature;
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::model_provider_auth_manager;
+use login::AuthManager;
+use login::CodexAuth;
+use login::model_provider_auth_manager;
 #[cfg(any(test, feature = "test-support"))]
 use config_service::ConfigBuilder;
 use exec_server_api::ExecEnvironmentProvider;

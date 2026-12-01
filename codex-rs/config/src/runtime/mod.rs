@@ -98,7 +98,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use codex_network_proxy_api::NetworkProxyConfig;
+use network_proxy_api::NetworkProxyConfig;
 use codex_sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use permissions::BUILT_IN_WORKSPACE_PROFILE;
 use permissions::apply_network_proxy_feature_config;
@@ -149,7 +149,7 @@ pub use codex_config_types::CONFIG_TOML_FILE;
 pub use codex_config_types::Constrained;
 pub use codex_config_types::ConstraintError;
 pub use codex_config_types::ConstraintResult;
-pub use codex_network_proxy_api::NetworkProxyAuditMetadata;
+pub use network_proxy_api::NetworkProxyAuditMetadata;
 pub use layer_stacks::child_uses_parent_exec_policy;
 pub use layer_stacks::hook_config_layer_stack_from_config_layer_stack;
 pub use layer_stacks::plugin_config_layer_stack_from_config_layer_stack;

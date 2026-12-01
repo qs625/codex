@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 #[cfg(target_os = "macos")]
-use codex_network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
-use codex_network_proxy_api::PROXY_ACTIVE_ENV_KEY;
-use codex_network_proxy_api::PROXY_ENV_KEYS;
+use network_proxy_api::CODEX_PROXY_GIT_SSH_COMMAND_MARKER;
+use network_proxy_api::PROXY_ACTIVE_ENV_KEY;
+use network_proxy_api::PROXY_ENV_KEYS;
 #[cfg(target_os = "macos")]
-use codex_network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
+use network_proxy_api::PROXY_GIT_SSH_COMMAND_ENV_KEY;
 use command_service_api::RuntimeShell;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::AdditionalPermissionProfile;

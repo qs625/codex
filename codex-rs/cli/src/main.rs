@@ -70,7 +70,7 @@ use exec_server::EnvironmentManager;
 use features::FEATURES;
 use features::Stage;
 use features::is_known_feature_key;
-use codex_login::AuthManager;
+use login::AuthManager;
 use terminal_detection::TerminalName;
 use config_service::LoaderOverrides;
 use config_service::LocalConfigLayerLoader;

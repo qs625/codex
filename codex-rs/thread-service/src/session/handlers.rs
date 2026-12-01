@@ -2,7 +2,7 @@ use crate::realtime_conversation::handle_audio as handle_realtime_conversation_a
 use crate::realtime_conversation::handle_close as handle_realtime_conversation_close;
 use crate::realtime_conversation::handle_start as handle_realtime_conversation_start;
 use crate::realtime_conversation::handle_text as handle_realtime_conversation_text;
-use codex_otel::set_parent_from_w3c_trace_context;
+use otel::set_parent_from_w3c_trace_context;
 use protocol::protocol::Submission;
 use tracing::Instrument;
 use tracing::debug_span;

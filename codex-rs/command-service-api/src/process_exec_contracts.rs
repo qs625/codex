@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use chardetng::EncodingDetector;
-use codex_network_proxy_api::SharedNetworkProxyRuntime;
+use network_proxy_api::SharedNetworkProxyRuntime;
 use codex_sandboxing_api::SandboxType;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use encoding_rs::Encoding;

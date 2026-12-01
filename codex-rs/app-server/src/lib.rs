@@ -2,7 +2,7 @@
 
 use arg0::Arg0DispatchPaths;
 use codex_config_types::ConfigLayerSource;
-use codex_login::AuthManager;
+use login::AuthManager;
 use utils_cli::CliConfigOverrides;
 use config_service::ConfigLayerStackOrdering;
 use config_service::ConfigLoadError;

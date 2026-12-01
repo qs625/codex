@@ -51,7 +51,7 @@ fn test_stdio_server_bin() -> String {
     // `stdio_server_bin` resolves through `CARGO_BIN_EXE_*` / assert_cmd, which
     // is not guaranteed for a binary owned by another package. Fall back to the
     // real target dir that `cargo_bin("app-server")` resolves.
-    if let Ok(app_server) = codex_utils_cargo_bin::cargo_bin("app-server")
+    if let Ok(app_server) = utils_cargo_bin::cargo_bin("app-server")
         && let Some(dir) = app_server.parent()
     {
         for candidate in [

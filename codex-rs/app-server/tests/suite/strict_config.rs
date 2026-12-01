@@ -13,7 +13,7 @@ foo = "bar"
 "#,
     )?;
 
-    let output = Command::new(codex_utils_cargo_bin::cargo_bin("app-server")?)
+    let output = Command::new(utils_cargo_bin::cargo_bin("app-server")?)
         .env("MORPHEUS_HOME", codex_home.path())
         .env(
             "CODEX_APP_SERVER_MANAGED_CONFIG_PATH",

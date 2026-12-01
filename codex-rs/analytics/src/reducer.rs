@@ -112,7 +112,7 @@ use app_server_protocol::UserInput;
 use app_server_protocol::WebSearchAction;
 use git_info::collect_git_info;
 use git_info::get_git_repo_root;
-use codex_login::default_client::originator;
+use login::default_client::originator;
 use protocol::config_types::ModeKind;
 use protocol::config_types::Personality;
 use protocol::config_types::ReasoningSummary;

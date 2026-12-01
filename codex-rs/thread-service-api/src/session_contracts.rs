@@ -1790,7 +1790,7 @@ pub trait ThreadRuntimeCapability: ThreadCapability + ThreadTurnCapability {
     fn allow_login_shell(&self) -> bool;
 
     /// Active managed network runtime for this turn.
-    fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime>;
+    fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime>;
 
     /// Emit a unified exec tty metric for this turn.
     fn emit_unified_exec_tty_metric(&self, tty: bool);
@@ -1913,7 +1913,7 @@ where
         self.as_ref().allow_login_shell()
     }
 
-    fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime> {
+    fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime> {
         self.as_ref().active_network()
     }
 

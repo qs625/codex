@@ -14,7 +14,7 @@ use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::ServerResponse;
 use analytics::AnalyticsEventsClient;
-use codex_otel::span_w3c_trace_context;
+use otel::span_w3c_trace_context;
 use protocol::ThreadId;
 use protocol::protocol::W3cTraceContext;
 use protocol::request_permissions::RequestPermissionsResponse;

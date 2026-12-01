@@ -176,7 +176,7 @@ impl ThreadRuntimeCapability for BoundTurnCapabilities {
         fn resolve_turn_path(&self, path: Option<String>) -> AbsolutePathBuf;
         fn unified_exec_shell_mode(&self) -> tool_config::UnifiedExecShellMode;
         fn allow_login_shell(&self) -> bool;
-        fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime>;
+        fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime>;
         fn emit_unified_exec_tty_metric(&self, tty: bool) -> ();
         fn resolve_exec_command_environment(&self, id: Option<&str>, workdir: Option<&str>) -> Result<Option<codex_sandboxing_api::ResolvedExecCommandEnvironment>, FunctionCallError>;
     }

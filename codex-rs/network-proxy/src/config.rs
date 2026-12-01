@@ -1,21 +1,21 @@
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
-use codex_network_proxy_api::parse_network_host_port;
+use network_proxy_api::parse_network_host_port;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::path::Path;
 use tracing::warn;
 
-pub use codex_network_proxy_api::NetworkDomainPermission;
-pub use codex_network_proxy_api::NetworkDomainPermissionEntry;
-pub use codex_network_proxy_api::NetworkDomainPermissions;
-pub use codex_network_proxy_api::NetworkMode;
-pub use codex_network_proxy_api::NetworkProxyConfig;
-pub use codex_network_proxy_api::NetworkProxySettings;
-pub use codex_network_proxy_api::NetworkUnixSocketPermission;
-pub use codex_network_proxy_api::NetworkUnixSocketPermissions;
+pub use network_proxy_api::NetworkDomainPermission;
+pub use network_proxy_api::NetworkDomainPermissionEntry;
+pub use network_proxy_api::NetworkDomainPermissions;
+pub use network_proxy_api::NetworkMode;
+pub use network_proxy_api::NetworkProxyConfig;
+pub use network_proxy_api::NetworkProxySettings;
+pub use network_proxy_api::NetworkUnixSocketPermission;
+pub use network_proxy_api::NetworkUnixSocketPermissions;
 
 /// Clamp non-loopback bind addresses to loopback unless explicitly allowed.
 fn clamp_non_loopback(

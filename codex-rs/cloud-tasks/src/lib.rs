@@ -12,7 +12,7 @@ use chrono::Utc;
 use cloud_tasks_client::TaskStatus;
 use git_info::current_branch_name;
 use git_info::default_branch_name;
-use codex_login::default_client::get_codex_user_agent;
+use login::default_client::get_codex_user_agent;
 use model_service_api::auth_provider_from_auth_snapshot;
 use owo_colors::OwoColorize;
 use owo_colors::Stream;

@@ -17,7 +17,7 @@ anyhow = { workspace = true }
 exec-server-api = { workspace = true }
 permissions-service-api = { workspace = true }
 file-system = { workspace = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 permissions-service = { workspace = true }
 protocol = { workspace = true }
 session-telemetry-api = { workspace = true }

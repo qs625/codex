@@ -145,7 +145,7 @@ mod tests {
         }
         turn.config = Arc::new(config);
         let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
-            codex_login::CodexAuth::from_api_key("dummy"),
+            login::CodexAuth::from_api_key("dummy"),
             turn.config.model_provider.clone(),
             crate::test_support::model_provider_factory_for_tests(),
             turn.config.codex_home.to_path_buf(),

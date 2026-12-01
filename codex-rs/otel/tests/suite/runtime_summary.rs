@@ -1,10 +1,10 @@
-use codex_otel::MetricsClient;
-use codex_otel::MetricsConfig;
-use codex_otel::Result;
-use codex_otel::RuntimeMetricTotals;
-use codex_otel::RuntimeMetricsSummary;
-use codex_otel::SessionTelemetry;
-use codex_otel::TelemetryAuthMode;
+use otel::MetricsClient;
+use otel::MetricsConfig;
+use otel::Result;
+use otel::RuntimeMetricTotals;
+use otel::RuntimeMetricsSummary;
+use otel::SessionTelemetry;
+use otel::TelemetryAuthMode;
 use opentelemetry_sdk::metrics::InMemoryMetricExporter;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;

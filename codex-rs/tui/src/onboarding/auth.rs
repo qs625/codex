@@ -15,7 +15,7 @@ use app_server_protocol::ClientRequest;
 use app_server_protocol::LoginAccountParams;
 use app_server_protocol::LoginAccountResponse;
 use auth_types::AuthMode as AppServerAuthMode;
-use codex_login::read_openai_api_key_from_env;
+use login::read_openai_api_key_from_env;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;

@@ -29,13 +29,13 @@ extension-api = { workspace = true }
 features = { workspace = true }
 hooks = { workspace = true }
 goal-service = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 memory-service = { workspace = true }
 mcp-service = { workspace = true }
 model-service = { workspace = true }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 protocol = { workspace = true }
 rollout = { workspace = true }

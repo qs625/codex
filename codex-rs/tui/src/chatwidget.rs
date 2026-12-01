@@ -152,7 +152,7 @@ use git_info::current_branch_name;
 use git_info::get_git_repo_root;
 use git_info::local_git_branches;
 use git_info::recent_commits;
-use codex_otel::SessionTelemetry;
+use otel::SessionTelemetry;
 use terminal_detection::Multiplexer;
 use terminal_detection::TerminalInfo;
 use terminal_detection::TerminalName;

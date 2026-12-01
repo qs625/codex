@@ -1,5 +1,5 @@
 use super::*;
-use codex_login::default_client::get_codex_user_agent;
+use login::default_client::get_codex_user_agent;
 use futures::future::BoxFuture;
 use model_service_api::SharedModelServiceApi;
 use plugin_service::RemotePluginAuth;

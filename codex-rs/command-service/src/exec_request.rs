@@ -13,7 +13,7 @@ const CODEX_SANDBOX_NETWORK_DISABLED_ENV_VAR: &str = "CODEX_SANDBOX_NETWORK_DISA
 use command_service_api::ExecCapturePolicy;
 use command_service_api::ExecExpiration;
 pub(crate) use command_service_api::ExecOptions;
-use codex_network_proxy_api::SharedNetworkProxyRuntime;
+use network_proxy_api::SharedNetworkProxyRuntime;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::PermissionProfile;
 pub use protocol::models::SandboxPermissions;

@@ -143,7 +143,7 @@ impl ModelsEndpointClient for OpenAiModelsEndpoint {
         client_version: Option<&str>,
     ) -> CoreResult<(Vec<ModelInfo>, Option<String>)> {
         let _timer =
-            codex_otel::start_global_timer("codex.remote_models.fetch_update.duration_ms", &[]);
+            otel::start_global_timer("codex.remote_models.fetch_update.duration_ms", &[]);
         let auth = self.auth().await;
         let auth_mode = auth
             .as_ref()

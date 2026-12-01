@@ -17,7 +17,7 @@ use agent_runtime::ThreadPostTurnState;
 use context_manager::ContextualUserFragment;
 use context_manager::SubagentNotification;
 use features::Feature;
-use codex_login::CodexAuth;
+use login::CodexAuth;
 use goal_service::GoalService;
 use goal_service_api::GoalServiceApi;
 use pretty_assertions::assert_eq;

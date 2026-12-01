@@ -58,7 +58,7 @@ use app_test_support::test_absolute_path;
 use app_test_support::to_response;
 use app_test_support::write_chatgpt_auth;
 use chrono::Utc;
-use codex_login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
+use login::REFRESH_TOKEN_URL_OVERRIDE_ENV_VAR;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use config_service::types::AuthCredentialsStoreMode;
 use core_test_support::responses;

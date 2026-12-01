@@ -1289,8 +1289,8 @@ async fn spawn_task_turn_span_inherits_dispatch_trace_context() {
         .clone()
         .expect("turn task should capture the current span trace context");
     let submission_context =
-        codex_otel::context_from_w3c_trace_context(&submission_trace).expect("submission");
-    let task_context = codex_otel::context_from_w3c_trace_context(&task_trace).expect("task trace");
+        otel::context_from_w3c_trace_context(&submission_trace).expect("submission");
+    let task_context = otel::context_from_w3c_trace_context(&task_trace).expect("task trace");
 
     assert_eq!(
         task_context.span().span_context().trace_id(),
@@ -2075,7 +2075,7 @@ where
     session_extension_data.insert(command_service_state.manager_handle());
     let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
-        codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
+        login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
     let model_provider_factory = crate::test_support::model_provider_factory_for_tests();
     let api_runtime_factory: SharedApiRuntimeFactory =
         Arc::new(model_service::DefaultApiRuntimeFactory::default());
@@ -2177,7 +2177,7 @@ where
         model_transport_state,
         model_provider_factory,
         api_runtime_factory,
-        session_telemetry_factory: Arc::new(codex_otel::OtelSessionTelemetryFactory),
+        session_telemetry_factory: Arc::new(otel::OtelSessionTelemetryFactory),
         memory_tool_developer_instructions_provider: Arc::new(
             memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider,
         ),
@@ -2240,7 +2240,7 @@ where
         thread_id,
         SessionId::from(thread_id),
         Some(auth_runtime),
-        codex_login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
+        login::model_provider_auth_manager(Some(Arc::clone(&auth_manager))),
         services.model_provider_factory.as_ref(),
         &session_telemetry,
         session_configuration.provider.clone(),

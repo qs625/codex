@@ -1,5 +1,5 @@
 use super::*;
-use codex_network_proxy_api::NetworkDomainPermission;
+use network_proxy_api::NetworkDomainPermission;
 use config_service::NetworkDomainPermissionToml;
 use config_service::NetworkDomainPermissionsToml;
 use pretty_assertions::assert_eq;

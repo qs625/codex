@@ -19,10 +19,10 @@ use features::NetworkProxyConfigToml;
 use features::NetworkProxyDomainPermissionToml;
 use features::NetworkProxyModeToml;
 use features::NetworkProxyUnixSocketPermissionToml;
-use codex_network_proxy_api::NetworkMode;
-use codex_network_proxy_api::NetworkProxyConfig;
+use network_proxy_api::NetworkMode;
+use network_proxy_api::NetworkProxyConfig;
 #[cfg(test)]
-use codex_network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
+use network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;

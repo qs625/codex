@@ -2,8 +2,8 @@ use super::start_memories_startup_task;
 use anyhow::Result;
 use git_baseline::diff_since_latest_init;
 use git_baseline::reset_git_repository;
-use codex_login::AuthCredentialsStoreMode;
-use codex_login::AuthManager;
+use login::AuthCredentialsStoreMode;
+use login::AuthManager;
 use memory_service_api::MemoryConsolidationAgent;
 use memory_service_api::MemoryRuntimeFuture;
 use memory_service_api::MemoryStartupRuntime;
@@ -41,7 +41,7 @@ impl MemoryStartupRuntime for Runtime {
 
     fn counter(&self, _: &str, _: i64, _: &[(&str, &str)]) {}
     fn histogram(&self, _: &str, _: i64, _: &[(&str, &str)]) {}
-    fn start_timer(&self, _: &str) -> Option<codex_otel::Timer> {
+    fn start_timer(&self, _: &str) -> Option<otel::Timer> {
         None
     }
 

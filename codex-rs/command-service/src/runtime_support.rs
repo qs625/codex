@@ -1,7 +1,7 @@
 //! Shared sandbox transform helpers used by command-service internals.
 
 use crate::exec_request::ExecOptions;
-use codex_network_proxy_api::SharedNetworkProxyRuntime;
+use network_proxy_api::SharedNetworkProxyRuntime;
 use protocol::models::PermissionProfile;
 use protocol::models::SandboxPermissions;
 use protocol::protocol::AskForApproval;

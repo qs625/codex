@@ -3,11 +3,11 @@ use crate::install_wfp_filters_for_account;
 use crate::setup_error::sanitize_setup_metric_tag_value;
 use anyhow::Result;
 #[cfg(feature = "wfp-otel")]
-use codex_otel::OtelExporter;
+use otel::OtelExporter;
 #[cfg(feature = "wfp-otel")]
-use codex_otel::OtelProvider;
+use otel::OtelProvider;
 #[cfg(feature = "wfp-otel")]
-use codex_otel::OtelSettings;
+use otel::OtelSettings;
 use metrics_api::StatsigMetricsSettings;
 #[cfg(feature = "wfp-otel")]
 use std::collections::BTreeMap;

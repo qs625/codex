@@ -257,7 +257,7 @@ hooks = { path = "hooks" }
 keyring-store = { path = "keyring-store" }
 codex-linux-sandbox = { path = "linux-sandbox" }
 lmstudio = { path = "lmstudio" }
-codex-login = { path = "login" }
+login = { path = "login" }
 message-history = { path = "message-history" }
 memory-service-api = { path = "memory-service-api" }
 memory-service = { path = "memory-service" }
@@ -270,11 +270,11 @@ mcp-types = { path = "mcp-types" }
 metrics-api = { path = "metrics-api" }
 model-input = { path = "model-input" }
 network-proxy = { path = "network-proxy" }
-codex-network-proxy-api = { path = "network-proxy-api" }
+network-proxy-api = { path = "network-proxy-api" }
 ollama = { path = "ollama" }
 openai-files-api = { path = "openai-files-api" }
 openai-files = { path = "openai-files" }
-codex-otel = { path = "otel" }
+otel = { path = "otel" }
 otel-init = { path = "otel-init" }
 process-hardening = { path = "process-hardening" }
 protocol = { path = "protocol" }
@@ -314,7 +314,7 @@ workflow-api = { path = "workflow-api" }
 codex-utils-absolute-path = { path = "utils/absolute-path" }
 utils-approval-presets = { path = "utils/approval-presets" }
 utils-backoff = { path = "utils/backoff" }
-codex-utils-cargo-bin = { path = "utils/cargo-bin" }
+utils-cargo-bin = { path = "utils/cargo-bin" }
 utils-cli = { path = "utils/cli" }
 utils-elapsed = { path = "utils/elapsed" }
 utils-fuzzy-match = { path = "utils/fuzzy-match" }

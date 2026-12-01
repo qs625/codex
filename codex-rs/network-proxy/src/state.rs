@@ -4,8 +4,8 @@ use crate::mitm::MitmUpstreamConfig;
 use crate::policy::compile_allowlist_globset;
 use crate::policy::compile_denylist_globset;
 use crate::runtime::ConfigState;
-use codex_network_proxy_api::NetworkProxyConstraints;
-use codex_network_proxy_api::validate_non_global_wildcard_domain_patterns;
+use network_proxy_api::NetworkProxyConstraints;
+use network_proxy_api::validate_non_global_wildcard_domain_patterns;
 use std::sync::Arc;
 
 pub use crate::runtime::BlockedRequest;
@@ -48,7 +48,7 @@ pub fn build_config_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_network_proxy_api::NetworkProxyConstraintError;
+    use network_proxy_api::NetworkProxyConstraintError;
 
     #[test]
     fn config_validation_keeps_socket_domain_glob_error_order() {

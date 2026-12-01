@@ -5,11 +5,11 @@ use transport_client_identity::originator;
 use codex_config_types::OtelConfig;
 use codex_config_types::OtelExporterKind as Kind;
 use codex_config_types::OtelHttpProtocol as Protocol;
-use codex_otel::OtelExporter;
-use codex_otel::OtelHttpProtocol;
-use codex_otel::OtelProvider;
-use codex_otel::OtelSettings;
-use codex_otel::OtelTlsConfig as OtelTlsSettings;
+use otel::OtelExporter;
+use otel::OtelHttpProtocol;
+use otel::OtelProvider;
+use otel::OtelSettings;
+use otel::OtelTlsConfig as OtelTlsSettings;
 
 /// Lightweight view of the application configuration needed to initialize OTEL.
 ///
@@ -116,7 +116,7 @@ pub fn record_process_start(otel: Option<&OtelProvider>, originator: &str) {
     let Some(metrics) = otel.and_then(OtelProvider::metrics) else {
         return;
     };
-    let _ = codex_otel::record_process_start_once(metrics, originator);
+    let _ = otel::record_process_start_once(metrics, originator);
 }
 
 pub fn install_sqlite_telemetry(otel: Option<&OtelProvider>, originator: &str) {

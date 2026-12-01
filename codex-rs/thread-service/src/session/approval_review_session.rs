@@ -19,7 +19,7 @@ use guardian::build_guardian_prompt_items_from_entries;
 use guardian::collect_guardian_transcript_entries;
 use guardian::guardian_policy_prompt;
 use guardian::guardian_policy_prompt_with_config;
-use codex_network_proxy_api::NetworkProxyConfig;
+use network_proxy_api::NetworkProxyConfig;
 use codex_utils_absolute_path::AbsolutePathBuf;
 use model_service_api::ModelProviderInfo;
 use protocol::config_types::Personality;

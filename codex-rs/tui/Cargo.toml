@@ -44,13 +44,13 @@ features = { workspace = true }
 feedback = { workspace = true }
 file-search = { workspace = true }
 git-info = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 message-history = { workspace = true }
 metrics-api = { workspace = true }
 mcp-service = { workspace = true }
 model-service = { workspace = true }
 model-service-api = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 otel-init = { workspace = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
@@ -160,7 +160,7 @@ arboard = { workspace = true }
 app-server-client = { workspace = true, features = ["test-support"] }
 codex-cli = { workspace = true }
 core_test_support = { workspace = true }
-codex-utils-cargo-bin = { workspace = true }
+utils-cargo-bin = { workspace = true }
 assert_matches = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 insta = { workspace = true }

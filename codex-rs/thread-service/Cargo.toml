@@ -22,7 +22,7 @@ test-support = [
     "approval-service",
     "config-service/test-support",
     "exec-server",
-    "codex-login",
+    "login",
     "network-proxy",
     "skill-service",
     "state",
@@ -68,7 +68,7 @@ extension-api = { workspace = true }
 features = { workspace = true }
 feedback-api = { workspace = true }
 file-subscription = { workspace = true }
-codex-login = { workspace = true, optional = true, features = ["model-provider-auth"] }
+login = { workspace = true, optional = true, features = ["model-provider-auth"] }
 memory-service-api = { workspace = true }
 mcp-service = { workspace = true }
 mcp-service-api = { workspace = true }
@@ -88,9 +88,9 @@ goal-service = { workspace = true }
 goal-service-api = { workspace = true }
 state-api = { workspace = true }
 network-proxy = { workspace = true, optional = true }
-codex-network-proxy-api = { workspace = true }
+network-proxy-api = { workspace = true }
 openai-files-api = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 permissions-service = { workspace = true }
 session-telemetry-api = { workspace = true }
 protocol = { workspace = true }
@@ -163,10 +163,10 @@ skill-service = { workspace = true }
 permissions-service = { workspace = true }
 exec-server = { workspace = true }
 arg0 = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 network-proxy = { workspace = true }
 openai-files = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
 rollout-trace = { workspace = true }

@@ -24,10 +24,10 @@ transport-client = { workspace = true }
 transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 feedback-api = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 realtime = { workspace = true }
 collaboration-mode-templates = { workspace = true }
-codex-otel = { workspace = true }
+otel = { workspace = true }
 codex-tool-service-api = { workspace = true }
 utils-image = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
@@ -58,7 +58,7 @@ utils-rustls-provider = { workspace = true }
 anyhow = { workspace = true }
 assert_matches = { workspace = true }
 async-trait = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 image = { workspace = true, features = ["jpeg", "png", "webp"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }

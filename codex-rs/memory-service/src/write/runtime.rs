@@ -1,4 +1,4 @@
-use codex_otel::Timer;
+use otel::Timer;
 use memory_service_api::MemoryConsolidationAgent;
 use memory_service_api::MemoryStartupRuntime;
 use memory_service_api::StageOnePromptRequest;

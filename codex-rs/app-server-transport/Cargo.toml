@@ -24,7 +24,7 @@ base64 = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 app-server-protocol = { workspace = true }
 auth-types = { workspace = true }
-codex-login = { workspace = true }
+login = { workspace = true }
 model-service-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }

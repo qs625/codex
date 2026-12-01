@@ -5,8 +5,8 @@ pub use approval_service_api::network_approval_context_from_payload;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_network_proxy_api::NetworkDecisionSource;
-    use codex_network_proxy_api::NetworkPolicyDecision;
+    use network_proxy_api::NetworkDecisionSource;
+    use network_proxy_api::NetworkPolicyDecision;
     use permissions_service_api::Decision as ExecPolicyDecision;
     use permissions_service_api::NetworkRuleProtocol as ExecPolicyNetworkRuleProtocol;
     use pretty_assertions::assert_eq;

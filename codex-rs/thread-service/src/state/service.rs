@@ -18,7 +18,7 @@ use guardian::GuardianRejection;
 use guardian::GuardianRejectionCircuitBreaker;
 use model_service::AttestationProvider;
 use model_service::ModelTransportStateRegistry;
-use codex_network_proxy_api::SharedNetworkProxyRuntimeFactory;
+use network_proxy_api::SharedNetworkProxyRuntimeFactory;
 use openai_files_api::SharedOpenAiFileUploader;
 use permissions_service::ExecPolicyLoader;
 use permissions_service::ExecPolicyManager;

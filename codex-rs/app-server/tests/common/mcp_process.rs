@@ -101,7 +101,7 @@ use app_server_protocol::TurnInterruptParams;
 use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnSteerParams;
 use app_server_protocol::WindowsSandboxSetupStartParams;
-use codex_login::default_client::CODEX_INTERNAL_ORIGINATOR_OVERRIDE_ENV_VAR;
+use login::default_client::CODEX_INTERNAL_ORIGINATOR_OVERRIDE_ENV_VAR;
 use serde::Serialize;
 use tokio::process::Command;
 
@@ -216,7 +216,7 @@ impl McpProcess {
         env_overrides: &[(&str, Option<&str>)],
         args: &[&str],
     ) -> anyhow::Result<Self> {
-        let program = codex_utils_cargo_bin::cargo_bin("app-server")
+        let program = utils_cargo_bin::cargo_bin("app-server")
             .context("should find binary for app-server")?;
         prewarm_app_server_binary(&program).await?;
         let mut cmd = Command::new(program);

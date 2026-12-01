@@ -395,9 +395,9 @@ version = "0.0.0"
 dependencies = [
  "analytics-api",
  "app-server-protocol",
- "codex-login",
  "codex-utils-absolute-path",
  "git-info",
+ "login",
  "model-service-api",
  "os_info",
  "plugin-service-api",
@@ -540,13 +540,10 @@ dependencies = [
  "cloud-requirements",
  "code-mode",
  "codex-config-types",
- "codex-login",
- "codex-otel",
  "codex-sandboxing",
  "codex-sandboxing-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "command-service",
  "command-service-api",
  "config-service",
@@ -569,6 +566,7 @@ dependencies = [
  "guardian",
  "hmac",
  "hooks",
+ "login",
  "mcp-service",
  "mcp-service-api",
  "mcp-types",
@@ -581,6 +579,7 @@ dependencies = [
  "openai-files",
  "opentelemetry",
  "opentelemetry_sdk",
+ "otel",
  "otel-init",
  "permissions-service",
  "plugin-service",
@@ -625,6 +624,7 @@ dependencies = [
  "tracing-subscriber",
  "turn-metadata",
  "url",
+ "utils-cargo-bin",
  "utils-cli",
  "utils-json-to-toml",
  "utils-pty",
@@ -700,7 +700,6 @@ dependencies = [
  "codex-config-types",
  "codex-connectors-api",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "experimental-api-macros",
  "inventory",
  "jsonrpc-types",
@@ -716,6 +715,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ts-rs",
+ "utils-cargo-bin",
  "uuid",
 ]
 
@@ -726,8 +726,8 @@ dependencies = [
  "anyhow",
  "app-server-protocol",
  "clap",
- "codex-otel",
  "features",
+ "otel",
  "otel-init",
  "protocol",
  "serde",
@@ -754,7 +754,6 @@ dependencies = [
  "chrono",
  "clap",
  "codex-config-types",
- "codex-login",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
  "constant_time_eq 0.3.1",
@@ -762,6 +761,7 @@ dependencies = [
  "gethostname",
  "hmac",
  "jsonwebtoken",
+ "login",
  "model-service-api",
  "owo-colors",
  "pretty_assertions",
@@ -794,10 +794,9 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "codex-config-types",
- "codex-login",
- "codex-utils-cargo-bin",
  "core_test_support",
  "features",
+ "login",
  "model-service",
  "protocol",
  "serde",
@@ -805,6 +804,7 @@ dependencies = [
  "shlex",
  "thread-service",
  "tokio",
+ "utils-cargo-bin",
  "uuid",
  "wiremock",
 ]
@@ -817,7 +817,6 @@ dependencies = [
  "assert_cmd",
  "assert_matches",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "file-system",
  "pretty_assertions",
  "similar",
@@ -826,6 +825,7 @@ dependencies = [
  "tokio",
  "tree-sitter",
  "tree-sitter-bash",
+ "utils-cargo-bin",
 ]
 
 [[package]]
@@ -834,11 +834,11 @@ version = "0.0.0"
 dependencies = [
  "analytics-api",
  "approval-service-api",
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
  "core_test_support",
  "guardian",
  "hooks-api",
+ "network-proxy-api",
  "permissions-service",
  "permissions-service-api",
  "pretty_assertions",
@@ -857,10 +857,10 @@ name = "approval-service-api"
 version = "0.0.0"
 dependencies = [
  "analytics-api",
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
  "guardian",
  "hooks-api",
+ "network-proxy-api",
  "permissions-service-api",
  "protocol",
  "serde",
@@ -2119,10 +2119,9 @@ dependencies = [
  "clap",
  "codex-config-types",
  "codex-connectors-api",
- "codex-login",
- "codex-utils-cargo-bin",
  "connectors",
  "git-info",
+ "login",
  "model-service",
  "plugin-service",
  "plugin-service-api",
@@ -2132,6 +2131,7 @@ dependencies = [
  "tempfile",
  "thread-service",
  "tokio",
+ "utils-cargo-bin",
  "utils-cli",
 ]
 
@@ -2254,11 +2254,11 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "codex-config-types",
- "codex-login",
- "codex-otel",
  "config-service",
  "hmac",
+ "login",
  "openai-backend-client",
+ "otel",
  "pretty_assertions",
  "protocol",
  "serde",
@@ -2282,10 +2282,10 @@ dependencies = [
  "clap",
  "cloud-tasks-client",
  "cloud-tasks-mock-client",
- "codex-login",
  "codex-tui",
  "crossterm",
  "git-info",
+ "login",
  "model-service-api",
  "owo-colors",
  "pretty_assertions",
@@ -2412,14 +2412,12 @@ dependencies = [
  "cloud-tasks",
  "codex-config-types",
  "codex-exec",
- "codex-login",
  "codex-mcp-server",
  "codex-responses-api-proxy",
  "codex-sandboxing",
  "codex-stdio-to-uds",
  "codex-tui",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "codex-windows-sandbox",
  "command-service",
  "config-service",
@@ -2431,6 +2429,7 @@ dependencies = [
  "http 1.4.0",
  "install-context",
  "libc",
+ "login",
  "mcp-service",
  "mcp-service-api",
  "mcp-types",
@@ -2469,6 +2468,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
+ "utils-cargo-bin",
  "utils-cli",
  "utils-path",
  "workflow",
@@ -2538,11 +2538,8 @@ dependencies = [
  "assert_cmd",
  "clap",
  "cloud-requirements",
- "codex-login",
- "codex-otel",
  "codex-sandboxing",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "command-service",
  "config-service",
  "core_test_support",
@@ -2550,9 +2547,11 @@ dependencies = [
  "feedback",
  "git-info",
  "libc",
+ "login",
  "model-service-api",
  "opentelemetry",
  "opentelemetry_sdk",
+ "otel",
  "otel-init",
  "owo-colors",
  "permissions-service",
@@ -2570,6 +2569,7 @@ dependencies = [
  "tracing-opentelemetry",
  "tracing-subscriber",
  "ts-rs",
+ "utils-cargo-bin",
  "utils-cli",
  "utils-oss",
  "utils-sandbox-summary",
@@ -2614,46 +2614,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-login"
-version = "0.0.0"
-dependencies = [
- "agent-identity",
- "anyhow",
- "async-trait",
- "auth-types",
- "base64 0.22.1",
- "chrono",
- "codex-config-types",
- "core_test_support",
- "jsonwebtoken",
- "keyring",
- "keyring-store",
- "model-service-api",
- "once_cell",
- "pretty_assertions",
- "protocol",
- "rand 0.9.3",
- "reqwest",
- "serde",
- "serde_json",
- "serial_test",
- "sha2",
- "tempfile",
- "thiserror 2.0.18",
- "tiny_http",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "transport-client",
- "transport-client-identity",
- "url",
- "urlencoding",
- "utils-template",
- "webbrowser",
- "wiremock",
-]
-
-[[package]]
 name = "codex-mcp-server"
 version = "0.0.0"
 dependencies = [
@@ -2662,8 +2622,6 @@ dependencies = [
  "arg0",
  "code-mode",
  "codex-config-types",
- "codex-login",
- "codex-otel",
  "codex-sandboxing",
  "codex-utils-absolute-path",
  "command-service",
@@ -2673,12 +2631,14 @@ dependencies = [
  "features",
  "goal-service",
  "hooks",
+ "login",
  "mcp-service",
  "mcp_test_support",
  "memory-service",
  "model-service",
  "network-proxy",
  "openai-files",
+ "otel",
  "otel-init",
  "permissions-service",
  "plugin-service",
@@ -2709,46 +2669,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "codex-network-proxy-api"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "serde",
-]
-
-[[package]]
-name = "codex-otel"
-version = "0.0.0"
-dependencies = [
- "auth-types",
- "chrono",
- "codex-config-types",
- "codex-utils-absolute-path",
- "codex-utils-string",
- "gethostname",
- "http 1.4.0",
- "metrics-api",
- "model-service-api",
- "opentelemetry",
- "opentelemetry-appender-tracing",
- "opentelemetry-otlp",
- "opentelemetry-semantic-conventions",
- "opentelemetry_sdk",
- "os_info",
- "pretty_assertions",
- "protocol",
- "reqwest",
- "serde",
- "serde_json",
- "session-telemetry-api",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "codex-responses-api-proxy"
 version = "0.0.0"
 dependencies = [
@@ -2772,7 +2692,6 @@ dependencies = [
  "anyhow",
  "async-trait",
  "codex-config-types",
- "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "codex-utils-string",
@@ -2784,6 +2703,7 @@ dependencies = [
  "libc",
  "metrics-api",
  "network-proxy",
+ "network-proxy-api",
  "pretty_assertions",
  "protocol",
  "regex-lite",
@@ -2801,11 +2721,11 @@ name = "codex-sandboxing-api"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
  "dunce",
  "exec-server-api",
  "file-system",
+ "network-proxy-api",
  "permissions-service",
  "permissions-service-api",
  "pretty_assertions",
@@ -2824,11 +2744,11 @@ name = "codex-stdio-to-uds"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-utils-cargo-bin",
  "pretty_assertions",
  "tempfile",
  "tokio",
  "uds",
+ "utils-cargo-bin",
 ]
 
 [[package]]
@@ -2868,11 +2788,8 @@ dependencies = [
  "cloud-requirements",
  "codex-cli",
  "codex-config-types",
- "codex-login",
- "codex-otel",
  "codex-sandboxing",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "codex-utils-home-dir",
  "codex-utils-string",
  "codex-windows-sandbox",
@@ -2897,11 +2814,13 @@ dependencies = [
  "itertools 0.14.0",
  "lazy_static",
  "libc",
+ "login",
  "mcp-service",
  "message-history",
  "metrics-api",
  "model-service",
  "model-service-api",
+ "otel",
  "otel-init",
  "pathdiff",
  "plugin-service",
@@ -2948,6 +2867,7 @@ dependencies = [
  "url",
  "urlencoding",
  "utils-approval-presets",
+ "utils-cargo-bin",
  "utils-cli",
  "utils-elapsed",
  "utils-fuzzy-match",
@@ -2976,15 +2896,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "ts-rs",
-]
-
-[[package]]
-name = "codex-utils-cargo-bin"
-version = "0.0.0"
-dependencies = [
- "assert_cmd",
- "runfiles",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -3022,7 +2933,6 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "codex-otel",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "codex-utils-string",
@@ -3030,6 +2940,7 @@ dependencies = [
  "dunce",
  "glob",
  "metrics-api",
+ "otel",
  "pretty_assertions",
  "protocol",
  "rand 0.8.5",
@@ -3103,7 +3014,6 @@ dependencies = [
  "anyhow",
  "approval-service-api",
  "async-channel",
- "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
@@ -3120,6 +3030,7 @@ dependencies = [
  "hooks-api",
  "libc",
  "metrics-api",
+ "network-proxy-api",
  "permissions-service",
  "pretty_assertions",
  "protocol",
@@ -3147,11 +3058,11 @@ dependencies = [
  "approval-service-api",
  "async-channel",
  "chardetng",
- "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "encoding_rs",
  "exec-server-api",
+ "network-proxy-api",
  "permissions-service-api",
  "protocol",
  "rand 0.9.3",
@@ -3194,8 +3105,8 @@ dependencies = [
 name = "config-permissions"
 version = "0.0.0"
 dependencies = [
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
+ "network-proxy-api",
  "protocol",
  "schemars 0.8.22",
  "serde",
@@ -3227,10 +3138,8 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "codex-config-types",
- "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "codex-utils-home-dir",
  "command-service-api",
  "compact-service-api",
@@ -3253,6 +3162,7 @@ dependencies = [
  "memory-service-api",
  "model-service",
  "model-service-api",
+ "network-proxy-api",
  "permissions-service",
  "permissions-service-api",
  "plugin-service-api",
@@ -3276,6 +3186,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tracing",
+ "utils-cargo-bin",
  "utils-path",
  "winapi-util",
  "windows-sys 0.52.0",
@@ -3536,11 +3447,8 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "code-mode-api",
- "codex-login",
- "codex-otel",
  "codex-sandboxing",
  "codex-utils-absolute-path",
- "codex-utils-cargo-bin",
  "command-service",
  "config-service",
  "ctor 0.6.3",
@@ -3552,6 +3460,7 @@ dependencies = [
  "futures",
  "goal-service",
  "hooks",
+ "login",
  "mcp-service",
  "memory-service-api",
  "model-service",
@@ -3561,6 +3470,7 @@ dependencies = [
  "openai-files",
  "opentelemetry",
  "opentelemetry_sdk",
+ "otel",
  "permissions-service",
  "plugin-service-api",
  "pretty_assertions",
@@ -3585,6 +3495,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "utils-cargo-bin",
  "walkdir",
  "wiremock",
  "workflow",
@@ -7870,6 +7781,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
+name = "login"
+version = "0.0.0"
+dependencies = [
+ "agent-identity",
+ "anyhow",
+ "async-trait",
+ "auth-types",
+ "base64 0.22.1",
+ "chrono",
+ "codex-config-types",
+ "core_test_support",
+ "jsonwebtoken",
+ "keyring",
+ "keyring-store",
+ "model-service-api",
+ "once_cell",
+ "pretty_assertions",
+ "protocol",
+ "rand 0.9.3",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serial_test",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tiny_http",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "transport-client",
+ "transport-client-identity",
+ "url",
+ "urlencoding",
+ "utils-template",
+ "webbrowser",
+ "wiremock",
+]
+
+[[package]]
 name = "logos"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8119,10 +8070,9 @@ name = "mcp_test_support"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "codex-login",
  "codex-mcp-server",
- "codex-utils-cargo-bin",
  "core_test_support",
+ "login",
  "os_info",
  "pretty_assertions",
  "rmcp",
@@ -8131,6 +8081,7 @@ dependencies = [
  "shlex",
  "terminal-detection",
  "tokio",
+ "utils-cargo-bin",
  "wiremock",
 ]
 
@@ -8205,8 +8156,6 @@ dependencies = [
  "anyhow",
  "chrono",
  "codex-config-types",
- "codex-login",
- "codex-otel",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
  "codex-utils-output-truncation",
@@ -8214,9 +8163,11 @@ dependencies = [
  "extension-api",
  "futures",
  "git-baseline",
+ "login",
  "memory-service-api",
  "model-service",
  "openai-backend-client",
+ "otel",
  "pretty_assertions",
  "protocol",
  "rmcp",
@@ -8246,8 +8197,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-config-types",
- "codex-otel",
  "codex-utils-absolute-path",
+ "otel",
  "protocol",
  "serde_json",
  "state-api",
@@ -8342,8 +8293,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono",
- "codex-login",
- "codex-otel",
  "codex-tool-service-api",
  "codex-utils-output-truncation",
  "collaboration-mode-templates",
@@ -8352,7 +8301,9 @@ dependencies = [
  "futures",
  "http 1.4.0",
  "image",
+ "login",
  "model-service-api",
+ "otel",
  "pretty_assertions",
  "protocol",
  "realtime",
@@ -8495,10 +8446,10 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
  "globset",
+ "network-proxy-api",
  "pretty_assertions",
  "rama-core",
  "rama-http",
@@ -8516,6 +8467,14 @@ dependencies = [
  "tracing",
  "url",
  "utils-rustls-provider",
+]
+
+[[package]]
+name = "network-proxy-api"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
 ]
 
 [[package]]
@@ -9342,11 +9301,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "otel"
+version = "0.0.0"
+dependencies = [
+ "auth-types",
+ "chrono",
+ "codex-config-types",
+ "codex-utils-absolute-path",
+ "codex-utils-string",
+ "gethostname",
+ "http 1.4.0",
+ "metrics-api",
+ "model-service-api",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-otlp",
+ "opentelemetry-semantic-conventions",
+ "opentelemetry_sdk",
+ "os_info",
+ "pretty_assertions",
+ "protocol",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "session-telemetry-api",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "otel-init"
 version = "0.0.0"
 dependencies = [
  "codex-config-types",
- "codex-otel",
+ "otel",
  "rollout",
  "state",
  "tracing",
@@ -9529,12 +9520,12 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "codex-config-types",
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
  "config-requirements",
  "config-state",
  "globset",
  "multimap",
+ "network-proxy-api",
  "permissions-service-api",
  "pretty_assertions",
  "protocol",
@@ -9706,7 +9697,6 @@ dependencies = [
  "chrono",
  "codex-config-types",
  "codex-connectors-api",
- "codex-login",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
  "config-service",
@@ -9719,6 +9709,7 @@ dependencies = [
  "hooks-api",
  "http 1.4.0",
  "libc",
+ "login",
  "mcp-types",
  "metrics-api",
  "model-service",
@@ -10096,11 +10087,11 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "codex-network-proxy-api",
  "codex-utils-absolute-path",
  "codex-utils-string",
  "http 1.4.0",
  "landlock",
+ "network-proxy-api",
  "permissions-service-api",
  "pretty_assertions",
  "schemars 0.8.22",
@@ -10724,7 +10715,6 @@ dependencies = [
  "async-channel",
  "auth-types",
  "chrono",
- "codex-login",
  "codex-utils-absolute-path",
  "codex-utils-home-dir",
  "codex-utils-output-truncation",
@@ -10733,6 +10723,7 @@ dependencies = [
  "file-system",
  "git-info",
  "http 1.4.0",
+ "login",
  "model-service-api",
  "pretty_assertions",
  "protocol",
@@ -10991,7 +10982,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "codex-config-types",
- "codex-utils-cargo-bin",
  "codex-utils-home-dir",
  "exec-server",
  "exec-server-api",
@@ -11019,6 +11009,7 @@ dependencies = [
  "tracing",
  "transport-client",
  "urlencoding",
+ "utils-cargo-bin",
  "utils-pty",
  "webbrowser",
  "which 8.0.0",
@@ -13129,9 +13120,6 @@ dependencies = [
  "code-mode-api",
  "codex-config-types",
  "codex-connectors-api",
- "codex-login",
- "codex-network-proxy-api",
- "codex-otel",
  "codex-sandboxing",
  "codex-sandboxing-api",
  "codex-tool-service-api",
@@ -13171,6 +13159,7 @@ dependencies = [
  "image",
  "insta",
  "libc",
+ "login",
  "maplit",
  "mcp-service",
  "mcp-service-api",
@@ -13181,11 +13170,13 @@ dependencies = [
  "model-service",
  "model-service-api",
  "network-proxy",
+ "network-proxy-api",
  "openai-files",
  "openai-files-api",
  "openssl-sys",
  "opentelemetry",
  "opentelemetry_sdk",
+ "otel",
  "permissions-service",
  "permissions-service-api",
  "plugin-service",
@@ -13262,7 +13253,6 @@ dependencies = [
  "code-mode-api",
  "codex-config-types",
  "codex-connectors-api",
- "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-utils-absolute-path",
  "codex-utils-output-truncation",
@@ -13271,6 +13261,7 @@ dependencies = [
  "file-system",
  "git-info",
  "mcp-types",
+ "network-proxy-api",
  "permissions-service-api",
  "protocol",
  "serde",
@@ -13689,7 +13680,6 @@ dependencies = [
  "code-mode-api",
  "codex-config-types",
  "codex-connectors-api",
- "codex-network-proxy-api",
  "codex-sandboxing-api",
  "codex-tool-service-api",
  "codex-utils-absolute-path",
@@ -13710,6 +13700,7 @@ dependencies = [
  "mcp-service-api",
  "mcp-types",
  "model-service-api",
+ "network-proxy-api",
  "permissions-service",
  "permissions-service-api",
  "pretty_assertions",
@@ -13932,7 +13923,6 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "bytes",
- "codex-utils-cargo-bin",
  "futures",
  "http 1.4.0",
  "httpdate",
@@ -13955,6 +13945,7 @@ dependencies = [
  "tracing-subscriber",
  "transport-client-identity",
  "transport-client-types",
+ "utils-cargo-bin",
  "utils-rustls-provider",
  "wiremock",
 ]
@@ -14385,6 +14376,15 @@ name = "utils-backoff"
 version = "0.0.0"
 dependencies = [
  "rand 0.9.3",
+]
+
+[[package]]
+name = "utils-cargo-bin"
+version = "0.0.0"
+dependencies = [
+ "assert_cmd",
+ "runfiles",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

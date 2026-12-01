@@ -1,5 +1,5 @@
-use codex_login::AuthManager;
-use codex_login::default_client::create_client;
+use login::AuthManager;
+use login::default_client::create_client;
 
 use crate::ChatGptConfig;
 use anyhow::Context;

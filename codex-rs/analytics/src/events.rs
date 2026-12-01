@@ -22,7 +22,7 @@ use crate::facts::TurnSubmissionType;
 use crate::now_unix_millis;
 use app_server_protocol::CodexErrorInfo;
 use app_server_protocol::CommandExecutionSource;
-use codex_login::default_client::originator;
+use login::default_client::originator;
 use plugin_service_api::PluginTelemetryMetadata;
 use protocol::approvals::NetworkApprovalProtocol;
 use protocol::models::AdditionalPermissionProfile;

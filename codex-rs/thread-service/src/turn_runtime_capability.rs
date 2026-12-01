@@ -189,7 +189,7 @@ impl thread_service_api::ThreadRuntimeCapability for TurnContext {
         self.allow_login_shell()
     }
 
-    fn active_network(&self) -> Option<codex_network_proxy_api::SharedNetworkProxyRuntime> {
+    fn active_network(&self) -> Option<network_proxy_api::SharedNetworkProxyRuntime> {
         self.managed_network()
     }
 

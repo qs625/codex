@@ -109,7 +109,7 @@ Run `just write-app-server-schema` to overwrite with your changes.\n\n{diff}",
 fn schema_root() -> Result<PathBuf> {
     // In Bazel runfiles (especially manifest-only mode), resolving directories is not
     // reliable. Resolve a known file, then walk up to the schema root.
-    let typescript_index = codex_utils_cargo_bin::find_resource!("schema/typescript/index.ts")
+    let typescript_index = utils_cargo_bin::find_resource!("schema/typescript/index.ts")
         .context("resolve TypeScript schema index.ts")?;
     let schema_root = typescript_index
         .parent()
@@ -119,7 +119,7 @@ fn schema_root() -> Result<PathBuf> {
 
     // Sanity check that the JSON fixtures resolve to the same schema root.
     let json_bundle =
-        codex_utils_cargo_bin::find_resource!("schema/json/app_server_protocol.schemas.json")
+        utils_cargo_bin::find_resource!("schema/json/app_server_protocol.schemas.json")
             .context("resolve JSON schema bundle")?;
     let json_root = json_bundle
         .parent()

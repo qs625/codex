@@ -53,7 +53,7 @@ zip = { workspace = true }
 [dev-dependencies]
 config-service = { workspace = true }
 plugin-service-api = { workspace = true }
-codex-login = { workspace = true, features = ["model-provider-auth"] }
+login = { workspace = true, features = ["model-provider-auth"] }
 model-service = { workspace = true }
 libc = { workspace = true }
 pretty_assertions = { workspace = true }

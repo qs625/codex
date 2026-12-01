@@ -64,7 +64,7 @@ pub fn zsh_fork_runtime(test_name: &str) -> Result<Option<ZshForkRuntime>> {
         );
         return Ok(None);
     }
-    let Ok(main_execve_wrapper_exe) = codex_utils_cargo_bin::cargo_bin("codex-execve-wrapper")
+    let Ok(main_execve_wrapper_exe) = utils_cargo_bin::cargo_bin("codex-execve-wrapper")
     else {
         eprintln!("skipping {test_name}: unable to resolve `codex-execve-wrapper` binary");
         return Ok(None);
@@ -95,7 +95,7 @@ where
 }
 
 fn find_test_zsh_path() -> Result<Option<PathBuf>> {
-    let repo_root = codex_utils_cargo_bin::repo_root()?;
+    let repo_root = utils_cargo_bin::repo_root()?;
     let dotslash_zsh = repo_root.join("codex-rs/app-server/tests/suite/zsh");
     if !dotslash_zsh.is_file() {
         eprintln!(

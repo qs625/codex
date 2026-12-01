@@ -1077,7 +1077,7 @@ fn provider_specific_auth_check(
     }
 }
 
-fn stored_auth_mode(auth: &codex_login::AuthDotJson) -> &'static str {
+fn stored_auth_mode(auth: &login::AuthDotJson) -> &'static str {
     match stored_auth_mode_value(auth) {
         auth_types::AuthMode::ApiKey => "api_key",
         auth_types::AuthMode::Chatgpt => "chatgpt",
