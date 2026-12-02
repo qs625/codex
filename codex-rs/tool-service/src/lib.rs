@@ -467,6 +467,154 @@ mod dispatch_inventory_tests {
     use serde_json::json;
     use tool_service_api::ToolPayload;
 
+    fn mcp_tool_info(name: &str, namespace: &str) -> mcp_types::ToolInfo {
+        mcp_types::ToolInfo {
+            server_name: "example".into(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: name.into(),
+            callable_namespace: namespace.into(),
+            namespace_description: None,
+            tool: mcp_types::McpTool::new(
+                name,
+                "example MCP tool",
+                json!({"type": "object", "properties": {}}),
+            ),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        }
+    }
+
+    fn top_level_mcp_namespaces(specs: &[tool_service_api::ToolSpec]) -> Vec<String> {
+        specs
+            .iter()
+            .filter_map(|spec| match spec {
+                tool_service_api::ToolSpec::Namespace(namespace)
+                    if namespace.name.starts_with("mcp__") =>
+                {
+                    Some(namespace.name.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn exec_description(specs: &[tool_service_api::ToolSpec]) -> String {
+        specs
+            .iter()
+            .find_map(|spec| match spec {
+                tool_service_api::ToolSpec::Freeform(tool) if tool.name == "exec" => {
+                    Some(tool.description.clone())
+                }
+                _ => None,
+            })
+            .expect("exec tool must be present")
+    }
+
+    async fn specs_for(
+        freeform_exec_tool: bool,
+        direct: &[mcp_types::ToolInfo],
+        deferred: &[mcp_types::ToolInfo],
+    ) -> Vec<tool_service_api::ToolSpec> {
+        let (session, turn, runtime) =
+            thread_service::test_support::make_session_and_context_with_native_runtime(
+                None,
+                |_| {},
+            )
+            .await;
+        let agent: Arc<dyn AgentToolRuntime> = runtime.clone();
+        let workflow: Arc<dyn workflow::WorkflowThreadRuntime> = runtime;
+        let mut config = thread_service::test_support::code_mode_tool_spec_request(&session, &turn)
+            .config
+            .clone();
+        config.environment_mode = tool_config::ToolEnvironmentMode::Single;
+        config.freeform_exec_tool = freeform_exec_tool;
+        let mut request = thread_service::test_support::code_mode_tool_spec_request(&session, &turn);
+        request.config = &config;
+        request.params.mcp_tools = Some(direct);
+        request.params.deferred_mcp_tools = Some(deferred);
+        let approvals = Arc::new(approval_service::ApprovalService);
+        let service = ToolService::new(
+            approvals.clone(),
+            Arc::new(command_service::CommandService::new()),
+            Arc::new(goal_service::GoalService),
+            Arc::new(mcp_service::McpService::new(approvals)),
+            Arc::new(permissions_service::PermissionsService),
+            Arc::new(workflow::WorkflowService::new(
+                turn.config.codex_home.clone(),
+                Arc::downgrade(&workflow),
+            )),
+            Arc::downgrade(&agent),
+        );
+        service.model_visible_specs(request)
+    }
+
+    #[tokio::test]
+    async fn exec_available_moves_direct_mcp_tools_out_of_top_level_and_documents_them() {
+        let direct = [mcp_tool_info("alpha", "mcp__example__")];
+        let specs = specs_for(/*freeform_exec_tool*/ true, &direct, &[]).await;
+
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "direct MCP tools must not stay in the top-level tool list: {specs:?}"
+        );
+        let description = exec_description(&specs);
+        assert!(
+            description.contains("mcp__example__alpha"),
+            "exec must document the removed direct MCP tool: {description}"
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_unavailable_keeps_direct_mcp_tools_at_top_level() {
+        let direct = [mcp_tool_info("alpha", "mcp__example__")];
+        let specs = specs_for(/*freeform_exec_tool*/ false, &direct, &[]).await;
+
+        assert_eq!(
+            top_level_mcp_namespaces(&specs),
+            vec!["mcp__example__".to_string()],
+            "non-freeform providers must keep MCP tools top-level"
+        );
+        assert!(
+            !specs
+                .iter()
+                .any(|spec| matches!(spec, tool_service_api::ToolSpec::Freeform(tool) if tool.name == "exec")),
+            "exec must not be exposed when the provider lacks free-form tools"
+        );
+    }
+
+    #[tokio::test]
+    async fn deferred_mcp_tools_stay_top_level_while_exec_available() {
+        let deferred = [mcp_tool_info("beta", "mcp__example__")];
+        let specs = specs_for(/*freeform_exec_tool*/ true, &[], &deferred).await;
+
+        assert_eq!(
+            top_level_mcp_namespaces(&specs),
+            vec!["mcp__example__".to_string()],
+            "deferred MCP tools stay top-level so tool_search can discover them"
+        );
+        let top_level_tool = specs
+            .iter()
+            .find_map(|spec| match spec {
+                tool_service_api::ToolSpec::Namespace(namespace)
+                    if namespace.name == "mcp__example__" =>
+                {
+                    match &namespace.tools[0] {
+                        tool_service_api::ResponsesApiNamespaceTool::Function(tool) => Some(tool),
+                    }
+                }
+                _ => None,
+            })
+            .expect("deferred namespace stays top-level");
+        assert_eq!(
+            top_level_tool.defer_loading,
+            Some(true),
+            "deferred MCP tools keep the defer_loading marker"
+        );
+    }
+
+
     #[tokio::test]
     async fn consumers_keep_complete_owned_inventory_snapshots_and_empty_presence() {
         let (session, turn, runtime) =

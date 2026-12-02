@@ -34,18 +34,23 @@ use crate::output::FunctionToolOutput;
 
 pub(crate) fn specs(
     request: &TypedToolSpecRequest<'_>,
-    nested_specs: &[ToolSpec],
+    documented_specs: &[ToolSpec],
 ) -> Vec<ToolSpec> {
-    if !request.config.environment_mode.has_environment() {
+    // `exec` is a grammar-backed free-form tool; providers that reject it never
+    // see the tool, so its nested description would be dead weight.
+    if !request.config.environment_mode.has_environment() || !request.config.freeform_exec_tool {
         return Vec::new();
     }
 
-    let exec_plan = code_mode_exec_plan_for_specs(nested_specs);
+    let exec_plan = code_mode_exec_plan_for_specs(documented_specs);
+    // The exec description documents exactly the tools that are *not* also
+    // declared as top-level specs, so a tool is never described twice.
+    let document_nested_tools = !documented_specs.is_empty();
     vec![
         create_code_mode_tool(
             &exec_plan.enabled_tools,
             &exec_plan.namespace_descriptions,
-            request.config.code_mode_only_enabled,
+            document_nested_tools,
             true,
         ),
         create_code_mode_cancel_tool(),
