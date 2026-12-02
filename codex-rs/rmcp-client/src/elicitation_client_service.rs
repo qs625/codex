@@ -19,14 +19,25 @@ use serde_json::Value;
 use crate::logging_client_handler::LoggingClientHandler;
 use crate::rmcp_client::Elicitation;
 use crate::rmcp_client::ElicitationPauseState;
+use crate::rmcp_client::SendMcpInput;
 use crate::rmcp_client::SendElicitation;
 
 const MCP_PROGRESS_TOKEN_META_KEY: &str = "progressToken";
+
+const MCP_INPUT_METHOD: &str = "notifications/io.codex/mcp-input";
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpInputNotificationParams {
+    input_id: String,
+    content: Value,
+}
 
 #[derive(Clone)]
 pub(crate) struct ElicitationClientService {
     handler: LoggingClientHandler,
     send_elicitation: Arc<SendElicitation>,
+    send_mcp_input: Option<Arc<SendMcpInput>>,
     pause_state: ElicitationPauseState,
 }
 
@@ -34,6 +45,7 @@ impl ElicitationClientService {
     pub(crate) fn new(
         client_info: ClientInfo,
         send_elicitation: SendElicitation,
+        send_mcp_input: Option<SendMcpInput>,
         pause_state: ElicitationPauseState,
     ) -> Self {
         let send_elicitation = Arc::new(send_elicitation);
@@ -43,6 +55,7 @@ impl ElicitationClientService {
                 clone_send_elicitation(Arc::clone(&send_elicitation)),
             ),
             send_elicitation,
+            send_mcp_input: send_mcp_input.map(Arc::new),
             pause_state,
         }
     }
@@ -94,6 +107,9 @@ impl Service<RoleClient> for ElicitationClientService {
         notification: ServerNotification,
         context: NotificationContext<RoleClient>,
     ) -> Result<(), rmcp::ErrorData> {
+        if let ServerNotification::CustomNotification(custom) = &notification {
+            self.handle_custom_notification(custom).await;
+        }
         <LoggingClientHandler as Service<RoleClient>>::handle_notification(
             &self.handler,
             notification,
@@ -104,6 +120,42 @@ impl Service<RoleClient> for ElicitationClientService {
 
     fn get_info(&self) -> ClientInfo {
         <LoggingClientHandler as Service<RoleClient>>::get_info(&self.handler)
+    }
+}
+
+impl ElicitationClientService {
+    /// Dispatch an `io.codex/mcp-input` push into the owning thread. Any other
+    /// custom notification is left untouched for the logging handler, so other
+    /// servers' extensions are ignored with a debug log rather than an error.
+    async fn handle_custom_notification(&self, custom: &rmcp::model::CustomNotification) {
+        if custom.method != MCP_INPUT_METHOD {
+            tracing::debug!(
+                method = %custom.method,
+                "ignoring unrecognized MCP custom notification"
+            );
+            return;
+        }
+        let Some(send_mcp_input) = self.send_mcp_input.as_ref() else {
+            tracing::debug!(
+                method = %custom.method,
+                "ignoring MCP input push: no input sink is attached to this connection"
+            );
+            return;
+        };
+        let params = match custom.params_as::<McpInputNotificationParams>() {
+            Ok(Some(params)) => params,
+            Ok(None) => {
+                tracing::warn!("MCP input notification had no params; dropping");
+                return;
+            }
+            Err(err) => {
+                tracing::warn!("failed to decode MCP input notification params: {err}");
+                return;
+            }
+        };
+        if let Err(err) = send_mcp_input(params.input_id, params.content).await {
+            tracing::warn!("failed to admit MCP input into thread context: {err}");
+        }
     }
 }
 
@@ -159,6 +211,9 @@ mod tests {
     use rmcp::model::PrimitiveSchema;
     use serde_json::Value;
     use serde_json::json;
+
+    use crate::rmcp_client::SendElicitation;
+    use crate::rmcp_client::SendMcpInput;
 
     use super::*;
 
@@ -217,5 +272,65 @@ mod tests {
             panic!("meta must be an object");
         };
         Meta(map)
+    }
+
+    fn test_service(
+        send_mcp_input: Option<SendMcpInput>,
+    ) -> ElicitationClientService {
+        let send_elicitation: SendElicitation =
+            Box::new(|_id, _request| Box::pin(async { unreachable!("no elicitation in test") }));
+        ElicitationClientService::new(
+            rmcp::model::ClientInfo::default(),
+            send_elicitation,
+            send_mcp_input,
+            crate::rmcp_client::ElicitationPauseState::new(),
+        )
+    }
+
+    #[tokio::test]
+    async fn mcp_input_notification_reaches_sink_with_payload() {
+        let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let captured_for_sink = Arc::clone(&captured);
+        let sink: SendMcpInput = Box::new(move |input_id, content| {
+            let captured = Arc::clone(&captured_for_sink);
+            Box::pin(async move {
+                captured.lock().unwrap().push((input_id, content));
+                Ok(())
+            })
+        });
+        let service = test_service(Some(sink));
+
+        let custom = rmcp::model::CustomNotification::new(
+            MCP_INPUT_METHOD,
+            Some(json!({"inputId": "evt-1", "content": {"hello": "world"}})),
+        );
+        service.handle_custom_notification(&custom).await;
+
+        assert_eq!(
+            captured.lock().unwrap().clone(),
+            vec![("evt-1".to_string(), json!({"hello": "world"}))]
+        );
+    }
+
+    #[tokio::test]
+    async fn other_custom_notification_is_ignored() {
+        let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let called_for_sink = Arc::clone(&called);
+        let sink: SendMcpInput = Box::new(move |_input_id, _content| {
+            let called = Arc::clone(&called_for_sink);
+            Box::pin(async move {
+                called.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            })
+        });
+        let service = test_service(Some(sink));
+
+        let custom = rmcp::model::CustomNotification::new(
+            "notifications/some-other-extension",
+            Some(json!({"inputId": "evt-1", "content": null})),
+        );
+        service.handle_custom_notification(&custom).await;
+
+        assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

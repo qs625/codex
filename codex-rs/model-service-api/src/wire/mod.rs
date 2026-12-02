@@ -1349,6 +1349,7 @@ fn responses_compatible_input_item(item: ResponseItem) -> Option<ResponseItem> {
             error_code.as_deref(),
             error_param.as_deref(),
         )),
+        ResponseItem::McpInput { input, .. } => Some(input.to_response_item()),
         ResponseItem::ContextCompaction { .. } | ResponseItem::Other => None,
         item => Some(item),
     }

@@ -15,6 +15,7 @@ pub mod dynamic_tools;
 pub mod error;
 pub mod event_command;
 pub mod event_driven_tool;
+pub mod mcp_input;
 pub mod exec_output;
 pub mod items;
 pub mod mcp;

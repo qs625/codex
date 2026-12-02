@@ -482,6 +482,11 @@ fn build_thread_context_usage_inner(
                 categories.llm_messages = categories.llm_messages.saturating_add(item_bytes);
                 tool_breakdown.add_output(ToolBreakdownBucketId::InterAgent, item_bytes);
             }
+            ResponseItem::McpInput { .. } => {
+                let item_bytes = measure();
+                categories.llm_messages = categories.llm_messages.saturating_add(item_bytes);
+                tool_breakdown.add_output(ToolBreakdownBucketId::OtherTools, item_bytes);
+            }
             ResponseItem::ModelContextQuarantine { .. } => {}
             ResponseItem::Other => {}
         }

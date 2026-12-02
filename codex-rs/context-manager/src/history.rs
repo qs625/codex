@@ -1180,6 +1180,7 @@ fn process_item(item: &ResponseItem, policy: TruncationPolicy) -> ResponseItem {
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::McpInput { .. }
         | ResponseItem::ThreadGoalUpdate { .. }
         | ResponseItem::InterAgentCommunication { .. }
         | ResponseItem::ModelContextQuarantine { .. }
@@ -1209,6 +1210,7 @@ fn is_api_message(message: &ResponseItem) -> bool {
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::McpInput { .. }
         | ResponseItem::ThreadGoalUpdate { .. }
         | ResponseItem::InterAgentCommunication { .. } => true,
         ResponseItem::ModelContextQuarantine { .. } => true,
@@ -1429,6 +1431,7 @@ fn is_model_generated_item(item: &ResponseItem) -> bool {
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::McpInput { .. }
         | ResponseItem::ThreadGoalUpdate { .. }
         | ResponseItem::InterAgentCommunication { .. }
         | ResponseItem::ModelContextQuarantine { .. }

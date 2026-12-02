@@ -41,6 +41,7 @@ async fn client(url: &str) -> RmcpClient {
         },
         Some(Duration::from_secs(5)),
         Box::new(|_, _| async { anyhow::bail!("unexpected elicitation") }.boxed()),
+        None,
     ).await.unwrap();
     client
 }

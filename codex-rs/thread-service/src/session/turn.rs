@@ -4861,6 +4861,7 @@ async fn try_run_sampling_request_observed(
                     | ResponseItem::CommandExecutionNotification { .. }
                     | ResponseItem::EventCommandEvent { .. }
                     | ResponseItem::EventDrivenTool { .. }
+                    | ResponseItem::McpInput { .. }
                     | ResponseItem::ThreadGoalUpdate { .. }
                     | ResponseItem::InterAgentCommunication { .. }
                     | ResponseItem::ModelContextQuarantine { .. }

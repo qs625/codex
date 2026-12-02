@@ -8479,3 +8479,84 @@ async fn record_context_updates_bootstrap_persists_full_sections_when_no_durable
     );
     assert_eq!(persisted_display.sections, full_display.sections);
 }
+
+/// An MCP server push admitted through the session sink becomes a pending
+/// `ResponseItem::McpInput` with connection-bound provenance, and the provider
+/// projection renders the `<mcp_input>` marker with server_name and input_id.
+/// Repeating the same input_id is treated as an independent input (dedup is
+/// intentionally out of scope).
+#[tokio::test]
+async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
+    let (mut session, context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+
+    let sink = session.mcp_input_sink();
+    sink.push(mcp_types::McpInputPush {
+        server_name: "github".to_string(),
+        input_id: "evt-1".to_string(),
+        content: serde_json::json!({"hello": "world"}),
+    })
+    .await
+    .expect("push should be admitted");
+    sink.push(mcp_types::McpInputPush {
+        server_name: "github".to_string(),
+        input_id: "evt-1".to_string(),
+        content: serde_json::json!({"hello": "again"}),
+    })
+    .await
+    .expect("duplicate id push should still be admitted");
+
+    let pending = session.get_pending_input().await;
+    let inputs: Vec<&protocol::mcp_input::McpInput> = pending
+        .iter()
+        .filter_map(|item| match item {
+            PendingInputItem::ResponseItem(ResponseItem::McpInput { input, .. }) => Some(input),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inputs.len(), 2, "both pushes are independent pending inputs");
+    assert_eq!(inputs[0].kind, protocol::mcp_input::McpInputKind::McpServer);
+    assert_eq!(inputs[0].server_name, "github");
+    assert_eq!(inputs[0].input_id, "evt-1");
+    assert_eq!(inputs[0].content, serde_json::json!({"hello": "world"}));
+    assert_eq!(inputs[1].content, serde_json::json!({"hello": "again"}));
+
+    let projected = inputs[0].to_response_item();
+    let ResponseItem::Message { content, role, .. } = projected else {
+        panic!("mcp input should project to a user message");
+    };
+    assert_eq!(role, "user");
+    let [ContentItem::InputText { text }] = content.as_slice() else {
+        panic!("expected a single input-text content item");
+    };
+    assert!(text.starts_with("<mcp_input>"));
+    assert!(text.ends_with("</mcp_input>"));
+    assert!(text.contains("\"serverName\":\"github\""));
+    assert!(text.contains("\"inputId\":\"evt-1\""));
+
+    // Durability: once drained into history (as a turn would), the input is
+    // written to the rollout, so it survives restart and replays. `pending`
+    // above already drained the queue.
+    let drained_items: Vec<ResponseItem> =
+        pending.into_iter().map(PendingInputItem::into_response_item).collect();
+    session.record_conversation_items(&context, &drained_items).await;
+    session.flush_rollout().await.expect("flush rollout");
+    let raw = current_segment_raw_items(&session).await;
+    let persisted: Vec<&protocol::mcp_input::McpInput> = raw
+        .iter()
+        .filter_map(|item| match item {
+            RolloutItem::ResponseItem(ResponseItem::McpInput { input, .. }) => Some(input),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        persisted.len(),
+        2,
+        "both MCP inputs must be persisted to the durable rollout"
+    );
+    assert_eq!(persisted[0].server_name, "github");
+    assert_eq!(persisted[0].input_id, "evt-1");
+    assert_eq!(persisted[0].content, serde_json::json!({"hello": "world"}));
+}

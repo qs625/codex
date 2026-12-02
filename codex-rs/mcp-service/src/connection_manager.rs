@@ -697,6 +697,7 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
                 tool_plugin_provenance,
                 codex_apps_auth_provider,
                 elicitation_reviewer,
+                mcp_input_sink,
             } = request;
             let (manager, startup_cancellation_token) = McpConnectionManager::new(
                 &mcp_servers,
@@ -715,6 +716,7 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
                 tool_plugin_provenance,
                 codex_apps_auth_provider,
                 elicitation_reviewer,
+                mcp_input_sink,
             )
             .await;
             McpConnectionRuntimeStart {
@@ -1136,6 +1138,7 @@ impl McpConnectionManager {
         tool_plugin_provenance: ToolPluginProvenance,
         codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
+        mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
     ) -> (Self, CancellationToken) {
         let cancel_token = CancellationToken::new();
         let mut servers = HashMap::new();
@@ -1201,6 +1204,7 @@ impl McpConnectionManager {
                 client_elicitation_capability: client_elicitation_capability.clone(),
                 thread_id: thread_id.clone(),
                 tx_event: tx_event.clone(),
+                mcp_input_sink: mcp_input_sink.clone(),
             };
             servers.insert(
                 server_name,
