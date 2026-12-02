@@ -76,7 +76,7 @@ fn build_request_plugin_install_elicitation_request_for_plugin_omits_install_url
     let plugin = DiscoverableTool::Plugin(Box::new(DiscoverablePluginInfo {
         id: "sample@openai-curated".to_string(),
         name: "Sample Plugin".to_string(),
-        description: Some("Includes skills, MCP servers, and apps.".to_string()),
+        description: Some("Includes skills and MCP servers.".to_string()),
         has_skills: true,
         mcp_server_names: vec!["sample-docs".to_string()],
         app_connector_ids: vec!["connector_calendar".to_string()],
