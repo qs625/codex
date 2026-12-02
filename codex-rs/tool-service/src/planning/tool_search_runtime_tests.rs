@@ -133,7 +133,7 @@ fn result_names(runtime: &ToolSearchRuntime, query: &str, limit: Option<usize>) 
         .handle_search(SearchToolCallParams {
             query: query.to_string(),
             limit,
-                server: None,
+            server: None,
         })
         .expect("search should succeed")
         .tools
@@ -243,6 +243,86 @@ fn server_mode_loads_every_tool_of_one_server() {
         })
         .collect();
     assert_eq!(names, vec!["compare_web_captures", "open_binary"]);
+}
+
+#[test]
+fn server_mode_preserves_each_namespace_when_server_spans_several() {
+    // codex_apps exposes one namespace per connector (mcp__codex_apps__<connector>).
+    // Loading the whole server must return one namespace per connector with its
+    // own correct name, not one namespace holding every connector's tools.
+    let runtime = ToolSearchRuntime::new(vec![
+        server_search_info(
+            "calendar",
+            namespace_spec(
+                "mcp__codex_apps__calendar",
+                "Calendar tools",
+                vec![function_tool("create_event", "Create event")],
+            ),
+            "codex_apps",
+            None,
+        ),
+        server_search_info(
+            "gmail",
+            namespace_spec(
+                "mcp__codex_apps__gmail",
+                "Gmail tools",
+                vec![function_tool("send_email", "Send email")],
+            ),
+            "codex_apps",
+            None,
+        ),
+        server_search_info(
+            "calendar create",
+            namespace_spec(
+                "mcp__codex_apps__calendar",
+                "Calendar tools",
+                vec![function_tool("list_events", "List events")],
+            ),
+            "codex_apps",
+            None,
+        ),
+    ]);
+
+    let output = runtime
+        .handle_search(SearchToolCallParams {
+            query: String::new(),
+            limit: None,
+            server: Some("codex_apps".to_string()),
+        })
+        .expect("server load should succeed");
+
+    assert_eq!(output.tools.len(), 2, "one namespace per connector");
+    let mut by_name: Vec<(String, Vec<String>)> = output
+        .tools
+        .iter()
+        .map(|spec| match spec {
+            crate::LoadableToolSpec::Namespace(namespace) => {
+                let names = namespace
+                    .tools
+                    .iter()
+                    .map(|tool| match tool {
+                        ResponsesApiNamespaceTool::Function(tool) => tool.name.clone(),
+                    })
+                    .collect();
+                (namespace.name.clone(), names)
+            }
+            crate::LoadableToolSpec::Function(_) => panic!("expected namespace spec"),
+        })
+        .collect();
+    by_name.sort();
+    assert_eq!(
+        by_name,
+        vec![
+            (
+                "mcp__codex_apps__calendar".to_string(),
+                vec!["create_event".to_string(), "list_events".to_string()],
+            ),
+            (
+                "mcp__codex_apps__gmail".to_string(),
+                vec!["send_email".to_string()],
+            ),
+        ],
+    );
 }
 
 #[test]

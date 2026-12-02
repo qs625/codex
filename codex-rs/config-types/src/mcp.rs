@@ -29,8 +29,8 @@ pub enum AppToolApproval {
 ///   available, exactly as before this policy existed).
 /// * `Deferred` keeps the server's tools out of the top-level tool list and the
 ///   `exec` description. The server is advertised only through the
-///   `load_server_tools` catalog (name + MCP `initialize` instructions), and the
-///   tools become available for later turns once the model loads the server.
+///   `tool_search` catalog (name + MCP `initialize` instructions), and the tools
+///   become available for later turns once the model loads the server by name.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum McpToolExposurePolicy {

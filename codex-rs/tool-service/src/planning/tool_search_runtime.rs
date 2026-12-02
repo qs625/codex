@@ -19,16 +19,19 @@ use crate::coalesce_loadable_tool_specs;
 pub struct ToolSearchRuntime {
     entries: Vec<ToolSearchEntry>,
     search_index: ToolSearchIndex,
-    /// Full loadable spec per deferred MCP server, keyed by server name. Used by
-    /// the `server` loading mode to return every tool of one server in a single
-    /// `ToolSearchOutput`.
-    server_tools: HashMap<String, LoadableToolSpec>,
+    /// Per deferred MCP server, the loadable specs of all of its tools, keyed by
+    /// server name. A single server can span several namespaces (e.g.
+    /// `codex_apps` exposes one namespace per connector:
+    /// `mcp__codex_apps__<connector>`), so this is a list that is coalesced by
+    /// namespace name at load time. Used by the `server` loading mode to return
+    /// every tool of one server in a single `ToolSearchOutput`.
+    server_tools: HashMap<String, Vec<LoadableToolSpec>>,
 }
 
 impl ToolSearchRuntime {
     pub fn new(search_infos: Vec<ToolSearchInfo>) -> Self {
         let mut entries = Vec::with_capacity(search_infos.len());
-        let mut server_tools: HashMap<String, LoadableToolSpec> = HashMap::new();
+        let mut server_tools: HashMap<String, Vec<LoadableToolSpec>> = HashMap::new();
         for search_info in search_infos {
             // Build the whole-server loadable spec from the source identity,
             // before the per-tool entry consumes it. Only MCP sources carry a
@@ -40,7 +43,10 @@ impl ToolSearchRuntime {
                 .map(|server| server.trim())
                 .filter(|server| !server.is_empty())
             {
-                merge_server_tool(&mut server_tools, server, &search_info.entry.output);
+                server_tools
+                    .entry(server.to_string())
+                    .or_default()
+                    .push(search_info.entry.output.clone());
             }
             entries.push(search_info.entry);
         }
@@ -68,8 +74,13 @@ impl ToolSearchRuntime {
             .filter(|server| !server.is_empty())
         {
             return match self.server_tools.get(server) {
-                Some(spec) => Ok(ToolSearchOutput {
-                    tools: vec![spec.clone()],
+                Some(specs) => Ok(ToolSearchOutput {
+                    // Coalesce by namespace name so a server that spans several
+                    // namespaces (codex_apps connectors) yields one namespace
+                    // per connector with its own correct name, instead of one
+                    // namespace holding every connector's tools under a single
+                    // wrong name.
+                    tools: coalesce_loadable_tool_specs(specs.iter().cloned()),
                 }),
                 None => Err(FunctionCallError::RespondToModel(format!(
                     "no deferred MCP server named `{server}` is available to load; \
@@ -122,34 +133,6 @@ impl ToolSearchRuntime {
         Ok(coalesce_loadable_tool_specs(
             results.into_iter().map(|entry| entry.output.clone()),
         ))
-    }
-}
-
-/// Merge one tool's loadable spec into the whole-server spec for `server`.
-///
-/// MCP tools are `LoadableToolSpec::Namespace` values that all share the same
-/// namespace (the server's `mcp__<server>__` prefix). Loading a server returns a
-/// single namespace spec containing every tool, so repeated tools are appended
-/// into the existing namespace rather than producing one namespace per tool.
-/// Non-namespace specs are stored as-is (last write wins), which never happens
-/// for the MCP path this mode serves.
-fn merge_server_tool(
-    server_tools: &mut HashMap<String, LoadableToolSpec>,
-    server: &str,
-    tool: &LoadableToolSpec,
-) {
-    match server_tools.get_mut(server) {
-        Some(LoadableToolSpec::Namespace(existing)) => {
-            if let LoadableToolSpec::Namespace(incoming) = tool {
-                existing.tools.extend(incoming.tools.iter().cloned());
-            }
-        }
-        Some(_) => {
-            server_tools.insert(server.to_string(), tool.clone());
-        }
-        None => {
-            server_tools.insert(server.to_string(), tool.clone());
-        }
     }
 }
 
