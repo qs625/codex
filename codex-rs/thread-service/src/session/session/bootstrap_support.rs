@@ -525,6 +525,7 @@ mod tests {
             enabled,
             required,
             supports_parallel_tool_calls: false,
+            tool_exposure: Default::default(),
             disabled_reason: None,
             default_tools_approval_mode: None,
             enabled_tools: None,

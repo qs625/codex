@@ -72,6 +72,7 @@ pub(crate) fn specs(
             &[ToolSearchSourceInfo {
                 name: "Dynamic tools".to_string(),
                 description: Some("Tools provided by the current Codex thread.".to_string()),
+                server: None,
             }],
             TOOL_SEARCH_DEFAULT_LIMIT,
         ));
@@ -100,6 +101,7 @@ fn search_source_infos(
         source_infos.push(ToolSearchSourceInfo {
             name: "Dynamic tools".to_string(),
             description: Some("Tools provided by the current Codex thread.".to_string()),
+            server: None,
         });
     }
     source_infos
@@ -450,6 +452,7 @@ fn search_infos_from_parts(
             Some(ToolSearchSourceInfo {
                 name: "Dynamic tools".to_string(),
                 description: Some("Tools provided by the current Codex thread.".to_string()),
+                server: None,
             }),
         ) {
             infos.push(info);
@@ -506,6 +509,9 @@ fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearc
             .map(str::trim)
             .filter(|description: &&str| !description.is_empty())
             .map(str::to_string),
+        // Deferred MCP tools are loadable by server name; direct tools are only
+        // reachable through query search, so they are not server-loadable.
+        server: deferred.then(|| tool.server_name.trim().to_string()),
     });
 
     ToolSearchInfo::from_spec(build_mcp_search_text(tool), spec, source_info)
@@ -602,6 +608,7 @@ mod tests {
             vec![ToolSearchSourceInfo {
                 name: "Dynamic tools".to_string(),
                 description: Some("Tools provided by the current Codex thread.".to_string()),
+                server: None,
             }]
         );
     }

@@ -347,6 +347,7 @@ mod tests {
             arguments: SearchToolCallParams {
                 query: "calendar".to_string(),
                 limit: None,
+                server: None,
             },
         };
         let response = ToolSearchOutput {

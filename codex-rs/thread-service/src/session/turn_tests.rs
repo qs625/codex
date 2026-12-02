@@ -959,3 +959,43 @@ fn retry_limit_three_state_semantics() {
     assert_eq!(provider(Some(5)).stream_max_retries(), Some(5));
     assert_eq!(provider(Some(1000)).stream_max_retries(), Some(100));
 }
+
+#[test]
+fn loaded_deferred_servers_requires_strict_call_output_pairing() {
+    use protocol::models::ResponseItem;
+
+    let call = |call_id: &str, server: Option<&str>| ResponseItem::ToolSearchCall {
+        id: None,
+        call_id: Some(call_id.to_string()),
+        status: None,
+        execution: "client".to_string(),
+        arguments: match server {
+            Some(server) => serde_json::json!({ "server": server }),
+            None => serde_json::json!({ "query": "calendar" }),
+        },
+    };
+    let output = |call_id: &str| ResponseItem::ToolSearchOutput {
+        call_id: Some(call_id.to_string()),
+        status: "completed".to_string(),
+        execution: "client".to_string(),
+        tools: Vec::new(),
+    };
+
+    // Paired server load counts.
+    assert_eq!(
+        loaded_deferred_servers(&[call("c1", Some("rea")), output("c1")]),
+        ["rea".to_string()].into_iter().collect()
+    );
+
+    // Call without output does not count (in-flight or pruned).
+    assert!(loaded_deferred_servers(&[call("c1", Some("rea"))]).is_empty());
+
+    // Output without call does not count (orphan).
+    assert!(loaded_deferred_servers(&[output("c1")]).is_empty());
+
+    // Query-mode calls never mark a server loaded, even when paired.
+    assert!(loaded_deferred_servers(&[call("c1", None), output("c1")]).is_empty());
+
+    // Mismatched call/output ids do not count.
+    assert!(loaded_deferred_servers(&[call("c1", Some("rea")), output("c2")]).is_empty());
+}

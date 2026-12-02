@@ -1627,6 +1627,7 @@ mod tests {
             enabled: true,
             required: false,
             supports_parallel_tool_calls: false,
+            tool_exposure: Default::default(),
             disabled_reason: None,
             startup_timeout_sec: Some(Duration::from_secs(5)),
             tool_timeout_sec: Some(Duration::from_secs(30)),

@@ -56,26 +56,30 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
             .flatten()
             .filter_map(|tool| tool_info_to_spec(tool, /*deferred*/ false)),
     );
-    specs.extend(
-        request
-            .params
-            .deferred_mcp_tools
-            .into_iter()
-            .flatten()
-            .filter_map(|tool| tool_info_to_spec(tool, /*deferred*/ true)),
-    );
+    // Deferred MCP tools are intentionally NOT rendered as per-tool specs. The
+    // model learns about them only through `tool_search`'s server catalog and
+    // loads them by name; once loaded they arrive as direct tools on the next
+    // turn. This keeps the top level free of concrete deferred tool names.
+    let _ = request.params.deferred_mcp_tools;
     specs
 }
 
 pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &ToolName) -> bool {
-    if request
-        .params
-        .mcp_tools
-        .into_iter()
-        .flatten()
-        .chain(request.params.deferred_mcp_tools.into_iter().flatten())
-        .any(|tool| tool.canonical_tool_name() == *tool_name)
-    {
+    let all = || {
+        request
+            .params
+            .mcp_tools
+            .into_iter()
+            .flatten()
+            .chain(request.params.deferred_mcp_tools.into_iter().flatten())
+    };
+    if all().any(|tool| tool.canonical_tool_name() == *tool_name) {
+        return true;
+    }
+    // Narrow flat-name fallback: some providers surface a flattened
+    // `mcp__server__tool` name with no namespace split. Accept it only when it
+    // uniquely identifies one MCP tool.
+    if matches!(resolve_flat_name_tool(all(), tool_name), Ok(Some(_))) {
         return true;
     }
 
@@ -86,6 +90,40 @@ pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &Too
                 | LIST_MCP_RESOURCE_TEMPLATES_TOOL_NAME
                 | READ_MCP_RESOURCE_TOOL_NAME
         )
+}
+
+/// Resolve an MCP tool for a call.
+///
+/// Exact namespaced matches win. Only when none exist do we fall back to a
+/// flattened-name match (`mcp__server__tool`), and that fallback must be
+/// unambiguous: zero matches means the call is not an MCP tool here, and more
+/// than one match is a hard error so we never guess which tool was meant.
+fn resolve_mcp_tool<'a>(
+    tools: impl Iterator<Item = &'a ToolInfo> + Clone,
+    tool_name: &ToolName,
+) -> Result<Option<&'a ToolInfo>, FunctionCallError> {
+    if let Some(tool) = tools.clone().find(|tool| tool.canonical_tool_name() == *tool_name) {
+        return Ok(Some(tool));
+    }
+    resolve_flat_name_tool(tools, tool_name)
+}
+
+fn resolve_flat_name_tool<'a>(
+    tools: impl Iterator<Item = &'a ToolInfo>,
+    tool_name: &ToolName,
+) -> Result<Option<&'a ToolInfo>, FunctionCallError> {
+    let flat = tool_name.to_flat_name();
+    let mut matches = tools.filter(|tool| tool.canonical_tool_name().to_flat_name() == flat);
+    let first = matches.next();
+    match (first, matches.next()) {
+        (None, _) => Ok(None),
+        (Some(tool), None) => Ok(Some(tool)),
+        (Some(a), Some(b)) => Err(FunctionCallError::RespondToModel(format!(
+            "tool `{flat}` is ambiguous: it matches both `{}` and `{}`; call it with its namespace",
+            a.canonical_tool_name().to_flat_name(),
+            b.canonical_tool_name().to_flat_name(),
+        ))),
+    }
 }
 
 pub(crate) fn create_diff_consumer(
@@ -207,11 +245,13 @@ async fn dispatch_mcp_tool_call(
     deferred_mcp_tools: Option<&[ToolInfo]>,
     call: &ToolCall,
 ) -> Result<McpToolOutput, FunctionCallError> {
-    let tool_info = mcp_tools
-        .into_iter()
-        .flatten()
-        .chain(deferred_mcp_tools.into_iter().flatten())
-        .find(|tool| tool.canonical_tool_name() == call.tool_name)
+    let all_tools = || {
+        mcp_tools
+            .into_iter()
+            .flatten()
+            .chain(deferred_mcp_tools.into_iter().flatten())
+    };
+    let tool_info = resolve_mcp_tool(all_tools(), &call.tool_name)?
         .cloned()
         .ok_or_else(|| {
             FunctionCallError::Fatal(format!("unsupported MCP tool {}", call.tool_name))

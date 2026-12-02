@@ -55,6 +55,7 @@ pub use mcp::McpServerDisabledReason;
 pub use mcp::McpServerEnvVar;
 pub use mcp::McpServerOAuthConfig;
 pub use mcp::McpServerToolConfig;
+pub use mcp::McpToolExposurePolicy;
 pub use mcp::McpServerTransportConfig;
 pub use mcp::RawMcpServerConfig;
 pub use memories::CompactReplacementFileConfig;

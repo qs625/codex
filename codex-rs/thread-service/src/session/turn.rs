@@ -3518,14 +3518,33 @@ pub(crate) async fn built_tools(
         &turn_context.config,
         &turn_context.tools_config,
     );
-    let mcp_tools = has_mcp_servers.then_some(mcp_tool_exposure.direct_tools);
-    let deferred_mcp_tools = mcp_tool_exposure.deferred_tools;
+    // Promote deferred servers the model has already loaded. A server counts as
+    // loaded only when this history has a `ToolSearchCall{server}` *and* the
+    // matching `ToolSearchOutput` for the same `call_id` (see
+    // `loaded_deferred_servers`). Promoted tools become direct for this turn so
+    // the model can call them: under code mode they are documented inside
+    // `exec`; without code mode they are top-level JSON Schema functions.
+    //
+    // The load is derived from context (the tool_search call/output pair), so
+    // compaction drops the pair and the tools disappear again — no session
+    // state and no explicit unload are needed.
+    let loaded_servers = loaded_deferred_servers(input);
+    let mut direct_tools = mcp_tool_exposure.direct_tools;
+    let mut deferred_mcp_tools = mcp_tool_exposure.deferred_tools.unwrap_or_default();
+    if !loaded_servers.is_empty() {
+        let (promoted, remaining): (Vec<_>, Vec<_>) = deferred_mcp_tools
+            .into_iter()
+            .partition(|tool| loaded_servers.contains(tool.server_name.as_str()));
+        direct_tools.extend(promoted);
+        deferred_mcp_tools = remaining;
+    }
+    let mcp_tools = has_mcp_servers.then_some(direct_tools);
     let default_agent_type_description =
         agent_roles::spawn_tool_spec::build(&turn_context.config.agent_roles);
     Ok(TurnToolInputs {
         session_capability,
         mcp_tools: mcp_tools.unwrap_or_default(),
-        deferred_mcp_tools: deferred_mcp_tools.unwrap_or_default(),
+        deferred_mcp_tools,
         discoverable_tools: discoverable_tools.unwrap_or_default(),
         default_agent_type_description,
         expose_model_visible_tools: true,
@@ -3546,6 +3565,63 @@ pub(crate) struct TurnToolInputs {
     pub(crate) discoverable_tools: Vec<tool_service_api::DiscoverableTool>,
     pub(crate) default_agent_type_description: String,
     pub(crate) expose_model_visible_tools: bool,
+}
+
+/// Deferred MCP servers the model has already loaded in this history.
+///
+/// A server is loaded only when a `ToolSearchCall` whose arguments carry
+/// `server: Some(s)` has a matching `ToolSearchOutput` for the *same* `call_id`.
+/// Both halves are required: a call without its output (in-flight or dropped)
+/// and an output without its call (orphan) do not count. This is intentionally
+/// strict so a half-written or pruned pair never silently exposes tools.
+///
+/// Because this is derived purely from history items, compaction (which drops
+/// the pair) automatically unloads the server — no session state or explicit
+/// unload is needed.
+fn loaded_deferred_servers(items: &[ResponseItem]) -> std::collections::HashSet<String> {
+    use std::collections::{HashMap, HashSet};
+
+    let mut loaded = HashSet::new();
+    if items.is_empty() {
+        return loaded;
+    }
+
+    // Map each tool_search call id to the server it asked to load.
+    let mut call_servers: HashMap<&str, &str> = HashMap::new();
+    // Call ids that have a corresponding tool_search output.
+    let mut output_call_ids: HashSet<&str> = HashSet::new();
+    for item in items {
+        match item {
+            ResponseItem::ToolSearchCall {
+                call_id: Some(call_id),
+                arguments,
+                ..
+            } => {
+                if let Some(server) = arguments
+                    .get("server")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|server| !server.is_empty())
+                {
+                    call_servers.insert(call_id.as_str(), server);
+                }
+            }
+            ResponseItem::ToolSearchOutput {
+                call_id: Some(call_id),
+                ..
+            } => {
+                output_call_ids.insert(call_id.as_str());
+            }
+            _ => {}
+        }
+    }
+
+    for (call_id, server) in call_servers {
+        if output_call_ids.contains(call_id) {
+            loaded.insert(server.to_string());
+        }
+    }
+    loaded
 }
 
 pub(crate) fn tool_service_request<'a>(

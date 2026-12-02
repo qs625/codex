@@ -22,6 +22,31 @@ pub enum AppToolApproval {
     Approve,
 }
 
+/// How a configured MCP server's tools are surfaced to the model.
+///
+/// * `Always` keeps the pre-policy behavior: every tool from the server is
+///   exposed directly (moved into the `exec` description when code mode is
+///   available, exactly as before this policy existed).
+/// * `Deferred` keeps the server's tools out of the top-level tool list and the
+///   `exec` description. The server is advertised only through the
+///   `tool_search` catalog (name + MCP `initialize` instructions), and the tools
+///   become available for later turns once the model loads the server by name.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum McpToolExposurePolicy {
+    Always,
+    #[default]
+    Deferred,
+}
+
+impl McpToolExposurePolicy {
+    /// Whether this policy is the default (`Deferred`). Used to keep the field
+    /// out of serialized config so existing round-trips are byte-identical.
+    pub fn is_deferred(&self) -> bool {
+        matches!(self, McpToolExposurePolicy::Deferred)
+    }
+}
+
 /// Human-readable reason a configured MCP server was disabled after requirements
 /// were applied.
 ///
@@ -144,6 +169,13 @@ pub struct McpServerConfig {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supports_parallel_tool_calls: bool,
 
+    /// How this server's tools are surfaced to the model. Defaults to
+    /// `deferred`: the server's tools are hidden behind `tool_search`'s
+    /// whole-server loading mode and only its namespace description is
+    /// advertised up front.
+    #[serde(default, skip_serializing_if = "McpToolExposurePolicy::is_deferred")]
+    pub tool_exposure: McpToolExposurePolicy,
+
     /// Reason this server was disabled after applying requirements.
     #[serde(skip)]
     pub disabled_reason: Option<McpServerDisabledReason>,
@@ -246,6 +278,8 @@ pub struct RawMcpServerConfig {
     #[serde(default)]
     pub supports_parallel_tool_calls: Option<bool>,
     #[serde(default)]
+    pub tool_exposure: Option<McpToolExposurePolicy>,
+    #[serde(default)]
     pub default_tools_approval_mode: Option<AppToolApproval>,
     #[serde(default)]
     pub enabled_tools: Option<Vec<String>>,
@@ -286,6 +320,7 @@ impl TryFrom<RawMcpServerConfig> for McpServerConfig {
             enabled,
             required,
             supports_parallel_tool_calls,
+            tool_exposure,
             default_tools_approval_mode,
             enabled_tools,
             disabled_tools,
@@ -358,6 +393,7 @@ impl TryFrom<RawMcpServerConfig> for McpServerConfig {
             enabled: enabled.unwrap_or_else(default_enabled),
             required: required.unwrap_or_default(),
             supports_parallel_tool_calls: supports_parallel_tool_calls.unwrap_or_default(),
+            tool_exposure: tool_exposure.unwrap_or_default(),
             disabled_reason: None,
             default_tools_approval_mode,
             enabled_tools,

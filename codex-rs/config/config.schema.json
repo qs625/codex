@@ -639,9 +639,6 @@
             "tool_search": {
               "type": "boolean"
             },
-            "tool_search_always_defer_mcp_tools": {
-              "type": "boolean"
-            },
             "tool_suggest": {
               "type": "boolean"
             },
@@ -1307,6 +1304,14 @@
         }
       },
       "type": "object"
+    },
+    "McpToolExposurePolicy": {
+      "description": "How a configured MCP server's tools are surfaced to the model.\n\n* `Always` keeps the pre-policy behavior: every tool from the server is exposed directly (moved into the `exec` description when code mode is available, exactly as before this policy existed). * `Deferred` keeps the server's tools out of the top-level tool list and the `exec` description. The server is advertised only through the `tool_search` catalog (name + MCP `initialize` instructions), and the tools become available for later turns once the model loads the server by name.",
+      "enum": [
+        "always",
+        "deferred"
+      ],
+      "type": "string"
     },
     "MemoriesToml": {
       "additionalProperties": false,
@@ -2439,6 +2444,14 @@
         "supports_parallel_tool_calls": {
           "default": null,
           "type": "boolean"
+        },
+        "tool_exposure": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/McpToolExposurePolicy"
+            }
+          ],
+          "default": null
         },
         "tool_timeout_sec": {
           "default": null,
@@ -4616,9 +4629,6 @@
           "type": "boolean"
         },
         "tool_search": {
-          "type": "boolean"
-        },
-        "tool_search_always_defer_mcp_tools": {
           "type": "boolean"
         },
         "tool_suggest": {

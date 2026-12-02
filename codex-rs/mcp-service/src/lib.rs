@@ -136,7 +136,6 @@ pub use tool_call_metadata::connector_description_for_tool;
 pub use tool_call_metadata::find_mcp_tool_info;
 pub use tool_call_metadata::lookup_mcp_app_usage_metadata;
 pub use tool_call_metadata::lookup_mcp_tool_metadata;
-pub use tool_exposure::DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD;
 pub use tool_exposure::build_mcp_tool_exposure;
 
 pub fn codex_apps_auth_provider(

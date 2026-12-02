@@ -19,12 +19,35 @@ use crate::coalesce_loadable_tool_specs;
 pub struct ToolSearchRuntime {
     entries: Vec<ToolSearchEntry>,
     search_index: ToolSearchIndex,
+    /// Per deferred MCP server, the loadable specs of all of its tools, keyed by
+    /// server name. A single server can span several namespaces (e.g.
+    /// `codex_apps` exposes one namespace per connector:
+    /// `mcp__codex_apps__<connector>`), so this is a list that is coalesced by
+    /// namespace name at load time. Used by the `server` loading mode to return
+    /// every tool of one server in a single `ToolSearchOutput`.
+    server_tools: HashMap<String, Vec<LoadableToolSpec>>,
 }
 
 impl ToolSearchRuntime {
     pub fn new(search_infos: Vec<ToolSearchInfo>) -> Self {
         let mut entries = Vec::with_capacity(search_infos.len());
+        let mut server_tools: HashMap<String, Vec<LoadableToolSpec>> = HashMap::new();
         for search_info in search_infos {
+            // Build the whole-server loadable spec from the source identity,
+            // before the per-tool entry consumes it. Only MCP sources carry a
+            // server name; non-MCP sources cannot be loaded by name.
+            if let Some(server) = search_info
+                .source_info
+                .as_ref()
+                .and_then(|source| source.server.as_ref())
+                .map(|server| server.trim())
+                .filter(|server| !server.is_empty())
+            {
+                server_tools
+                    .entry(server.to_string())
+                    .or_default()
+                    .push(search_info.entry.output.clone());
+            }
             entries.push(search_info.entry);
         }
         let search_index =
@@ -33,6 +56,7 @@ impl ToolSearchRuntime {
         Self {
             entries,
             search_index,
+            server_tools,
         }
     }
 
@@ -40,10 +64,36 @@ impl ToolSearchRuntime {
         &self,
         arguments: SearchToolCallParams,
     ) -> Result<ToolSearchOutput, FunctionCallError> {
+        // `server` loading mode takes precedence over `query`: the model asked
+        // to load a whole server, so any accompanying query is intentionally
+        // ignored.
+        if let Some(server) = arguments
+            .server
+            .as_deref()
+            .map(str::trim)
+            .filter(|server| !server.is_empty())
+        {
+            return match self.server_tools.get(server) {
+                Some(specs) => Ok(ToolSearchOutput {
+                    // Coalesce by namespace name so a server that spans several
+                    // namespaces (codex_apps connectors) yields one namespace
+                    // per connector with its own correct name, instead of one
+                    // namespace holding every connector's tools under a single
+                    // wrong name.
+                    tools: coalesce_loadable_tool_specs(specs.iter().cloned()),
+                }),
+                None => Err(FunctionCallError::RespondToModel(format!(
+                    "no deferred MCP server named `{server}` is available to load; \
+                     use `query` to search or pick a server listed in the tool description"
+                ))),
+            };
+        }
+
         let query = arguments.query.trim();
         if query.is_empty() {
             return Err(FunctionCallError::RespondToModel(
-                "query must not be empty".to_string(),
+                "provide either `query` to search deferred tools or `server` to load a whole MCP server"
+                    .to_string(),
             ));
         }
         let limit = arguments.limit.unwrap_or(TOOL_SEARCH_DEFAULT_LIMIT);

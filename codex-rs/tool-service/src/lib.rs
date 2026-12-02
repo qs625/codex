@@ -596,32 +596,18 @@ mod dispatch_inventory_tests {
     }
 
     #[tokio::test]
-    async fn deferred_mcp_tools_stay_top_level_while_exec_available() {
+    async fn deferred_mcp_tools_do_not_appear_in_top_level_or_exec() {
         let deferred = [mcp_tool_info("beta", "mcp__example__")];
         let specs = specs_for(/*freeform_exec_tool*/ true, &[], &deferred).await;
 
-        assert_eq!(
-            top_level_mcp_namespaces(&specs),
-            vec!["mcp__example__".to_string()],
-            "deferred MCP tools stay top-level so tool_search can discover them"
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "deferred MCP tools must not be rendered as top-level specs"
         );
-        let top_level_tool = specs
-            .iter()
-            .find_map(|spec| match spec {
-                tool_service_api::ToolSpec::Namespace(namespace)
-                    if namespace.name == "mcp__example__" =>
-                {
-                    match &namespace.tools[0] {
-                        tool_service_api::ResponsesApiNamespaceTool::Function(tool) => Some(tool),
-                    }
-                }
-                _ => None,
-            })
-            .expect("deferred namespace stays top-level");
-        assert_eq!(
-            top_level_tool.defer_loading,
-            Some(true),
-            "deferred MCP tools keep the defer_loading marker"
+        let description = exec_description(&specs);
+        assert!(
+            !description.contains("mcp__example__beta"),
+            "deferred MCP tools must not be documented inside exec either: {description}"
         );
     }
 
@@ -668,27 +654,17 @@ mod dispatch_inventory_tests {
     }
 
     #[tokio::test]
-    async fn mixed_namespace_keeps_deferred_stub_and_documents_only_direct() {
+    async fn mixed_namespace_documents_direct_only_and_drops_deferred() {
         let direct = [mcp_tool_info("direct_tool", "mcp__example__")];
         let deferred = [mcp_tool_info("deferred_tool", "mcp__example__")];
         let specs = specs_for(/*freeform_exec_tool*/ true, &direct, &deferred).await;
 
-        let namespace = specs
-            .iter()
-            .find_map(|spec| match spec {
-                tool_service_api::ToolSpec::Namespace(namespace)
-                    if namespace.name == "mcp__example__" =>
-                {
-                    Some(namespace)
-                }
-                _ => None,
-            })
-            .expect("deferred stub keeps the namespace top-level");
-        assert_eq!(namespace.tools.len(), 1, "only the deferred stub remains");
-        let tool_service_api::ResponsesApiNamespaceTool::Function(function) = &namespace.tools[0];
-        assert_eq!(function.name, "deferred_tool");
-        assert_eq!(function.defer_loading, Some(true));
-
+        // Under code mode direct tools move into the exec description; the
+        // deferred tool appears nowhere as a concrete spec.
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "neither direct (moved into exec) nor deferred tools stay top-level"
+        );
         let description = exec_description(&specs);
         assert!(
             description.contains("mcp__example__direct_tool"),
@@ -696,7 +672,7 @@ mod dispatch_inventory_tests {
         );
         assert!(
             !description.contains("mcp__example__deferred_tool"),
-            "exec must not re-document deferred tools (ALL_TOOLS covers them)"
+            "exec must not document deferred tools"
         );
     }
 

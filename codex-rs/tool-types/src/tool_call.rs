@@ -239,6 +239,7 @@ mod tests {
                 arguments: SearchToolCallParams {
                     query: "query".to_owned(),
                     limit: None,
+                    server: None,
                 },
             },
         ] {
@@ -396,12 +397,13 @@ mod tests {
             execution: "client".to_string(),
             arguments: serde_json::json!({"limit": 3}),
         };
-        assert_eq!(
-            ToolCall::from_response_item(&malformed).expect_err("malformed arguments should fail"),
-            FunctionCallError::RespondToModel(
-                "failed to parse tool_search arguments: missing field `query`".to_string()
-            )
-        );
+        // `query` is optional (the same tool also loads whole servers via
+        // `server`), so `{"limit": 3}` parses; the runtime rejects the call with
+        // a clear "provide query or server" error instead of failing to parse.
+        let call = ToolCall::from_response_item(&malformed)
+            .expect("optional query should parse")
+            .expect("client tool_search call");
+        assert_eq!(call.payload.log_payload().as_ref(), "");
     }
 
     #[test]
