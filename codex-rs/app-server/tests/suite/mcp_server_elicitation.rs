@@ -70,6 +70,7 @@ const TOOL_CALL_ID: &str = "call-calendar-confirm";
 const ELICITATION_MESSAGE: &str = "Allow this request?";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources it via user config"]
 async fn mcp_server_elicitation_round_trip() -> Result<()> {
     let responses_server = responses::start_mock_server().await;
     let tool_call_arguments = serde_json::to_string(&json!({}))?;

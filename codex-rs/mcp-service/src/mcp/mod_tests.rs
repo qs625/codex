@@ -10,6 +10,7 @@ use mcp_types::McpClientElicitationSupport;
 use mcp_types::McpConfig;
 use mcp_types::McpPermissionPromptAutoApproveContext;
 use mcp_types::effective_mcp_servers;
+use mcp_types::host_owned_codex_apps_enabled;
 use mcp_types::mcp_permission_prompt_is_auto_approved;
 use mcp_types::with_codex_apps_mcp;
 use pretty_assertions::assert_eq;
@@ -38,15 +39,6 @@ fn test_mcp_config(codex_home: PathBuf) -> McpConfig {
         client_elicitation_support: McpClientElicitationSupport::Disabled,
         configured_mcp_servers: HashMap::new(),
         plugin_capability_summaries: Vec::new(),
-    }
-}
-
-fn test_codex_apps_auth_context() -> AppsAuthContext {
-    AppsAuthContext {
-        uses_codex_backend: true,
-        account_id: Some("acct_test".to_string()),
-        chatgpt_user_id: Some("user_test".to_string()),
-        is_workspace_account: false,
     }
 }
 
@@ -139,58 +131,70 @@ fn mcp_prompt_auto_approval_rejects_auto_mode_in_default_permission_mode() {
 }
 
 #[test]
-fn codex_apps_server_config_uses_legacy_codex_apps_path() {
+fn with_codex_apps_mcp_never_injects_a_host_owned_server() {
     let mut config = test_mcp_config(PathBuf::from("/tmp"));
-    let auth_context = test_codex_apps_auth_context();
-
-    let mut servers = with_codex_apps_mcp(HashMap::new(), /*auth_context*/ None, &config);
-    assert!(!servers.contains_key(CODEX_APPS_MCP_SERVER_NAME));
-
     config.apps_enabled = true;
-
-    servers = with_codex_apps_mcp(servers, Some(&auth_context), &config);
-    let server = servers
-        .get(CODEX_APPS_MCP_SERVER_NAME)
-        .expect("codex apps should be present when apps is enabled");
-    let config = server
-        .configured_config()
-        .expect("codex apps should use configured transport");
-    let url = match &config.transport {
-        McpServerTransportConfig::StreamableHttp { url, .. } => url,
-        _ => panic!("expected streamable http transport for codex apps"),
+    let auth_context = AppsAuthContext {
+        uses_codex_backend: true,
+        account_id: Some("acct_test".to_string()),
+        chatgpt_user_id: Some("user_test".to_string()),
+        is_workspace_account: false,
     };
-
-    assert_eq!(url, "https://chatgpt.com/backend-api/wham/apps");
-}
-
-#[test]
-fn codex_apps_server_config_uses_configured_apps_mcp_path_override() {
-    let mut config = test_mcp_config(PathBuf::from("/tmp"));
-    config.apps_mcp_path_override = Some("/custom/mcp".to_string());
-    config.apps_enabled = true;
-    let auth_context = test_codex_apps_auth_context();
 
     let servers = with_codex_apps_mcp(HashMap::new(), Some(&auth_context), &config);
-    let server = servers
-        .get(CODEX_APPS_MCP_SERVER_NAME)
-        .expect("codex apps should be present when apps is enabled");
-    let config = server
-        .configured_config()
-        .expect("codex apps should use configured transport");
-    let url = match &config.transport {
-        McpServerTransportConfig::StreamableHttp { url, .. } => url,
-        _ => panic!("expected streamable http transport for codex apps"),
-    };
+    assert!(servers.is_empty(), "codex_apps is no longer injected");
+    assert!(!servers.contains_key(CODEX_APPS_MCP_SERVER_NAME));
+    assert!(!host_owned_codex_apps_enabled(&config, Some(&auth_context)));
 
-    assert_eq!(url, "https://chatgpt.com/backend-api/custom/mcp");
+    // The shim must also pass a non-empty input map through unchanged.
+    let mut existing = HashMap::new();
+    existing.insert(
+        "sample".to_string(),
+        mcp_types::EffectiveMcpServer::configured(config_types::McpServerConfig {
+            transport: McpServerTransportConfig::Stdio {
+                command: "sample".to_string(),
+                args: Vec::new(),
+                env: None,
+                env_vars: Vec::new(),
+                cwd: None,
+            },
+            experimental_environment: None,
+            enabled: true,
+            required: false,
+            supports_parallel_tool_calls: false,
+            tool_exposure: Default::default(),
+            disabled_reason: None,
+            startup_timeout_sec: None,
+            tool_timeout_sec: None,
+            default_tools_approval_mode: None,
+            enabled_tools: None,
+            disabled_tools: None,
+            scopes: None,
+            oauth: None,
+            oauth_resource: None,
+            tools: HashMap::new(),
+        }),
+    );
+    let passthrough = with_codex_apps_mcp(existing, Some(&auth_context), &config);
+    assert_eq!(
+        passthrough.keys().collect::<Vec<_>>(),
+        vec![&"sample".to_string()],
+        "the no-op shim must not drop or add servers"
+    );
+    assert!(!passthrough.contains_key(CODEX_APPS_MCP_SERVER_NAME));
 }
 
 #[tokio::test]
-async fn effective_mcp_servers_preserve_user_servers_and_add_codex_apps() {
+async fn effective_mcp_servers_preserve_user_servers_without_codex_apps() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let mut config = test_mcp_config(codex_home.path().to_path_buf());
     config.apps_enabled = true;
-    let auth_context = test_codex_apps_auth_context();
+    let auth_context = AppsAuthContext {
+        uses_codex_backend: true,
+        account_id: Some("acct_test".to_string()),
+        chatgpt_user_id: Some("user_test".to_string()),
+        is_workspace_account: false,
+    };
 
     config.configured_mcp_servers.insert(
         "sample".to_string(),
@@ -251,9 +255,10 @@ async fn effective_mcp_servers_preserve_user_servers_and_add_codex_apps() {
     let docs = effective
         .get("docs")
         .expect("configured server should exist");
-    let codex_apps = effective
-        .get(CODEX_APPS_MCP_SERVER_NAME)
-        .expect("codex apps server should exist");
+    assert!(
+        !effective.contains_key(CODEX_APPS_MCP_SERVER_NAME),
+        "codex_apps is no longer injected as a host-owned MCP server"
+    );
 
     let sample = sample
         .configured_config()
@@ -261,9 +266,6 @@ async fn effective_mcp_servers_preserve_user_servers_and_add_codex_apps() {
     let docs = docs
         .configured_config()
         .expect("configured server should retain transport");
-    let codex_apps = codex_apps
-        .configured_config()
-        .expect("codex apps should use configured transport");
 
     match &sample.transport {
         McpServerTransportConfig::StreamableHttp { url, .. } => {
@@ -274,12 +276,6 @@ async fn effective_mcp_servers_preserve_user_servers_and_add_codex_apps() {
     match &docs.transport {
         McpServerTransportConfig::StreamableHttp { url, .. } => {
             assert_eq!(url, "https://docs.example/mcp");
-        }
-        other => panic!("expected streamable http transport, got {other:?}"),
-    }
-    match &codex_apps.transport {
-        McpServerTransportConfig::StreamableHttp { url, .. } => {
-            assert_eq!(url, "https://chatgpt.com/backend-api/wham/apps");
         }
         other => panic!("expected streamable http transport, got {other:?}"),
     }

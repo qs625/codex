@@ -1401,6 +1401,7 @@ enabled = false
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn plugin_read_returns_app_needs_auth() -> Result<()> {
     let connectors = vec![
         AppInfo {

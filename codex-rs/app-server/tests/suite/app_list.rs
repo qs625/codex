@@ -393,6 +393,7 @@ enabled = false
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn list_apps_emits_updates_and_returns_after_both_lists_load() -> Result<()> {
     let alpha_branding = Some(AppBranding {
         category: Some("PRODUCTIVITY".to_string()),
@@ -566,6 +567,7 @@ async fn list_apps_emits_updates_and_returns_after_both_lists_load() -> Result<(
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn list_apps_waits_for_accessible_data_before_emitting_directory_updates() -> Result<()> {
     let connectors = vec![
         AppInfo {
@@ -781,6 +783,7 @@ async fn list_apps_does_not_emit_empty_interim_updates() -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn list_apps_paginates_results() -> Result<()> {
     let connectors = vec![
         AppInfo {
@@ -924,6 +927,7 @@ async fn list_apps_paginates_results() -> Result<()> {
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn list_apps_force_refetch_preserves_previous_cache_on_failure() -> Result<()> {
     let connectors = vec![AppInfo {
         id: "beta".to_string(),
@@ -1028,6 +1032,7 @@ async fn list_apps_force_refetch_preserves_previous_cache_on_failure() -> Result
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn list_apps_force_refetch_patches_updates_from_cached_snapshots() -> Result<()> {
     let initial_connectors = vec![
         AppInfo {
@@ -1269,6 +1274,7 @@ async fn list_apps_force_refetch_patches_updates_from_cached_snapshots() -> Resu
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn experimental_feature_enablement_set_refreshes_apps_list_when_apps_turn_on() -> Result<()> {
     let initial_connectors = vec![AppInfo {
         id: "alpha".to_string(),
