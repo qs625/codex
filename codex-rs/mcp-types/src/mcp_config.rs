@@ -19,6 +19,7 @@ use crate::ToolPluginProvenance;
 
 const CODEX_CONNECTORS_TOKEN_ENV_VAR: &str = "CODEX_CONNECTORS_TOKEN";
 pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
+pub const BROWSER_MCP_SERVER_NAME: &str = "morpheus_browser";
 const COMPUTER_USE_HTTP_URL_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_URL";
 const COMPUTER_USE_HTTP_TOKEN_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN";
 const COMPUTER_USE_DISABLED_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_DISABLED";
@@ -125,9 +126,12 @@ pub fn effective_mcp_servers_from_configured(
     }
     // The desktop listener is process-owned and never persisted to user config.
     // Reserve this name so an inherited stale config cannot impersonate it.
-    servers.remove("morpheus_browser");
+    servers.remove(BROWSER_MCP_SERVER_NAME);
     if let Some(server) = host_browser_http_server(env::var(BROWSER_MCP_URL_ENV_VAR).ok()) {
-        servers.insert("morpheus_browser".to_string(), EffectiveMcpServer::configured(server));
+        servers.insert(
+            BROWSER_MCP_SERVER_NAME.to_string(),
+            EffectiveMcpServer::configured(server),
+        );
     }
     with_codex_apps_mcp(servers, auth_context, config)
 }

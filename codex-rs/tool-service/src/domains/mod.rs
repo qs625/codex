@@ -14,6 +14,8 @@ pub(crate) mod runtime_state;
 pub(crate) mod workflow;
 
 use crate::planning::merge_tool_specs_into_namespaces;
+use crate::planning::ResponsesApiNamespace;
+use crate::planning::ResponsesApiNamespaceTool;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
@@ -88,10 +90,124 @@ pub(crate) fn model_visible_specs(
     _service: &ToolService,
     request: TypedToolSpecRequest<'_>,
 ) -> Vec<ToolSpec> {
+    model_visible_specs_for_request(request)
+}
+
+pub(crate) fn model_visible_specs_for_request(request: TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     let mut merged_specs = model_visible_nested_specs(&request);
-    let code_mode_specs = code_mode::specs(&request, &merged_specs);
+    // When `exec` is available, direct MCP tools move out of the top-level
+    // Responses tool list and are documented inside the `exec` description
+    // instead, so each tool is described exactly once. Deferred MCP tools stay
+    // top-level (with `defer_loading`) so `tool_search` can still discover them,
+    // and every MCP tool remains callable through `exec`.
+    let mut documented_nested_specs = if exec_tool_available(&request) {
+        take_direct_mcp_tools_out_of_top_level(&mut merged_specs, &request)
+    } else {
+        Vec::new()
+    };
+    if request.config.code_mode_only_enabled {
+        // Legacy `code_mode_only` behavior documents every remaining nested
+        // tool inside `exec`. MCP namespaces are skipped here: direct MCP tools
+        // are already documented above, and deferred MCP stubs stay top-level
+        // for `tool_search`, so documenting them again would duplicate them.
+        documented_nested_specs.extend(merged_specs.iter().filter(|spec| {
+            !matches!(spec, ToolSpec::Namespace(namespace) if namespace.name.starts_with("mcp__"))
+        }).cloned());
+    }
+    let code_mode_specs = code_mode::specs(&request, &documented_nested_specs);
     merged_specs.extend(code_mode_specs);
     merged_specs
+}
+
+/// `exec` is only emitted when an environment exists (see `code_mode::specs`)
+/// and the active provider accepts the grammar-backed free-form tool.
+fn exec_tool_available(request: &TypedToolSpecRequest<'_>) -> bool {
+    request.config.environment_mode.has_environment() && request.config.freeform_exec_tool
+}
+
+/// Removes directly exposed MCP tools (i.e. not marked `defer_loading`) from the
+/// top-level specs and returns them so the `exec` description can document them.
+///
+/// Deferred MCP tools stay in the top-level list as lightweight `defer_loading`
+/// stubs so `tool_search` keeps discovering them; they are not rendered into the
+/// `exec` description (the `ALL_TOOLS` guidance covers them) and remain callable
+/// through `exec`. Only direct full schemas are removed from the top level, so no
+/// tool is exposed twice as a full top-level schema.
+///
+/// Image-returning MCP servers (computer-use, browser) are deliberately left
+/// top-level: the direct MCP path auto-forwards `content[]` image blocks to the
+/// model, while an `exec` nested call only returns JSON and would require the
+/// script to re-emit images via `image(...)`. Keeping them direct preserves
+/// screenshot behavior.
+fn take_direct_mcp_tools_out_of_top_level(
+    specs: &mut Vec<ToolSpec>,
+    request: &TypedToolSpecRequest<'_>,
+) -> Vec<ToolSpec> {
+    let mcp_namespaces = mcp_namespaces_with_direct_tools(request);
+    let mut documented = Vec::new();
+    let mut index = 0;
+    while index < specs.len() {
+        let ToolSpec::Namespace(namespace) = &mut specs[index] else {
+            index += 1;
+            continue;
+        };
+        if !mcp_namespaces.contains(&namespace.name) {
+            index += 1;
+            continue;
+        }
+
+        let mut deferred_tools = Vec::new();
+        let mut direct_tools = Vec::new();
+        for tool in namespace.tools.drain(..) {
+            let ResponsesApiNamespaceTool::Function(function) = &tool;
+            if function.defer_loading == Some(true) {
+                deferred_tools.push(tool);
+            } else {
+                direct_tools.push(tool);
+            }
+        }
+
+        if !direct_tools.is_empty() {
+            documented.push(ToolSpec::Namespace(ResponsesApiNamespace {
+                name: namespace.name.clone(),
+                description: namespace.description.clone(),
+                tools: direct_tools,
+            }));
+        }
+
+        if deferred_tools.is_empty() {
+            specs.remove(index);
+        } else {
+            namespace.tools = deferred_tools;
+            index += 1;
+        }
+    }
+    documented
+}
+
+/// Namespaces that contain at least one directly exposed (non-deferred) MCP
+/// tool. Only these have full schemas to move into the `exec` description.
+fn mcp_namespaces_with_direct_tools(
+    request: &TypedToolSpecRequest<'_>,
+) -> std::collections::HashSet<String> {
+    request
+        .params
+        .mcp_tools
+        .into_iter()
+        .flatten()
+        .filter(|tool| !is_image_returning_mcp_server(&tool.server_name))
+        .filter_map(|tool| tool.canonical_tool_name().namespace)
+        .collect()
+}
+
+/// MCP servers whose results can carry `content[]` image blocks that the direct
+/// path auto-forwards to the model. They must stay top-level: an `exec` nested
+/// call only returns JSON, so the model would see base64 text instead of images.
+fn is_image_returning_mcp_server(server_name: &str) -> bool {
+    matches!(
+        server_name,
+        mcp_types::COMPUTER_USE_MCP_SERVER_NAME | mcp_types::BROWSER_MCP_SERVER_NAME
+    )
 }
 
 pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {

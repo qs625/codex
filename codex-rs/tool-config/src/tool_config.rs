@@ -116,6 +116,10 @@ pub struct ToolsConfig {
     pub request_permissions_tool_enabled: bool,
     pub code_mode_enabled: bool,
     pub code_mode_only_enabled: bool,
+    /// Whether the active provider accepts the grammar-backed free-form `exec`
+    /// tool. When false, `exec` is removed from the model-visible specs and
+    /// nested-only tools must stay exposed at the top level.
+    pub freeform_exec_tool: bool,
     pub can_request_original_image_detail: bool,
     pub collab_tools: bool,
     pub goal_tools: bool,
@@ -271,6 +275,7 @@ impl ToolsConfig {
             request_permissions_tool_enabled,
             code_mode_enabled: include_code_mode,
             code_mode_only_enabled: include_code_mode_only,
+            freeform_exec_tool: provider_capabilities.freeform_exec_tool,
             can_request_original_image_detail: include_original_image_detail,
             collab_tools: include_collab_tools,
             goal_tools: include_goal_tools,
