@@ -52,14 +52,16 @@ pub struct McpConfig {
     pub use_legacy_landlock: bool,
     /// Whether the app MCP integration is enabled by config.
     ///
-    /// ChatGPT auth is checked separately at runtime before the host-owned apps
-    /// MCP server is added.
+    /// No longer gates a host-owned codex_apps MCP server (removed in
+    /// 62b5e939); retained for the remaining apps/connectors surfaces that
+    /// stage 2 removes.
     pub apps_enabled: bool,
     /// Client-side elicitation support advertised during MCP initialization.
     pub client_elicitation_support: McpClientElicitationSupport,
     /// Config-backed MCP servers keyed by server name.
     ///
-    /// Runtime-only additions are merged later by [`effective_mcp_servers`].
+    /// Runtime-only additions (computer_use / browser) are merged later by
+    /// [`effective_mcp_servers`]. `codex_apps` is no longer one of them.
     pub configured_mcp_servers: HashMap<String, McpServerConfig>,
     /// Non-authorizing, point-in-time Runtime Capsule observations. These are
     /// intentionally inert and never merged into configured/effective servers.
@@ -71,6 +73,7 @@ pub fn configured_mcp_servers(config: &McpConfig) -> HashMap<String, McpServerCo
     config.configured_mcp_servers.clone()
 }
 
+// TODO(62b5e939 stage 2 / B4): remove with the connectors probe.
 /// Deprecated no-op retained for the connector probe (stage-2 removal target).
 ///
 /// `codex_apps` is no longer a host-owned MCP server, so this never inserts or
@@ -83,6 +86,7 @@ pub fn with_codex_apps_mcp(
     servers
 }
 
+// TODO(62b5e939 stage 2 / B4): remove with the connectors probe.
 /// Deprecated: `codex_apps` is never host-owned anymore, so this is always
 /// `false`. Retained for the connector probe (stage-2 removal target).
 pub fn host_owned_codex_apps_enabled(
@@ -427,7 +431,7 @@ mod tests {
             .get("docs")
             .expect("configured server should exist");
         assert!(
-            !effective.contains_key(CODEX_APPS_MCP_SERVER_NAME),
+            !effective.contains_key(crate::CODEX_APPS_MCP_SERVER_NAME),
             "codex_apps is no longer injected as a host-owned MCP server"
         );
 
