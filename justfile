@@ -50,8 +50,8 @@ install:
 # --no-fail-fast is important to ensure all tests are run.
 #
 # Run `cargo install --locked cargo-nextest` if you don't have it installed.
-# Prefer this for routine local runs. Workspace crate features are banned, so
-# there should be no need to add `--all-features`.
+# Prefer this for routine local runs. Workspace crate features are allowed, but
+# enabling all of them is not part of the default test matrix.
 test:
     RUST_MIN_STACK={{ rust_min_stack }} cargo nextest run --no-fail-fast
 
