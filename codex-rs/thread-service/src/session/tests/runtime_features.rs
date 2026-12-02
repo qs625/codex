@@ -3346,6 +3346,9 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         mcp_idle_release_policy: Mutex::new(None),
         code_mode_output_commit: Mutex::new(Default::default()),
         display_rollout_items: Mutex::new(Vec::new().into()),
+        prepared_prefix_fold_cache: Mutex::new(None),
+        #[cfg(test)]
+        prepared_prefix_fold_count: std::sync::atomic::AtomicUsize::new(0),
         display_presentation: Mutex::new(Default::default()),
         runtime_restart_interruption: tokio::sync::watch::channel(None).0,
         runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,

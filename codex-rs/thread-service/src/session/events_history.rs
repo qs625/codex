@@ -40,10 +40,29 @@ const PREPARED_LINEAGE_CONCURRENCY: usize = 4;
 /// read, with the error attributed to that segment's path. Because the per
 /// segment results are merged in original order, this returns exactly what a
 /// serial forward scan would.
+#[cfg(test)]
 async fn prepared_dispatch_lineage_facts(
     segment_paths: Vec<std::path::PathBuf>,
     initialization_id: &str,
 ) -> ProtocolResult<PreparedRecoveryFacts> {
+    let mut merged = PreparedRecoveryFacts::default();
+    for facts in prepared_dispatch_segment_folds(segment_paths, initialization_id).await? {
+        merge_prepared_recovery_facts(&mut merged, facts, initialization_id);
+    }
+    Ok(merged)
+}
+
+/// Fold each of `segment_paths` into its own [`PreparedRecoveryFacts`], at most
+/// [`PREPARED_LINEAGE_CONCURRENCY`] at a time, returning the per-segment results
+/// in the original segment order.
+///
+/// Every segment is read and any unreadable segment fails the whole read, with
+/// the error attributed to that segment's path. Callers merge the results in
+/// order, so the outcome is exactly what a serial forward scan would produce.
+async fn prepared_dispatch_segment_folds(
+    segment_paths: Vec<std::path::PathBuf>,
+    initialization_id: &str,
+) -> ProtocolResult<Vec<PreparedRecoveryFacts>> {
     let permit = std::sync::Arc::new(tokio::sync::Semaphore::new(PREPARED_LINEAGE_CONCURRENCY));
     let mut handles = Vec::with_capacity(segment_paths.len());
     for segment_path in segment_paths {
@@ -67,7 +86,7 @@ async fn prepared_dispatch_lineage_facts(
         ));
     }
 
-    let mut merged = PreparedRecoveryFacts::default();
+    let mut per_segment = Vec::with_capacity(handles.len());
     for (segment_path, handle) in handles {
         let facts = handle
             .await
@@ -83,17 +102,9 @@ async fn prepared_dispatch_lineage_facts(
                     segment_path.display()
                 ))
             })?;
-        if let Some(item) = facts.prepared {
-            merged.prepared =
-                select_prepared_display_fact(merged.prepared, item, initialization_id);
-        }
-        // Later segments with a match win, exactly as reverse traversal did.
-        // Keep the segment-local boundary rules; never join segment contents.
-        if let Some(item) = facts.sibling {
-            merged.sibling = Some(item);
-        }
+        per_segment.push(facts);
     }
-    Ok(merged)
+    Ok(per_segment)
 }
 
 /// Test-only access to the durable lineage fold so a test can assert the
@@ -1262,8 +1273,8 @@ fn push_display_only_init_context_section(
     });
 }
 
-pub(super) struct DisplayFact {
-    pub(super) item: RolloutItem,
+pub(crate) struct DisplayFact {
+    pub(crate) item: RolloutItem,
 }
 
 #[derive(Default)]
@@ -1280,6 +1291,114 @@ struct PreparedRecoveryFacts {
     sibling_phase: SiblingRecoveryPhase,
     sibling: Option<RolloutItem>,
 }
+
+/// Fold one already-folded segment result into an in-progress lineage merge.
+///
+/// The merge is order-sensitive and associative: `prepared` keeps the
+/// highest-rank fact with later segments winning ties, and `sibling` keeps the
+/// last segment that produced one. This is the exact rule the parallel lineage
+/// read applies per segment, so folding a cached sealed-prefix result and then
+/// the live head is bit-identical to a serial forward scan over every segment.
+fn merge_prepared_recovery_facts(
+    merged: &mut PreparedRecoveryFacts,
+    facts: PreparedRecoveryFacts,
+    initialization_id: &str,
+) {
+    if let Some(item) = facts.prepared {
+        merged.prepared =
+            select_prepared_display_fact(merged.prepared.take(), item, initialization_id);
+    }
+    // Later segments with a match win, exactly as reverse traversal did.
+    // Keep the segment-local boundary rules; never join segment contents.
+    if let Some(item) = facts.sibling {
+        merged.sibling = Some(item);
+    }
+}
+
+/// Cached fold of the immutable sealed prefix (every segment except the live
+/// head) for one prepared initialization id.
+///
+/// Sealed segments never change once the manifest advances past them, so their
+/// per-dispatch re-read is pure waste. This keeps only the two selected facts
+/// (never the parsed history) and is invalidated by the exact manifest segment
+/// list, the rollout path, and the initialization id it was computed for.
+///
+/// It also records each prefix segment's length and mtime so a warm hit can
+/// cheaply re-stat the segments and fall back to a full re-fold (which fails
+/// closed with the segment's path if it is unreadable) whenever a segment is
+/// deleted, truncated, or rewritten after the cache was built. This keeps the
+/// "any unreadable segment fails the dispatch" invariant on the warm path
+/// without paying the full JSONL parse on every dispatch.
+///
+/// Coverage boundary of the warm-path stat check: it detects a prefix segment
+/// that was deleted, truncated, grown, or rewritten (mtime change), which is
+/// every way a sealed segment becomes unreadable or stale in normal operation.
+/// It does not detect an in-place content edit that preserves both length and
+/// mtime; that is accepted because sealed segments are written once and never
+/// edited in place, and detecting it would require re-reading the bytes and
+/// defeat the whole optimization.
+///
+/// The live head is never cached here; it is re-folded from its own segment
+/// every dispatch so live appends (and rollback markers) are always observed.
+pub(crate) struct PreparedPrefixFoldCache {
+    rollout_path: std::path::PathBuf,
+    initialization_id: String,
+    prefix_paths: Vec<std::path::PathBuf>,
+    prefix_meta: Vec<PrefixSegmentMeta>,
+    prepared: Option<RolloutItem>,
+    sibling: Option<RolloutItem>,
+}
+
+/// Cheap identity for a sealed prefix segment captured at cache-build time.
+/// Length plus mtime is enough to detect deletion, truncation, or rewrite
+/// without re-reading the file; any mismatch simply forces a full re-fold.
+#[derive(Clone, PartialEq, Eq)]
+struct PrefixSegmentMeta {
+    path: std::path::PathBuf,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl PrefixSegmentMeta {
+    async fn read(path: &std::path::Path) -> std::io::Result<Self> {
+        let metadata = tokio::fs::metadata(path).await?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
+}
+
+/// Capture the current identity of every sealed prefix segment, in order.
+async fn prefix_meta_for(
+    prefix_paths: &[std::path::PathBuf],
+) -> std::io::Result<Vec<PrefixSegmentMeta>> {
+    let mut prefix_meta = Vec::with_capacity(prefix_paths.len());
+    for path in prefix_paths {
+        prefix_meta.push(PrefixSegmentMeta::read(path).await?);
+    }
+    Ok(prefix_meta)
+}
+
+/// True only if every sealed prefix segment still has the identity it had when
+/// the cached fold was built. A missing or unreadable segment returns false, so
+/// the caller falls back to a full re-fold that fails closed with the path.
+async fn prefix_segments_unchanged(cached: &[PrefixSegmentMeta]) -> bool {
+    for expected in cached {
+        match PrefixSegmentMeta::read(&expected.path).await {
+            Ok(current) if &current == expected => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// When set, the sealed-prefix fold cache is bypassed so a benchmark can
+/// measure the pre-cache ("before") cost in the same process. Test-only.
+#[cfg(test)]
+pub(crate) static PREPARED_PREFIX_CACHE_DISABLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 fn prepared_fact_replaces(
     selected: &Option<RolloutItem>, candidate: &RolloutItem, expected_id: &str,
@@ -3747,22 +3866,169 @@ impl Session {
         }
         // The lineage read is the dominant cost of a dispatch on a heavily
         // compacted thread (~1.5-2s of JSONL parsing over 40 segments on the
-        // measured 877MB rollout). Every segment must still be read and any
-        // unreadable segment must still fail the dispatch, so this is a pure
-        // parallelization: segments are folded concurrently and their results
-        // are merged in the original segment order, which keeps the exact
-        // "later segment with a match wins" semantics.
-        let durable = prepared_dispatch_lineage_facts(
-            segment_paths,
-            initialization_id,
-        )
-        .await?;
+        // measured 877MB rollout). The sealed prefix (every segment except the
+        // live head) is immutable once the manifest advances past it, so its
+        // fold is cached; only the live head is re-read every dispatch. The
+        // head fold is always re-run from its own segment so live appends and
+        // rollback markers are observed, and the cached prefix merge plus the
+        // head merge is bit-identical to folding every segment in order. Any
+        // unreadable segment still fails the dispatch with that segment's path.
+        let durable = self
+            .prepared_dispatch_cached_lineage_facts(
+                &rollout_path,
+                &segment_paths,
+                initialization_id,
+            )
+            .await?;
         let durable_prepared = durable.prepared;
         let durable_sibling = durable.sibling;
         Ok((
             durable_prepared.or(live_prepared).map(|item| DisplayFact { item }),
             durable_sibling.or(live_sibling).map(|item| DisplayFact { item }),
         ))
+    }
+
+    /// Fold the sealed prefix (cached) plus the live head segment for a
+    /// prepared-context lineage read.
+    ///
+    /// The sealed prefix is every segment except the last (the live head). Its
+    /// contents never change once the manifest advances past it, so its merged
+    /// facts are cached and keyed by `(rollout_path, prefix_paths,
+    /// initialization_id)`. The head is always re-folded from its own segment so
+    /// live appends and rollback markers are seen. Merging the cached prefix
+    /// result and the head result in order is exactly equal to folding every
+    /// segment in order, and any unreadable segment still fails with its path.
+    async fn prepared_dispatch_cached_lineage_facts(
+        &self,
+        rollout_path: &std::path::Path,
+        segment_paths: &[std::path::PathBuf],
+        initialization_id: &str,
+    ) -> ProtocolResult<PreparedRecoveryFacts> {
+        // `segment_paths` is non-empty here (the single-segment fast path already
+        // returned), so the head is the last entry and the prefix is the rest.
+        let (head_path, prefix_paths) = segment_paths
+            .split_last()
+            .expect("multi-segment lineage has at least one head segment");
+        let prefix_paths = prefix_paths.to_vec();
+
+        // Reuse the cached sealed-prefix fold only if it was computed for this
+        // exact rollout path, prefix segment list, and initialization id, and
+        // every prefix segment still has the identity it had when folded. The
+        // stat check keeps the warm path fail-closed: a segment that was
+        // deleted, truncated, or rewritten since the cache was built forces a
+        // full re-fold (which reports the segment's path if unreadable) instead
+        // of silently trusting a stale fold.
+        #[cfg(test)]
+        let cache_disabled =
+            PREPARED_PREFIX_CACHE_DISABLED.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        let cache_disabled = false;
+        let cached_prefix = {
+            if cache_disabled {
+                None
+            } else {
+                let candidate = {
+                    let cache = self.prepared_prefix_fold_cache.lock().await;
+                    cache.as_ref().and_then(|cached| {
+                        (cached.rollout_path == rollout_path
+                            && cached.initialization_id == initialization_id
+                            && cached.prefix_paths == prefix_paths)
+                            .then(|| {
+                                (
+                                    cached.prefix_meta.clone(),
+                                    cached.prepared.clone(),
+                                    cached.sibling.clone(),
+                                )
+                            })
+                    })
+                };
+                match candidate {
+                    Some((prefix_meta, prepared, sibling)) => {
+                        if prefix_segments_unchanged(&prefix_meta).await {
+                            Some((prepared, sibling))
+                        } else {
+                            // A sealed segment changed under us; fall through to
+                            // a full re-fold so an unreadable segment still
+                            // fails the dispatch instead of being masked.
+                            None
+                        }
+                    }
+                    None => None,
+                }
+            }
+        };
+
+        // Fold the sealed prefix once (cold) or reuse the cached facts (warm),
+        // keeping the prefix-only result so it can be cached without re-reading.
+        let prefix_only = match cached_prefix {
+            Some((prepared, sibling)) => PreparedRecoveryFacts {
+                prepared,
+                sibling,
+                ..PreparedRecoveryFacts::default()
+            },
+            None => {
+                let mut folded = PreparedRecoveryFacts::default();
+                if !prefix_paths.is_empty() {
+                    #[cfg(test)]
+                    self.prepared_prefix_fold_count
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    for facts in
+                        prepared_dispatch_segment_folds(prefix_paths.clone(), initialization_id)
+                            .await?
+                    {
+                        merge_prepared_recovery_facts(&mut folded, facts, initialization_id);
+                    }
+                }
+                folded
+            }
+        };
+
+        // Fold the live head every dispatch, then merge it after the prefix so
+        // "later segment with a match wins" is preserved. A failure here (or in
+        // the cold prefix fold above) aborts before any cache write, so a failed
+        // dispatch never caches a partial result.
+        let head_facts = prepared_dispatch_segment_folds(
+            vec![head_path.clone()],
+            initialization_id,
+        )
+        .await?
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+
+        let mut merged = PreparedRecoveryFacts {
+            prepared: prefix_only.prepared.clone(),
+            sibling: prefix_only.sibling.clone(),
+            ..PreparedRecoveryFacts::default()
+        };
+        merge_prepared_recovery_facts(&mut merged, head_facts, initialization_id);
+
+        // Cache the sealed-prefix fold for the next dispatch (only the two
+        // selected facts, never the parsed history). The head is never cached.
+        // Capture the prefix segments' current identity so a later warm hit can
+        // cheaply prove they are unchanged; if any stat fails we skip caching
+        // (the next dispatch re-folds and reports the segment's path).
+        let prefix_meta = match prefix_meta_for(&prefix_paths).await {
+            Ok(prefix_meta) => prefix_meta,
+            Err(_) => {
+                let mut cache = self.prepared_prefix_fold_cache.lock().await;
+                *cache = None;
+                return Ok(merged);
+            }
+        };
+        {
+            let mut cache = self.prepared_prefix_fold_cache.lock().await;
+            *cache = Some(PreparedPrefixFoldCache {
+                rollout_path: rollout_path.to_path_buf(),
+                initialization_id: initialization_id.to_string(),
+                prefix_paths,
+                prefix_meta,
+                prepared: prefix_only.prepared,
+                sibling: prefix_only.sibling,
+            });
+        }
+
+        Ok(merged)
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {
@@ -4804,6 +5070,10 @@ impl Session {
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
         let mut state = self.state.lock().await;
         let mut display_items = self.display_rollout_items.lock().await;
+        // A rollback replays history and can change what the live head (and, in
+        // principle, the segment layout) projects. Drop the sealed-prefix fold
+        // so the next dispatch recomputes it instead of trusting a stale key.
+        *self.prepared_prefix_fold_cache.lock().await = None;
         // Rollback replays the full persisted history, which still carries the
         // per-turn `init_context_snapshot` payload the display never reads.
         // Seed the durable-full index from those full copies, then trim the

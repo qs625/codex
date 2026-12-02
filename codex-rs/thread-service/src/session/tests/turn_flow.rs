@@ -9979,3 +9979,603 @@ async fn reasoning_replay_change_invalidates_the_usage_cache() {
         "the replay flag makes reasoning bytes known; a stale cache would keep reporting false"
     );
 }
+
+/// Build a prepared `ItemCompleted` fact for `initialization` in `turn_id`.
+fn prepared_fact_item(
+    thread_id: protocol::ThreadId,
+    turn_id: &str,
+    initialization: &protocol::items::InjectedContextItem,
+) -> RolloutItem {
+    RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+        thread_id,
+        turn_id: turn_id.to_string(),
+        item: TurnItem::InjectedContext(initialization.clone()),
+        completed_at_ms: 1,
+    }))
+}
+
+async fn write_segment(dir: &std::path::Path, name: &str, items: &[RolloutItem]) {
+    let mut text = String::new();
+    for item in items {
+        let mut line = serde_json::to_value(item).unwrap();
+        line.as_object_mut().unwrap().insert(
+            "timestamp".into(),
+            serde_json::json!("2026-11-17T00:00:00Z"),
+        );
+        text.push_str(&serde_json::to_string(&line).unwrap());
+        text.push('\n');
+    }
+    // A segment file must be non-empty to fold; emit a benign `response_item`
+    // line (ignored by the prepared-recovery selector) when there are no facts.
+    if items.is_empty() {
+        text.push_str(
+            &serde_json::json!({
+                "timestamp": "2026-11-17T00:00:00Z",
+                "type": "response_item",
+                "payload": {"type": "message", "role": "user",
+                    "content": [{"type": "input_text", "text": "filler"}]}
+            })
+            .to_string(),
+        );
+        text.push('\n');
+    }
+    tokio::fs::write(dir.join(name), text).await.unwrap();
+}
+
+fn write_manifest(
+    rollout_path: &std::path::Path,
+    thread_id: protocol::ThreadId,
+    head: &str,
+    segments: &[String],
+) {
+    let body = serde_json::json!({
+        "version": 1,
+        "thread_id": thread_id,
+        "head": head,
+        "segments": segments,
+        "updated_at": "2026-11-17T00:00:00Z",
+    })
+    .to_string();
+    std::fs::write(rollout::segment_manifest_path_for_rollout(rollout_path), body).unwrap();
+}
+
+fn fact_json(
+    item: &Option<crate::session::events_history::DisplayFact>,
+) -> Option<serde_json::Value> {
+    item.as_ref().map(|f| serde_json::to_value(&f.item).unwrap())
+}
+
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_cache_matches_serial_selection() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let id = initialization.id.clone();
+
+    let prefix_fact = prepared_fact_item(session.conversation_id, "prefix-turn", &initialization);
+    let mut head_boundary = legacy_boundary_from_initialization(&initialization);
+    head_boundary.id = id.clone();
+    for (order, section) in head_boundary.sections.iter_mut().enumerate() {
+        section.id = Some(format!("{}:{order}", head_boundary.id));
+    }
+    head_boundary.title = "head boundary".to_string();
+    let head_fact = prepared_fact_item(session.conversation_id, "head-turn", &head_boundary);
+
+    write_segment(&dir, "pc-prefix-only.jsonl", &[prefix_fact.clone()]).await;
+    write_segment(&dir, &head, &[]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-prefix-only.jsonl".to_string(), head.clone()],
+    );
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&prefix_fact).unwrap()),
+        "prefix-only fact must be selected"
+    );
+
+    write_segment(&dir, "pc-prefix-empty.jsonl", &[]).await;
+    write_segment(&dir, &head, &[head_fact.clone()]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-prefix-empty.jsonl".to_string(), head.clone()],
+    );
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&head_fact).unwrap()),
+        "head-only fact must be selected"
+    );
+
+    write_segment(&dir, "pc-prefix-both.jsonl", &[prefix_fact.clone()]).await;
+    write_segment(&dir, &head, &[head_fact.clone()]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-prefix-both.jsonl".to_string(), head.clone()],
+    );
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&head_fact).unwrap()),
+        "head (later, higher-rank) fact must win over the prefix fact"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_cache_sibling_boundary_head_wins() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let id = initialization.id.clone();
+
+    let init_fact = prepared_fact_item(session.conversation_id, "turn-x", &initialization);
+    let prefix_boundary = legacy_boundary_from_initialization(&initialization);
+    let prefix_boundary_fact =
+        prepared_fact_item(session.conversation_id, "turn-x", &prefix_boundary);
+    let head_boundary = legacy_boundary_from_initialization(&initialization);
+    let head_boundary_fact = prepared_fact_item(session.conversation_id, "turn-x", &head_boundary);
+
+    write_segment(
+        &dir,
+        "pc-sib-prefix.jsonl",
+        &[init_fact.clone(), prefix_boundary_fact.clone()],
+    )
+    .await;
+    // Each segment folds independently, so the head needs its own copy of the
+    // initialization to reach its sibling boundary in the per-segment state
+    // machine. The later (head) sibling must then win the cross-segment merge.
+    write_segment(
+        &dir,
+        &head,
+        &[init_fact.clone(), head_boundary_fact.clone()],
+    )
+    .await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-sib-prefix.jsonl".to_string(), head.clone()],
+    );
+    let (_, sibling) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&sibling),
+        Some(serde_json::to_value(&head_boundary_fact).unwrap()),
+        "the later (head) sibling boundary must win"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_cache_still_fails_on_unreadable_prefix_segment() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    write_segment(&dir, &head, &[]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-missing-prefix.jsonl".to_string(), head.clone()],
+    );
+    assert!(
+        matches!(
+            session.prepared_dispatch_display_facts(&initialization.id).await,
+            Err(ProtocolErr::DurableCheckpointFailed(message))
+                if message.contains("complete rollout lineage segment")
+                    && message.contains("pc-missing-prefix.jsonl")
+        ),
+        "an unreadable sealed-prefix segment must fail and name its path"
+    );
+}
+
+/// A sealed-prefix segment that becomes unreadable *after* a successful warm
+/// read must still fail the next dispatch instead of silently reusing the cache.
+/// This pins the fail-closed contract on the warm path: the cheap stat check
+/// sees the changed segment, forces a full re-fold, and that fold reports the
+/// segment's path.
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_cache_warm_path_fails_when_prefix_becomes_unreadable() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let id = initialization.id.clone();
+    let prefix_fact = prepared_fact_item(session.conversation_id, "wc-turn", &initialization);
+    write_segment(&dir, "pc-wc-a.jsonl", &[prefix_fact.clone()]).await;
+    write_segment(&dir, &head, &[]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-wc-a.jsonl".to_string(), head.clone()],
+    );
+
+    // First read succeeds and caches the sealed prefix.
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&prefix_fact).unwrap())
+    );
+
+    // Corrupt the sealed prefix segment (truncate to empty). A warm read must
+    // not trust the cache; it must re-fold and fail closed naming the path.
+    tokio::fs::write(dir.join("pc-wc-a.jsonl"), b"")
+        .await
+        .expect("truncate prefix segment");
+    assert!(
+        matches!(
+            session.prepared_dispatch_display_facts(&id).await,
+            Err(ProtocolErr::DurableCheckpointFailed(message))
+                if message.contains("pc-wc-a.jsonl")
+        ),
+        "a prefix segment corrupted after caching must fail the warm read and name its path"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_cache_invalidates_on_manifest_advance() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let id = initialization.id.clone();
+
+    write_segment(&dir, "pc-adv-a.jsonl", &[]).await;
+    write_segment(&dir, &head, &[]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-adv-a.jsonl".to_string(), head.clone()],
+    );
+    // Before the advance the only fact is the initialization still held by the
+    // live display mirror (the on-disk head was rewritten with filler only), so
+    // the dispatch resolves to the initialization, not a compaction boundary.
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared)
+            .as_ref()
+            .and_then(|v| v["payload"]["item"]["kind"].as_str().map(str::to_string)),
+        Some("initialization".to_string()),
+        "before the manifest advance only the initialization fact is available"
+    );
+
+    let mut boundary = legacy_boundary_from_initialization(&initialization);
+    boundary.id = id.clone();
+    for (order, section) in boundary.sections.iter_mut().enumerate() {
+        section.id = Some(format!("{}:{order}", boundary.id));
+    }
+    let sealed_fact = prepared_fact_item(session.conversation_id, "adv-turn", &boundary);
+    write_segment(&dir, "pc-adv-b.jsonl", &[sealed_fact.clone()]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &[
+            "pc-adv-a.jsonl".to_string(),
+            "pc-adv-b.jsonl".to_string(),
+            head.clone(),
+        ],
+    );
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&sealed_fact).unwrap()),
+        "a manifest advance must invalidate the cache and fold the new prefix"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_cache_invalidates_on_rollback() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let id = initialization.id.clone();
+    let prefix_fact = prepared_fact_item(session.conversation_id, "rb-turn", &initialization);
+    write_segment(&dir, "pc-rb-a.jsonl", &[prefix_fact.clone()]).await;
+    write_segment(&dir, &head, &[]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &["pc-rb-a.jsonl".to_string(), head.clone()],
+    );
+
+    // First read folds and caches the sealed prefix.
+    let before = session.prepared_prefix_fold_count.load(std::sync::atomic::Ordering::SeqCst);
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&prefix_fact).unwrap())
+    );
+    let after_first = session.prepared_prefix_fold_count.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(after_first - before, 1, "the first read folds the prefix once");
+
+    // A rollback must drop the cached prefix so the next read recomputes it.
+    session.replace_display_rollout_items(Vec::new()).await;
+    let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+    assert_eq!(
+        fact_json(&prepared),
+        Some(serde_json::to_value(&prefix_fact).unwrap())
+    );
+    let after_rollback =
+        session.prepared_prefix_fold_count.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        after_rollback - after_first,
+        1,
+        "a rollback must invalidate the cached prefix so it is folded again"
+    );
+}
+
+#[tokio::test]
+#[serial]
+async fn prepared_dispatch_prefix_folds_once_across_repeated_dispatches() {
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush initialization");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+    let id = initialization.id.clone();
+    let prefix_fact = prepared_fact_item(session.conversation_id, "pf-turn", &initialization);
+    write_segment(&dir, "pc-once-a.jsonl", &[prefix_fact.clone()]).await;
+    write_segment(&dir, "pc-once-b.jsonl", &[]).await;
+    write_segment(&dir, &head, &[]).await;
+    write_manifest(
+        &rollout_path,
+        session.conversation_id,
+        &head,
+        &[
+            "pc-once-a.jsonl".to_string(),
+            "pc-once-b.jsonl".to_string(),
+            head.clone(),
+        ],
+    );
+    let before = session.prepared_prefix_fold_count.load(std::sync::atomic::Ordering::SeqCst);
+    for _ in 0..5 {
+        let (prepared, _) = session.prepared_dispatch_display_facts(&id).await.unwrap();
+        assert_eq!(
+            fact_json(&prepared),
+            Some(serde_json::to_value(&prefix_fact).unwrap())
+        );
+    }
+    let after = session.prepared_prefix_fold_count.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        after - before,
+        1,
+        "the sealed prefix must be folded exactly once across repeated dispatches"
+    );
+}
+
+/// Before/after benchmark for the sealed-prefix fold cache. Builds a synthetic
+/// rollout (default 20 segments x ~10MB), then times the durable lineage read
+/// (`prepared_dispatch_display_facts`, the function that folds every segment)
+/// with the cache bypassed (before) and enabled (after). This isolates the fold
+/// cost from the unrelated `flush()` retry loop in the full dispatch path.
+/// Ignored by default; run explicitly:
+///   cargo test -p thread-service --lib prepared_dispatch_prefix_cache_benchmark -- --ignored --nocapture --test-threads=1
+/// Scale can be overridden for a quick sanity run with the `BENCH_SEGMENTS`
+/// (sealed prefix count) and `BENCH_MB` (approx MB per segment) env vars.
+#[tokio::test]
+#[serial]
+#[ignore = "synthetic prepared-dispatch cache benchmark (20x10MB rollout)"]
+#[expect(clippy::print_stdout, reason = "benchmark emits before/after timing to stdout")]
+async fn prepared_dispatch_prefix_cache_benchmark() {
+    use std::sync::atomic::Ordering;
+    use tokio::io::AsyncWriteExt;
+
+    let env_usize = |key: &str, default: usize| {
+        std::env::var(key)
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(default)
+    };
+    let prefix_segments = env_usize("BENCH_SEGMENTS", 19);
+    let segment_mb = env_usize("BENCH_MB", 10);
+
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    let session = Arc::new(session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    session.flush_rollout().await.expect("flush fixture");
+    let initialization = session
+        .reference_context_item()
+        .await
+        .unwrap()
+        .init_context_snapshot
+        .unwrap()
+        .prepared_display_item
+        .unwrap();
+    let dir = rollout_path.parent().unwrap().to_path_buf();
+    let head = rollout_path.file_name().unwrap().to_str().unwrap().to_string();
+
+    // ~segment_mb MB per segment, prefix_segments sealed segments + the live head.
+    let line = serde_json::json!({
+        "timestamp": "2026-11-17T00:00:00Z",
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": "x".repeat(64 * 1024)}]}
+    })
+    .to_string()
+        + "\n";
+    let lines_per_segment = (segment_mb * 1024 * 1024) / line.len();
+    let mut names = Vec::new();
+    for index in 0..prefix_segments {
+        let name = format!("bench-prefix-{index}.jsonl");
+        let path = dir.join(&name);
+        let mut file = tokio::fs::File::create(&path).await.expect("create segment");
+        for _ in 0..lines_per_segment {
+            file.write_all(line.as_bytes()).await.expect("write segment");
+        }
+        file.flush().await.expect("flush segment");
+        names.push(name);
+    }
+    // Head must be non-empty; a small benign line is enough.
+    let head_line = serde_json::json!({
+        "timestamp": "2026-11-17T00:00:00Z",
+        "type": "response_item",
+        "payload": {"type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": "head"}]}
+    })
+    .to_string()
+        + "\n";
+    tokio::fs::write(dir.join(&head), head_line).await.expect("write head");
+    names.push(head.clone());
+    write_manifest(&rollout_path, session.conversation_id, &head, &names);
+
+    let id = initialization.id.clone();
+
+    // AFTER runs first, on a genuinely cold cache: the first read folds the
+    // sealed prefix once, the rest are warm (only the head segment is re-read).
+    // Running it before BEFORE matters because a cache-bypassed read still
+    // writes the cache, so an "after" that followed it would not be cold.
+    let mut after = Vec::new();
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        session
+            .prepared_dispatch_display_facts(&id)
+            .await
+            .expect("after lineage read");
+        after.push(started.elapsed());
+    }
+
+    // BEFORE: cache bypassed, so every lineage read re-folds all segments.
+    crate::session::events_history::PREPARED_PREFIX_CACHE_DISABLED.store(true, Ordering::SeqCst);
+    let mut before = Vec::new();
+    for _ in 0..3 {
+        let started = std::time::Instant::now();
+        session
+            .prepared_dispatch_display_facts(&id)
+            .await
+            .expect("before lineage read");
+        before.push(started.elapsed());
+    }
+    crate::session::events_history::PREPARED_PREFIX_CACHE_DISABLED.store(false, Ordering::SeqCst);
+
+    let ms = |d: &std::time::Duration| d.as_secs_f64() * 1000.0;
+    println!(
+        "prefix_cache_benchmark segments={} lines_per_segment={} size_per_segment≈{}MB",
+        names.len(),
+        lines_per_segment,
+        segment_mb,
+    );
+    println!(
+        "before(all re-fold): cold={:.1}ms warm1={:.1}ms warm2={:.1}ms",
+        ms(&before[0]),
+        ms(&before[1]),
+        ms(&before[2]),
+    );
+    println!(
+        "after(cached prefix): cold={:.1}ms warm1={:.1}ms warm2={:.1}ms",
+        ms(&after[0]),
+        ms(&after[1]),
+        ms(&after[2]),
+    );
+}
