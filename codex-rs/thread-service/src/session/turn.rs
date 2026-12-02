@@ -353,7 +353,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     // enabled plugins, then converted into turn-scoped guidance below.
     let mentioned_plugins = collect_explicit_plugin_mentions(&input, &plugin_capability_summaries);
     let mcp_tools = if !mentioned_plugins.is_empty() {
-        // Plugin mentions need raw MCP/app inventory even when app tools
+        // Plugin mentions need raw MCP inventory even when tools
         // are normally hidden so we can describe the plugin's currently
         // usable capabilities for this turn.
         match sess
