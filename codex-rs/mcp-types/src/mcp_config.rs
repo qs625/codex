@@ -11,13 +11,11 @@ use plugin_service_api::PluginCapabilitySummary;
 use protocol::protocol::AskForApproval;
 use url::Url;
 
-use crate::CODEX_APPS_MCP_SERVER_NAME;
 use crate::AppsAuthContext;
 use crate::EffectiveMcpServer;
 use crate::McpClientElicitationSupport;
 use crate::ToolPluginProvenance;
 
-const CODEX_CONNECTORS_TOKEN_ENV_VAR: &str = "CODEX_CONNECTORS_TOKEN";
 pub const COMPUTER_USE_MCP_SERVER_NAME: &str = "computer_use";
 pub const BROWSER_MCP_SERVER_NAME: &str = "morpheus_browser";
 const COMPUTER_USE_HTTP_URL_ENV_VAR: &str = "MORPHEUS_COMPUTER_USE_HTTP_URL";
@@ -69,44 +67,42 @@ pub struct McpConfig {
     pub plugin_capability_summaries: Vec<PluginCapabilitySummary>,
 }
 
-pub fn with_codex_apps_mcp(
-    mut servers: HashMap<String, EffectiveMcpServer>,
-    auth_context: Option<&AppsAuthContext>,
-    config: &McpConfig,
-) -> HashMap<String, EffectiveMcpServer> {
-    if host_owned_codex_apps_enabled(config, auth_context) {
-        servers.insert(
-            CODEX_APPS_MCP_SERVER_NAME.to_string(),
-            EffectiveMcpServer::configured(codex_apps_mcp_server_config(config)),
-        );
-    } else {
-        servers.remove(CODEX_APPS_MCP_SERVER_NAME);
-    }
-    servers
-}
-
-pub fn host_owned_codex_apps_enabled(
-    config: &McpConfig,
-    auth_context: Option<&AppsAuthContext>,
-) -> bool {
-    config.apps_enabled && auth_context.is_some_and(|auth_context| auth_context.uses_codex_backend)
-}
-
 pub fn configured_mcp_servers(config: &McpConfig) -> HashMap<String, McpServerConfig> {
     config.configured_mcp_servers.clone()
 }
 
+/// Deprecated no-op retained for the connector probe (stage-2 removal target).
+///
+/// `codex_apps` is no longer a host-owned MCP server, so this never inserts or
+/// removes anything; it returns the input map unchanged.
+pub fn with_codex_apps_mcp(
+    servers: HashMap<String, EffectiveMcpServer>,
+    _auth_context: Option<&AppsAuthContext>,
+    _config: &McpConfig,
+) -> HashMap<String, EffectiveMcpServer> {
+    servers
+}
+
+/// Deprecated: `codex_apps` is never host-owned anymore, so this is always
+/// `false`. Retained for the connector probe (stage-2 removal target).
+pub fn host_owned_codex_apps_enabled(
+    _config: &McpConfig,
+    _auth_context: Option<&AppsAuthContext>,
+) -> bool {
+    false
+}
+
 pub fn effective_mcp_servers(
     config: &McpConfig,
-    auth_context: Option<&AppsAuthContext>,
+    _auth_context: Option<&AppsAuthContext>,
 ) -> HashMap<String, EffectiveMcpServer> {
-    effective_mcp_servers_from_configured(configured_mcp_servers(config), config, auth_context)
+    effective_mcp_servers_from_configured(configured_mcp_servers(config), config, _auth_context)
 }
 
 pub fn effective_mcp_servers_from_configured(
     configured_servers: HashMap<String, McpServerConfig>,
-    config: &McpConfig,
-    auth_context: Option<&AppsAuthContext>,
+    _config: &McpConfig,
+    _auth_context: Option<&AppsAuthContext>,
 ) -> HashMap<String, EffectiveMcpServer> {
     let host_computer_use = host_computer_use_http_server();
     let mut servers = configured_servers
@@ -133,7 +129,7 @@ pub fn effective_mcp_servers_from_configured(
             EffectiveMcpServer::configured(server),
         );
     }
-    with_codex_apps_mcp(servers, auth_context, config)
+    servers
 }
 
 fn host_browser_http_server(endpoint: Option<String>) -> Option<McpServerConfig> {
@@ -258,76 +254,6 @@ fn tool_plugin_provenance_from_capability_summaries(
     ToolPluginProvenance::from_plugin_sources(connector_sources, mcp_server_sources)
 }
 
-fn codex_apps_mcp_url(config: &McpConfig) -> String {
-    codex_apps_mcp_url_for_base_url(
-        &config.chatgpt_base_url,
-        config.apps_mcp_path_override.as_deref(),
-    )
-}
-
-fn codex_apps_mcp_bearer_token_env_var() -> Option<String> {
-    match env::var(CODEX_CONNECTORS_TOKEN_ENV_VAR) {
-        Ok(value) if !value.trim().is_empty() => Some(CODEX_CONNECTORS_TOKEN_ENV_VAR.to_string()),
-        Ok(_) => None,
-        Err(env::VarError::NotPresent) => None,
-        Err(env::VarError::NotUnicode(_)) => Some(CODEX_CONNECTORS_TOKEN_ENV_VAR.to_string()),
-    }
-}
-
-fn normalize_codex_apps_base_url(base_url: &str) -> String {
-    let mut base_url = base_url.trim_end_matches('/').to_string();
-    if (base_url.starts_with("https://chatgpt.com")
-        || base_url.starts_with("https://chat.openai.com"))
-        && !base_url.contains("/backend-api")
-    {
-        base_url = format!("{base_url}/backend-api");
-    }
-    base_url
-}
-
-fn codex_apps_mcp_url_for_base_url(base_url: &str, apps_mcp_path_override: Option<&str>) -> String {
-    let base_url = normalize_codex_apps_base_url(base_url);
-    let (base_url, default_path) = if base_url.contains("/backend-api") {
-        (base_url, "wham/apps")
-    } else if base_url.contains("/api/codex") {
-        (base_url, "apps")
-    } else {
-        (format!("{base_url}/api/codex"), "apps")
-    };
-    let path = apps_mcp_path_override
-        .unwrap_or(default_path)
-        .trim_start_matches('/');
-    format!("{base_url}/{path}")
-}
-
-fn codex_apps_mcp_server_config(config: &McpConfig) -> McpServerConfig {
-    let url = codex_apps_mcp_url(config);
-
-    McpServerConfig {
-        transport: McpServerTransportConfig::StreamableHttp {
-            url,
-            bearer_token_env_var: codex_apps_mcp_bearer_token_env_var(),
-            http_headers: None,
-            env_http_headers: None,
-        },
-        experimental_environment: None,
-        enabled: true,
-        required: false,
-        supports_parallel_tool_calls: false,
-        tool_exposure: Default::default(),
-        disabled_reason: None,
-        startup_timeout_sec: Some(Duration::from_secs(30)),
-        tool_timeout_sec: None,
-        default_tools_approval_mode: None,
-        enabled_tools: None,
-        disabled_tools: None,
-        scopes: None,
-        oauth: None,
-        oauth_resource: None,
-        tools: HashMap::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,15 +294,6 @@ mod tests {
             client_elicitation_support: McpClientElicitationSupport::Disabled,
             configured_mcp_servers: HashMap::new(),
             plugin_capability_summaries: Vec::new(),
-        }
-    }
-
-    fn test_codex_apps_auth_context() -> AppsAuthContext {
-        AppsAuthContext {
-            uses_codex_backend: true,
-            account_id: Some("acct_test".to_string()),
-            chatgpt_user_id: Some("user_test".to_string()),
-            is_workspace_account: false,
         }
     }
 
@@ -446,99 +363,9 @@ mod tests {
     }
 
     #[test]
-    fn codex_apps_mcp_url_for_base_url_keeps_existing_paths() {
-        assert_eq!(
-            codex_apps_mcp_url_for_base_url(
-                "https://chatgpt.com/backend-api",
-                /*apps_mcp_path_override*/ None,
-            ),
-            "https://chatgpt.com/backend-api/wham/apps"
-        );
-        assert_eq!(
-            codex_apps_mcp_url_for_base_url(
-                "https://chat.openai.com",
-                /*apps_mcp_path_override*/ None,
-            ),
-            "https://chat.openai.com/backend-api/wham/apps"
-        );
-        assert_eq!(
-            codex_apps_mcp_url_for_base_url(
-                "http://localhost:8080/api/codex",
-                /*apps_mcp_path_override*/ None,
-            ),
-            "http://localhost:8080/api/codex/apps"
-        );
-        assert_eq!(
-            codex_apps_mcp_url_for_base_url(
-                "http://localhost:8080",
-                /*apps_mcp_path_override*/ None,
-            ),
-            "http://localhost:8080/api/codex/apps"
-        );
-    }
-
-    #[test]
-    fn codex_apps_mcp_url_uses_legacy_codex_apps_path() {
-        let config = test_mcp_config(PathBuf::from("/tmp"));
-
-        assert_eq!(
-            codex_apps_mcp_url(&config),
-            "https://chatgpt.com/backend-api/wham/apps"
-        );
-    }
-
-    #[test]
-    fn codex_apps_server_config_uses_legacy_codex_apps_path() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        let auth_context = test_codex_apps_auth_context();
-
-        let mut servers = with_codex_apps_mcp(HashMap::new(), /*auth_context*/ None, &config);
-        assert!(!servers.contains_key(CODEX_APPS_MCP_SERVER_NAME));
-
-        config.apps_enabled = true;
-
-        servers = with_codex_apps_mcp(servers, Some(&auth_context), &config);
-        let server = servers
-            .get(CODEX_APPS_MCP_SERVER_NAME)
-            .expect("codex apps should be present when apps is enabled");
-        let config = server
-            .configured_config()
-            .expect("codex apps should use configured transport");
-        let url = match &config.transport {
-            McpServerTransportConfig::StreamableHttp { url, .. } => url,
-            _ => panic!("expected streamable http transport for codex apps"),
-        };
-
-        assert_eq!(url, "https://chatgpt.com/backend-api/wham/apps");
-    }
-
-    #[test]
-    fn codex_apps_server_config_uses_configured_apps_mcp_path_override() {
-        let mut config = test_mcp_config(PathBuf::from("/tmp"));
-        config.apps_mcp_path_override = Some("/custom/mcp".to_string());
-        config.apps_enabled = true;
-        let auth_context = test_codex_apps_auth_context();
-
-        let servers = with_codex_apps_mcp(HashMap::new(), Some(&auth_context), &config);
-        let server = servers
-            .get(CODEX_APPS_MCP_SERVER_NAME)
-            .expect("codex apps should be present when apps is enabled");
-        let config = server
-            .configured_config()
-            .expect("codex apps should use configured transport");
-        let url = match &config.transport {
-            McpServerTransportConfig::StreamableHttp { url, .. } => url,
-            _ => panic!("expected streamable http transport for codex apps"),
-        };
-
-        assert_eq!(url, "https://chatgpt.com/backend-api/custom/mcp");
-    }
-
-    #[test]
-    fn effective_mcp_servers_preserve_user_servers_and_add_codex_apps() {
+    fn effective_mcp_servers_preserve_user_servers_without_codex_apps() {
         let mut config = test_mcp_config(PathBuf::from("/tmp"));
         config.apps_enabled = true;
-        let auth_context = test_codex_apps_auth_context();
 
         config.configured_mcp_servers.insert(
             "sample".to_string(),
@@ -593,15 +420,16 @@ mod tests {
             },
         );
 
-        let effective = effective_mcp_servers(&config, Some(&auth_context));
+        let effective = effective_mcp_servers(&config, /*auth_context*/ None);
 
         let sample = effective.get("sample").expect("user server should exist");
         let docs = effective
             .get("docs")
             .expect("configured server should exist");
-        let codex_apps = effective
-            .get(CODEX_APPS_MCP_SERVER_NAME)
-            .expect("codex apps server should exist");
+        assert!(
+            !effective.contains_key(CODEX_APPS_MCP_SERVER_NAME),
+            "codex_apps is no longer injected as a host-owned MCP server"
+        );
 
         let sample = sample
             .configured_config()
@@ -609,9 +437,6 @@ mod tests {
         let docs = docs
             .configured_config()
             .expect("configured server should retain transport");
-        let codex_apps = codex_apps
-            .configured_config()
-            .expect("codex apps should use configured transport");
 
         match &sample.transport {
             McpServerTransportConfig::StreamableHttp { url, .. } => {
@@ -622,12 +447,6 @@ mod tests {
         match &docs.transport {
             McpServerTransportConfig::StreamableHttp { url, .. } => {
                 assert_eq!(url, "https://docs.example/mcp");
-            }
-            other => panic!("expected streamable http transport, got {other:?}"),
-        }
-        match &codex_apps.transport {
-            McpServerTransportConfig::StreamableHttp { url, .. } => {
-                assert_eq!(url, "https://chatgpt.com/backend-api/wham/apps");
             }
             other => panic!("expected streamable http transport, got {other:?}"),
         }
