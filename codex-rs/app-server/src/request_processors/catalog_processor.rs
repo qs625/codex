@@ -175,7 +175,7 @@ fn feature_to_api(
 }
 
 fn workspace_allows_feature(feature: Feature, workspace_codex_plugins_enabled: bool) -> bool {
-    workspace_codex_plugins_enabled || !matches!(feature, Feature::Apps | Feature::Plugins)
+    workspace_codex_plugins_enabled || !matches!(feature, Feature::Plugins)
 }
 
 struct ThreadProviderCatalogSnapshot {

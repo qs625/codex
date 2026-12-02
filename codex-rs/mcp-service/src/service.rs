@@ -40,7 +40,6 @@ use thread_service_api::ThreadRuntimeCapability;
 use thread_service_api::ThreadTurnCapability;
 
 use crate::AppToolPolicy;
-use crate::AppsAuthElicitationHost;
 use crate::MCP_CALL_COUNT_METRIC;
 use crate::MCP_CALL_DURATION_METRIC;
 use crate::McpApprovedToolCallLifecycleHost;
@@ -228,10 +227,9 @@ impl McpServiceApi for McpService {
         config: &'a config_service::Config,
         app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
-        apps_enabled: bool,
     ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>> {
         Box::pin(async move {
-            if !apps_enabled || !tool_suggest_enabled {
+            if !tool_suggest_enabled {
                 return Ok(Vec::new());
             }
 
@@ -425,26 +423,6 @@ impl McpServiceApi for McpService {
         auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<mcp_types::AppsAuthContext> {
         crate::codex_apps_auth_context(auth)
-    }
-
-    fn codex_apps_auth_provider(
-        &self,
-        auth: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
-        crate::codex_apps_auth_provider(auth)
-    }
-
-    fn live_codex_apps_auth_provider(
-        &self,
-        auth_runtime: auth_types::SharedAuthRuntime,
-    ) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
-        // Gate on the current snapshot exactly like the static variant so a
-        // non-codex-backend (e.g. API-key) session never attaches a provider.
-        auth_runtime
-            .auth_cached()
-            .as_ref()
-            .filter(|auth| auth.uses_codex_backend())
-            .map(|_| crate::LiveMcpAuthHeaderProvider::shared(auth_runtime))
     }
 
     fn build_runtime_environment(
@@ -649,13 +627,6 @@ impl McpServiceApi for McpService {
         Box::pin(async move { session.cancel_mcp_startup().await })
     }
 
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &self,
-        session: &'a dyn ThreadContextCapability,
-    ) -> McpRuntimeFuture<'a, Result<Vec<ToolInfo>, String>> {
-        Box::pin(async move { session.hard_refresh_codex_apps_tools_cache().await })
-    }
-
     fn lookup_tool_metadata<'a>(
         &self,
         session: Arc<dyn ThreadContextCapability>,
@@ -704,7 +675,6 @@ impl McpServiceApi for McpService {
                     turn_metadata: host.turn_view().mcp_turn_metadata(),
                     turn_metadata_header_name: "x-codex-turn-metadata",
                     supports_image_input: host.turn_view().supports_image_input(),
-                    auth_elicitation_enabled: host.turn_view().auth_elicitation_enabled(),
                     approval_policy: host.turn_view().approval_policy(),
                 },
             )
@@ -864,35 +834,6 @@ impl McpServiceApi for McpService {
             .await;
             result
         })
-    }
-}
-
-impl AppsAuthElicitationHost for ServiceMcpHost {
-    async fn request_codex_apps_auth_elicitation(
-        &self,
-        request_id: RequestId,
-        params: McpServerElicitationRequestParams,
-    ) -> Option<ElicitationResponse> {
-        self.session
-            .request_mcp_server_elicitation(self.turn_view(), request_id, params)
-            .await
-    }
-
-    async fn refresh_codex_apps_after_connector_auth(&self) {
-        match self.session.hard_refresh_codex_apps_tools_cache().await {
-            Ok(mcp_tools) => {
-                let auth_snapshot = self.turn_view().auth_snapshot().await;
-                let connector_auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
-                self.turn_view()
-                    .refresh_accessible_connectors_cache_from_mcp_tools(
-                        connector_auth_context.as_ref(),
-                        &mcp_tools,
-                    );
-            }
-            Err(err) => {
-                tracing::warn!("failed to refresh Codex Apps tools after connector auth: {err}");
-            }
-        }
     }
 }
 
@@ -1177,15 +1118,6 @@ impl McpToolCallHost for ServiceMcpHost {
                 .custom_mcp_tool_approval_mode(turn.as_ref(), &server, &tool_name)
                 .await
         }
-    }
-
-    fn is_host_owned_codex_apps_server(
-        &self,
-        server: &str,
-    ) -> impl std::future::Future<Output = bool> + Send {
-        let session = Arc::clone(&self.session);
-        let server = server.to_string();
-        async move { session.mcp_server_is_host_owned_codex_apps(&server).await }
     }
 
     fn request_mcp_tool_approval(

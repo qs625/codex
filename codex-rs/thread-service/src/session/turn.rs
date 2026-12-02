@@ -352,7 +352,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     // Structured plugin:// mentions are resolved from the current session's
     // enabled plugins, then converted into turn-scoped guidance below.
     let mentioned_plugins = collect_explicit_plugin_mentions(&input, &plugin_capability_summaries);
-    let mcp_tools = if turn_context.apps_enabled() || !mentioned_plugins.is_empty() {
+    let mcp_tools = if !mentioned_plugins.is_empty() {
         // Plugin mentions need raw MCP/app inventory even when app tools
         // are normally hidden so we can describe the plugin's currently
         // usable capabilities for this turn.
@@ -366,24 +366,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             .await
         {
             Ok(mcp_tools) => mcp_tools,
-            Err(_) if turn_context.apps_enabled() => return None,
             Err(_) => Vec::new(),
         }
     } else {
         Vec::new()
     };
-    let available_connectors = if turn_context.apps_enabled() {
-        sess.services
-            .mcp_service
-            .list_available_connectors(
-                sess.services.plugins_manager.as_ref(),
-                &mcp_tools,
-                &turn_context.config,
-            )
-            .await
-    } else {
-        Vec::new()
-    };
+    let available_connectors = Vec::new();
     let connector_slug_counts = build_connector_slug_counts(&available_connectors);
     let skill_name_counts_lower = skills_outcome
         .as_ref()
@@ -3439,57 +3427,49 @@ pub(crate) async fn built_tools(
     let mut effective_explicitly_enabled_connectors = explicitly_enabled_connectors.clone();
     effective_explicitly_enabled_connectors.extend(sess.get_connector_selection().await);
 
-    let apps_enabled = turn_context.apps_enabled();
-    let accessible_connectors = apps_enabled.then(|| {
-        sess.services
-            .mcp_service
-            .list_accessible_connectors(&all_mcp_tools, &turn_context.config)
-    });
-    let connectors = if apps_enabled {
-        Some(
-            sess.services
-                .mcp_service
-                .list_available_connectors(
-                    sess.services.plugins_manager.as_ref(),
-                    &all_mcp_tools,
-                    &turn_context.config,
-                )
-                .await,
+    // Accessible connector discovery was only ever sourced from the removed
+    // host-owned `codex_apps` server, so it is always empty now. Plugin
+    // connectors and plugin tool-suggest are independent of that surface and
+    // stay enabled.
+    let accessible_connectors = sess
+        .services
+        .mcp_service
+        .list_accessible_connectors(&all_mcp_tools, &turn_context.config);
+    let connectors = sess
+        .services
+        .mcp_service
+        .list_available_connectors(
+            sess.services.plugins_manager.as_ref(),
+            &all_mcp_tools,
+            &turn_context.config,
         )
-    } else {
-        None
-    };
-    let discoverable_tools = if apps_enabled && turn_context.tools_config.tool_suggest {
-        if let Some(accessible_connectors) = accessible_connectors.as_ref() {
-            match sess
-                .services
-                .mcp_service
-                .list_discoverable_tools(
-                    turn_context.as_ref(),
-                    sess.services.plugins_manager.as_ref(),
-                    accessible_connectors.as_slice(),
-                    &turn_context.config,
-                    turn_context.app_server_client_name.as_deref(),
-                    turn_context.tools_config.tool_suggest,
-                    apps_enabled,
-                )
-                .await
-            {
-                Ok(discoverable_tools) if discoverable_tools.is_empty() => None,
-                Ok(discoverable_tools) => Some(discoverable_tools),
-                Err(err) => {
-                    warn!("failed to load discoverable tool suggestions: {err:#}");
-                    None
-                }
+        .await;
+    let discoverable_tools = if turn_context.tools_config.tool_suggest {
+        match sess
+            .services
+            .mcp_service
+            .list_discoverable_tools(
+                turn_context.as_ref(),
+                sess.services.plugins_manager.as_ref(),
+                accessible_connectors.as_slice(),
+                &turn_context.config,
+                turn_context.app_server_client_name.as_deref(),
+                turn_context.tools_config.tool_suggest,
+            )
+            .await
+        {
+            Ok(discoverable_tools) if discoverable_tools.is_empty() => None,
+            Ok(discoverable_tools) => Some(discoverable_tools),
+            Err(err) => {
+                warn!("failed to load discoverable tool suggestions: {err:#}");
+                None
             }
-        } else {
-            None
         }
     } else {
         None
     };
 
-    let explicitly_enabled = if let Some(connectors) = connectors.as_ref() {
+    let explicitly_enabled = {
         let skill_name_counts_lower =
             borrow_or_build_skill_name_counts_lower(precomputed_skill_name_counts_lower, || {
                 skills_outcome.map_or_else(HashMap::new, |outcome| {
@@ -3503,17 +3483,15 @@ pub(crate) async fn built_tools(
             .map(std::convert::AsRef::as_ref)
             .collect::<Vec<_>>();
         filter_connectors_for_user_messages(
-            connectors,
+            &connectors,
             &user_message_refs,
             &effective_explicitly_enabled_connectors,
             skill_name_counts_lower.as_ref(),
         )
-    } else {
-        Vec::new()
     };
     let mcp_tool_exposure = sess.services.mcp_service.build_tool_exposure(
         &all_mcp_tools,
-        connectors.as_deref(),
+        Some(connectors.as_slice()),
         explicitly_enabled.as_slice(),
         &turn_context.config,
         &turn_context.tools_config,

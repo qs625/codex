@@ -18,7 +18,6 @@ use async_channel::unbounded;
 use mcp_types::McpConfig;
 use mcp_types::McpTool;
 use mcp_types::effective_mcp_servers;
-use mcp_types::host_owned_codex_apps_enabled;
 use mcp_types::tool_plugin_provenance;
 use protocol::mcp::ReadResourceRequestParams;
 use protocol::mcp::ReadResourceResult;
@@ -31,12 +30,10 @@ use serde_json::Value;
 
 use crate::connection_manager::McpConnectionManager;
 use mcp_service_api::McpRuntimeEnvironment;
-use mcp_service_api::SharedMcpAuthHeaderProvider;
 
 pub use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 pub use mcp_types::AppsAuthContext;
 pub use mcp_types::McpPermissionPromptAutoApproveContext;
-pub use mcp_types::codex_apps_tools_cache_key;
 pub use mcp_types::mcp_permission_prompt_is_auto_approved;
 const MCP_TOOL_NAME_PREFIX: &str = "mcp";
 const MCP_TOOL_NAME_DELIMITER: &str = "__";
@@ -63,18 +60,15 @@ pub fn qualified_mcp_tool_name_prefix(server_name: &str) -> String {
 pub async fn read_mcp_resource(
     config: &McpConfig,
     auth_context: Option<&AppsAuthContext>,
-    codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     runtime_environment: McpRuntimeEnvironment,
     server: &str,
     uri: &str,
 ) -> anyhow::Result<ReadResourceResult> {
     let mut mcp_servers = effective_mcp_servers(config, auth_context);
-    let host_owned_codex_apps_enabled = host_owned_codex_apps_enabled(config, auth_context);
     mcp_servers.retain(|name, _| name == server);
     let auth_statuses = compute_auth_statuses(
         mcp_servers.iter(),
         config.mcp_oauth_credentials_store_mode,
-        host_owned_codex_apps_enabled,
     )
     .await;
     let (tx_event, rx_event) = unbounded();
@@ -90,11 +84,8 @@ pub async fn read_mcp_resource(
         PermissionProfile::default(),
         runtime_environment,
         config.codex_home.clone(),
-        codex_apps_tools_cache_key(auth_context),
-        host_owned_codex_apps_enabled,
         config.client_elicitation_support,
         tool_plugin_provenance(config),
-        codex_apps_auth_provider,
         /*elicitation_reviewer*/ None,
         /*mcp_input_sink*/ None,
     )
@@ -123,13 +114,11 @@ pub struct McpServerStatusSnapshot {
 pub async fn collect_mcp_server_status_snapshot_with_detail(
     config: &McpConfig,
     auth_context: Option<&AppsAuthContext>,
-    codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     submit_id: String,
     runtime_environment: McpRuntimeEnvironment,
     detail: McpSnapshotDetail,
 ) -> McpServerStatusSnapshot {
     let mcp_servers = effective_mcp_servers(config, auth_context);
-    let host_owned_codex_apps_enabled = host_owned_codex_apps_enabled(config, auth_context);
     let tool_plugin_provenance = tool_plugin_provenance(config);
     if mcp_servers.is_empty() {
         return McpServerStatusSnapshot {
@@ -143,7 +132,6 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
     let auth_status_entries = compute_auth_statuses(
         mcp_servers.iter(),
         config.mcp_oauth_credentials_store_mode,
-        host_owned_codex_apps_enabled,
     )
     .await;
 
@@ -161,11 +149,8 @@ pub async fn collect_mcp_server_status_snapshot_with_detail(
         PermissionProfile::default(),
         runtime_environment,
         config.codex_home.clone(),
-        codex_apps_tools_cache_key(auth_context),
-        host_owned_codex_apps_enabled,
         config.client_elicitation_support,
         tool_plugin_provenance,
-        codex_apps_auth_provider,
         /*elicitation_reviewer*/ None,
         /*mcp_input_sink*/ None,
     )

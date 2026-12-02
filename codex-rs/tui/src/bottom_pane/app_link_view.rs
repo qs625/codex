@@ -37,13 +37,6 @@ use crate::style::user_message_style;
 use crate::wrapping::RtOptions;
 use crate::wrapping::adaptive_wrap_lines;
 
-const MCP_CODEX_APPS_SERVER_NAME: &str = "codex_apps";
-const MCP_TOOL_CODEX_APPS_META_KEY: &str = "_codex_apps";
-const CONNECTOR_AUTH_FAILURE_META_KEY: &str = "connector_auth_failure";
-const CONNECTOR_AUTH_FAILURE_IS_AUTH_FAILURE_KEY: &str = "is_auth_failure";
-const CONNECTOR_AUTH_FAILURE_CONNECTOR_ID_KEY: &str = "connector_id";
-const CONNECTOR_AUTH_FAILURE_CONNECTOR_NAME_KEY: &str = "connector_name";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AppLinkScreen {
     Link,
@@ -95,20 +88,8 @@ impl AppLinkViewParams {
         else {
             return None;
         };
-        if server_name == MCP_CODEX_APPS_SERVER_NAME {
-            let url = validate_external_url(url, /*require_chatgpt_host*/ true)?;
-            return Self::from_codex_apps_auth_url_parts(
-                thread_id,
-                server_name,
-                request_id,
-                meta.as_ref(),
-                message,
-                url.as_str(),
-                elicitation_id,
-            );
-        }
-
-        let url = validate_external_url(url, /*require_chatgpt_host*/ false)?;
+        let _ = meta;
+        let url = validate_external_url(url)?;
         Some(Self::from_generic_url_parts(
             thread_id,
             server_name,
@@ -117,62 +98,6 @@ impl AppLinkViewParams {
             url.as_str(),
             elicitation_id,
         ))
-    }
-
-    fn from_codex_apps_auth_url_parts(
-        thread_id: ThreadId,
-        server_name: &str,
-        request_id: AppServerRequestId,
-        meta: Option<&serde_json::Value>,
-        message: &str,
-        url: &str,
-        elicitation_id: &str,
-    ) -> Option<Self> {
-        let auth_failure = meta?
-            .as_object()?
-            .get(MCP_TOOL_CODEX_APPS_META_KEY)?
-            .as_object()?
-            .get(CONNECTOR_AUTH_FAILURE_META_KEY)?
-            .as_object()?;
-        if auth_failure
-            .get(CONNECTOR_AUTH_FAILURE_IS_AUTH_FAILURE_KEY)
-            .and_then(serde_json::Value::as_bool)
-            != Some(true)
-        {
-            return None;
-        }
-
-        let app_id = auth_failure
-            .get(CONNECTOR_AUTH_FAILURE_CONNECTOR_ID_KEY)
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(elicitation_id)
-            .to_string();
-        let title = auth_failure
-            .get(CONNECTOR_AUTH_FAILURE_CONNECTOR_NAME_KEY)
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or(app_id.as_str())
-            .to_string();
-
-        Some(Self {
-            app_id,
-            title,
-            description: None,
-            instructions: "Sign in to this app in your browser, then return here.".to_string(),
-            url: url.to_string(),
-            is_installed: true,
-            is_enabled: true,
-            suggest_reason: Some(message.to_string()),
-            suggestion_type: Some(AppLinkSuggestionType::Auth),
-            elicitation_target: Some(AppLinkElicitationTarget {
-                thread_id,
-                server_name: server_name.to_string(),
-                request_id,
-            }),
-        })
     }
 
     fn from_generic_url_parts(
@@ -203,7 +128,7 @@ impl AppLinkViewParams {
     }
 }
 
-fn validate_external_url(url: &str, require_chatgpt_host: bool) -> Option<Url> {
+fn validate_external_url(url: &str) -> Option<Url> {
     let parsed = Url::parse(url).ok()?;
     if parsed.scheme() != "https" || parsed.host_str().is_none() {
         return None;
@@ -211,18 +136,7 @@ fn validate_external_url(url: &str, require_chatgpt_host: bool) -> Option<Url> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return None;
     }
-    if require_chatgpt_host && !is_allowed_chatgpt_auth_host(parsed.host_str()?) {
-        return None;
-    }
     Some(parsed)
-}
-
-fn is_allowed_chatgpt_auth_host(host: &str) -> bool {
-    let host = host.to_ascii_lowercase();
-    host == "chatgpt.com"
-        || host == "chatgpt-staging.com"
-        || host.ends_with(".chatgpt.com")
-        || host.ends_with(".chatgpt-staging.com")
 }
 
 pub(crate) struct AppLinkView {
@@ -378,10 +292,7 @@ impl AppLinkView {
     }
 
     fn complete_external_flow_and_close(&mut self) {
-        let should_refresh_connectors = self
-            .elicitation_target
-            .as_ref()
-            .is_none_or(|target| target.server_name == MCP_CODEX_APPS_SERVER_NAME);
+        let should_refresh_connectors = self.elicitation_target.is_none();
         if should_refresh_connectors {
             self.app_event_tx.send(AppEvent::RefreshConnectors {
                 force_refetch: true,
@@ -555,18 +466,9 @@ impl AppLinkView {
 
         let is_auth_suggestion = self.is_auth_suggestion();
         let is_external_action_suggestion = self.is_external_action_suggestion();
-        let is_codex_apps_auth = is_auth_suggestion
-            && self
-                .elicitation_target
-                .as_ref()
-                .is_some_and(|target| target.server_name == MCP_CODEX_APPS_SERVER_NAME);
         lines.push(Line::from(
             if is_auth_suggestion {
-                if is_codex_apps_auth {
-                    "Finish App Sign In"
-                } else {
-                    "Finish Authentication"
-                }
+                "Finish Authentication"
             } else if is_external_action_suggestion {
                 "Finish in Browser"
             } else {
@@ -578,11 +480,7 @@ impl AppLinkView {
 
         if is_auth_suggestion {
             for line in wrap(
-                if is_codex_apps_auth {
-                    "Sign in to the app on ChatGPT in the browser window that just opened."
-                } else {
-                    "Complete authentication in the browser window that just opened."
-                },
+                "Complete authentication in the browser window that just opened.",
                 usable_width,
             ) {
                 lines.push(Line::from(line.into_owned()));

@@ -329,7 +329,6 @@ impl ConsolidationThreadConfig {
         let _ = config.features.disable(Feature::SpawnCsv);
         let _ = config.features.disable(Feature::Collab);
         let _ = config.features.disable(Feature::MemoryTool);
-        let _ = config.features.disable(Feature::Apps);
         let _ = config.features.disable(Feature::Plugins);
         let _ = config.features.disable(Feature::SkillMcpDependencyInstall);
         let sandbox_policy = SandboxPolicy::WorkspaceWrite {

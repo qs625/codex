@@ -2,8 +2,6 @@ use super::*;
 
 use crate::mcp_refresh::McpRefreshRuntime;
 use futures::future::BoxFuture;
-use mcp_service_api::SharedMcpAuthHeaderProvider;
-use mcp_service_api::StaticMcpAuthHeaderProvider;
 use protocol::mcp::CallToolResult;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -35,12 +33,6 @@ fn codex_apps_auth_context(
         chatgpt_user_id: auth.chatgpt_user_id().map(ToOwned::to_owned),
         is_workspace_account: auth.is_workspace_account(),
     })
-}
-
-fn codex_apps_auth_provider(auth: Option<&AuthMethod>) -> Option<SharedMcpAuthHeaderProvider> {
-    auth.filter(|auth| auth.uses_codex_backend())
-        .map(model_service::auth_provider_from_auth)
-        .map(|auth_provider| StaticMcpAuthHeaderProvider::shared(auth_provider.to_auth_headers()))
 }
 
 pub(crate) trait McpProcessorRuntime: McpRefreshRuntime + Send + Sync {
@@ -356,7 +348,6 @@ impl McpRequestProcessor {
         let snapshot = collect_mcp_server_status_snapshot_with_detail(
             &mcp_config,
             auth_context.as_ref(),
-            codex_apps_auth_provider(auth.as_ref()),
             request.request_id,
             runtime_environment,
             request.detail,
@@ -413,7 +404,6 @@ impl McpRequestProcessor {
             mcp_runtime_environment(environment, config.cwd.to_path_buf())
         };
         let request_id = request_id.clone();
-        let codex_apps_auth_provider = codex_apps_auth_provider(auth.as_ref());
         let auth_snapshot = auth.as_ref().map(AuthMethod::request_auth_snapshot);
         let auth_context = codex_apps_auth_context(auth_snapshot.as_ref());
 
@@ -421,7 +411,6 @@ impl McpRequestProcessor {
             let result = read_mcp_resource_without_thread(
                 &mcp_config,
                 auth_context.as_ref(),
-                codex_apps_auth_provider,
                 runtime_environment,
                 &server,
                 &uri,

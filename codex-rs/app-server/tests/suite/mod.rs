@@ -1,6 +1,5 @@
 mod account;
 mod analytics;
-mod app_list;
 mod attestation;
 mod client_metadata;
 mod collaboration_mode_list;
@@ -23,7 +22,6 @@ mod marketplace_add;
 mod marketplace_remove;
 mod marketplace_upgrade;
 mod mcp_resource;
-mod mcp_server_elicitation;
 mod mcp_server_status;
 mod mcp_tool;
 mod mcp_lazy_startup;

@@ -13,20 +13,13 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::McpAuthStatusEntry;
-use crate::codex_apps::AppsToolsCacheContext;
 use crate::elicitation::ElicitationRequestManager;
-use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::DEFAULT_STARTUP_TIMEOUT;
-use crate::rmcp_client::MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC;
-use crate::rmcp_client::MCP_TOOLS_LIST_DURATION_METRIC;
 use crate::rmcp_client::ManagedClient;
 use crate::rmcp_client::McpServerLaunchSpec;
 use crate::rmcp_client::StartupOutcomeError;
-use crate::rmcp_client::list_tools_for_client_uncached;
-use crate::runtime::emit_duration;
 use crate::server::McpServerMetadata;
-use crate::tools::filter_tools;
 use crate::tools::normalize_tools_for_model;
 use anyhow::Context;
 use anyhow::Result;
@@ -52,15 +45,12 @@ use mcp_service_api::McpIdleReleasePolicy;
 use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeFuture;
 use mcp_service_api::McpToolRuntime;
-use mcp_service_api::SharedMcpAuthHeaderProvider;
-use mcp_types::AppsToolsCacheKey;
 use mcp_types::EffectiveMcpServer;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpClientElicitationSupport;
 use mcp_types::ToolInfo;
 use mcp_types::ToolPluginProvenance;
-use mcp_types::tool_with_model_visible_input_schema;
 use protocol::mcp::CallToolResult;
 use protocol::mcp::ListResourceTemplatesResult;
 use protocol::mcp::ListResourcesResult;
@@ -133,7 +123,6 @@ pub struct McpConnectionManager {
     /// per scan. A child's first sighting and its `ready` flip are silent too;
     /// `mcp_child_lifecycle`/`mcp_child_ready` already record those.
     last_idle_sample: std::sync::Mutex<HashMap<String, IdleSampleState>>,
-    host_owned_codex_apps_enabled: bool,
     elicitation_requests: ElicitationRequestManager,
     startup_cancellation_token: CancellationToken,
     /// Owning thread, recorded once at construction so the lifecycle events for
@@ -246,14 +235,7 @@ impl ServerStarter for McpServerLaunchSpec {
     }
 
     fn cached_catalog(&self) -> Option<Arc<Vec<ToolInfo>>> {
-        // Only a plain catalog is byte-equivalent to the live listing. The
-        // codex_apps snapshot still needs the live annotation pass (plugin
-        // provenance + `openai/fileParams` schema masking), so it keeps its
-        // launch path rather than being served raw here.
         let cache = self.tools_cache.as_ref()?;
-        if cache.kind != crate::mcp_tools_cache::ToolsCacheKind::Plain {
-            return None;
-        }
         let tools = cache.startup_snapshot()?;
         // Mirror `AsyncManagedClient::new`: the seeded snapshot is filtered by
         // the server's configured tool filter, so a snapshot-served turn must
@@ -691,11 +673,8 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
                 initial_permission_profile,
                 runtime_environment,
                 codex_home,
-                codex_apps_tools_cache_key,
-                host_owned_codex_apps_enabled,
                 client_elicitation_support,
                 tool_plugin_provenance,
-                codex_apps_auth_provider,
                 elicitation_reviewer,
                 mcp_input_sink,
             } = request;
@@ -710,11 +689,8 @@ impl McpConnectionRuntimeFactory for DefaultMcpConnectionRuntimeFactory {
                 initial_permission_profile,
                 runtime_environment,
                 codex_home,
-                codex_apps_tools_cache_key,
-                host_owned_codex_apps_enabled,
                 client_elicitation_support,
                 tool_plugin_provenance,
-                codex_apps_auth_provider,
                 elicitation_reviewer,
                 mcp_input_sink,
             )
@@ -747,7 +723,6 @@ impl McpConnectionManager {
             last_used_at: std::sync::Mutex::new(HashMap::new()),
             started_at: Instant::now(),
             last_idle_sample: std::sync::Mutex::new(HashMap::new()),
-            host_owned_codex_apps_enabled: false,
             elicitation_requests: ElicitationRequestManager::new(
                 approval_policy.value(),
                 permission_profile.clone(),
@@ -886,10 +861,6 @@ impl McpConnectionManager {
         self.server_metadata
             .get(server_name)
             .is_none_or(|metadata| metadata.pollutes_memory)
-    }
-
-    pub fn is_host_owned_codex_apps_server(&self, server_name: &str) -> bool {
-        self.host_owned_codex_apps_enabled && server_name == CODEX_APPS_MCP_SERVER_NAME
     }
 
     /// Record that `server` was just used to serve a real request.
@@ -1132,11 +1103,8 @@ impl McpConnectionManager {
         initial_permission_profile: PermissionProfile,
         runtime_environment: McpRuntimeEnvironment,
         codex_home: PathBuf,
-        codex_apps_tools_cache_key: AppsToolsCacheKey,
-        host_owned_codex_apps_enabled: bool,
         client_elicitation_support: McpClientElicitationSupport,
         tool_plugin_provenance: ToolPluginProvenance,
-        codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
         elicitation_reviewer: Option<ElicitationReviewerHandle>,
         mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
     ) -> (Self, CancellationToken) {
@@ -1160,38 +1128,13 @@ impl McpConnectionManager {
             let cancel_token = cancel_token.child_token();
             // Only servers with a proven-static, expensive catalog opt in. The
             // key is derived from version/content facts, never from a clock.
-            let tools_cache = if server_name == CODEX_APPS_MCP_SERVER_NAME {
-                Some(crate::codex_apps::codex_apps_tools_cache(
-                    &AppsToolsCacheContext {
-                        codex_home: codex_home.clone(),
-                        user_key: codex_apps_tools_cache_key.clone(),
-                    },
-                ))
-            } else {
-                server.configured_config().and_then(|config| {
-                    crate::mcp_server_tools_cache::cached_server_tools(
-                        &codex_home,
-                        &server_name,
-                        &config.transport,
-                    )
-                })
-            };
-            let uses_env_bearer_token =
-                server
-                    .configured_config()
-                    .is_some_and(|config| match &config.transport {
-                        McpServerTransportConfig::StreamableHttp {
-                            bearer_token_env_var,
-                            ..
-                        } => bearer_token_env_var.is_some(),
-                        McpServerTransportConfig::Stdio { .. } => false,
-                    });
-            let runtime_auth_provider =
-                if server_name == CODEX_APPS_MCP_SERVER_NAME && !uses_env_bearer_token {
-                    codex_apps_auth_provider.clone()
-                } else {
-                    None
-                };
+            let tools_cache = server.configured_config().and_then(|config| {
+                crate::mcp_server_tools_cache::cached_server_tools(
+                    &codex_home,
+                    &server_name,
+                    &config.transport,
+                )
+            });
             let spec = McpServerLaunchSpec {
                 server_name: server_name.clone(),
                 server,
@@ -1200,7 +1143,6 @@ impl McpConnectionManager {
                 tools_cache,
                 tool_plugin_provenance: Arc::clone(&tool_plugin_provenance),
                 runtime_environment: runtime_environment.clone(),
-                runtime_auth_provider,
                 client_elicitation_capability: client_elicitation_capability.clone(),
                 thread_id: thread_id.clone(),
                 tx_event: tx_event.clone(),
@@ -1223,7 +1165,6 @@ impl McpConnectionManager {
             last_used_at: std::sync::Mutex::new(HashMap::new()),
             started_at: Instant::now(),
             last_idle_sample: std::sync::Mutex::new(HashMap::new()),
-            host_owned_codex_apps_enabled,
             elicitation_requests: elicitation_requests,
             startup_cancellation_token: cancel_token.clone(),
             thread_id,
@@ -1552,58 +1493,6 @@ impl McpConnectionManager {
             .map(|tool| self.with_server_metadata(tool))
             .collect();
         normalize_tools_for_model(tools)
-    }
-
-    /// Force-refresh codex apps tools by bypassing the in-process cache.
-    ///
-    /// On success, the refreshed tools replace the cache contents and the
-    /// latest filtered tools are returned directly to the caller. On
-    /// failure, the existing cache remains unchanged.
-    pub async fn hard_refresh_codex_apps_tools_cache(&self) -> Result<Vec<ToolInfo>> {
-        self.ensure_started().await;
-        let managed_client = self
-            .servers
-            .get(CODEX_APPS_MCP_SERVER_NAME)
-            .ok_or_else(|| anyhow!("unknown MCP server '{CODEX_APPS_MCP_SERVER_NAME}'"))?
-            .ensure_client()
-            .await
-            .context("failed to get client")?;
-
-        let list_start = Instant::now();
-        let fetch_start = Instant::now();
-        let tools = list_tools_for_client_uncached(
-            CODEX_APPS_MCP_SERVER_NAME,
-            &managed_client.client,
-            managed_client.tool_timeout,
-            managed_client.server_instructions.as_deref(),
-        )
-        .await
-        .with_context(|| {
-            format!("failed to refresh tools for MCP server '{CODEX_APPS_MCP_SERVER_NAME}'")
-        })?;
-        emit_duration(
-            MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC,
-            fetch_start.elapsed(),
-            &[],
-        );
-
-        // Best-effort refresh of the persisted catalog; a write failure never
-        // fails the explicit refresh itself.
-        if let Some(cache) = managed_client.tools_cache.as_ref() {
-            cache.write_with_metric(&tools);
-        }
-        emit_duration(
-            MCP_TOOLS_LIST_DURATION_METRIC,
-            list_start.elapsed(),
-            &[("cache", "miss")],
-        );
-        let tools = filter_tools(tools, &managed_client.tool_filter)
-            .into_iter()
-            .map(|mut tool| {
-                tool.tool = tool_with_model_visible_input_schema(&tool.tool);
-                self.with_server_metadata(tool)
-            });
-        Ok(normalize_tools_for_model(tools))
     }
 
     fn with_server_metadata(&self, mut tool: ToolInfo) -> ToolInfo {
@@ -1940,10 +1829,6 @@ impl McpToolRuntime for McpConnectionManager {
         McpConnectionManager::server_pollutes_memory(self, server_name)
     }
 
-    fn is_host_owned_codex_apps_server(&self, server_name: &str) -> bool {
-        McpConnectionManager::is_host_owned_codex_apps_server(self, server_name)
-    }
-
     fn server_supports_sandbox_state_meta_capability<'a>(
         &'a self,
         server_name: &'a str,
@@ -1997,14 +1882,6 @@ impl McpConnectionRuntime for McpConnectionManager {
     ) -> McpRuntimeFuture<'a, Vec<ToolInfo>> {
         Box::pin(
             async move { McpConnectionManager::list_tools_for_server(self, server_name).await },
-        )
-    }
-
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &'a self,
-    ) -> McpRuntimeFuture<'a, Result<Vec<ToolInfo>>> {
-        Box::pin(
-            async move { McpConnectionManager::hard_refresh_codex_apps_tools_cache(self).await },
         )
     }
 
@@ -2334,16 +2211,9 @@ fn mcp_init_error_display(
             "GitHub MCP does not support OAuth. Log in by adding a personal access token (https://github.com/settings/personal-access-tokens) to your environment and config.toml:\n[mcp_servers.{server_name}]\nbearer_token_env_var = CODEX_GITHUB_PERSONAL_ACCESS_TOKEN"
         )
     } else if is_mcp_client_auth_required_error(err) {
-        if server_name == CODEX_APPS_MCP_SERVER_NAME {
-            // The host-owned apps server authenticates with the ChatGPT login,
-            // not with `codex mcp login`; pointing the user at that command
-            // would send them somewhere that cannot fix it.
-            "Your ChatGPT session has expired, so the apps MCP server is unavailable. Sign in again to restore app tools.".to_string()
-        } else {
-            format!(
-                "The {server_name} MCP server is not logged in. Run `codex mcp login {server_name}`."
-            )
-        }
+        format!(
+            "The {server_name} MCP server is not logged in. Run `codex mcp login {server_name}`."
+        )
     } else if is_mcp_client_startup_timeout_error(err) {
         let startup_timeout_secs = match entry {
             Some(entry) => match entry

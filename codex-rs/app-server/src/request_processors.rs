@@ -27,10 +27,7 @@ use app_server_protocol::AgentType;
 use app_server_protocol::AgentTypeListParams;
 use app_server_protocol::AgentTypeListResponse;
 use app_server_protocol::AppInfo;
-use app_server_protocol::AppListUpdatedNotification;
 use app_server_protocol::AppSummary;
-use app_server_protocol::AppsListParams;
-use app_server_protocol::AppsListResponse;
 use app_server_protocol::AskForApproval;
 use app_server_protocol::AuthFailure;
 use app_server_protocol::CancelLoginAccountParams;
@@ -448,7 +445,6 @@ use uuid::Uuid;
 use app_server_protocol::ServerRequest;
 
 mod account_processor;
-mod apps_processor;
 mod catalog_processor;
 mod command_exec_processor;
 mod config_processor;
@@ -582,7 +578,6 @@ mod environment_selection_tests {
 }
 
 pub(crate) use account_processor::AccountRequestProcessor;
-pub(crate) use apps_processor::AppsRequestProcessor;
 pub(crate) use catalog_processor::CatalogRequestProcessor;
 pub(crate) use command_exec_processor::CommandExecRequestProcessor;
 pub(crate) use config_processor::ConfigRequestProcessor;

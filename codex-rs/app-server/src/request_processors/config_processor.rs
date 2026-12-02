@@ -1,14 +1,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::chatgpt_config::chatgpt_config_from_core;
 use crate::config_manager::ConfigManager;
 use crate::config_manager_service::ConfigManagerError;
 use crate::error_code::internal_error;
 use crate::error_code::invalid_request;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
-use app_server_protocol::AppListUpdatedNotification;
 use app_server_protocol::ClientResponsePayload;
 use app_server_protocol::ConfigBatchWriteParams;
 use app_server_protocol::ConfigReadParams;
@@ -29,9 +27,7 @@ use app_server_protocol::NetworkDomainPermission;
 use app_server_protocol::NetworkRequirements;
 use app_server_protocol::NetworkUnixSocketPermission;
 use app_server_protocol::SandboxMode;
-use app_server_protocol::ServerNotification;
 use analytics::AnalyticsEventsClient;
-use chatgpt::connectors as chatgpt_connectors;
 use chatgpt::workspace_settings;
 use config_types::HookEventsToml;
 use config_types::HookHandlerConfig as CoreHookHandlerConfig;
@@ -50,7 +46,6 @@ use config_service::NetworkUnixSocketPermissionToml;
 use config_service::NetworkUnixSocketPermissionsToml;
 use config_service::SandboxModeRequirement as CoreSandboxModeRequirement;
 use futures::future::BoxFuture;
-use mcp_service as core_connectors;
 use model_service::create_model_provider_for_id;
 use plugin_service::PluginsManager;
 use plugin_service_api::PluginId;
@@ -227,7 +222,6 @@ impl ConfigRequestProcessor {
         request_id: ConnectionRequestId,
         params: ExperimentalFeatureEnablementSetParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let should_refresh_apps_list = params.enablement.get("apps").copied() == Some(true);
         let response = self
             .handle_config_mutation_result(self.set_experimental_feature_enablement(params).await)
             .await?;
@@ -237,10 +231,6 @@ impl ConfigRequestProcessor {
                 ClientResponsePayload::ExperimentalFeatureEnablementSet(response),
             )
             .await;
-        if should_refresh_apps_list {
-            self.refresh_apps_list_after_experimental_feature_enablement_set()
-                .await;
-        }
         Ok(None)
     }
 
@@ -283,85 +273,6 @@ impl ConfigRequestProcessor {
         let response = result?;
         self.handle_config_mutation().await;
         Ok(response)
-    }
-
-    async fn refresh_apps_list_after_experimental_feature_enablement_set(&self) {
-        let config = match self.load_latest_config(/*fallback_cwd*/ None).await {
-            Ok(config) => config,
-            Err(error) => {
-                tracing::warn!(
-                    "failed to load config for apps list refresh after experimental feature enablement: {}",
-                    error.message
-                );
-                return;
-            }
-        };
-        let auth = self.auth_manager.auth().await;
-        let auth_snapshot = auth
-            .as_ref()
-            .map(login::AuthMethod::request_auth_snapshot);
-        if !config.features.apps_enabled_for_auth(
-            auth.as_ref()
-                .is_some_and(login::AuthMethod::uses_codex_backend),
-        ) {
-            return;
-        }
-
-        let outgoing = Arc::clone(&self.outgoing);
-        let environment_manager = Arc::clone(&self.environment_manager);
-        let plugin_runtime = Arc::clone(&self.plugin_runtime);
-        tokio::spawn(async move {
-            let chatgpt_config = chatgpt_config_from_core(&config);
-            let mcp_auth_runtime = mcp_service::DefaultMcpAuthRuntime;
-            let mcp_connection_runtime_factory = mcp_service::DefaultMcpConnectionRuntimeFactory;
-            let (all_connectors_result, accessible_connectors_result) = tokio::join!(
-                chatgpt_connectors::list_all_connectors_with_options(
-                    &chatgpt_config,
-                    /*force_refetch*/ true,
-                ),
-                core_connectors::list_accessible_connectors_from_mcp_tools_with_environment_provider(
-                    &config,
-                    auth_snapshot.as_ref(),
-                    /*force_refetch*/ true,
-                    plugin_runtime.as_ref(),
-                    &environment_manager,
-                    &mcp_auth_runtime,
-                    &mcp_connection_runtime_factory,
-                ),
-            );
-            let all_connectors = match all_connectors_result {
-                Ok(connectors) => connectors,
-                Err(err) => {
-                    tracing::warn!(
-                        "failed to force-refresh directory apps after experimental feature enablement: {err:#}"
-                    );
-                    return;
-                }
-            };
-            let accessible_connectors = match accessible_connectors_result {
-                Ok(status) => status.connectors,
-                Err(err) => {
-                    tracing::warn!(
-                        "failed to force-refresh accessible apps after experimental feature enablement: {err:#}"
-                    );
-                    return;
-                }
-            };
-
-            let data = core_connectors::with_app_enabled_state(
-                chatgpt_connectors::merge_connectors_with_accessible(
-                    all_connectors,
-                    accessible_connectors,
-                    /*all_connectors_loaded*/ true,
-                ),
-                &config,
-            );
-            outgoing
-                .send_server_notification(ServerNotification::AppListUpdated(
-                    AppListUpdatedNotification { data },
-                ))
-                .await;
-        });
     }
 
     async fn load_latest_config(

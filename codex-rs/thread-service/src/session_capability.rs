@@ -1063,16 +1063,6 @@ impl ThreadContextCapability for Session {
         })
     }
 
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &'a self,
-    ) -> SessionCapabilityFuture<'a, Result<Vec<mcp_types::ToolInfo>, String>> {
-        Box::pin(async move {
-            self.hard_refresh_codex_apps_tools_cache()
-                .await
-                .map_err(|err| err.to_string())
-        })
-    }
-
     fn call_mcp_tool<'a>(
         &'a self,
         server: &'a str,
@@ -1170,13 +1160,6 @@ impl ThreadContextCapability for Session {
         server: &'a str,
     ) -> SessionCapabilityFuture<'a, Option<String>> {
         Box::pin(async move { self.mcp_server_origin(server).await })
-    }
-
-    fn mcp_server_is_host_owned_codex_apps<'a>(
-        &'a self,
-        server: &'a str,
-    ) -> SessionCapabilityFuture<'a, bool> {
-        Box::pin(async move { self.mcp_server_is_host_owned_codex_apps(server).await })
     }
 
     fn mcp_server_supports_sandbox_state_meta<'a>(

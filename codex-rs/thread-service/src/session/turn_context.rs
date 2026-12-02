@@ -2,7 +2,6 @@ use super::*;
 use crate::TurnContextItemBuildInput;
 use crate::build_turn_context_item;
 use crate::environment_selection::ResolvedTurnEnvironments;
-use auth_types::AuthRuntime;
 use auth_types::SharedAuthRuntime;
 use sandboxing_api::compatibility_sandbox_policy_for_permission_profile;
 use sandboxing_api::policy_transforms::effective_file_system_sandbox_policy;
@@ -677,14 +676,6 @@ impl TurnContext {
             .map(|context_window| {
                 context_window.saturating_mul(effective_context_window_percent) / 100
             })
-    }
-
-    pub(crate) fn apps_enabled(&self) -> bool {
-        let uses_codex_backend = self
-            .auth_runtime
-            .as_deref()
-            .is_some_and(AuthRuntime::current_auth_uses_codex_backend);
-        self.features.apps_enabled_for_auth(uses_codex_backend)
     }
 
     pub(crate) async fn with_model(

@@ -280,7 +280,6 @@ mod tests {
                 key_material: key.to_string(),
             },
             schema_version: 1,
-            kind: ToolsCacheKind::Plain,
         }
     }
 
@@ -437,22 +436,11 @@ mod tests {
     }
 }
 
-/// Which server a cached catalog belongs to.
-///
-/// The only behavioral difference today is codex_apps' connector allow-list,
-/// which must be applied per read rather than memoized.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ToolsCacheKind {
-    CodexApps,
-    Plain,
-}
-
 /// A server's cache binding: where the file lives plus how to interpret it.
 #[derive(Clone, Debug)]
 pub(crate) struct ServerToolsCache {
     pub(crate) context: McpToolsCacheContext,
     pub(crate) schema_version: u8,
-    pub(crate) kind: ToolsCacheKind,
 }
 
 impl ServerToolsCache {
@@ -467,7 +455,7 @@ impl ServerToolsCache {
     /// Cached tools for the in-process `listed_tools` fast path.
     pub(crate) fn load(&self) -> CachedToolsLoad {
         match load_cached_tools(&self.context, self.schema_version) {
-            CachedToolsLoad::Hit(tools) => CachedToolsLoad::Hit(self.apply_filter_shared(tools)),
+            CachedToolsLoad::Hit(tools) => CachedToolsLoad::Hit(tools),
             CachedToolsLoad::Missing => CachedToolsLoad::Missing,
             CachedToolsLoad::Invalid => CachedToolsLoad::Invalid,
         }
@@ -475,46 +463,7 @@ impl ServerToolsCache {
 
     /// Persist a freshly fetched catalog. Failures are intentionally silent.
     pub(crate) fn write(&self, tools: &[ToolInfo]) {
-        let filtered = self.apply_filter(tools.to_vec());
-        write_cached_tools(&self.context, self.schema_version, &filtered);
+        write_cached_tools(&self.context, self.schema_version, tools);
     }
 
-    /// Persist a fetched catalog, emitting the cache-write duration only for
-    /// the server that has always reported it.
-    ///
-    /// codex_apps' write metric is part of its observable contract; the generic
-    /// servers added later must not start emitting a new series.
-    pub(crate) fn write_with_metric(&self, tools: &[ToolInfo]) {
-        if self.kind == ToolsCacheKind::CodexApps {
-            let start = std::time::Instant::now();
-            self.write(tools);
-            crate::runtime::emit_duration(
-                crate::tools::MCP_TOOLS_CACHE_WRITE_DURATION_METRIC,
-                start.elapsed(),
-                &[],
-            );
-        } else {
-            self.write(tools);
-        }
-    }
-
-    fn apply_filter(&self, tools: Vec<ToolInfo>) -> Vec<ToolInfo> {
-        match self.kind {
-            ToolsCacheKind::CodexApps => {
-                crate::codex_apps::filter_disallowed_codex_apps_tools(tools)
-            }
-            ToolsCacheKind::Plain => tools,
-        }
-    }
-
-    /// Apply the per-read filter without copying the catalog when it is a
-    /// no-op. Only codex_apps' connector allow-list needs an owned copy.
-    fn apply_filter_shared(&self, tools: Arc<Vec<ToolInfo>>) -> Arc<Vec<ToolInfo>> {
-        match self.kind {
-            ToolsCacheKind::CodexApps => Arc::new(
-                crate::codex_apps::filter_disallowed_codex_apps_tools(tools.as_ref().clone()),
-            ),
-            ToolsCacheKind::Plain => tools,
-        }
-    }
 }

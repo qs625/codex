@@ -19,7 +19,6 @@ use exec_server_api::ExecBackend;
 use exec_server_api::ExecEnvironment;
 use exec_server_api::HttpClient;
 use http::HeaderMap;
-use mcp_types::AppsToolsCacheKey;
 use mcp_types::EffectiveMcpServer;
 use mcp_types::ElicitationResponse;
 use mcp_types::ElicitationReviewRequest;
@@ -152,7 +151,6 @@ pub trait McpAuthRuntime: Send + Sync {
         &'a self,
         servers: Vec<(String, EffectiveMcpServer)>,
         store_mode: OAuthCredentialsStoreMode,
-        host_owned_codex_apps_enabled: bool,
     ) -> McpAuthFuture<'a, HashMap<String, McpAuthStatusEntry>>;
 }
 
@@ -174,8 +172,6 @@ pub trait McpToolRuntime: Send + Sync {
     fn server_origin(&self, server_name: &str) -> Option<String>;
 
     fn server_pollutes_memory(&self, server_name: &str) -> bool;
-
-    fn is_host_owned_codex_apps_server(&self, server_name: &str) -> bool;
 
     fn server_supports_sandbox_state_meta_capability<'a>(
         &'a self,
@@ -217,10 +213,6 @@ pub trait McpConnectionRuntime: McpToolRuntime {
         &'a self,
         server_name: &'a str,
     ) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>>;
-
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &'a self,
-    ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<mcp_types::ToolInfo>>>;
 
     fn wait_for_server_ready<'a>(
         &'a self,
@@ -348,11 +340,8 @@ pub struct McpConnectionRuntimeStartRequest {
     pub initial_permission_profile: PermissionProfile,
     pub runtime_environment: McpRuntimeEnvironment,
     pub codex_home: PathBuf,
-    pub codex_apps_tools_cache_key: AppsToolsCacheKey,
-    pub host_owned_codex_apps_enabled: bool,
     pub client_elicitation_support: McpClientElicitationSupport,
     pub tool_plugin_provenance: ToolPluginProvenance,
-    pub codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     pub elicitation_reviewer: Option<ElicitationReviewerHandle>,
     /// Sink that admits server-pushed `io.codex/mcp-input` inputs into the
     /// owning thread's context. `None` for callers that do not accept pushes.
@@ -418,7 +407,6 @@ impl McpAuthRuntime for DisabledMcpAuthRuntime {
         &'a self,
         _servers: Vec<(String, EffectiveMcpServer)>,
         _store_mode: OAuthCredentialsStoreMode,
-        _host_owned_codex_apps_enabled: bool,
     ) -> McpAuthFuture<'a, HashMap<String, McpAuthStatusEntry>> {
         Box::pin(async { HashMap::new() })
     }
@@ -450,10 +438,6 @@ impl McpToolRuntime for DisabledMcpConnectionRuntime {
     }
 
     fn server_pollutes_memory(&self, _server_name: &str) -> bool {
-        false
-    }
-
-    fn is_host_owned_codex_apps_server(&self, _server_name: &str) -> bool {
         false
     }
 
@@ -505,12 +489,6 @@ impl McpConnectionRuntime for DisabledMcpConnectionRuntime {
         _server_name: &'a str,
     ) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>> {
         Box::pin(async { Vec::new() })
-    }
-
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &'a self,
-    ) -> McpRuntimeFuture<'a, anyhow::Result<Vec<mcp_types::ToolInfo>>> {
-        Box::pin(async { Ok(Vec::new()) })
     }
 
     fn wait_for_server_ready<'a>(
@@ -696,7 +674,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         config: &'a Config,
         app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
-        apps_enabled: bool,
     ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>>;
 
     fn build_tool_exposure(
@@ -785,23 +762,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         auth: Option<&auth_types::RequestAuthSnapshot>,
     ) -> Option<mcp_types::AppsAuthContext>;
 
-    fn codex_apps_auth_provider(
-        &self,
-        auth: Option<&auth_types::RequestAuthSnapshot>,
-    ) -> Option<SharedMcpAuthHeaderProvider>;
-
-    /// Header provider for the host-owned codex_apps MCP child that reads the
-    /// current credential from `auth_runtime` on every request, so any token
-    /// refresh (explicit or implicit) takes effect on the next request without
-    /// rebuilding the connection manager or restarting the child.
-    ///
-    /// Returns `None` when the runtime has no codex-backend auth, matching the
-    /// snapshot-based [`Self::codex_apps_auth_provider`] gating.
-    fn live_codex_apps_auth_provider(
-        &self,
-        auth_runtime: auth_types::SharedAuthRuntime,
-    ) -> Option<SharedMcpAuthHeaderProvider>;
-
     fn build_runtime_environment(
         &self,
         environment: Arc<dyn ExecEnvironment>,
@@ -888,11 +848,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         &self,
         session: &'a dyn ThreadContextCapability,
     ) -> McpRuntimeFuture<'a, ()>;
-
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &self,
-        session: &'a dyn ThreadContextCapability,
-    ) -> McpRuntimeFuture<'a, Result<Vec<mcp_types::ToolInfo>, String>>;
 
     fn lookup_tool_metadata<'a>(
         &self,

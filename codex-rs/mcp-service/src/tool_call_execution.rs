@@ -1,21 +1,11 @@
-use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-use mcp_types::AppsConnectorAuthFailure;
-use mcp_types::ElicitationAction;
-use mcp_types::ElicitationResponse;
 use mcp_types::MCP_SANDBOX_STATE_META_CAPABILITY;
-use mcp_types::McpServerElicitationRequest;
-use mcp_types::McpServerElicitationRequestParams;
 use mcp_types::McpToolApprovalMetadata;
 use mcp_types::SandboxState;
-use mcp_types::auth_elicitation_completed_result;
-use mcp_types::build_auth_elicitation_plan;
 use mcp_types::sanitize_mcp_tool_result_for_model;
 use mcp_types::truncate_mcp_tool_result_for_event;
 use mcp_types::with_mcp_tool_call_thread_id_meta;
 use protocol::items::TurnItem;
 use protocol::mcp::CallToolResult;
-use protocol::mcp::RequestId;
-use protocol::protocol::AskForApproval;
 use protocol::protocol::McpInvocation;
 use serde_json::Value as JsonValue;
 use std::time::Duration;
@@ -33,47 +23,12 @@ use crate::record_mcp_result_span_telemetry;
 // without making mcp-service depend on the pty crate for a constant.
 const MCP_TOOL_CALL_EVENT_RESULT_MAX_BYTES: usize = 1024 * 1024;
 
-/// Host capabilities needed by Codex Apps auth elicitation.
-///
-/// Implementations should dispatch the elicitation through the embedding
-/// runtime and refresh Codex Apps connector/tool state after an accepted
-/// browser auth flow.
-pub trait AppsAuthElicitationHost {
-    fn request_codex_apps_auth_elicitation(
-        &self,
-        request_id: RequestId,
-        params: McpServerElicitationRequestParams,
-    ) -> impl std::future::Future<Output = Option<ElicitationResponse>> + Send;
-
-    fn refresh_codex_apps_after_connector_auth(
-        &self,
-    ) -> impl std::future::Future<Output = ()> + Send;
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct AppsAuthElicitationContext<'a> {
-    pub is_host_owned_codex_apps_server: bool,
-    pub auth_elicitation_enabled: bool,
-    pub approval_policy: AskForApproval,
-    pub thread_id: &'a str,
-    pub turn_id: Option<&'a str>,
-    pub call_id: &'a str,
-    pub metadata: Option<&'a McpToolApprovalMetadata>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AppsAuthElicitationRequest {
-    pub request_id: RequestId,
-    pub params: McpServerElicitationRequestParams,
-    pub auth_failure: AppsConnectorAuthFailure,
-}
-
 /// Host capabilities needed for one approved MCP tool execution.
 ///
 /// Implementations own concrete MCP manager access, rollout trace mutation,
 /// sandbox metadata lookup, and Codex Apps auth elicitation transport. The MCP
 /// runtime owns request metadata sequencing and result shaping.
-pub trait McpToolExecutionHost: AppsAuthElicitationHost {
+pub trait McpToolExecutionHost {
     fn augment_mcp_tool_request_meta_with_sandbox_state(
         &self,
         server: &str,
@@ -148,7 +103,6 @@ pub struct McpToolExecutionContext<'a> {
     pub turn_metadata: Option<JsonValue>,
     pub turn_metadata_header_name: &'a str,
     pub supports_image_input: bool,
-    pub auth_elicitation_context: AppsAuthElicitationContext<'a>,
 }
 
 #[derive(Debug, Clone)]
@@ -162,7 +116,6 @@ pub struct McpApprovedToolCallLifecycleContext<'a> {
     pub turn_metadata: Option<JsonValue>,
     pub turn_metadata_header_name: &'a str,
     pub supports_image_input: bool,
-    pub auth_elicitation_context: AppsAuthElicitationContext<'a>,
 }
 
 #[derive(Debug, Clone)]
@@ -216,7 +169,6 @@ pub async fn handle_approved_mcp_tool_call(
                 turn_metadata: context.turn_metadata.clone(),
                 turn_metadata_header_name: context.turn_metadata_header_name,
                 supports_image_input: context.supports_image_input,
-                auth_elicitation_context: context.auth_elicitation_context,
             },
         )
         .await;
@@ -284,95 +236,7 @@ pub async fn execute_mcp_tool_call(
         )
         .await?;
     let result = sanitize_mcp_tool_result_for_model(context.supports_image_input, Ok(result))?;
-    Ok(
-        maybe_request_codex_apps_auth_elicitation(host, context.auth_elicitation_context, result)
-            .await,
-    )
-}
-
-pub fn build_codex_apps_auth_elicitation_request(
-    thread_id: &str,
-    turn_id: Option<&str>,
-    call_id: &str,
-    metadata: Option<&McpToolApprovalMetadata>,
-    result: &CallToolResult,
-) -> Option<AppsAuthElicitationRequest> {
-    let connector_id = metadata.and_then(|metadata| metadata.connector_id.as_deref());
-    let connector_name = metadata.and_then(|metadata| metadata.connector_name.as_deref());
-    let install_url = connector_id.map(|connector_id| {
-        connectors_api::metadata::connector_install_url(
-            connector_name.unwrap_or(connector_id),
-            connector_id,
-        )
-    });
-    let plan =
-        build_auth_elicitation_plan(call_id, result, connector_id, connector_name, install_url)?;
-    let request_id = RequestId::String(plan.elicitation.elicitation_id.clone());
-    let params = McpServerElicitationRequestParams {
-        thread_id: thread_id.to_string(),
-        turn_id: turn_id.map(ToString::to_string),
-        server_name: CODEX_APPS_MCP_SERVER_NAME.to_string(),
-        request: McpServerElicitationRequest::Url {
-            meta: Some(plan.elicitation.meta),
-            message: plan.elicitation.message,
-            url: plan.elicitation.url,
-            elicitation_id: plan.elicitation.elicitation_id,
-        },
-    };
-
-    Some(AppsAuthElicitationRequest {
-        request_id,
-        params,
-        auth_failure: plan.auth_failure,
-    })
-}
-
-pub async fn maybe_request_codex_apps_auth_elicitation(
-    host: &impl AppsAuthElicitationHost,
-    context: AppsAuthElicitationContext<'_>,
-    result: CallToolResult,
-) -> CallToolResult {
-    if !context.is_host_owned_codex_apps_server {
-        return result;
-    }
-
-    if !context.auth_elicitation_enabled {
-        return result;
-    }
-
-    match context.approval_policy {
-        AskForApproval::Never => return result,
-        AskForApproval::Granular(granular_config) if !granular_config.allows_mcp_elicitations() => {
-            return result;
-        }
-        AskForApproval::OnFailure
-        | AskForApproval::OnRequest
-        | AskForApproval::UnlessTrusted
-        | AskForApproval::Granular(_) => {}
-    }
-
-    let Some(request) = build_codex_apps_auth_elicitation_request(
-        context.thread_id,
-        context.turn_id,
-        context.call_id,
-        context.metadata,
-        &result,
-    ) else {
-        return result;
-    };
-
-    let response = host
-        .request_codex_apps_auth_elicitation(request.request_id, request.params)
-        .await;
-    if !response
-        .as_ref()
-        .is_some_and(|response| response.action == ElicitationAction::Accept)
-    {
-        return result;
-    }
-
-    host.refresh_codex_apps_after_connector_auth().await;
-    auth_elicitation_completed_result(&request.auth_failure, result.meta)
+    Ok(result)
 }
 
 pub fn insert_sandbox_state_request_meta(
@@ -399,116 +263,18 @@ pub fn insert_sandbox_state_request_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcp_types::CONNECTOR_AUTH_FAILURE_CONNECTOR_ID_KEY;
-    use mcp_types::CONNECTOR_AUTH_FAILURE_IS_AUTH_FAILURE_KEY;
-    use mcp_types::CONNECTOR_AUTH_FAILURE_META_KEY;
     use mcp_types::MCP_TOOL_CODEX_APPS_META_KEY;
     use mcp_types::MCP_TOOL_THREAD_ID_META_KEY;
+    use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
     use protocol::items::McpToolCallStatus;
     use protocol::items::TurnItem;
     use protocol::models::PermissionProfile;
-    use protocol::protocol::GranularApprovalConfig;
     use protocol::protocol::McpInvocation;
     use protocol::protocol::SandboxPolicy;
     use std::sync::Arc;
     use std::sync::Mutex;
-    use std::sync::atomic::AtomicBool;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
-
-    fn auth_failure_result() -> CallToolResult {
-        CallToolResult {
-            content: vec![serde_json::json!({
-                "type": "text",
-                "text": "Connector reauthentication required",
-            })],
-            structured_content: None,
-            is_error: Some(true),
-            meta: Some(serde_json::json!({
-                MCP_TOOL_CODEX_APPS_META_KEY: {
-                    CONNECTOR_AUTH_FAILURE_META_KEY: {
-                        CONNECTOR_AUTH_FAILURE_IS_AUTH_FAILURE_KEY: true,
-                        CONNECTOR_AUTH_FAILURE_CONNECTOR_ID_KEY: "calendar",
-                    },
-                },
-            })),
-        }
-    }
-
-    #[test]
-    fn builds_codex_apps_auth_elicitation_request() {
-        let metadata = McpToolApprovalMetadata {
-            annotations: None,
-            connector_id: Some("calendar".to_string()),
-            connector_name: Some("Calendar".to_string()),
-            connector_description: None,
-            tool_title: None,
-            tool_description: None,
-            mcp_app_resource_uri: None,
-            codex_apps_meta: None,
-            openai_file_input_params: None,
-        };
-
-        let request = build_codex_apps_auth_elicitation_request(
-            "thread-1",
-            Some("turn-1"),
-            "call-1",
-            Some(&metadata),
-            &auth_failure_result(),
-        )
-        .expect("auth elicitation request");
-
-        assert_eq!(
-            request.request_id,
-            RequestId::String("codex_apps_auth_call-1".to_string())
-        );
-        assert_eq!(request.params.thread_id, "thread-1");
-        assert_eq!(request.params.turn_id.as_deref(), Some("turn-1"));
-        assert_eq!(request.params.server_name, CODEX_APPS_MCP_SERVER_NAME);
-        assert_eq!(request.auth_failure.connector_id, "calendar");
-        assert_eq!(request.auth_failure.connector_name, "Calendar");
-    }
-
-    #[derive(Clone)]
-    struct FakeAuthElicitationHost {
-        response: Option<ElicitationResponse>,
-        request_count: Arc<AtomicUsize>,
-        refresh_count: Arc<AtomicUsize>,
-        saw_expected_request: Arc<AtomicBool>,
-    }
-
-    impl FakeAuthElicitationHost {
-        fn new(response: Option<ElicitationResponse>) -> Self {
-            Self {
-                response,
-                request_count: Arc::new(AtomicUsize::new(0)),
-                refresh_count: Arc::new(AtomicUsize::new(0)),
-                saw_expected_request: Arc::new(AtomicBool::new(false)),
-            }
-        }
-    }
-
-    impl AppsAuthElicitationHost for FakeAuthElicitationHost {
-        async fn request_codex_apps_auth_elicitation(
-            &self,
-            request_id: RequestId,
-            params: McpServerElicitationRequestParams,
-        ) -> Option<ElicitationResponse> {
-            self.request_count.fetch_add(1, Ordering::SeqCst);
-            self.saw_expected_request.store(
-                request_id == RequestId::String("codex_apps_auth_call-1".to_string())
-                    && params.thread_id == "thread-1"
-                    && params.turn_id.as_deref() == Some("turn-1")
-                    && params.server_name == CODEX_APPS_MCP_SERVER_NAME,
-                Ordering::SeqCst,
-            );
-            self.response.clone()
-        }
-
-        async fn refresh_codex_apps_after_connector_auth(&self) {
-            self.refresh_count.fetch_add(1, Ordering::SeqCst);
-        }
-    }
 
     #[derive(Debug, Clone, PartialEq)]
     struct RecordedMcpCall {
@@ -541,18 +307,6 @@ mod tests {
                 rewrite_count: Arc::new(AtomicUsize::new(0)),
             }
         }
-    }
-
-    impl AppsAuthElicitationHost for FakeExecutionHost {
-        async fn request_codex_apps_auth_elicitation(
-            &self,
-            _request_id: RequestId,
-            _params: McpServerElicitationRequestParams,
-        ) -> Option<ElicitationResponse> {
-            None
-        }
-
-        async fn refresh_codex_apps_after_connector_auth(&self) {}
     }
 
     impl McpToolExecutionHost for FakeExecutionHost {
@@ -636,34 +390,6 @@ mod tests {
         }
     }
 
-    fn auth_context<'a>(
-        metadata: &'a McpToolApprovalMetadata,
-    ) -> AppsAuthElicitationContext<'a> {
-        AppsAuthElicitationContext {
-            is_host_owned_codex_apps_server: true,
-            auth_elicitation_enabled: true,
-            approval_policy: AskForApproval::OnRequest,
-            thread_id: "thread-1",
-            turn_id: Some("turn-1"),
-            call_id: "call-1",
-            metadata: Some(metadata),
-        }
-    }
-
-    fn auth_failure_metadata() -> McpToolApprovalMetadata {
-        McpToolApprovalMetadata {
-            annotations: None,
-            connector_id: Some("calendar".to_string()),
-            connector_name: Some("Google Calendar".to_string()),
-            connector_description: None,
-            tool_title: None,
-            tool_description: None,
-            mcp_app_resource_uri: None,
-            codex_apps_meta: None,
-            openai_file_input_params: None,
-        }
-    }
-
     fn successful_tool_result() -> CallToolResult {
         CallToolResult {
             content: vec![serde_json::json!({
@@ -714,7 +440,6 @@ mod tests {
                 turn_metadata: Some(serde_json::json!({"model": "gpt-test"})),
                 turn_metadata_header_name: "x-codex-turn-metadata",
                 supports_image_input: false,
-                auth_elicitation_context: auth_context(&metadata),
             },
         )
         .await
@@ -789,7 +514,6 @@ mod tests {
                 turn_metadata: Some(serde_json::json!({"model": "gpt-test"})),
                 turn_metadata_header_name: "x-codex-turn-metadata",
                 supports_image_input: false,
-                auth_elicitation_context: auth_context(&metadata),
             },
         )
         .await;
@@ -827,126 +551,6 @@ mod tests {
             item.mcp_app_resource_uri.as_deref(),
             Some("connector://calendar")
         );
-    }
-
-    #[tokio::test]
-    async fn auth_elicitation_returns_original_result_when_disabled_or_disallowed() {
-        let metadata = auth_failure_metadata();
-        let result = auth_failure_result();
-        let host = FakeAuthElicitationHost::new(Some(ElicitationResponse {
-            action: ElicitationAction::Accept,
-            content: None,
-            meta: None,
-        }));
-
-        let disabled_context = AppsAuthElicitationContext {
-            auth_elicitation_enabled: false,
-            ..auth_context(&metadata)
-        };
-        assert_eq!(
-            maybe_request_codex_apps_auth_elicitation(&host, disabled_context, result.clone())
-                .await,
-            result
-        );
-
-        let non_host_owned_context = AppsAuthElicitationContext {
-            is_host_owned_codex_apps_server: false,
-            ..auth_context(&metadata)
-        };
-        assert_eq!(
-            maybe_request_codex_apps_auth_elicitation(
-                &host,
-                non_host_owned_context,
-                result.clone()
-            )
-            .await,
-            result
-        );
-
-        let approval_never_context = AppsAuthElicitationContext {
-            approval_policy: AskForApproval::Never,
-            ..auth_context(&metadata)
-        };
-        assert_eq!(
-            maybe_request_codex_apps_auth_elicitation(
-                &host,
-                approval_never_context,
-                result.clone()
-            )
-            .await,
-            result
-        );
-
-        let granular_denied_context = AppsAuthElicitationContext {
-            approval_policy: AskForApproval::Granular(GranularApprovalConfig {
-                sandbox_approval: true,
-                rules: true,
-                skill_approval: true,
-                request_permissions: true,
-                mcp_elicitations: false,
-            }),
-            ..auth_context(&metadata)
-        };
-        assert_eq!(
-            maybe_request_codex_apps_auth_elicitation(
-                &host,
-                granular_denied_context,
-                result.clone()
-            )
-            .await,
-            result
-        );
-
-        assert_eq!(host.request_count.load(Ordering::SeqCst), 0);
-        assert_eq!(host.refresh_count.load(Ordering::SeqCst), 0);
-    }
-
-    #[tokio::test]
-    async fn auth_elicitation_acceptance_returns_completed_result_and_refreshes_apps() {
-        let metadata = auth_failure_metadata();
-        let result = auth_failure_result();
-        let host = FakeAuthElicitationHost::new(Some(ElicitationResponse {
-            action: ElicitationAction::Accept,
-            content: None,
-            meta: None,
-        }));
-
-        let returned =
-            maybe_request_codex_apps_auth_elicitation(&host, auth_context(&metadata), result).await;
-
-        assert_eq!(
-            returned.content,
-            vec![serde_json::json!({
-                "type": "text",
-                "text": "Authentication for Google Calendar was requested and accepted. Retry this tool call now.",
-            })]
-        );
-        assert_eq!(host.request_count.load(Ordering::SeqCst), 1);
-        assert_eq!(host.refresh_count.load(Ordering::SeqCst), 1);
-        assert!(host.saw_expected_request.load(Ordering::SeqCst));
-    }
-
-    #[tokio::test]
-    async fn auth_elicitation_decline_returns_original_result_without_refresh() {
-        let metadata = auth_failure_metadata();
-        let result = auth_failure_result();
-        let host = FakeAuthElicitationHost::new(Some(ElicitationResponse {
-            action: ElicitationAction::Decline,
-            content: None,
-            meta: None,
-        }));
-
-        assert_eq!(
-            maybe_request_codex_apps_auth_elicitation(
-                &host,
-                auth_context(&metadata),
-                result.clone()
-            )
-            .await,
-            result
-        );
-        assert_eq!(host.request_count.load(Ordering::SeqCst), 1);
-        assert_eq!(host.refresh_count.load(Ordering::SeqCst), 0);
     }
 
     #[test]

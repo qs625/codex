@@ -6,7 +6,6 @@ use config_toml::toml_round_trip;
 use config_types::ConfigLockfileToml;
 use config_types::MemoriesConfig;
 use config_types::MemoriesToml;
-use features::AppsMcpPathOverrideConfigToml;
 use features::Feature;
 use features::Features;
 use features::FeaturesToml;
@@ -49,7 +48,6 @@ pub struct ConfigLockResolvedConfigFields {
     pub background_terminal_max_timeout: u64,
     pub features: Features,
     pub multi_agent_v2: ConfigLockMultiAgentV2ResolvedConfig,
-    pub apps_mcp_path_override: Option<String>,
     pub memories: MemoriesConfig,
     pub agent_max_depth: i32,
     pub agent_job_max_runtime_seconds: Option<u64>,
@@ -148,12 +146,6 @@ fn save_config_resolved_fields(
         resolved_config_to_toml(&config.multi_agent_v2, "features.multi_agent_v2")?;
     multi_agent_v2.enabled = Some(config.features.enabled(Feature::MultiAgentV2));
     features.multi_agent_v2 = Some(features::FeatureToml::Config(multi_agent_v2));
-    features.apps_mcp_path_override = Some(features::FeatureToml::Config(
-        AppsMcpPathOverrideConfigToml {
-            enabled: Some(config.features.enabled(Feature::AppsMcpPathOverride)),
-            path: config.apps_mcp_path_override.clone(),
-        },
-    ));
     lock_config.memories = Some(resolved_config_to_toml::<MemoriesToml>(
         &config.memories,
         "memories",
@@ -228,7 +220,6 @@ mod tests {
 
         let mut features = Features::with_defaults();
         features.enable(Feature::MultiAgentV2);
-        features.enable(Feature::AppsMcpPathOverride);
 
         ConfigLockBuildInput {
             effective_config,
@@ -268,7 +259,6 @@ mod tests {
                     hide_spawn_agent_metadata: true,
                     non_code_mode_only: true,
                 },
-                apps_mcp_path_override: Some("/tmp/apps-mcp".to_string()),
                 memories: MemoriesConfig::default(),
                 agent_max_depth: 3,
                 agent_job_max_runtime_seconds: Some(60),
@@ -320,16 +310,6 @@ mod tests {
                 }
             ))
         ));
-        assert!(matches!(
-            features.apps_mcp_path_override,
-            Some(features::FeatureToml::Config(
-                AppsMcpPathOverrideConfigToml {
-                    enabled: Some(true),
-                    path: Some(path),
-                }
-            )) if path == "/tmp/apps-mcp"
-        ));
-
         let agents = lock.agents.expect("agents should be materialized");
         assert_eq!(agents.max_threads, None);
         assert_eq!(agents.max_depth, Some(3));

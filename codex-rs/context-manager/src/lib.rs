@@ -35,7 +35,6 @@ pub use history::preserve_relevant_model_context_quarantines;
 pub use history::estimate_projected_reasoning_bytes;
 pub use history::truncate_function_output_payload;
 pub use instructions::ApprovedCommandPrefixSaved;
-pub use instructions::AppsInstructions;
 pub use instructions::AvailableAgentsInstructions;
 pub use instructions::AvailablePluginsInstructions;
 pub use instructions::AvailableSkillsInstructions;

@@ -14,7 +14,6 @@ use serde_json::Value as JsonValue;
 use tracing::error;
 
 use crate::AppToolPolicy;
-use crate::AppsAuthElicitationContext;
 use crate::McpApprovedToolCallLifecycleContext;
 use crate::McpApprovedToolCallLifecycleHost;
 use crate::McpToolMetadataLookupHost;
@@ -43,11 +42,6 @@ pub trait McpToolCallHost: McpApprovedToolCallLifecycleHost + McpToolMetadataLoo
         server: &str,
         tool_name: &str,
     ) -> impl std::future::Future<Output = AppToolApproval> + Send;
-
-    fn is_host_owned_codex_apps_server(
-        &self,
-        server: &str,
-    ) -> impl std::future::Future<Output = bool> + Send;
 
     fn request_mcp_tool_approval(
         &self,
@@ -86,7 +80,6 @@ pub struct McpToolCallContext {
     pub turn_metadata: Option<JsonValue>,
     pub turn_metadata_header_name: &'static str,
     pub supports_image_input: bool,
-    pub auth_elicitation_enabled: bool,
     pub approval_policy: AskForApproval,
 }
 
@@ -255,9 +248,6 @@ async fn handle_approved_tool_call(
     metadata: Option<&McpToolApprovalMetadata>,
     mcp_app_resource_uri: Option<String>,
 ) -> McpToolCallOutcome {
-    let is_host_owned_codex_apps_server = host
-        .is_host_owned_codex_apps_server(&invocation.server)
-        .await;
     let outcome = handle_approved_mcp_tool_call(
         host,
         McpApprovedToolCallLifecycleContext {
@@ -270,15 +260,6 @@ async fn handle_approved_tool_call(
             turn_metadata: context.turn_metadata,
             turn_metadata_header_name: context.turn_metadata_header_name,
             supports_image_input: context.supports_image_input,
-            auth_elicitation_context: AppsAuthElicitationContext {
-                is_host_owned_codex_apps_server,
-                auth_elicitation_enabled: context.auth_elicitation_enabled,
-                approval_policy: context.approval_policy,
-                thread_id: &context.thread_id,
-                turn_id: Some(&context.turn_id),
-                call_id: &context.call_id,
-                metadata,
-            },
         },
     )
     .await;
@@ -351,18 +332,6 @@ mod tests {
         completed_items: Arc<Mutex<Vec<TurnItem>>>,
         count_metrics: Arc<Mutex<Vec<String>>>,
         tagged_metrics: Arc<Mutex<Vec<(String, String)>>>,
-    }
-
-    impl crate::AppsAuthElicitationHost for FakeTopLevelHost {
-        async fn request_codex_apps_auth_elicitation(
-            &self,
-            _request_id: protocol::mcp::RequestId,
-            _params: mcp_types::McpServerElicitationRequestParams,
-        ) -> Option<mcp_types::ElicitationResponse> {
-            None
-        }
-
-        async fn refresh_codex_apps_after_connector_auth(&self) {}
     }
 
     impl McpToolExecutionHost for FakeTopLevelHost {
@@ -475,10 +444,6 @@ mod tests {
             AppToolApproval::Auto
         }
 
-        async fn is_host_owned_codex_apps_server(&self, server: &str) -> bool {
-            server == CODEX_APPS_MCP_SERVER_NAME
-        }
-
         async fn request_mcp_tool_approval(
             &self,
             _call_id: &str,
@@ -524,7 +489,6 @@ mod tests {
             turn_metadata: None,
             turn_metadata_header_name: "x-codex-turn-metadata",
             supports_image_input: false,
-            auth_elicitation_enabled: false,
             approval_policy: AskForApproval::OnRequest,
         }
     }

@@ -1456,11 +1456,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
     /// Cancel any in-flight MCP startup owned by this session.
     fn cancel_mcp_startup<'a>(&'a self) -> SessionCapabilityFuture<'a, ()>;
 
-    /// Hard-refresh the Codex Apps MCP tools cache.
-    fn hard_refresh_codex_apps_tools_cache<'a>(
-        &'a self,
-    ) -> SessionCapabilityFuture<'a, Result<Vec<mcp_types::ToolInfo>, String>>;
-
     /// Execute one raw MCP tool call through the session-owned MCP runtime.
     fn call_mcp_tool<'a>(
         &'a self,
@@ -1508,12 +1503,6 @@ pub trait ThreadContextCapability: Send + Sync + 'static {
         &'a self,
         server: &'a str,
     ) -> SessionCapabilityFuture<'a, Option<String>>;
-
-    /// Whether one MCP server is the host-owned Codex Apps server.
-    fn mcp_server_is_host_owned_codex_apps<'a>(
-        &'a self,
-        server: &'a str,
-    ) -> SessionCapabilityFuture<'a, bool>;
 
     /// Whether one MCP server supports sandbox-state request metadata.
     fn mcp_server_supports_sandbox_state_meta<'a>(

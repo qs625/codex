@@ -1,5 +1,4 @@
 mod approved_command_prefix_saved;
-mod apps_instructions;
 mod available_agents_instructions;
 mod available_plugins_instructions;
 mod available_skills_instructions;
@@ -25,7 +24,6 @@ mod user_shell_command;
 
 pub use crate::ContextualUserFragment;
 pub use approved_command_prefix_saved::ApprovedCommandPrefixSaved;
-pub use apps_instructions::AppsInstructions;
 pub use available_agents_instructions::AvailableAgentsInstructions;
 pub use available_plugins_instructions::AvailablePluginsInstructions;
 pub use available_skills_instructions::AvailableSkillsInstructions;

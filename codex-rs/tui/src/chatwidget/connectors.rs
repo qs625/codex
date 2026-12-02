@@ -121,7 +121,7 @@ impl ChatWidget {
     }
 
     pub(super) fn connectors_enabled(&self) -> bool {
-        self.config.features.enabled(Feature::Apps) && self.has_chatgpt_account
+        false
     }
 
     pub(super) fn connectors_for_mentions(&self) -> Option<&[AppInfo]> {
@@ -456,7 +456,7 @@ fn chatgpt_config_from_core(config: &Config) -> chatgpt::ChatGptConfig {
         cli_auth_credentials_store_mode: config.cli_auth_credentials_store_mode,
         forced_chatgpt_workspace_id: config.forced_chatgpt_workspace_id.clone(),
         chatgpt_base_url: config.chatgpt_base_url.clone(),
-        apps_feature_enabled: config.features.enabled(Feature::Apps),
+        apps_feature_enabled: false,
         plugins_config_input: config.plugins_config_input(),
     }
 }

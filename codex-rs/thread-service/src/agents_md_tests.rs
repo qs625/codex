@@ -872,19 +872,6 @@ async fn child_agents_md_feature_appends_hierarchical_message() {
     assert_eq!(res, format!("base doc\n\n{HIERARCHICAL_AGENTS_MESSAGE}"));
 }
 
-#[tokio::test]
-async fn apps_feature_does_not_emit_instruction_files_by_itself() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-
-    let mut cfg = make_config(&tmp, /*limit*/ 4096, /*instructions*/ None).await;
-    cfg.features
-        .enable(Feature::Apps)
-        .expect("test config should allow apps");
-
-    let res = get_user_instructions(&cfg).await;
-    assert_eq!(res, None);
-}
-
 /// Filesystem whose optional instruction directory fails with a chosen error
 /// kind, so both the "missing directory" and "real failure" branches can be
 /// driven deterministically.

@@ -395,22 +395,14 @@ async fn refresh_missing_requested_connectors(
         return accessible_connectors;
     }
 
-    match session.hard_refresh_codex_apps_tools_cache().await {
-        Ok(_) => match session
-            .fetch_accessible_connectors_from_mcp_tools(turn, auth_snapshot)
-            .await
-        {
-            Ok(connectors) => Some(connectors),
-            Err(err) => {
-                warn!(
-                    "failed to refresh accessible connectors after plugin install request for {tool_id}: {err:#}"
-                );
-                None
-            }
-        },
+    match session
+        .fetch_accessible_connectors_from_mcp_tools(turn, auth_snapshot)
+        .await
+    {
+        Ok(connectors) => Some(connectors),
         Err(err) => {
             warn!(
-                "failed to refresh codex apps tools cache after plugin install request for {tool_id}: {err}"
+                "failed to refresh accessible connectors after plugin install request for {tool_id}: {err:#}"
             );
             None
         }

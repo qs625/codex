@@ -14,35 +14,13 @@ use mcp_types::McpInputPush;
 use mcp_types::McpInputSink;
 use mcp_types::McpInputSinkFuture;
 use mcp_types::McpInputSinkHandle;
-use mcp_types::codex_apps_tools_cache_key;
 use mcp_types::effective_mcp_servers_from_configured;
-use mcp_types::host_owned_codex_apps_enabled;
 use protocol::approvals::ElicitationRequestEvent;
 use protocol::mcp::RequestId;
 use protocol::protocol::EventMsg;
 use protocol::protocol::McpServerRefreshConfig;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-
-/// Pick the codex_apps auth header provider for a live MCP child.
-///
-/// Prefer the live provider (reads the current credential on every request) so
-/// any token refresh — explicit or the implicit `AuthRuntime::auth()` refresh —
-/// takes effect without rebuilding the manager. Fall back to the static
-/// snapshot only when no auth runtime is available (e.g. tests), preserving the
-/// previous behavior in that case.
-pub(crate) fn live_codex_apps_auth_provider(
-    mcp_service: &dyn mcp_service_api::McpServiceApi,
-    auth_runtime: Option<&auth_types::SharedAuthRuntime>,
-    auth_snapshot: Option<&auth_types::RequestAuthSnapshot>,
-) -> Option<mcp_service_api::SharedMcpAuthHeaderProvider> {
-    match auth_runtime {
-        Some(auth_runtime) => {
-            mcp_service.live_codex_apps_auth_provider(auth_runtime.clone())
-        }
-        None => mcp_service.codex_apps_auth_provider(auth_snapshot),
-    }
-}
 
 struct GuardianMcpElicitationReviewer {
     session: std::sync::Weak<Session>,
@@ -278,8 +256,6 @@ impl Session {
             .codex_apps_auth_context(auth_snapshot.as_ref());
         let mcp_servers =
             effective_mcp_servers_from_configured(mcp_servers, &mcp_config, auth_context.as_ref());
-        let host_owned_codex_apps_enabled =
-            host_owned_codex_apps_enabled(&mcp_config, auth_context.as_ref());
         let auth_statuses = self
             .services
             .mcp_auth_runtime
@@ -289,7 +265,6 @@ impl Session {
                     .map(|(name, server)| (name.clone(), server.clone()))
                     .collect(),
                 store_mode,
-                host_owned_codex_apps_enabled,
             )
             .await;
         let local_environment = self.services.environment_manager.local_environment();
@@ -334,15 +309,8 @@ impl Session {
                     initial_permission_profile: turn_context.permission_profile().clone(),
                     runtime_environment: mcp_runtime_environment,
                     codex_home: config.codex_home.to_path_buf(),
-                    codex_apps_tools_cache_key: codex_apps_tools_cache_key(auth_context.as_ref()),
-                    host_owned_codex_apps_enabled,
                     client_elicitation_support: mcp_config.client_elicitation_support,
                     tool_plugin_provenance,
-                    codex_apps_auth_provider: live_codex_apps_auth_provider(
-                        self.services.mcp_service.as_ref(),
-                        turn_context.auth_runtime.as_ref(),
-                        auth_snapshot.as_ref(),
-                    ),
                     elicitation_reviewer,
                     mcp_input_sink: Some(self.mcp_input_sink()),
                 },
