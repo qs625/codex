@@ -38,6 +38,7 @@ mod tests {
                     arguments: SearchToolCallParams {
                         query: text.to_owned(),
                         limit: Some(7),
+                server: None,
                     },
                 },
             ];

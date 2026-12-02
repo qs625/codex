@@ -16,6 +16,11 @@ pub const REQUEST_PLUGIN_INSTALL_TOOL_NAME: &str = "request_plugin_install";
 pub struct ToolSearchSourceInfo {
     pub name: String,
     pub description: Option<String>,
+    /// MCP server name for deferred servers. When set, the source can be loaded
+    /// in full by passing `server` to `tool_search`; when `None` the source is
+    /// a non-MCP origin (dynamic tools, connectors) that only supports query
+    /// search.
+    pub server: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

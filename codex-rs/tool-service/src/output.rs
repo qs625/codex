@@ -341,6 +341,7 @@ mod tests {
                 arguments: SearchToolCallParams {
                     query: "query".to_string(),
                     limit: Some(3),
+                server: None,
                 },
             },
         ]

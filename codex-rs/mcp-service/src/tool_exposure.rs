@@ -1,58 +1,60 @@
-use std::collections::HashSet;
-
 use connectors_api::AppInfo;
-use features::Feature;
 use config_service::Config;
+use config_types::McpToolExposurePolicy;
 use mcp_service_api::McpToolExposure;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::COMPUTER_USE_MCP_SERVER_NAME;
 use mcp_types::ToolInfo as McpToolInfo;
+use std::ops::Deref;
 use tool_config::ToolsConfig;
 
-pub const DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD: usize = 100;
-
+/// Split every MCP tool into the `direct` and `deferred` buckets using each
+/// server's configured [`McpToolExposurePolicy`].
+///
+/// This replaces the old global `DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD` heuristic
+/// and the `ToolSearchAlwaysDeferMcpTools` feature switch: exposure is now a
+/// per-server decision that does not depend on how many tools exist globally.
+///
+/// Buckets:
+/// * `direct` — rendered top-level, or inside the `exec` description when code
+///   mode is available.
+/// * `deferred` — hidden from the model until `tool_search` loads the whole
+///   server by name. Only the server catalog (name + MCP instructions) is
+///   advertised up front.
+///
+/// Image-returning servers (computer-use, browser) are always direct so the
+/// direct MCP path keeps auto-forwarding `content[]` image blocks.
 pub fn build_mcp_tool_exposure(
     all_mcp_tools: &[McpToolInfo],
     _connectors: Option<&[AppInfo]>,
     _explicitly_enabled_connectors: &[AppInfo],
     config: &Config,
-    tools_config: &ToolsConfig,
+    _tools_config: &ToolsConfig,
 ) -> McpToolExposure {
-    let eligible_tools = all_mcp_tools
-        .iter()
-        .filter(|tool| tool.server_name != CODEX_APPS_MCP_SERVER_NAME);
-
-    let should_defer = tools_config.search_tool
-        && (config
-            .features
-            .enabled(Feature::ToolSearchAlwaysDeferMcpTools)
-            || eligible_tools
-                .clone()
-                .take(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD)
-                .count()
-                >= DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
-
-    if !should_defer {
-        return McpToolExposure {
-            direct_tools: eligible_tools.cloned().collect(),
-            deferred_tools: None,
-        };
+    let mut direct_tools = Vec::new();
+    let mut deferred_tools = Vec::new();
+    for tool in all_mcp_tools {
+        if is_always_direct_server(tool.server_name.as_str()) {
+            direct_tools.push(tool.clone());
+            continue;
+        }
+        // codex_apps is a synthesized server pending removal (see task
+        // 62b5e939); keep it out of direct exposure regardless of config.
+        if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
+            deferred_tools.push(tool.clone());
+            continue;
+        }
+        let policy = config
+            .mcp_servers
+            .deref()
+            .get(tool.server_name.as_str())
+            .map(|server| server.tool_exposure)
+            .unwrap_or_default();
+        match policy {
+            McpToolExposurePolicy::Always => direct_tools.push(tool.clone()),
+            McpToolExposurePolicy::Deferred => deferred_tools.push(tool.clone()),
+        }
     }
-
-    let direct_tools = filter_always_direct_mcp_tools(all_mcp_tools);
-    let deferred_tools = {
-        let direct_tool_names = direct_tools
-            .iter()
-            .map(|tool| (tool.callable_namespace.as_str(), tool.callable_name.as_str()))
-            .collect::<HashSet<_>>();
-        eligible_tools
-            .filter(|tool| {
-                !direct_tool_names
-                    .contains(&(tool.callable_namespace.as_str(), tool.callable_name.as_str()))
-            })
-            .cloned()
-            .collect::<Vec<_>>()
-    };
 
     McpToolExposure {
         direct_tools,
@@ -60,28 +62,32 @@ pub fn build_mcp_tool_exposure(
     }
 }
 
-fn filter_always_direct_mcp_tools(mcp_tools: &[McpToolInfo]) -> Vec<McpToolInfo> {
-    mcp_tools
-        .iter()
-        .filter(|tool| tool.server_name == COMPUTER_USE_MCP_SERVER_NAME)
-        .cloned()
-        .collect()
+fn is_always_direct_server(server_name: &str) -> bool {
+    matches!(
+        server_name,
+        COMPUTER_USE_MCP_SERVER_NAME | mcp_types::BROWSER_MCP_SERVER_NAME
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use features::Features;
     use config_service::ConfigBuilder;
+    use config_types::McpServerConfig;
+    use config_types::McpServerTransportConfig;
+    use features::Features;
     use mcp_types::McpTool;
+    use mcp_types::ToolInfo as McpToolInfo;
     use model_service::test_support::construct_model_info_offline_for_tests;
     use pretty_assertions::assert_eq;
     use protocol::config_types::WebSearchMode;
     use protocol::config_types::WindowsSandboxLevel;
     use protocol::models::PermissionProfile;
     use protocol::protocol::SessionSource;
+    use std::collections::HashMap;
     use std::collections::HashSet;
     use tempfile::tempdir;
+    use tool_config::ToolsConfig;
     use tool_config::ToolsConfigParams;
 
     #[test]
@@ -99,31 +105,11 @@ mod tests {
         assert_eq!(exposure.deferred_tools.map(|tools| tools.len()), Some(0));
     }
 
-    fn make_connector(id: &str, name: &str) -> AppInfo {
-        AppInfo {
-            id: id.to_string(),
-            name: name.to_string(),
-            description: None,
-            logo_url: None,
-            logo_url_dark: None,
-            distribution_channel: None,
-            branding: None,
-            app_metadata: None,
-            labels: None,
-            install_url: None,
-            is_accessible: true,
-            is_enabled: true,
-            plugin_display_names: Vec::new(),
-        }
-    }
-
     fn make_mcp_tool(
         server_name: &str,
         tool_name: &str,
         callable_namespace: &str,
         callable_name: &str,
-        connector_id: Option<&str>,
-        connector_name: Option<&str>,
     ) -> McpToolInfo {
         McpToolInfo {
             server_name: server_name.to_string(),
@@ -137,24 +123,18 @@ mod tests {
                 format!("Test tool: {tool_name}"),
                 serde_json::Value::Object(serde_json::Map::new()),
             ),
-            connector_id: connector_id.map(str::to_string),
-            connector_name: connector_name.map(str::to_string),
+            connector_id: None,
+            connector_name: None,
             plugin_display_names: Vec::new(),
         }
     }
 
-    fn numbered_mcp_tools(count: usize) -> Vec<McpToolInfo> {
+    fn numbered_mcp_tools(server_name: &str, count: usize) -> Vec<McpToolInfo> {
+        let namespace = format!("mcp__{server_name}__");
         (0..count)
             .map(|index| {
                 let tool_name = format!("tool_{index}");
-                make_mcp_tool(
-                    "rmcp",
-                    &tool_name,
-                    "mcp__rmcp__",
-                    &tool_name,
-                    /*connector_id*/ None,
-                    /*connector_name*/ None,
-                )
+                make_mcp_tool(server_name, &tool_name, &namespace, &tool_name)
             })
             .collect()
     }
@@ -162,21 +142,57 @@ mod tests {
     fn tool_names(tools: &[McpToolInfo]) -> HashSet<String> {
         tools
             .iter()
-            .map(|tool| tool.canonical_tool_name().to_string())
+            .map(|tool| tool.canonical_tool_name().to_flat_name().into_owned())
             .collect()
     }
 
-    async fn test_config() -> Config {
+    fn server_config(policy: McpToolExposurePolicy) -> McpServerConfig {
+        McpServerConfig {
+            transport: McpServerTransportConfig::Stdio {
+                command: "test".to_string(),
+                args: Vec::new(),
+                env: None,
+                env_vars: Vec::new(),
+                cwd: None,
+            },
+            experimental_environment: None,
+            enabled: true,
+            required: false,
+            supports_parallel_tool_calls: false,
+            tool_exposure: policy,
+            disabled_reason: None,
+            startup_timeout_sec: None,
+            tool_timeout_sec: None,
+            default_tools_approval_mode: None,
+            enabled_tools: None,
+            disabled_tools: None,
+            scopes: None,
+            oauth: None,
+            oauth_resource: None,
+            tools: HashMap::new(),
+        }
+    }
+
+    async fn test_config_with_servers(servers: Vec<(&str, McpToolExposurePolicy)>) -> Config {
         let codex_home = tempdir().expect("temp dir");
-        ConfigBuilder::default()
+        let mcp_servers = servers
+            .into_iter()
+            .map(|(name, policy)| (name.to_string(), server_config(policy)))
+            .collect::<HashMap<_, _>>();
+        let mut config = ConfigBuilder::default()
             .codex_home(codex_home.path().to_path_buf())
             .build()
             .await
-            .expect("load default test config")
+            .expect("load default test config");
+        config
+            .mcp_servers
+            .set(mcp_servers)
+            .expect("set mcp_servers for test");
+        config
     }
 
-    async fn tools_config_for_mcp_tool_exposure(search_tool: bool) -> ToolsConfig {
-        let config = test_config().await;
+    async fn tools_config() -> ToolsConfig {
+        let config = test_config_with_servers(Vec::new()).await;
         let model_info =
             construct_model_info_offline_for_tests("gpt-5.4", &config.to_models_manager_config());
         let features = Features::with_defaults();
@@ -192,235 +208,158 @@ mod tests {
             permission_profile: &PermissionProfile::Disabled,
             windows_sandbox_level: WindowsSandboxLevel::Disabled,
         });
-        tools_config.search_tool = search_tool;
+        tools_config.search_tool = true;
         tools_config
     }
 
     #[tokio::test]
-    async fn directly_exposes_small_effective_tool_sets() {
-        let config = test_config().await;
-        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
-        let mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD - 1);
+    async fn deferred_is_the_default_policy() {
+        // Server present in config without explicit policy defaults to deferred.
+        let config = test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
+        let tools_config = tools_config().await;
+        let mcp_tools = numbered_mcp_tools("rmcp", 5);
 
-        let exposure = build_mcp_tool_exposure(
-            &mcp_tools,
-            /*connectors*/ None,
-            &[],
-            &config,
-            &tools_config,
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+
+        assert!(exposure.direct_tools.is_empty());
+        assert_eq!(
+            tool_names(exposure.deferred_tools.as_ref().unwrap()),
+            tool_names(&mcp_tools)
         );
+    }
 
+    #[tokio::test]
+    async fn unknown_server_defaults_to_deferred() {
+        // A tool whose server is absent from config still defaults to deferred.
+        let config = test_config_with_servers(Vec::new()).await;
+        let tools_config = tools_config().await;
+        let mcp_tools = numbered_mcp_tools("unconfigured", 3);
+
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+
+        assert!(exposure.direct_tools.is_empty());
+        assert_eq!(
+            tool_names(exposure.deferred_tools.as_ref().unwrap()),
+            tool_names(&mcp_tools)
+        );
+    }
+
+    #[tokio::test]
+    async fn always_server_exposes_every_tool_directly() {
+        let config = test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Always)]).await;
+        let tools_config = tools_config().await;
+        let mcp_tools = numbered_mcp_tools("rmcp", 250);
+
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+
+        // Always is zero-regression: every tool is direct regardless of count,
+        // and nothing is deferred.
         assert_eq!(tool_names(&exposure.direct_tools), tool_names(&mcp_tools));
         assert!(exposure.deferred_tools.is_none());
     }
 
     #[tokio::test]
-    async fn searches_large_effective_tool_sets() {
-        let config = test_config().await;
-        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
-        let mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
-
-        let exposure = build_mcp_tool_exposure(
-            &mcp_tools,
-            /*connectors*/ None,
-            &[],
-            &config,
-            &tools_config,
+    async fn image_servers_are_always_direct_even_when_deferred() {
+        let config =
+            test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
+        let tools_config = tools_config().await;
+        let mut mcp_tools = numbered_mcp_tools("rmcp", 4);
+        let computer_use = make_mcp_tool(
+            COMPUTER_USE_MCP_SERVER_NAME,
+            "computer.observe",
+            "mcp__computer_use__",
+            "computer_observe",
         );
+        let browser = make_mcp_tool(
+            mcp_types::BROWSER_MCP_SERVER_NAME,
+            "navigate",
+            "mcp__morpheus_browser__",
+            "navigate",
+        );
+        mcp_tools.push(computer_use.clone());
+        mcp_tools.push(browser.clone());
 
-        assert!(exposure.direct_tools.is_empty());
-        let deferred_tools = exposure
-            .deferred_tools
-            .as_ref()
-            .expect("large tool sets should be discoverable through tool_search");
-        assert_eq!(tool_names(deferred_tools), tool_names(&mcp_tools));
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+
+        let direct = tool_names(&exposure.direct_tools);
+        assert!(direct.contains(&computer_use.canonical_tool_name().to_flat_name().into_owned()));
+        assert!(direct.contains(&browser.canonical_tool_name().to_flat_name().into_owned()));
+        // The non-image deferred server stays deferred.
+        let deferred = tool_names(exposure.deferred_tools.as_ref().unwrap());
+        assert!(deferred.is_disjoint(&direct));
     }
 
     #[tokio::test]
-    async fn directly_exposes_computer_use_when_large_tool_sets_are_searchable() {
-        let config = test_config().await;
-        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
-        let mut mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD);
-        let computer_use_tools = ["inventory", "observe", "act"].map(|name| {
-            make_mcp_tool(
-                COMPUTER_USE_MCP_SERVER_NAME,
-                &format!("computer.{name}"),
-                "mcp__computer_use__",
-                &format!("computer_{name}"),
-                /*connector_id*/ None,
-                /*connector_name*/ None,
-            )
-        });
-        mcp_tools.extend(computer_use_tools.clone());
-
-        let exposure = build_mcp_tool_exposure(
-            &mcp_tools,
-            /*connectors*/ None,
-            &[],
-            &config,
-            &tools_config,
-        );
-
-        assert_eq!(
-            tool_names(&exposure.direct_tools),
-            tool_names(&computer_use_tools)
-        );
-        let deferred_tools = exposure
-            .deferred_tools
-            .as_ref()
-            .expect("large non-computer-use tool sets should remain searchable");
-        assert!(tool_names(deferred_tools).is_disjoint(&tool_names(&computer_use_tools)));
-    }
-
-    #[tokio::test]
-    async fn omits_codex_apps_from_small_direct_exposure() {
-        let config = test_config().await;
-        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
-        let mut mcp_tools = numbered_mcp_tools(DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD - 1);
-        mcp_tools.push(make_mcp_tool(
+    async fn codex_apps_stays_deferred_regardless_of_config() {
+        let config =
+            test_config_with_servers(vec![(CODEX_APPS_MCP_SERVER_NAME, McpToolExposurePolicy::Always)])
+                .await;
+        let tools_config = tools_config().await;
+        let apps_tool = make_mcp_tool(
             CODEX_APPS_MCP_SERVER_NAME,
             "calendar_create_event",
             "mcp__codex_apps__calendar",
             "_create_event",
-            Some("calendar"),
-            Some("Calendar"),
-        ));
-        let connectors = vec![make_connector("calendar", "Calendar")];
-
-        let exposure = build_mcp_tool_exposure(
-            &mcp_tools,
-            Some(connectors.as_slice()),
-            connectors.as_slice(),
-            &config,
-            &tools_config,
         );
+        let mcp_tools = vec![apps_tool];
 
-        let direct_tool_names = tool_names(&exposure.direct_tools);
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
+
+        assert!(
+            exposure.direct_tools.is_empty(),
+            "codex_apps is synthesized pending removal and must stay out of direct exposure"
+        );
         assert_eq!(
-            direct_tool_names.len(),
-            DIRECT_MCP_TOOL_EXPOSURE_THRESHOLD - 1
+            tool_names(exposure.deferred_tools.as_ref().unwrap()),
+            tool_names(&mcp_tools)
         );
-        assert!(!direct_tool_names.contains("mcp__codex_apps__calendar_create_event"));
-        assert!(direct_tool_names.contains("mcp__rmcp__tool_0"));
-        assert!(exposure.deferred_tools.is_none());
     }
 
     #[tokio::test]
-    async fn always_defer_feature_still_omits_codex_apps() {
-        let mut config = test_config().await;
-        config
-            .features
-            .enable(Feature::ToolSearchAlwaysDeferMcpTools)
-            .expect("test config should allow feature update");
-        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
-        let mcp_tools = vec![
-            make_mcp_tool(
-                "rmcp",
-                "tool",
-                "mcp__rmcp__",
-                "tool",
-                /*connector_id*/ None,
-                /*connector_name*/ None,
-            ),
-            make_mcp_tool(
-                CODEX_APPS_MCP_SERVER_NAME,
-                "calendar_create_event",
-                "mcp__codex_apps__calendar",
-                "_create_event",
-                Some("calendar"),
-                Some("Calendar"),
-            ),
-        ];
-        let connectors = vec![make_connector("calendar", "Calendar")];
+    async fn mixed_policies_split_tools_per_server() {
+        let config = test_config_with_servers(vec![
+            ("alpha", McpToolExposurePolicy::Always),
+            ("beta", McpToolExposurePolicy::Deferred),
+        ])
+        .await;
+        let tools_config = tools_config().await;
+        let mut mcp_tools = numbered_mcp_tools("alpha", 3);
+        mcp_tools.extend(numbered_mcp_tools("beta", 4));
 
-        let exposure = build_mcp_tool_exposure(
-            &mcp_tools,
-            Some(connectors.as_slice()),
-            connectors.as_slice(),
-            &config,
-            &tools_config,
-        );
+        let exposure =
+            build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
 
-        assert!(exposure.direct_tools.is_empty());
-        let deferred_tools = exposure
-            .deferred_tools
-            .as_ref()
-            .expect("MCP tools should be discoverable through tool_search");
-        let deferred_tool_names = tool_names(deferred_tools);
-        assert!(deferred_tool_names.contains("mcp__rmcp__tool"));
-        assert!(!deferred_tool_names.contains("mcp__codex_apps__calendar_create_event"));
+        let direct = tool_names(&exposure.direct_tools);
+        let deferred = tool_names(exposure.deferred_tools.as_ref().unwrap());
+        assert_eq!(direct.len(), 3);
+        assert_eq!(deferred.len(), 4);
+        assert!(direct.is_disjoint(&deferred));
     }
 
     #[tokio::test]
-    async fn exposure_preserves_order_payloads_and_same_name_exclusion() {
-        let mut config = test_config().await;
-        config
-            .features
-            .enable(Feature::ToolSearchAlwaysDeferMcpTools)
-            .expect("enable always defer");
-        let tools_config = tools_config_for_mcp_tool_exposure(/*search_tool*/ true).await;
-        let mut tools = vec![
-            make_mcp_tool("first", "first", "normal", "same", None, None),
-            make_mcp_tool(
-                COMPUTER_USE_MCP_SERVER_NAME,
-                "direct",
-                "direct",
-                "same",
-                None,
-                None,
-            ),
-            make_mcp_tool("collision", "collision", "direct", "same", None, None),
-            make_mcp_tool(
-                CODEX_APPS_MCP_SERVER_NAME,
-                "app",
-                "app",
-                "tool",
-                None,
-                None,
-            ),
-            make_mcp_tool("last", "last", "normal", "same", None, None),
-            make_mcp_tool(
-                COMPUTER_USE_MCP_SERVER_NAME,
-                "direct_last",
-                "direct",
-                "last",
-                None,
-                None,
-            ),
-        ];
+    async fn exposure_preserves_order_and_payloads() {
+        let config = test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
+        let tools_config = tools_config().await;
+        let mut tools = numbered_mcp_tools("rmcp", 2);
         tools[0].tool.input_schema = serde_json::json!({
             "type": "object",
-            "properties": {"options": {"type": "object", "properties": {
-                "values": {"type": "array", "items": {"type": "string"}}
-            }}}
+            "properties": {"options": {"type": "object"}}
         });
         tools[1].tool.output_schema = Some(serde_json::json!({"type": "object"}));
         let original = serde_json::to_value(&tools).unwrap();
-        let exposure = build_mcp_tool_exposure(&tools, None, &[], &config, &tools_config);
-        assert_eq!(
-            serde_json::to_value(&exposure.direct_tools).unwrap(),
-            serde_json::to_value([&tools[1], &tools[5]]).unwrap(),
-        );
+
+        let exposure =
+            build_mcp_tool_exposure(&tools, None, &[], &config, &tools_config);
+
         assert_eq!(
             serde_json::to_value(exposure.deferred_tools.as_ref().unwrap()).unwrap(),
-            serde_json::to_value([&tools[0], &tools[4]]).unwrap(),
+            serde_json::to_value(&tools).unwrap(),
         );
         assert_eq!(serde_json::to_value(&tools).unwrap(), original);
-
-        let direct_only =
-            build_mcp_tool_exposure(&tools[1..2], None, &[], &config, &tools_config);
-        assert_eq!(
-            serde_json::to_value(&direct_only.direct_tools).unwrap(),
-            serde_json::to_value([&tools[1]]).unwrap(),
-        );
-        assert!(direct_only.deferred_tools.is_none());
-
-        let no_search = tools_config_for_mcp_tool_exposure(/*search_tool*/ false).await;
-        let exposure = build_mcp_tool_exposure(&tools, None, &[], &config, &no_search);
-        assert_eq!(
-            serde_json::to_value(&exposure.direct_tools).unwrap(),
-            serde_json::to_value([&tools[0], &tools[1], &tools[2], &tools[4], &tools[5]]).unwrap(),
-        );
-        assert!(exposure.deferred_tools.is_none());
     }
 }

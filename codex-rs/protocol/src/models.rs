@@ -1584,10 +1584,21 @@ impl From<Vec<UserInput>> for ResponseInputItem {
 }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]
 pub struct SearchToolCallParams {
+    /// Free-text query for BM25 discovery over deferred tool metadata.
+    ///
+    /// Optional because the same tool also supports full-server loading via
+    /// [`Self::server`]. At least one of `query` or `server` must be present.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub query: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limit: Option<usize>,
+    /// When present, load every tool from this MCP server in one shot. Takes
+    /// precedence over `query` (the query is ignored) so the model can load a
+    /// whole server by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub server: Option<String>,
 }
 
 /// If the `name` of a `ResponseItem::FunctionCall` is `shell_command`, the

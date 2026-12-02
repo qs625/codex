@@ -24,6 +24,7 @@ fn tool_search_info_from_spec_converts_function_to_loadable_output() {
     let source_info = ToolSearchSourceInfo {
         name: "Calendar".to_string(),
         description: Some("Calendar tools".to_string()),
+        server: None,
     };
     let info = ToolSearchInfo::from_spec(
         "create calendar event".to_string(),

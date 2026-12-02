@@ -4,6 +4,7 @@ use crate::ResponsesApiNamespace;
 use crate::ResponsesApiNamespaceTool;
 use crate::ResponsesApiTool;
 use crate::ToolSpec;
+use crate::ToolSearchSourceInfo;
 use pretty_assertions::assert_eq;
 use protocol::models::SearchToolCallParams;
 use std::collections::BTreeMap;
@@ -132,6 +133,7 @@ fn result_names(runtime: &ToolSearchRuntime, query: &str, limit: Option<usize>) 
         .handle_search(SearchToolCallParams {
             query: query.to_string(),
             limit,
+                server: None,
         })
         .expect("search should succeed")
         .tools
@@ -176,4 +178,125 @@ fn loadable_function_tool(name: &str, description: &str) -> ResponsesApiTool {
         output_schema: None,
         ..function_tool(name, description)
     }
+}
+
+fn server_search_info(
+    search_text: &str,
+    spec: ToolSpec,
+    server: &str,
+    description: Option<&str>,
+) -> ToolSearchInfo {
+    ToolSearchInfo::from_spec(
+        search_text.to_string(),
+        spec,
+        Some(ToolSearchSourceInfo {
+            name: server.to_string(),
+            description: description.map(str::to_string),
+            server: Some(server.to_string()),
+        }),
+    )
+    .expect("spec should produce search info")
+}
+
+#[test]
+fn server_mode_loads_every_tool_of_one_server() {
+    let runtime = ToolSearchRuntime::new(vec![
+        server_search_info(
+            "rea compare",
+            namespace_spec(
+                "mcp__rea__",
+                "REA tools",
+                vec![
+                    function_tool("compare_web_captures", "Compare captures"),
+                    function_tool("open_binary", "Open a binary"),
+                ],
+            ),
+            "rea",
+            Some("REA instructions"),
+        ),
+        server_search_info(
+            "other tool",
+            namespace_spec("mcp__other__", "Other tools", vec![function_tool("x", "X")]),
+            "other",
+            None,
+        ),
+    ]);
+
+    let output = runtime
+        .handle_search(SearchToolCallParams {
+            query: String::new(),
+            limit: None,
+            server: Some("rea".to_string()),
+        })
+        .expect("server load should succeed");
+
+    assert_eq!(output.tools.len(), 1, "one namespace spec per server");
+    let crate::LoadableToolSpec::Namespace(namespace) = &output.tools[0] else {
+        panic!("expected namespace spec");
+    };
+    assert_eq!(namespace.name, "mcp__rea__");
+    let names: Vec<_> = namespace
+        .tools
+        .iter()
+        .map(|tool| match tool {
+            ResponsesApiNamespaceTool::Function(tool) => tool.name.clone(),
+        })
+        .collect();
+    assert_eq!(names, vec!["compare_web_captures", "open_binary"]);
+}
+
+#[test]
+fn server_mode_takes_precedence_over_query() {
+    let runtime = ToolSearchRuntime::new(vec![server_search_info(
+        "rea compare",
+        namespace_spec(
+            "mcp__rea__",
+            "REA tools",
+            vec![function_tool("compare_web_captures", "Compare captures")],
+        ),
+        "rea",
+        None,
+    )]);
+
+    let output = runtime
+        .handle_search(SearchToolCallParams {
+            query: "compare".to_string(),
+            limit: Some(1),
+            server: Some("rea".to_string()),
+        })
+        .expect("server load should succeed");
+
+    assert_eq!(output.tools.len(), 1);
+}
+
+#[test]
+fn server_mode_unknown_server_errors() {
+    let runtime = ToolSearchRuntime::new(vec![server_search_info(
+        "rea compare",
+        namespace_spec("mcp__rea__", "REA tools", vec![function_tool("x", "X")]),
+        "rea",
+        None,
+    )]);
+
+    let err = runtime
+        .handle_search(SearchToolCallParams {
+            query: String::new(),
+            limit: None,
+            server: Some("missing".to_string()),
+        })
+        .expect_err("unknown server must error");
+    assert!(matches!(err, FunctionCallError::RespondToModel(_)));
+}
+
+#[test]
+fn empty_query_and_server_errors() {
+    let runtime = ToolSearchRuntime::new(Vec::new());
+    let err = runtime
+        .handle_search(SearchToolCallParams {
+            query: "   ".to_string(),
+            limit: None,
+            server: None,
+        })
+        .expect_err("empty call must error");
+    assert!(matches!(err, FunctionCallError::RespondToModel(_)));
 }
