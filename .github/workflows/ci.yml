@@ -18,7 +18,9 @@ jobs:
           persist-credentials: false
 
       - name: Verify codex-rs Cargo manifests inherit workspace settings
-        run: python3 .github/scripts/verify_cargo_workspace_manifests.py
+        run: |
+          python3 .github/scripts/verify_cargo_workspace_manifests.py
+          python3 -m unittest discover -s .github/scripts -p test_verify_cargo_workspace_manifests.py
 
       - name: Verify codex-tui does not import codex-core directly
         run: python3 .github/scripts/verify_tui_core_boundary.py

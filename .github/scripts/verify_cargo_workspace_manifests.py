@@ -10,6 +10,10 @@ Checks:
 Workspace crate features, optional dependencies, and workspace dependency
 feature activations are allowed here: this workspace relies on them for both
 Cargo and Bazel builds.
+
+Name checks only cover `codex-rs/<crate>/Cargo.toml` and
+`codex-rs/utils/<crate>/Cargo.toml`; crates nested elsewhere (e.g. `ext/*`) are
+not constrained by this policy.
 """
 
 from __future__ import annotations
