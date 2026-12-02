@@ -1,15 +1,7 @@
 use super::*;
-use crate::codex_apps::CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION;
-use crate::codex_apps::AppsToolsCacheContext;
-use crate::codex_apps::load_startup_cached_codex_apps_tools_snapshot;
-use crate::codex_apps::read_cached_codex_apps_tools;
-use crate::codex_apps::write_cached_codex_apps_tools;
 use crate::declared_openai_file_input_param_names;
 use crate::elicitation::ElicitationRequestManager;
 use crate::elicitation::elicitation_is_rejected_by_policy;
-use crate::mcp_tools_cache::parse_count;
-use crate::mcp_tools_cache::reset_cache_memo;
-use crate::mcp_tools_cache::reset_parse_count;
 use crate::rmcp_client::AsyncManagedClient;
 use crate::rmcp_client::ManagedClient;
 use crate::rmcp_client::StartupOutcomeError;
@@ -20,12 +12,10 @@ use crate::tools::normalize_tools_for_model;
 use config_types::Constrained;
 use config_types::McpServerConfig;
 use futures::FutureExt;
-use mcp_types::AppsAuthContext;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use mcp_types::McpTool;
 use mcp_types::ToolInfo;
-use mcp_types::codex_apps_tools_cache_key;
 use mcp_types::tool_with_model_visible_input_schema;
 use pretty_assertions::assert_eq;
 use protocol::ToolName;
@@ -39,7 +29,11 @@ use rmcp::model::ElicitationCapability;
 use rmcp::model::NumberOrString;
 use std::collections::HashSet;
 use std::sync::Arc;
-use tempfile::tempdir;
+
+/// Generic multi-tool test server used by startup-snapshot/cache tests. The
+/// host-owned `codex_apps` server was removed in 62b5e939, so these tests no
+/// longer reference it by name.
+const TEST_MCP_SERVER_NAME: &str = "apps_test";
 
 fn create_test_tool(server_name: &str, tool_name: &str) -> ToolInfo {
     let tool_namespace = format!("mcp__{server_name}__");
@@ -71,23 +65,6 @@ fn create_test_tool_with_connector(
     tool.connector_id = Some(connector_id.to_string());
     tool.connector_name = connector_name.map(ToOwned::to_owned);
     tool
-}
-
-fn create_codex_apps_tools_cache_context(
-    codex_home: PathBuf,
-    account_id: Option<&str>,
-    chatgpt_user_id: Option<&str>,
-) -> AppsToolsCacheContext {
-    let auth_context = AppsAuthContext {
-        uses_codex_backend: true,
-        account_id: account_id.map(ToOwned::to_owned),
-        chatgpt_user_id: chatgpt_user_id.map(ToOwned::to_owned),
-        is_workspace_account: false,
-    };
-    AppsToolsCacheContext {
-        codex_home,
-        user_key: codex_apps_tools_cache_key(Some(&auth_context)),
-    }
 }
 
 fn model_tool_names(tools: &[ToolInfo]) -> HashSet<ToolName> {
@@ -128,7 +105,7 @@ fn declared_openai_file_fields_treat_names_literally() {
 
 #[test]
 fn tool_with_model_visible_input_schema_masks_file_params() {
-    let mut tool = create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "upload").tool;
+    let mut tool = create_test_tool(TEST_MCP_SERVER_NAME, "upload").tool;
     tool.input_schema = serde_json::json!({
         "type": "object",
         "properties": {
@@ -585,349 +562,10 @@ fn filter_tools_applies_per_server_filters() {
     assert_eq!(filtered[0].callable_name, "tool_a");
 }
 
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_memo_avoids_reparsing_unchanged_file() {
-    reset_cache_memo();
-    reset_parse_count();
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-memo"),
-        Some("user-memo"),
-    );
-    write_cached_codex_apps_tools(
-        &cache_context,
-        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")],
-    );
-    reset_parse_count();
-
-    let first = read_cached_codex_apps_tools(&cache_context).expect("first load");
-    assert_eq!(first[0].callable_name, "one");
-    assert_eq!(parse_count(), 1, "first load must parse the file once");
-
-    let second = read_cached_codex_apps_tools(&cache_context).expect("second load");
-    assert_eq!(second[0].callable_name, "one");
-    assert_eq!(
-        parse_count(),
-        1,
-        "a memo hit must not re-deserialize the file"
-    );
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_memo_is_invalidated_by_write() {
-    reset_cache_memo();
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-write"),
-        Some("user-write"),
-    );
-    write_cached_codex_apps_tools(
-        &cache_context,
-        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "old")],
-    );
-    assert_eq!(
-        read_cached_codex_apps_tools(&cache_context).expect("initial load")[0].callable_name,
-        "old"
-    );
-
-    write_cached_codex_apps_tools(
-        &cache_context,
-        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "new")],
-    );
-    assert_eq!(
-        read_cached_codex_apps_tools(&cache_context).expect("post-write load")[0].callable_name,
-        "new",
-        "a write must not be masked by a stale memo entry"
-    );
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_memo_is_scoped_per_path() {
-    reset_cache_memo();
-    let codex_home = tempdir().expect("tempdir");
-    let user_1 = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-a"),
-        Some("user-a"),
-    );
-    let user_2 = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-b"),
-        Some("user-b"),
-    );
-    write_cached_codex_apps_tools(
-        &user_1,
-        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")],
-    );
-    write_cached_codex_apps_tools(
-        &user_2,
-        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "two")],
-    );
-
-    assert_eq!(
-        read_cached_codex_apps_tools(&user_1).expect("user one")[0].callable_name,
-        "one"
-    );
-    assert_eq!(
-        read_cached_codex_apps_tools(&user_2).expect("user two")[0].callable_name,
-        "two",
-        "a different cache path must not reuse another user's memo entry"
-    );
-    assert_eq!(
-        read_cached_codex_apps_tools(&user_1).expect("user one again")[0].callable_name,
-        "one"
-    );
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_memo_detects_external_rewrite() {
-    reset_cache_memo();
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-ext"),
-        Some("user-ext"),
-    );
-    write_cached_codex_apps_tools(
-        &cache_context,
-        &[create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "before")],
-    );
-    assert_eq!(
-        read_cached_codex_apps_tools(&cache_context).expect("first load")[0].callable_name,
-        "before"
-    );
-
-    // Simulate another process rewriting the file: different bytes and length,
-    // bypassing `write_cached_codex_apps_tools` so the memo is not invalidated
-    // explicitly and the length+mtime signature must catch it.
-    let cache_path = cache_context.cache_path();
-    let rewritten = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema_version": CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION,
-        "tools": [create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "after_external_rewrite")],
-    }))
-    .expect("serialize");
-    std::fs::write(&cache_path, rewritten).expect("external write");
-
-    assert_eq!(
-        read_cached_codex_apps_tools(&cache_context).expect("post-rewrite load")[0].callable_name,
-        "after_external_rewrite",
-        "an out-of-band rewrite must be detected via length+mtime"
-    );
-}
-
-#[test]
-#[ignore = "bounded local apps tools cache memo measurement"]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_memo_measurement() {
-    reset_cache_memo();
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-measure"),
-        Some("user-measure"),
-    );
-    // 214 tools with ~4KB schemas mirrors the production cache shape (1MB+).
-    let tools: Vec<ToolInfo> = (0..214)
-        .map(|index| {
-            let mut tool = create_test_tool(CODEX_APPS_MCP_SERVER_NAME, &format!("tool_{index}"));
-            tool.tool.input_schema = serde_json::json!({
-                "type": "object",
-                "properties": {"query": {"type": "string", "description": "x".repeat(4096)}}
-            });
-            tool
-        })
-        .collect();
-    write_cached_codex_apps_tools(&cache_context, &tools);
-    let cache_path = cache_context.cache_path();
-    let file_bytes = std::fs::metadata(&cache_path).expect("metadata").len();
-
-    reset_cache_memo();
-    let start = Instant::now();
-    let cold = read_cached_codex_apps_tools(&cache_context).expect("cold load");
-    let cold_us = start.elapsed().as_micros();
-    assert_eq!(cold.len(), 214);
-
-    let mut warm_us = Vec::new();
-    for _ in 0..20 {
-        let start = Instant::now();
-        let warm = read_cached_codex_apps_tools(&cache_context).expect("warm load");
-        warm_us.push(start.elapsed().as_micros());
-        assert_eq!(warm.len(), 214);
-    }
-    warm_us.sort_unstable();
-    let warm_p50 = warm_us[(warm_us.len() - 1) / 2];
-    let warm_p95 = warm_us[(warm_us.len() - 1) * 95 / 100];
-    println!(
-        "apps cache memo file_bytes={file_bytes} tools=214 cold_parse_us={cold_us} warm_p50_us={warm_p50} warm_p95_us={warm_p95}"
-    );
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_is_overwritten_by_last_write() {
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    let tools_gateway_1 = vec![create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")];
-    let tools_gateway_2 = vec![create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "two")];
-
-    write_cached_codex_apps_tools(&cache_context, &tools_gateway_1);
-    let cached_gateway_1 =
-        read_cached_codex_apps_tools(&cache_context).expect("cache entry exists for first write");
-    assert_eq!(cached_gateway_1[0].callable_name, "one");
-
-    write_cached_codex_apps_tools(&cache_context, &tools_gateway_2);
-    let cached_gateway_2 =
-        read_cached_codex_apps_tools(&cache_context).expect("cache entry exists for second write");
-    assert_eq!(cached_gateway_2[0].callable_name, "two");
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_is_scoped_per_user() {
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context_user_1 = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    let cache_context_user_2 = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-two"),
-        Some("user-two"),
-    );
-    let tools_user_1 = vec![create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")];
-    let tools_user_2 = vec![create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "two")];
-
-    write_cached_codex_apps_tools(&cache_context_user_1, &tools_user_1);
-    write_cached_codex_apps_tools(&cache_context_user_2, &tools_user_2);
-
-    let read_user_1 =
-        read_cached_codex_apps_tools(&cache_context_user_1).expect("cache entry for user one");
-    let read_user_2 =
-        read_cached_codex_apps_tools(&cache_context_user_2).expect("cache entry for user two");
-
-    assert_eq!(read_user_1[0].callable_name, "one");
-    assert_eq!(read_user_2[0].callable_name, "two");
-    assert_ne!(
-        cache_context_user_1.cache_path(),
-        cache_context_user_2.cache_path(),
-        "each user should get an isolated cache file"
-    );
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_filters_disallowed_connectors() {
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    let tools = vec![
-        create_test_tool_with_connector(
-            CODEX_APPS_MCP_SERVER_NAME,
-            "blocked_tool",
-            "connector_2b0a9009c9c64bf9933a3dae3f2b1254",
-            Some("Blocked"),
-        ),
-        create_test_tool_with_connector(
-            CODEX_APPS_MCP_SERVER_NAME,
-            "allowed_tool",
-            "calendar",
-            Some("Calendar"),
-        ),
-    ];
-
-    write_cached_codex_apps_tools(&cache_context, &tools);
-    let cached = read_cached_codex_apps_tools(&cache_context).expect("cache entry exists for user");
-
-    assert_eq!(cached.len(), 1);
-    assert_eq!(cached[0].callable_name, "allowed_tool");
-    assert_eq!(cached[0].connector_id.as_deref(), Some("calendar"));
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_is_ignored_when_schema_version_mismatches() {
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    let cache_path = cache_context.cache_path();
-    if let Some(parent) = cache_path.parent() {
-        std::fs::create_dir_all(parent).expect("create parent");
-    }
-    let bytes = serde_json::to_vec_pretty(&serde_json::json!({
-        "schema_version": CODEX_APPS_TOOLS_CACHE_SCHEMA_VERSION + 1,
-        "tools": [create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "one")],
-    }))
-    .expect("serialize");
-    std::fs::write(cache_path, bytes).expect("write");
-
-    assert!(read_cached_codex_apps_tools(&cache_context).is_none());
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_tools_cache_is_ignored_when_json_is_invalid() {
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    let cache_path = cache_context.cache_path();
-    if let Some(parent) = cache_path.parent() {
-        std::fs::create_dir_all(parent).expect("create parent");
-    }
-    std::fs::write(cache_path, b"{not json").expect("write");
-
-    assert!(read_cached_codex_apps_tools(&cache_context).is_none());
-}
-
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn startup_cached_codex_apps_tools_loads_from_disk_cache() {
-    let codex_home = tempdir().expect("tempdir");
-    let cache_context = create_codex_apps_tools_cache_context(
-        codex_home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    let cached_tools = vec![create_test_tool(
-        CODEX_APPS_MCP_SERVER_NAME,
-        "calendar_search",
-    )];
-    write_cached_codex_apps_tools(&cache_context, &cached_tools);
-
-    let startup_snapshot = load_startup_cached_codex_apps_tools_snapshot(
-        CODEX_APPS_MCP_SERVER_NAME,
-        Some(&cache_context),
-    );
-    let startup_tools = startup_snapshot.expect("expected startup snapshot to load from cache");
-
-    assert_eq!(startup_tools.len(), 1);
-    assert_eq!(startup_tools[0].server_name, CODEX_APPS_MCP_SERVER_NAME);
-    assert_eq!(startup_tools[0].callable_name, "calendar_search");
-}
-
 #[tokio::test]
 async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
     let startup_tools = vec![create_test_tool(
-        CODEX_APPS_MCP_SERVER_NAME,
+        TEST_MCP_SERVER_NAME,
         "calendar_create_event",
     )];
     let pending_client = futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
@@ -938,7 +576,7 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     manager.insert_test_client(
-        CODEX_APPS_MCP_SERVER_NAME.to_string(),
+        TEST_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
@@ -955,10 +593,10 @@ async fn list_all_tools_uses_startup_snapshot_while_client_is_pending() {
         .iter()
         .find(|tool| {
             tool.canonical_tool_name()
-                == ToolName::namespaced("mcp__codex_apps__", "calendar_create_event")
+                == ToolName::namespaced("mcp__apps_test__", "calendar_create_event")
         })
         .expect("tool from startup cache");
-    assert_eq!(tool.server_name, CODEX_APPS_MCP_SERVER_NAME);
+    assert_eq!(tool.server_name, TEST_MCP_SERVER_NAME);
     assert_eq!(tool.callable_name, "calendar_create_event");
 }
 
@@ -972,7 +610,7 @@ async fn list_all_tools_blocks_while_client_is_pending_without_startup_snapshot(
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     manager.insert_test_client(
-        CODEX_APPS_MCP_SERVER_NAME.to_string(),
+        TEST_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
             startup_snapshot: None,
@@ -999,7 +637,7 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     manager.insert_test_client(
-        CODEX_APPS_MCP_SERVER_NAME.to_string(),
+        TEST_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: pending_client,
             startup_snapshot: Some(std::sync::Arc::new(Vec::new())),
@@ -1020,7 +658,7 @@ async fn list_all_tools_does_not_block_when_startup_snapshot_cache_hit_is_empty(
 #[tokio::test]
 async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
     let startup_tools = vec![create_test_tool(
-        CODEX_APPS_MCP_SERVER_NAME,
+        TEST_MCP_SERVER_NAME,
         "calendar_create_event",
     )];
     let failed_client = futures::future::ready::<Result<ManagedClient, StartupOutcomeError>>(Err(
@@ -1036,7 +674,7 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let startup_complete = Arc::new(std::sync::atomic::AtomicBool::new(true));
     manager.insert_test_client(
-        CODEX_APPS_MCP_SERVER_NAME.to_string(),
+        TEST_MCP_SERVER_NAME.to_string(),
         AsyncManagedClient {
             client: failed_client,
             startup_snapshot: Some(std::sync::Arc::new(startup_tools)),
@@ -1053,10 +691,10 @@ async fn list_all_tools_uses_startup_snapshot_when_client_startup_fails() {
         .iter()
         .find(|tool| {
             tool.canonical_tool_name()
-                == ToolName::namespaced("mcp__codex_apps__", "calendar_create_event")
+                == ToolName::namespaced("mcp__apps_test__", "calendar_create_event")
         })
         .expect("tool from startup cache");
-    assert_eq!(tool.server_name, CODEX_APPS_MCP_SERVER_NAME);
+    assert_eq!(tool.server_name, TEST_MCP_SERVER_NAME);
     assert_eq!(tool.callable_name, "calendar_create_event");
 }
 
@@ -1119,15 +757,15 @@ async fn list_tools_for_server_matches_list_all_tools_filtered_to_that_server() 
     // names that do not collide across servers, so the comparison is exact.
     let apps_tools = vec![
         create_test_tool_with_connector(
-            CODEX_APPS_MCP_SERVER_NAME,
+            TEST_MCP_SERVER_NAME,
             "calendar_create_event",
             "calendar",
             Some("Google Calendar"),
         ),
-        create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "calendar_list_events"),
+        create_test_tool(TEST_MCP_SERVER_NAME, "calendar_list_events"),
     ];
     let rea_tools = vec![create_test_tool("rea", "reverse_engineer")];
-    for (server, tools) in [(CODEX_APPS_MCP_SERVER_NAME, apps_tools), ("rea", rea_tools)] {
+    for (server, tools) in [(TEST_MCP_SERVER_NAME, apps_tools), ("rea", rea_tools)] {
         manager.insert_test_client(
             server.to_string(),
             AsyncManagedClient {
@@ -1145,10 +783,10 @@ async fn list_tools_for_server_matches_list_all_tools_filtered_to_that_server() 
     let all = manager.list_all_tools().await;
     let mut expected: Vec<_> = all
         .into_iter()
-        .filter(|tool| tool.server_name == CODEX_APPS_MCP_SERVER_NAME)
+        .filter(|tool| tool.server_name == TEST_MCP_SERVER_NAME)
         .collect();
     let mut actual = manager
-        .list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME)
+        .list_tools_for_server(TEST_MCP_SERVER_NAME)
         .await;
     // Normalization order can differ; compare as a set of serialized tools.
     let key = |tools: &mut Vec<ToolInfo>| {
@@ -1172,9 +810,9 @@ async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_col
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     // Force a collision: both servers claim the same callable namespace, so
     // normalization has to disambiguate the model-visible names.
-    let shared_namespace = "mcp__codex_apps__calendar";
+    let shared_namespace = "mcp__rea__calendar";
     let mut apps_tool = create_test_tool_with_connector(
-        CODEX_APPS_MCP_SERVER_NAME,
+        TEST_MCP_SERVER_NAME,
         "calendar_create_event",
         "calendar",
         Some("Google Calendar"),
@@ -1189,7 +827,7 @@ async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_col
             .shared()
     };
     for (server, tools) in [
-        (CODEX_APPS_MCP_SERVER_NAME, vec![apps_tool]),
+        (TEST_MCP_SERVER_NAME, vec![apps_tool]),
         ("rea", vec![other_tool]),
     ] {
         manager.insert_test_client(
@@ -1210,10 +848,10 @@ async fn list_tools_for_server_keeps_apps_connectors_under_cross_server_name_col
         .list_all_tools()
         .await
         .into_iter()
-        .filter(|tool| tool.server_name == CODEX_APPS_MCP_SERVER_NAME)
+        .filter(|tool| tool.server_name == TEST_MCP_SERVER_NAME)
         .collect();
     let single = manager
-        .list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME)
+        .list_tools_for_server(TEST_MCP_SERVER_NAME)
         .await;
 
     // The collision really does rename the single-server result: with only one
@@ -1239,17 +877,17 @@ async fn list_tools_for_server_starts_only_that_server_then_full_launch_starts_t
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let apps_starter = ScriptedStarter::new(vec![create_test_tool(
-        CODEX_APPS_MCP_SERVER_NAME,
+        TEST_MCP_SERVER_NAME,
         "calendar_create_event",
     )]);
     let rea_starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
-    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, apps_starter.clone());
+    manager.insert_unstarted(TEST_MCP_SERVER_NAME, apps_starter.clone());
     manager.insert_unstarted("rea", rea_starter.clone());
     let (tx_event, _rx_event) = async_channel::unbounded();
     manager.install_startup_plan(tx_event);
 
     let apps_tools = manager
-        .list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME)
+        .list_tools_for_server(TEST_MCP_SERVER_NAME)
         .await;
     assert_eq!(apps_tools.len(), 1);
     assert_eq!(
@@ -1270,7 +908,7 @@ async fn list_tools_for_server_starts_only_that_server_then_full_launch_starts_t
     assert_eq!(rea_starter.start_count(), 1, "the rest is launched once");
     let mut servers: Vec<_> = all.into_iter().map(|tool| tool.server_name).collect();
     servers.sort();
-    assert_eq!(servers, vec!["codex_apps", "rea"]);
+    assert_eq!(servers, vec!["apps_test", "rea"]);
 }
 
 /// A single-server listing that races the full launch must still fork each
@@ -1283,17 +921,17 @@ async fn concurrent_single_server_and_full_listing_launch_each_server_once() {
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let apps_starter = ScriptedStarter::new(vec![create_test_tool(
-        CODEX_APPS_MCP_SERVER_NAME,
+        TEST_MCP_SERVER_NAME,
         "calendar_create_event",
     )]);
     let rea_starter = ScriptedStarter::new(vec![create_test_tool("rea", "search")]);
-    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, apps_starter.clone());
+    manager.insert_unstarted(TEST_MCP_SERVER_NAME, apps_starter.clone());
     manager.insert_unstarted("rea", rea_starter.clone());
     let (tx_event, _rx_event) = async_channel::unbounded();
     manager.install_startup_plan(tx_event);
 
     let (single, all) = tokio::join!(
-        manager.list_tools_for_server(CODEX_APPS_MCP_SERVER_NAME),
+        manager.list_tools_for_server(TEST_MCP_SERVER_NAME),
         manager.list_all_tools()
     );
     assert_eq!(single.len(), 1);
@@ -1382,32 +1020,6 @@ fn mcp_init_error_display_prompts_for_login_when_auth_required() {
     );
 
     assert_eq!(expected, display);
-}
-
-/// The host-owned apps server authenticates with the ChatGPT login, so an
-/// expired token there must not tell the user to run `codex mcp login`.
-#[test]
-fn mcp_init_error_display_points_apps_auth_failure_at_chatgpt_login() {
-    // Shape of the real nested error: the 401 is mapped to
-    // `StreamableHttpError::AuthRequired`, whose Display is "Auth required",
-    // wrapped by the transport and handshake layers.
-    let err: StartupOutcomeError = anyhow::anyhow!(
-        "handshaking with MCP server failed: Send message error Transport \
-         [rmcp::transport::worker::WorkerTransport] error: Auth required, \
-         when send initialize request"
-    )
-    .into();
-
-    let display = mcp_init_error_display(CODEX_APPS_MCP_SERVER_NAME, /*entry*/ None, &err);
-
-    assert!(
-        display.contains("ChatGPT session has expired"),
-        "apps auth failure must name the real cause: {display}"
-    );
-    assert!(
-        !display.contains("codex mcp login"),
-        "apps auth failure must not send the user to the wrong command: {display}"
-    );
 }
 
 #[test]
@@ -1631,7 +1243,7 @@ async fn failed_launch_logs_one_failed_lifecycle_event_with_server_and_error() {
     // logging: exactly one failed event for one failed launch.
     let starter =
         FailingStarter::new("handshaking with MCP server failed: connection refused");
-    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.insert_unstarted(TEST_MCP_SERVER_NAME, starter.clone());
     let (tx_event, _rx_event) = async_channel::unbounded();
     manager.install_startup_plan(tx_event);
 
@@ -1667,7 +1279,7 @@ async fn failed_launch_logs_one_failed_lifecycle_event_with_server_and_error() {
         "failed line must be a lifecycle event: {failed_line}"
     );
     assert!(
-        failed_line.contains(&format!("server=\"{CODEX_APPS_MCP_SERVER_NAME}\"")),
+        failed_line.contains(&format!("server=\"{TEST_MCP_SERVER_NAME}\"")),
         "failed line must name the server: {failed_line}"
     );
     assert!(
@@ -1827,14 +1439,14 @@ impl ServerStarter for AuthThenOkStarter {
 /// contract — without it the thread's codex_apps stays permanently unavailable.
 #[tokio::test]
 async fn catalog_rearms_child_after_auth_required_failure() {
-    let tools = vec![create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "calendar_create_event")];
+    let tools = vec![create_test_tool(TEST_MCP_SERVER_NAME, "calendar_create_event")];
     let starter = AuthThenOkStarter::new("Auth required, when send initialize request", tools);
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let (tx_event, _rx_event) = async_channel::unbounded();
-    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.insert_unstarted(TEST_MCP_SERVER_NAME, starter.clone());
     manager.install_startup_plan(tx_event);
 
     // The first turn's launch fails with Auth required. `catalog()` (invoked by
@@ -1866,7 +1478,7 @@ async fn catalog_does_not_rearm_child_after_non_auth_failure() {
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let starter = FailingStarter::new("MCP startup failed: boom");
     let (tx_event, _rx_event) = async_channel::unbounded();
-    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.insert_unstarted(TEST_MCP_SERVER_NAME, starter.clone());
     manager.install_startup_plan(tx_event);
 
     let _ = manager.list_all_tools().await;
@@ -1895,7 +1507,7 @@ async fn catalog_auth_failure_does_not_restorm_on_repeated_calls() {
         McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
     let starter = FailingStarter::new("Auth required, when send initialize request");
     let (tx_event, _rx_event) = async_channel::unbounded();
-    manager.insert_unstarted(CODEX_APPS_MCP_SERVER_NAME, starter.clone());
+    manager.insert_unstarted(TEST_MCP_SERVER_NAME, starter.clone());
     manager.install_startup_plan(tx_event);
 
     // Ten turns / tool refreshes, each invoking `catalog()` against a child that
@@ -3432,7 +3044,6 @@ fn rea_shaped_cache_seeds_snapshot_byte_identically() {
             key_material: "rea-key".to_string(),
         },
         schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
-        kind: crate::mcp_tools_cache::ToolsCacheKind::Plain,
     };
     let fetched = vec![
         create_test_tool("rea", "inspect_macho"),
@@ -3458,34 +3069,3 @@ fn rea_shaped_cache_seeds_snapshot_byte_identically() {
     );
 }
 
-/// codex_apps keeps applying its connector allow-list on every read; the shared
-/// module must not memoize that away.
-#[test]
-#[serial_test::serial(mcp_tools_cache_memo)]
-fn codex_apps_cache_still_filters_on_read() {
-    crate::mcp_tools_cache::reset_cache_memo();
-    let home = tempfile::tempdir().unwrap();
-    let context = create_codex_apps_tools_cache_context(
-        home.path().to_path_buf(),
-        Some("account-one"),
-        Some("user-one"),
-    );
-    write_cached_codex_apps_tools(
-        &context,
-        &[
-            create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "calendar_search"),
-            create_test_tool_with_connector(
-                CODEX_APPS_MCP_SERVER_NAME,
-                "blocked_tool",
-                "connector_2b0a9009c9c64bf9933a3dae3f2b1254",
-                Some("blocked"),
-            ),
-        ],
-    );
-    let loaded = read_cached_codex_apps_tools(&context).expect("cache hit");
-    assert!(
-        loaded.iter().all(|tool| tool.connector_id.as_deref()
-            != Some("connector_2b0a9009c9c64bf9933a3dae3f2b1254")),
-        "disallowed connectors must be filtered on read"
-    );
-}

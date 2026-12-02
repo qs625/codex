@@ -15,7 +15,6 @@ use config_types::McpServerTransportConfig;
 
 use crate::mcp_tools_cache::McpToolsCacheContext;
 use crate::mcp_tools_cache::ServerToolsCache;
-use crate::mcp_tools_cache::ToolsCacheKind;
 
 /// Cache schema for the generic MCP tool-catalog cache.
 ///
@@ -45,7 +44,6 @@ pub(crate) fn cached_server_tools(
             key_material,
         },
         schema_version: MCP_TOOLS_CACHE_SCHEMA_VERSION,
-        kind: ToolsCacheKind::Plain,
     })
 }
 

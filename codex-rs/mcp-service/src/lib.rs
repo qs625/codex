@@ -2,18 +2,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use auth_types::RequestAuthSnapshot;
-use auth_types::SharedAuthRuntime;
 use exec_server_api::ExecEnvironment;
 use mcp_service_api::McpRuntimeEnvironment;
 use mcp_service_api::McpRuntimeEnvironmentParams;
-use mcp_service_api::SharedMcpAuthHeaderProvider;
-use mcp_service_api::StaticMcpAuthHeaderProvider;
 use mcp_types::AppsAuthContext;
 use mcp_types::McpAuthStatusEntry;
-use model_service_api::auth_provider_from_auth_snapshot;
 
 mod app_tools;
-mod codex_apps;
 mod connection_manager;
 mod mcp_server_tools_cache;
 mod mcp_tools_cache;
@@ -22,8 +17,6 @@ mod elicitation;
 mod elicitation_review;
 #[cfg(test)]
 mod elicitation_review_tests;
-#[cfg(test)]
-mod live_auth_tests;
 mod mcp;
 mod openai_file;
 mod rmcp_client;
@@ -115,18 +108,13 @@ pub use tool_call_display::mcp_call_metric_tags;
 pub use tool_call_display::mcp_tool_call_span;
 pub use tool_call_display::record_mcp_result_span_telemetry;
 pub use tool_call_execution::ApprovedMcpToolCallOutcome;
-pub use tool_call_execution::AppsAuthElicitationContext;
-pub use tool_call_execution::AppsAuthElicitationHost;
-pub use tool_call_execution::AppsAuthElicitationRequest;
 pub use tool_call_execution::McpApprovedToolCallLifecycleContext;
 pub use tool_call_execution::McpApprovedToolCallLifecycleHost;
 pub use tool_call_execution::McpToolExecutionContext;
 pub use tool_call_execution::McpToolExecutionHost;
-pub use tool_call_execution::build_codex_apps_auth_elicitation_request;
 pub use tool_call_execution::execute_mcp_tool_call;
 pub use tool_call_execution::handle_approved_mcp_tool_call;
 pub use tool_call_execution::insert_sandbox_state_request_meta;
-pub use tool_call_execution::maybe_request_codex_apps_auth_elicitation;
 pub use tool_call_flow::McpToolCallContext;
 pub use tool_call_flow::McpToolCallHost;
 pub use tool_call_flow::handle_mcp_tool_call;
@@ -137,49 +125,6 @@ pub use tool_call_metadata::find_mcp_tool_info;
 pub use tool_call_metadata::lookup_mcp_app_usage_metadata;
 pub use tool_call_metadata::lookup_mcp_tool_metadata;
 pub use tool_exposure::build_mcp_tool_exposure;
-
-pub fn codex_apps_auth_provider(
-    auth: Option<&RequestAuthSnapshot>,
-) -> Option<SharedMcpAuthHeaderProvider> {
-    auth.filter(|auth| auth.uses_codex_backend())
-        .map(auth_provider_from_auth_snapshot)
-        .map(|auth_provider| StaticMcpAuthHeaderProvider::shared(auth_provider.to_auth_headers()))
-}
-
-/// Live header provider for the host-owned codex_apps MCP child.
-///
-/// Unlike [`codex_apps_auth_provider`], which copies the token into a
-/// `StaticMcpAuthHeaderProvider` at manager-build time, this reads the current
-/// credential from the [`AuthRuntime`] on every request. The rmcp HTTP adapter
-/// calls `to_auth_headers()` once per request, so a token refreshed by any path
-/// (explicit login, explicit refresh, or the implicit `AuthRuntime::auth()`
-/// refresh during turn assembly) is picked up on the very next request without
-/// rebuilding the connection manager or restarting the child.
-///
-/// `to_auth_headers()` stays synchronous, lock-cheap, and network-free: it only
-/// reads the runtime's already-cached snapshot (`auth_cached`), never triggering
-/// a refresh. Refresh itself remains the responsibility of `auth()` callers.
-#[derive(Debug)]
-pub struct LiveMcpAuthHeaderProvider {
-    auth_runtime: SharedAuthRuntime,
-}
-
-impl LiveMcpAuthHeaderProvider {
-    pub fn shared(auth_runtime: SharedAuthRuntime) -> SharedMcpAuthHeaderProvider {
-        Arc::new(Self { auth_runtime })
-    }
-}
-
-impl mcp_service_api::McpAuthHeaderProvider for LiveMcpAuthHeaderProvider {
-    fn to_auth_headers(&self) -> http::HeaderMap {
-        match self.auth_runtime.auth_cached() {
-            Some(snapshot) if snapshot.uses_codex_backend() => {
-                auth_provider_from_auth_snapshot(&snapshot).to_auth_headers()
-            }
-            _ => http::HeaderMap::new(),
-        }
-    }
-}
 
 pub fn codex_apps_auth_context(auth: Option<&RequestAuthSnapshot>) -> Option<AppsAuthContext> {
     auth.map(|auth| AppsAuthContext {

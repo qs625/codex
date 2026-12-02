@@ -20,7 +20,6 @@ use protocol::protocol::TurnEnvironmentSelection;
 use serde_json::Value;
 
 mod apply_patch_environment;
-mod apps;
 mod arc_monitor;
 mod client;
 mod client_common;

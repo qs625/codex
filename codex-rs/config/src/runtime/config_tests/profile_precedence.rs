@@ -484,36 +484,6 @@ pane = { selected = "console", expanded = false }
 }
 
 #[tokio::test]
-async fn to_mcp_config_preserves_apps_feature_from_config() -> std::io::Result<()> {
-    let codex_home = TempDir::new()?;
-    let mut config = Config::load_from_base_config_with_overrides(
-        ConfigToml::default(),
-        ConfigOverrides::default(),
-        codex_home.abs(),
-    )
-    .await?;
-    let plugin_runtime = TestPluginRuntime::default();
-
-    config.apps_mcp_path_override = Some("/custom/mcp".to_string());
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
-    assert!(mcp_config.apps_enabled);
-    assert_eq!(
-        mcp_config.apps_mcp_path_override.as_deref(),
-        Some("/custom/mcp")
-    );
-
-    let _ = config.features.disable(Feature::Apps);
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
-    assert!(!mcp_config.apps_enabled);
-
-    let _ = config.features.enable(Feature::Apps);
-    let mcp_config = config.to_mcp_config(&plugin_runtime).await;
-    assert!(mcp_config.apps_enabled);
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn to_mcp_config_preserves_auth_elicitation_feature_from_config() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
     let mut config = Config::load_from_base_config_with_overrides(

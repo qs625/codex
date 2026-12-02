@@ -245,18 +245,6 @@
       },
       "type": "object"
     },
-    "AppsMcpPathOverrideConfigToml": {
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
     "AskForApproval": {
       "description": "Determines the conditions under which the user is consulted to approve running the command proposed by Codex.",
       "oneOf": [
@@ -435,12 +423,6 @@
             "apply_patch_streaming_events": {
               "type": "boolean"
             },
-            "apps": {
-              "type": "boolean"
-            },
-            "apps_mcp_path_override": {
-              "$ref": "#/definitions/FeatureToml_for_AppsMcpPathOverrideConfigToml"
-            },
             "auth_elicitation": {
               "type": "boolean"
             },
@@ -474,9 +456,6 @@
             "computer_use": {
               "type": "boolean"
             },
-            "connectors": {
-              "type": "boolean"
-            },
             "default_mode_request_user_input": {
               "type": "boolean"
             },
@@ -487,9 +466,6 @@
               "type": "boolean"
             },
             "enable_fanout": {
-              "type": "boolean"
-            },
-            "enable_mcp_apps": {
               "type": "boolean"
             },
             "enable_request_compression": {
@@ -843,16 +819,6 @@
         }
       },
       "type": "object"
-    },
-    "FeatureToml_for_AppsMcpPathOverrideConfigToml": {
-      "anyOf": [
-        {
-          "type": "boolean"
-        },
-        {
-          "$ref": "#/definitions/AppsMcpPathOverrideConfigToml"
-        }
-      ]
     },
     "FeatureToml_for_MultiAgentV2ConfigToml": {
       "anyOf": [
@@ -4427,12 +4393,6 @@
         "apply_patch_streaming_events": {
           "type": "boolean"
         },
-        "apps": {
-          "type": "boolean"
-        },
-        "apps_mcp_path_override": {
-          "$ref": "#/definitions/FeatureToml_for_AppsMcpPathOverrideConfigToml"
-        },
         "auth_elicitation": {
           "type": "boolean"
         },
@@ -4466,9 +4426,6 @@
         "computer_use": {
           "type": "boolean"
         },
-        "connectors": {
-          "type": "boolean"
-        },
         "default_mode_request_user_input": {
           "type": "boolean"
         },
@@ -4479,9 +4436,6 @@
           "type": "boolean"
         },
         "enable_fanout": {
-          "type": "boolean"
-        },
-        "enable_mcp_apps": {
           "type": "boolean"
         },
         "enable_request_compression": {

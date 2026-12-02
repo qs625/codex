@@ -122,7 +122,6 @@ fn config_lock_build_input(sc: &SessionConfiguration) -> anyhow::Result<ConfigLo
                 hide_spawn_agent_metadata: config.multi_agent_v2.hide_spawn_agent_metadata,
                 non_code_mode_only: config.multi_agent_v2.non_code_mode_only,
             },
-            apps_mcp_path_override: config.apps_mcp_path_override.clone(),
             memories: config.memories.clone(),
             agent_max_depth: config.agent_max_depth,
             agent_job_max_runtime_seconds: config.agent_job_max_runtime_seconds,

@@ -379,7 +379,6 @@ pub(crate) fn build_guardian_review_session_config(
         Feature::Collab,
         Feature::MultiAgentV2,
         Feature::CodexHooks,
-        Feature::Apps,
         Feature::Plugins,
         Feature::WebSearchRequest,
         Feature::WebSearchCached,

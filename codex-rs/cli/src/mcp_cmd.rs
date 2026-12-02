@@ -509,7 +509,6 @@ async fn run_list(config_overrides: &CliConfigOverrides, list_args: ListArgs) ->
     let auth_statuses = compute_auth_statuses(
         effective_mcp_servers.iter(),
         config.mcp_oauth_credentials_store_mode,
-        /*host_owned_codex_apps_enabled*/ false,
     )
     .await;
 

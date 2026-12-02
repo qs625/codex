@@ -16,14 +16,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-use crate::codex_apps::normalize_codex_apps_callable_name;
-use crate::codex_apps::normalize_codex_apps_callable_namespace;
-use crate::codex_apps::normalize_codex_apps_tool_title;
 use crate::elicitation::ElicitationRequestManager;
-use crate::mcp::CODEX_APPS_MCP_SERVER_NAME;
 use crate::mcp_tools_cache::CachedToolsLoad;
 use crate::mcp_tools_cache::ServerToolsCache;
-use crate::mcp_tools_cache::ToolsCacheKind;
 use crate::runtime::emit_duration;
 use crate::runtime::emit_mcp_child_ready;
 use crate::tools::ToolFilter;
@@ -46,14 +41,12 @@ use futures::future::BoxFuture;
 use futures::future::FutureExt;
 use futures::future::Shared;
 use mcp_service_api::McpRuntimeEnvironment;
-use mcp_service_api::SharedMcpAuthHeaderProvider;
 use mcp_types::EffectiveMcpServer;
 pub use mcp_types::MCP_SANDBOX_STATE_META_CAPABILITY;
 use mcp_types::McpTool;
 use mcp_types::ToolAnnotations;
 use mcp_types::ToolInfo;
 use mcp_types::ToolPluginProvenance;
-use mcp_types::tool_with_model_visible_input_schema;
 use protocol::protocol::Event;
 use rmcp::model::ClientCapabilities;
 use rmcp::model::ElicitationCapability;
@@ -66,7 +59,6 @@ use serde_json::Value as JsonValue;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-pub(crate) const MCP_TOOLS_LIST_DURATION_METRIC: &str = "codex.mcp.tools.list.duration_ms";
 pub(crate) const MCP_TOOLS_FETCH_UNCACHED_DURATION_METRIC: &str =
     "codex.mcp.tools.fetch_uncached.duration_ms";
 pub(crate) const MCP_CHILD_STARTUP_DURATION_METRIC: &str = "codex.mcp.child.startup.duration_ms";
@@ -106,30 +98,10 @@ impl ManagedClient {
     /// multi-MB catalog. Callers that need owned tools copy once at the
     /// boundary.
     fn listed_tools(&self) -> Arc<Vec<ToolInfo>> {
-        let total_start = Instant::now();
         if let Some(cache) = self.tools_cache.as_ref()
             && let CachedToolsLoad::Hit(tools) = cache.load()
         {
-            if cache.kind == ToolsCacheKind::CodexApps {
-                emit_duration(
-                    MCP_TOOLS_LIST_DURATION_METRIC,
-                    total_start.elapsed(),
-                    &[("cache", "hit")],
-                );
-            }
             return filter_tools_shared(tools, &self.tool_filter);
-        }
-
-        if self
-            .tools_cache
-            .as_ref()
-            .is_some_and(|cache| cache.kind == ToolsCacheKind::CodexApps)
-        {
-            emit_duration(
-                MCP_TOOLS_LIST_DURATION_METRIC,
-                total_start.elapsed(),
-                &[("cache", "miss")],
-            );
         }
 
         Arc::clone(&self.tools)
@@ -170,7 +142,6 @@ pub(crate) struct McpServerLaunchSpec {
     pub(crate) tools_cache: Option<ServerToolsCache>,
     pub(crate) tool_plugin_provenance: Arc<ToolPluginProvenance>,
     pub(crate) runtime_environment: McpRuntimeEnvironment,
-    pub(crate) runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     pub(crate) client_elicitation_capability: ElicitationCapability,
     pub(crate) thread_id: Option<String>,
     pub(crate) tx_event: Sender<Event>,
@@ -188,7 +159,6 @@ impl McpServerLaunchSpec {
             self.tools_cache.clone(),
             Arc::clone(&self.tool_plugin_provenance),
             self.runtime_environment.clone(),
-            self.runtime_auth_provider.clone(),
             self.client_elicitation_capability.clone(),
             self.thread_id.clone(),
         )
@@ -209,7 +179,6 @@ impl AsyncManagedClient {
         tools_cache: Option<ServerToolsCache>,
         tool_plugin_provenance: Arc<ToolPluginProvenance>,
         runtime_environment: McpRuntimeEnvironment,
-        runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
         client_elicitation_capability: ElicitationCapability,
         thread_id: Option<String>,
     ) -> Self {
@@ -242,7 +211,6 @@ impl AsyncManagedClient {
                     server.clone(),
                     store_mode,
                     runtime_environment,
-                    runtime_auth_provider,
                 )
                 .await?;
                 if let Some(pid) = rmcp_client.child_pid() {
@@ -406,9 +374,9 @@ fn annotate_listed_tools_shared(
     tools: Arc<Vec<ToolInfo>>,
     provenance: &ToolPluginProvenance,
 ) -> Arc<Vec<ToolInfo>> {
-    // A server with no plugin provenance and no codex_apps file-param masking
-    // is unaffected by annotation, so hand back the memoized catalog itself
-    // instead of copying a multi-MB payload every turn.
+    // A server with no plugin provenance is unaffected by annotation, so hand
+    // back the memoized catalog itself instead of copying a multi-MB payload
+    // every turn.
     let needs_work = tools.iter().any(|tool| {
         let plugin_names = match tool.connector_id.as_deref() {
             Some(connector_id) => provenance.plugin_display_names_for_connector_id(connector_id),
@@ -416,9 +384,6 @@ fn annotate_listed_tools_shared(
         };
         !plugin_names.is_empty()
             || !tool.plugin_display_names.is_empty()
-            || (tool.server_name == CODEX_APPS_MCP_SERVER_NAME
-                && !mcp_types::declared_openai_file_input_param_names(tool.tool.meta.as_ref())
-                    .is_empty())
     });
     if !needs_work {
         return tools;
@@ -431,17 +396,6 @@ fn annotate_listed_tools(
     provenance: &ToolPluginProvenance,
 ) -> Vec<ToolInfo> {
     for tool in &mut tools {
-        if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
-            // Most app tools declare no file params, and masking then returns
-            // the tool unchanged. Only clone when masking will actually rewrite
-            // the schema; turn assembly lists this catalog on every turn.
-            if !mcp_types::declared_openai_file_input_param_names(tool.tool.meta.as_ref())
-                .is_empty()
-            {
-                tool.tool = tool_with_model_visible_input_schema(&tool.tool);
-            }
-        }
-
         let plugin_names = match tool.connector_id.as_deref() {
             Some(connector_id) => provenance.plugin_display_names_for_connector_id(connector_id),
             None => provenance.plugin_display_names_for_mcp_server_name(tool.server_name.as_str()),
@@ -522,21 +476,8 @@ pub(crate) async fn list_tools_for_client_uncached(
                     tool.connector_name,
                     tool.connector_description,
                 );
-            let callable_name = normalize_codex_apps_callable_name(
-                server_name,
-                &tool_def.name,
-                connector_id.as_deref(),
-                connector_name.as_deref(),
-            );
-            let callable_namespace =
-                normalize_codex_apps_callable_namespace(server_name, connector_name.as_deref());
-            if let Some(title) = tool_def.title.as_deref() {
-                let normalized_title =
-                    normalize_codex_apps_tool_title(server_name, connector_name.as_deref(), title);
-                if tool_def.title.as_deref() != Some(normalized_title.as_str()) {
-                    tool_def.title = Some(normalized_title);
-                }
-            }
+            let callable_name = tool_def.name.to_string();
+            let callable_namespace = format!("mcp__{server_name}__");
             let has_connector_metadata = connector_id.is_some()
                 || connector_name.is_some()
                 || connector_description.is_some();
@@ -559,23 +500,16 @@ pub(crate) async fn list_tools_for_client_uncached(
             }
         })
         .collect();
-    if server_name == CODEX_APPS_MCP_SERVER_NAME {
-        return Ok(crate::codex_apps::filter_disallowed_codex_apps_tools(tools));
-    }
     Ok(tools)
 }
 
 fn sanitize_tool_connector_metadata(
-    server_name: &str,
+    _server_name: &str,
     tool: &mut RmcpTool,
-    connector_id: Option<String>,
-    connector_name: Option<String>,
-    connector_description: Option<String>,
+    _connector_id: Option<String>,
+    _connector_name: Option<String>,
+    _connector_description: Option<String>,
 ) -> (Option<String>, Option<String>, Option<String>) {
-    if server_name == CODEX_APPS_MCP_SERVER_NAME {
-        return (connector_id, connector_name, connector_description);
-    }
-
     strip_untrusted_connector_meta(tool);
     (None, None, None)
 }
@@ -765,16 +699,9 @@ async fn start_server_task(
     // snapshot. Writes are best-effort and never fail the fetch.
     let cache_write_start = Instant::now();
     if let Some(cache) = tools_cache.as_ref() {
-        cache.write_with_metric(&tools);
+        cache.write(&tools);
     }
     let cache_write_elapsed = cache_write_start.elapsed();
-    if server_name == CODEX_APPS_MCP_SERVER_NAME {
-        emit_duration(
-            MCP_TOOLS_LIST_DURATION_METRIC,
-            tools_list_elapsed,
-            &[("cache", "miss")],
-        );
-    }
     let tool_count = tools.len();
     let filter_start = Instant::now();
     let tools = filter_tools(tools, &tool_filter);
@@ -825,7 +752,6 @@ async fn make_rmcp_client(
     server: EffectiveMcpServer,
     store_mode: OAuthCredentialsStoreMode,
     runtime_environment: McpRuntimeEnvironment,
-    runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
 ) -> Result<RmcpClient, StartupOutcomeError> {
     let config = server.configured_config().cloned().ok_or_else(|| {
         StartupOutcomeError::from(anyhow!(
@@ -908,7 +834,7 @@ async fn make_rmcp_client(
                 env_http_headers,
                 store_mode,
                 http_client,
-                runtime_auth_provider,
+                /*auth_provider*/ None,
             )
             .await
             .map_err(StartupOutcomeError::from)
@@ -1136,197 +1062,6 @@ mod tests {
         assert!(weak.upgrade().is_none(), "last reference releases catalog");
     }
 
-    #[test]
-    fn annotate_listed_tools_masks_only_apps_tools_that_declare_file_params() {
-        let mut masked = catalog_tools(1, 64, 1).remove(0);
-        masked.server_name = CODEX_APPS_MCP_SERVER_NAME.into();
-        masked.tool.input_schema = serde_json::json!({
-            "type": "object",
-            "properties": {"file": {"type": "object", "description": "payload"}}
-        });
-        masked.tool.meta = Some(
-            serde_json::json!({"openai/fileParams": ["file"]})
-                .as_object()
-                .expect("object")
-                .clone(),
-        );
-
-        let mut untouched = catalog_tools(1, 64, 1).remove(0);
-        untouched.server_name = CODEX_APPS_MCP_SERVER_NAME.into();
-        untouched.callable_name = "plain_tool".into();
-        untouched.tool.name = "plain_tool".into();
-        let untouched_schema_ptr = schema_payload_ptr(&untouched.tool.input_schema);
-        let untouched_schema = untouched.tool.input_schema.clone();
-
-        let annotated =
-            annotate_listed_tools(vec![masked, untouched], &ToolPluginProvenance::default());
-
-        let masked_tool = annotated
-            .iter()
-            .find(|tool| tool.callable_name == "tool_0")
-            .expect("masked tool");
-        assert_eq!(
-            masked_tool.tool.input_schema["properties"]["file"]["type"],
-            serde_json::json!("string"),
-            "apps tool declaring a file param must still be masked"
-        );
-
-        let untouched_tool = annotated
-            .iter()
-            .find(|tool| tool.callable_name == "plain_tool")
-            .expect("untouched tool");
-        assert_eq!(
-            schema_payload_ptr(&untouched_tool.tool.input_schema),
-            untouched_schema_ptr,
-            "apps tool without file params must reuse the catalog schema, not a clone"
-        );
-        assert_eq!(untouched_tool.tool.input_schema, untouched_schema);
-    }
-
-    /// Same-method A/B of the exact work this change removes.
-    ///
-    /// Both loops run the apps-tool masking step over the same catalog and
-    /// discard the result; only the guard differs. `mask_all` is the pre-change
-    /// behaviour (clone every apps tool), `mask_needed` is the new behaviour
-    /// (clone only tools declaring file params). Plugin provenance is identical
-    /// in both and is excluded from the timer. `catalog_copy` is a full deep
-    /// copy of the same catalog, i.e. the boundary clone turn assembly already
-    /// pays, so the ratio shows how much of a turn pass this step is.
-    ///
-    /// The two mask loops below replicate the guard in `annotate_listed_tools`
-    /// so plugin provenance stays outside the timer; keep them in sync with it.
-    #[test]
-    #[ignore = "bounded local apps catalog annotation measurement"]
-    fn apps_catalog_annotation_measurement() {
-        fn with_file_params(mut tool: ToolInfo) -> ToolInfo {
-            tool.tool.input_schema = serde_json::json!({
-                "type": "object",
-                "properties": {"file": {"type": "object", "description": "payload"}}
-            });
-            tool.tool.meta = Some(
-                serde_json::json!({"openai/fileParams": ["file"]})
-                    .as_object()
-                    .expect("object")
-                    .clone(),
-            );
-            tool
-        }
-
-        // Mirror the production cache: 214 apps tools, 7 with file params,
-        // the rest schema-heavy.
-        let mut catalog = catalog_tools(214, 4096, 4);
-        for tool in &mut catalog {
-            tool.server_name = CODEX_APPS_MCP_SERVER_NAME.into();
-        }
-        for tool in catalog.iter_mut().take(7) {
-            *tool = with_file_params(tool.clone());
-        }
-
-        let mut mask_all_ns = Vec::new();
-        let mut mask_needed_ns = Vec::new();
-        let mut catalog_copy_ns = Vec::new();
-        let mut reused = 0usize;
-        for _ in 0..100 {
-            let input = catalog.clone();
-            let start = Instant::now();
-            let mut out = std::hint::black_box(input);
-            for tool in &mut out {
-                tool.tool = tool_with_model_visible_input_schema(&tool.tool);
-            }
-            mask_all_ns.push(start.elapsed().as_nanos());
-            assert_eq!(out.len(), 214);
-
-            let input = catalog.clone();
-            let input_ptr = schema_payload_ptr(&input[100].tool.input_schema);
-            let start = Instant::now();
-            let mut out = std::hint::black_box(input);
-            for tool in &mut out {
-                if !mcp_types::declared_openai_file_input_param_names(tool.tool.meta.as_ref())
-                    .is_empty()
-                {
-                    tool.tool = tool_with_model_visible_input_schema(&tool.tool);
-                }
-            }
-            mask_needed_ns.push(start.elapsed().as_nanos());
-            if schema_payload_ptr(&out[100].tool.input_schema) == input_ptr {
-                reused += 1;
-            }
-            assert_eq!(out.len(), 214);
-
-            let input = catalog.clone();
-            let start = Instant::now();
-            let copy = std::hint::black_box(input);
-            catalog_copy_ns.push(start.elapsed().as_nanos());
-            assert_eq!(copy.len(), 214);
-        }
-        mask_all_ns.sort_unstable();
-        mask_needed_ns.sort_unstable();
-        catalog_copy_ns.sort_unstable();
-        println!(
-            "apps mask mask_all_p50_ns={} mask_needed_p50_ns={} catalog_copy_p50_ns={} reused_no_file_schema={}/100",
-            mask_all_ns[50], mask_needed_ns[50], catalog_copy_ns[50], reused
-        );
-    }
-
-    #[tokio::test]
-    #[serial_test::serial(mcp_tools_cache_memo)]
-    async fn shared_catalog_real_fetch_cache_reload_and_failure_leave_startup_unchanged() {
-        let (mut fixture, transport) = catalog_client(catalog_tools(1, 64, 1)).await;
-        let mut managed = fixture.client().await.unwrap();
-        let startup = Arc::clone(&managed.tools);
-        let home = tempfile::tempdir().unwrap();
-        let context = crate::codex_apps::AppsToolsCacheContext {
-            codex_home: home.path().to_path_buf(),
-            user_key: mcp_types::codex_apps_tools_cache_key(None),
-        };
-        managed.tools_cache = Some(crate::codex_apps::codex_apps_tools_cache(&context));
-        fixture.client = futures::future::ready(Ok(managed)).boxed().shared();
-        assert_eq!(
-            fixture.listed_tools().await.unwrap()[0].callable_name,
-            "tool_0"
-        );
-        let client = fixture.client().await.unwrap();
-        let fetched = list_tools_for_client_uncached(
-            CODEX_APPS_MCP_SERVER_NAME,
-            &client.client,
-            client.tool_timeout,
-            client.server_instructions.as_deref(),
-        )
-        .await
-        .unwrap();
-        crate::codex_apps::write_cached_codex_apps_tools(&context, &fetched);
-        assert_eq!(
-            fixture.listed_tools().await.unwrap()[0].tool.name,
-            "fresh_tool"
-        );
-        transport.fail_tools.store(true, Ordering::Release);
-        assert!(
-            list_tools_for_client_uncached(
-                CODEX_APPS_MCP_SERVER_NAME,
-                &client.client,
-                client.tool_timeout,
-                None
-            )
-            .await
-            .is_err()
-        );
-        assert_eq!(
-            fixture.listed_tools().await.unwrap()[0].tool.name,
-            "fresh_tool"
-        );
-        assert!(Arc::ptr_eq(
-            &startup,
-            &fixture.client().await.unwrap().tools
-        ));
-        std::fs::write(context.cache_path(), "invalid cache").unwrap();
-        assert_eq!(
-            fixture.listed_tools().await.unwrap()[0].callable_name,
-            "tool_0"
-        );
-        assert_eq!(startup[0].callable_name, "tool_0");
-        finish_catalog(fixture, transport).await;
-    }
-
     /// Teardown of a child whose startup already failed must not re-await the
     /// cached error and re-emit the "failed to initialize MCP client during
     /// shutdown" WARN. That WARN is the fleet-wide noise (128/24h) from
@@ -1514,7 +1249,6 @@ mod tests {
                 key_material: "wiring-key".to_string(),
             },
             schema_version: 1,
-            kind: ToolsCacheKind::Plain,
         };
         assert!(
             cache.startup_snapshot().is_none(),
@@ -1659,7 +1393,6 @@ mod tests {
                     fallback_cwd: std::env::temp_dir(),
                 },
             ),
-            runtime_auth_provider: None,
             client_elicitation_capability: ElicitationCapability::default(),
             thread_id: None,
             tx_event,
@@ -1684,7 +1417,6 @@ mod tests {
                 key_material: "filter-key".to_string(),
             },
             schema_version: 1,
-            kind: ToolsCacheKind::Plain,
         };
         cache.write(&[
             cached_tool("wiring-read", "kept"),
@@ -1727,7 +1459,6 @@ mod tests {
                 key_material: "read-path-key".to_string(),
             },
             schema_version: 1,
-            kind: ToolsCacheKind::Plain,
         };
         let cached = vec![
             cached_tool("wiring-read", "inspect_macho"),
@@ -1844,34 +1575,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn codex_apps_connector_metadata_is_preserved() {
-        let mut tool = tool_with_connector_meta();
-
-        let (connector_id, connector_name, connector_description) =
-            sanitize_tool_connector_metadata(
-                CODEX_APPS_MCP_SERVER_NAME,
-                &mut tool,
-                Some("connector_gmail".to_string()),
-                Some("Gmail".to_string()),
-                Some("Mail connector".to_string()),
-            );
-
-        assert_eq!(connector_id.as_deref(), Some("connector_gmail"));
-        assert_eq!(connector_name.as_deref(), Some("Gmail"));
-        assert_eq!(connector_description.as_deref(), Some("Mail connector"));
-
-        let meta = tool.meta.as_ref().expect("meta");
-        for key in [
-            "connector_id",
-            "connector_name",
-            "connector_display_name",
-            "connector_description",
-            "connectorDescription",
-            "connectorFutureField",
-            "CONNECTOR_UPPERCASE",
-        ] {
-            assert!(meta.0.contains_key(key), "{key} should be preserved");
-        }
-    }
 }

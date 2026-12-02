@@ -100,7 +100,6 @@ use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpIdleReleasePolicy;
 use mcp_service_api::McpServiceApi;
 use mcp_types::McpClientElicitationSupport;
-use mcp_types::codex_apps_tools_cache_key;
 use model_service::AttestationProvider;
 use model_service::ModelService;
 use model_service::ModelServiceRuntimeDeps;
@@ -349,7 +348,6 @@ use approval_service_api::is_guardian_reviewer_source;
 use approval_service_api::routes_approval_to_guardian;
 use auth_types::TelemetryAuthMode;
 use context_manager::ApprovedCommandPrefixSaved;
-use context_manager::AppsInstructions;
 use context_manager::AvailableAgentsInstructions;
 use context_manager::AvailablePluginsInstructions;
 use context_manager::AvailableSkillsInstructions;
@@ -999,11 +997,6 @@ impl Session {
         mcp_service_api::McpToolRuntime::server_origin(manager.as_ref(), server)
     }
 
-    pub async fn mcp_server_is_host_owned_codex_apps(&self, server: &str) -> bool {
-        let manager = self.services.mcp_connection_manager.read().await;
-        mcp_service_api::McpToolRuntime::is_host_owned_codex_apps_server(manager.as_ref(), server)
-    }
-
     #[allow(clippy::await_holding_invalid_type)]
     pub async fn mcp_server_supports_sandbox_state_meta(&self, server: &str) -> bool {
         let manager = self.services.mcp_connection_manager.read().await;
@@ -1018,14 +1011,6 @@ impl Session {
     pub(crate) async fn mcp_server_pollutes_memory(&self, server: &str) -> bool {
         let manager = self.services.mcp_connection_manager.read().await;
         mcp_service_api::McpToolRuntime::server_pollutes_memory(manager.as_ref(), server)
-    }
-
-    #[allow(clippy::await_holding_invalid_type)]
-    pub(crate) async fn hard_refresh_codex_apps_tools_cache(
-        &self,
-    ) -> anyhow::Result<Vec<mcp_types::ToolInfo>> {
-        let manager = self.services.mcp_connection_manager.read().await;
-        manager.hard_refresh_codex_apps_tools_cache().await
     }
 
     pub(crate) async fn queue_mcp_server_refresh(&self, refresh_config: McpServerRefreshConfig) {

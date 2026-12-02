@@ -1,7 +1,6 @@
 use auth_types::RequestAuthSnapshot;
 use connectors_api::AppInfo;
 use mcp_service_api::McpAppUsageMetadata;
-use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
 use mcp_types::MCP_TOOL_CODEX_APPS_META_KEY;
 use mcp_types::McpToolApprovalMetadata;
 use mcp_types::ToolInfo;
@@ -87,24 +86,7 @@ pub async fn lookup_mcp_tool_metadata(
 ) -> Option<McpToolApprovalMetadata> {
     let tools = host.list_all_mcp_tools().await;
     let tool_info = find_mcp_tool_info(&tools, server, tool_name)?.clone();
-    let connector_description = if server == CODEX_APPS_MCP_SERVER_NAME {
-        let auth_snapshot = host.codex_apps_auth_snapshot().await;
-        let connectors = match host
-            .cached_accessible_connectors(auth_snapshot.as_ref())
-            .await
-        {
-            Some(connectors) => Some(connectors),
-            None => host
-                .fetch_accessible_connectors(auth_snapshot.as_ref())
-                .await
-                .ok(),
-        };
-        connectors.as_ref().and_then(|connectors| {
-            connector_description_for_tool(connectors, tool_info.connector_id.as_deref())
-        })
-    } else {
-        None
-    };
+    let connector_description = None;
 
     Some(build_mcp_tool_approval_metadata(
         server,
@@ -127,6 +109,7 @@ pub fn lookup_mcp_app_usage_metadata(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
     use auth_types::AuthMode;
     use auth_types::BearerRequestAuthSnapshot;
     use auth_types::RequestAuthSnapshot;
@@ -381,48 +364,6 @@ mod tests {
             lookup_mcp_app_usage_metadata(&tools, CODEX_APPS_MCP_SERVER_NAME, "missing"),
             None
         );
-    }
-
-    #[tokio::test]
-    async fn metadata_lookup_uses_cached_connectors_for_codex_apps() {
-        let host = FakeMetadataLookupHost::new(vec![tool_info(
-            CODEX_APPS_MCP_SERVER_NAME,
-            "create_event",
-            Some("calendar"),
-            Some("Calendar"),
-        )])
-        .with_cached_connectors(vec![app_info("calendar", Some("Cached Calendar"))]);
-
-        let metadata = lookup_mcp_tool_metadata(&host, CODEX_APPS_MCP_SERVER_NAME, "create_event")
-            .await
-            .expect("metadata");
-
-        assert_eq!(
-            metadata.connector_description.as_deref(),
-            Some("Cached Calendar")
-        );
-        assert_eq!(host.counts(), (1, 1, 0));
-    }
-
-    #[tokio::test]
-    async fn metadata_lookup_fetches_connectors_when_cache_misses() {
-        let host = FakeMetadataLookupHost::new(vec![tool_info(
-            CODEX_APPS_MCP_SERVER_NAME,
-            "create_event",
-            Some("calendar"),
-            Some("Calendar"),
-        )])
-        .with_fetched_connectors(vec![app_info("calendar", Some("Fetched Calendar"))]);
-
-        let metadata = lookup_mcp_tool_metadata(&host, CODEX_APPS_MCP_SERVER_NAME, "create_event")
-            .await
-            .expect("metadata");
-
-        assert_eq!(
-            metadata.connector_description.as_deref(),
-            Some("Fetched Calendar")
-        );
-        assert_eq!(host.counts(), (1, 1, 1));
     }
 
     #[tokio::test]

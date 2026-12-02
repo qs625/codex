@@ -128,15 +128,6 @@ fn multi_agent_v2_toml_config(features: Option<&FeaturesToml>) -> Option<&MultiA
     }
 }
 
-pub(super) fn apps_mcp_path_override_toml_config(
-    features: Option<&FeaturesToml>,
-) -> Option<&AppsMcpPathOverrideConfigToml> {
-    match features?.apps_mcp_path_override.as_ref()? {
-        FeatureToml::Enabled(_) => None,
-        FeatureToml::Config(config) => Some(config),
-    }
-}
-
 pub(super) fn network_proxy_toml_config(
     features: Option<&FeaturesToml>,
 ) -> Option<&NetworkProxyConfigToml> {

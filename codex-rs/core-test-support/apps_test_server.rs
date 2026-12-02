@@ -1,7 +1,6 @@
 use crate::test_codex::TestCodexBuilder;
 use crate::test_codex::test_codex;
 use anyhow::Result;
-use features::Feature;
 use login::AuthMethod;
 use model_service::bundled_models_response;
 use serde_json::Value;
@@ -102,10 +101,6 @@ pub fn configure_search_capable_model(config: &mut Config) {
 }
 
 fn configure_apps(config: &mut Config, apps_base_url: &str) {
-    config
-        .features
-        .enable(Feature::Apps)
-        .expect("test config should allow feature update");
     config.chatgpt_base_url = apps_base_url.to_string();
 }
 

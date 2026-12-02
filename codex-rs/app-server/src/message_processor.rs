@@ -18,7 +18,6 @@ use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
 use crate::outgoing_message::RequestContext;
 use crate::request_processors::AccountRequestProcessor;
-use crate::request_processors::AppsRequestProcessor;
 use crate::request_processors::CatalogRequestProcessor;
 use crate::request_processors::CommandExecRequestProcessor;
 use crate::request_processors::ConfigRequestProcessor;
@@ -240,7 +239,6 @@ pub(crate) struct MessageProcessor {
     turn_ack_test_budget: Option<TurnAckBudget>,
     outgoing: Arc<OutgoingMessageSender>,
     account_processor: AccountRequestProcessor,
-    apps_processor: AppsRequestProcessor,
     catalog_processor: CatalogRequestProcessor,
     command_exec_processor: CommandExecRequestProcessor,
     process_exec_processor: ProcessExecRequestProcessor,
@@ -691,14 +689,6 @@ impl MessageProcessor {
             Arc::clone(&config),
             config_manager.clone(),
         );
-        let apps_processor = AppsRequestProcessor::new(
-            auth_manager.clone(),
-            Arc::clone(&thread_service),
-            outgoing.clone(),
-            config_manager.clone(),
-            Arc::clone(&environment_manager),
-            Arc::clone(&workspace_settings_cache),
-        );
         let catalog_processor = CatalogRequestProcessor::new(
             auth_manager.clone(),
             Arc::clone(&thread_service),
@@ -860,7 +850,6 @@ impl MessageProcessor {
             #[cfg(test)]
             turn_ack_test_budget: None,
             account_processor,
-            apps_processor,
             catalog_processor,
             command_exec_processor,
             process_exec_processor,
@@ -1817,7 +1806,17 @@ impl MessageProcessor {
                 self.plugin_processor.plugin_share_delete(params).await
             }
             ClientRequest::AppsList { params, .. } => {
-                self.apps_processor.apps_list(&request_id, params).await
+                // The host-owned `codex_apps` MCP server was removed (62b5e939),
+                // so no apps/connectors are ever available. Keep the RPC for
+                // protocol compatibility and return an empty page.
+                let _ = params;
+                Ok(Some(
+                    app_server_protocol::AppsListResponse {
+                        data: Vec::new(),
+                        next_cursor: None,
+                    }
+                    .into(),
+                ))
             }
             ClientRequest::SkillsConfigWrite { params, .. } => {
                 self.catalog_processor.skills_config_write(params).await

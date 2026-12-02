@@ -20,8 +20,6 @@ use mcp_types::ResolvedMcpOAuthScopes;
 use protocol::protocol::McpAuthStatus;
 use tracing::warn;
 
-use super::CODEX_APPS_MCP_SERVER_NAME;
-
 #[derive(Debug, Default)]
 pub struct DefaultMcpAuthRuntime;
 
@@ -66,13 +64,11 @@ impl McpAuthRuntime for DefaultMcpAuthRuntime {
         &'a self,
         servers: Vec<(String, EffectiveMcpServer)>,
         store_mode: OAuthCredentialsStoreMode,
-        host_owned_codex_apps_enabled: bool,
     ) -> McpAuthFuture<'a, HashMap<String, McpAuthStatusEntry>> {
         Box::pin(async move {
             compute_auth_statuses(
                 servers.iter().map(|(name, server)| (name, server)),
                 store_mode,
-                host_owned_codex_apps_enabled,
             )
             .await
         })
@@ -124,7 +120,6 @@ pub fn should_retry_without_scopes(scopes: &ResolvedMcpOAuthScopes, error: &anyh
 pub async fn compute_auth_statuses<'a, I>(
     servers: I,
     store_mode: OAuthCredentialsStoreMode,
-    host_owned_codex_apps_enabled: bool,
 ) -> HashMap<String, McpAuthStatusEntry>
 where
     I: IntoIterator<Item = (&'a String, &'a EffectiveMcpServer)>,
@@ -132,21 +127,10 @@ where
     let futures = servers.into_iter().map(|(name, server)| {
         let name = name.clone();
         let config = server.configured_config().cloned();
-        let has_runtime_auth = name == CODEX_APPS_MCP_SERVER_NAME
-            && host_owned_codex_apps_enabled
-            && config.as_ref().is_some_and(|config| {
-                matches!(
-                    &config.transport,
-                    McpServerTransportConfig::StreamableHttp {
-                        bearer_token_env_var: None,
-                        ..
-                    }
-                )
-            });
         async move {
             let auth_status = match config.as_ref() {
                 Some(config) => {
-                    match compute_auth_status(&name, config, store_mode, has_runtime_auth).await {
+                    match compute_auth_status(&name, config, store_mode).await {
                         Ok(status) => status,
                         Err(error) => {
                             warn!(
@@ -173,14 +157,9 @@ async fn compute_auth_status(
     server_name: &str,
     config: &McpServerConfig,
     store_mode: OAuthCredentialsStoreMode,
-    has_runtime_auth: bool,
 ) -> Result<McpAuthStatus> {
     if !config.enabled {
         return Ok(McpAuthStatus::Unsupported);
-    }
-
-    if has_runtime_auth {
-        return Ok(McpAuthStatus::BearerToken);
     }
 
     match &config.transport {

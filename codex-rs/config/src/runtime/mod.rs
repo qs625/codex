@@ -45,7 +45,6 @@ use config_types::ToolSuggestDisabledTool;
 use config_types::ToolSuggestDiscoverable;
 use config_types::UriBasedFileOpener;
 use config_types::WindowsSandboxModeToml;
-use features::AppsMcpPathOverrideConfigToml;
 use features::Feature;
 use features::FeatureConfigSource;
 use features::FeatureOverrides;
@@ -183,7 +182,6 @@ use tool_suggest::resolve_tool_suggest_config;
 pub use tool_suggest::resolve_tool_suggest_config_from_layer_stack;
 use tool_suggest::thread_store_config;
 
-use feature_resolvers::apps_mcp_path_override_toml_config;
 use feature_resolvers::network_proxy_toml_config;
 use feature_resolvers::resolve_multi_agent_v2_config;
 use feature_resolvers::resolve_terminal_resize_reflow_config;

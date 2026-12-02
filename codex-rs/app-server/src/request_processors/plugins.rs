@@ -1314,84 +1314,14 @@ impl PluginRequestProcessor {
 
     async fn plugin_apps_needing_auth_for_install(
         &self,
-        config: &Config,
-        auth_snapshot: Option<&RequestAuthSnapshot>,
-        plugin_id: &str,
-        plugin_apps: &[plugin_service_api::AppConnectorId],
+        _config: &Config,
+        _auth_snapshot: Option<&RequestAuthSnapshot>,
+        _plugin_id: &str,
+        _plugin_apps: &[plugin_service_api::AppConnectorId],
     ) -> Vec<AppSummary> {
-        if plugin_apps.is_empty()
-            || !config.features.apps_enabled_for_auth(
-                auth_snapshot.is_some_and(RequestAuthSnapshot::is_chatgpt_auth),
-            )
-        {
-            return Vec::new();
-        }
-
-        let environment_manager = Arc::clone(&self.environment_manager);
-        let chatgpt_config = chatgpt_config_from_core(config);
-        let mcp_auth_runtime = mcp_service::DefaultMcpAuthRuntime;
-        let mcp_connection_runtime_factory = mcp_service::DefaultMcpConnectionRuntimeFactory;
-        let (all_connectors_result, accessible_connectors_result) = tokio::join!(
-            chatgpt_connectors::list_all_connectors_with_options(
-                &chatgpt_config,
-                /*force_refetch*/ true,
-            ),
-            core_connectors::list_accessible_connectors_from_mcp_tools_with_environment_provider(
-                config,
-                auth_snapshot,
-                /*force_refetch*/ true,
-                self.plugins_manager.as_ref(),
-                &environment_manager,
-                &mcp_auth_runtime,
-                &mcp_connection_runtime_factory,
-            ),
-        );
-
-        let all_connectors = match all_connectors_result {
-            Ok(connectors) => connectors,
-            Err(err) => {
-                warn!(
-                    plugin = plugin_id,
-                    "failed to load app metadata after plugin install: {err:#}"
-                );
-                chatgpt_connectors::list_cached_all_connectors(&chatgpt_config)
-                    .await
-                    .unwrap_or_default()
-            }
-        };
-        let all_connectors =
-            chatgpt_connectors::connectors_for_plugin_apps(all_connectors, plugin_apps);
-        let (accessible_connectors, codex_apps_ready) = match accessible_connectors_result {
-            Ok(status) => (status.connectors, status.codex_apps_ready),
-            Err(err) => {
-                warn!(
-                    plugin = plugin_id,
-                    "failed to load accessible apps after plugin install: {err:#}"
-                );
-                (
-                    core_connectors::list_cached_accessible_connectors_from_mcp_tools(
-                        config,
-                        auth_snapshot,
-                    )
-                    .await
-                    .unwrap_or_default(),
-                    false,
-                )
-            }
-        };
-        if !codex_apps_ready {
-            warn!(
-                plugin = plugin_id,
-                "codex_apps MCP not ready after plugin install; skipping appsNeedingAuth check"
-            );
-        }
-
-        plugin_apps_needing_auth(
-            &all_connectors,
-            &accessible_connectors,
-            plugin_apps,
-            codex_apps_ready,
-        )
+        // The host-owned `codex_apps` server was removed (62b5e939); apps are
+        // never available, so no plugin apps ever need auth.
+        Vec::new()
     }
 
     async fn start_plugin_mcp_oauth_logins(

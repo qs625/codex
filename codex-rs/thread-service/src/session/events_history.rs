@@ -4375,36 +4375,6 @@ impl Session {
                 );
             }
         }
-        if turn_context.config.include_apps_instructions && turn_context.apps_enabled() {
-            let mcp_connection_manager = self.services.mcp_connection_manager.read().await;
-            laps.mcp_lock = laps.lap();
-            // The connectors section only consumes the `codex_apps` catalog
-            // (`accessible_connectors_from_mcp_tools` filters to that server).
-            // Listing just that server avoids deep-cloning every other server's
-            // catalog (notably the ~10MB `rea` schema), which dominated the
-            // new-thread cold-start initial-context build.
-            let all_mcp_tools = mcp_connection_manager
-                .list_tools_for_server(mcp_types::CODEX_APPS_MCP_SERVER_NAME)
-                .await;
-            laps.mcp_list = laps.lap();
-            let accessible_and_enabled_connectors = self
-                .services
-                .mcp_service
-                .list_accessible_and_enabled_connectors(&all_mcp_tools, &turn_context.config);
-            if let Some(apps_instructions) =
-                AppsInstructions::from_connectors(&accessible_and_enabled_connectors)
-            {
-                let structured = apps_instructions.structured_fact();
-                push_init_context_section(
-                    &mut developer_sections,
-                    &mut display_section_drafts,
-                    "developer",
-                    "apps",
-                    apps_instructions.render(),
-                    Some(InitContextStructured::Apps(structured)),
-                );
-            }
-        }
         laps.mcp_tools = laps.lap();
         if turn_context.config.include_skill_instructions {
             let available_skills = build_available_skills(

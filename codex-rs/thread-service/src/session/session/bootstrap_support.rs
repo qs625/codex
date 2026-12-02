@@ -110,11 +110,6 @@ pub(super) async fn load_auth_and_mcp(
     if let Some(started) = lap {
         timings.effective_servers = Some(started.elapsed());
     }
-    let host_owned_codex_apps_enabled = config.features.apps_enabled_for_auth(
-        auth_snapshot
-            .as_ref()
-            .is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend),
-    );
     let lap = enabled.then(std::time::Instant::now);
     let auth_statuses = mcp_auth_runtime
         .compute_auth_statuses(
@@ -123,7 +118,6 @@ pub(super) async fn load_auth_and_mcp(
                 .map(|(name, server)| (name.clone(), server.clone()))
                 .collect(),
             config.mcp_oauth_credentials_store_mode,
-            host_owned_codex_apps_enabled,
         )
         .await;
     if let Some(started) = lap {
@@ -182,7 +176,6 @@ struct SessionMcpStartupPlan {
     required_mcp_servers: Vec<String>,
     enabled_mcp_server_count: usize,
     required_mcp_server_count: usize,
-    host_owned_codex_apps_enabled: bool,
     client_elicitation_support: McpClientElicitationSupport,
 }
 
@@ -202,9 +195,6 @@ fn derive_session_mcp_startup_plan(
         .filter(|server| server.enabled())
         .count();
     let required_mcp_server_count = required_mcp_servers.len();
-    let host_owned_codex_apps_enabled = features.apps_enabled_for_auth(
-        auth_snapshot.is_some_and(auth_types::RequestAuthSnapshot::uses_codex_backend),
-    );
     let client_elicitation_support = McpClientElicitationSupport::from_auth_elicitation_enabled(
         features.enabled(Feature::AuthElicitation),
     );
@@ -213,7 +203,6 @@ fn derive_session_mcp_startup_plan(
         required_mcp_servers,
         enabled_mcp_server_count,
         required_mcp_server_count,
-        host_owned_codex_apps_enabled,
         client_elicitation_support,
     }
 }
@@ -235,10 +224,6 @@ pub(super) async fn start_session_mcp_runtime(
         .mcp_service
         .tool_plugin_provenance(sess.services.plugins_manager.as_ref(), config.as_ref())
         .await;
-    let codex_apps_auth_context = sess
-        .services
-        .mcp_service
-        .codex_apps_auth_context(auth_snapshot.as_ref());
     {
         let mut cancel_guard = sess.services.mcp_startup_cancellation_token.lock().await;
         cancel_guard.cancel();
@@ -292,17 +277,8 @@ pub(super) async fn start_session_mcp_runtime(
                 initial_permission_profile: session_configuration.permission_profile().clone(),
                 runtime_environment: mcp_runtime_environment,
                 codex_home: config.codex_home.to_path_buf(),
-                codex_apps_tools_cache_key: codex_apps_tools_cache_key(
-                    codex_apps_auth_context.as_ref(),
-                ),
-                host_owned_codex_apps_enabled: startup_plan.host_owned_codex_apps_enabled,
                 client_elicitation_support: startup_plan.client_elicitation_support,
                 tool_plugin_provenance,
-                codex_apps_auth_provider: crate::session::session::mcp_session_impl::live_codex_apps_auth_provider(
-                    sess.services.mcp_service.as_ref(),
-                    Some(&sess.services.auth_runtime),
-                    auth_snapshot.as_ref(),
-                ),
                 elicitation_reviewer: Some(sess.mcp_elicitation_reviewer()),
             },
         )
@@ -559,26 +535,18 @@ mod tests {
 
     #[test]
     fn mcp_startup_plan_derives_auth_and_elicitation_flags() {
-        let features = managed_features(&[Feature::Apps, Feature::AuthElicitation]);
+        let features = managed_features(&[Feature::AuthElicitation]);
         let mcp_servers = HashMap::new();
 
-        let chatgpt_plan = derive_session_mcp_startup_plan(
-            &features,
-            Some(&auth_snapshot(AuthMode::Chatgpt)),
-            &mcp_servers,
-        );
-        assert!(chatgpt_plan.host_owned_codex_apps_enabled);
+        let chatgpt_plan =
+            derive_session_mcp_startup_plan(&features, Some(&auth_snapshot(AuthMode::Chatgpt)), &mcp_servers);
         assert_eq!(
             chatgpt_plan.client_elicitation_support,
             McpClientElicitationSupport::AuthElicitation
         );
 
-        let api_key_plan = derive_session_mcp_startup_plan(
-            &features,
-            Some(&auth_snapshot(AuthMode::ApiKey)),
-            &mcp_servers,
-        );
-        assert!(!api_key_plan.host_owned_codex_apps_enabled);
+        let api_key_plan =
+            derive_session_mcp_startup_plan(&features, Some(&auth_snapshot(AuthMode::ApiKey)), &mcp_servers);
         assert_eq!(
             api_key_plan.client_elicitation_support,
             McpClientElicitationSupport::AuthElicitation

@@ -352,7 +352,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     // Structured plugin:// mentions are resolved from the current session's
     // enabled plugins, then converted into turn-scoped guidance below.
     let mentioned_plugins = collect_explicit_plugin_mentions(&input, &plugin_capability_summaries);
-    let mcp_tools = if turn_context.apps_enabled() || !mentioned_plugins.is_empty() {
+    let mcp_tools = if !mentioned_plugins.is_empty() {
         // Plugin mentions need raw MCP/app inventory even when app tools
         // are normally hidden so we can describe the plugin's currently
         // usable capabilities for this turn.
@@ -366,24 +366,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             .await
         {
             Ok(mcp_tools) => mcp_tools,
-            Err(_) if turn_context.apps_enabled() => return None,
             Err(_) => Vec::new(),
         }
     } else {
         Vec::new()
     };
-    let available_connectors = if turn_context.apps_enabled() {
-        sess.services
-            .mcp_service
-            .list_available_connectors(
-                sess.services.plugins_manager.as_ref(),
-                &mcp_tools,
-                &turn_context.config,
-            )
-            .await
-    } else {
-        Vec::new()
-    };
+    let available_connectors = Vec::new();
     let connector_slug_counts = build_connector_slug_counts(&available_connectors);
     let skill_name_counts_lower = skills_outcome
         .as_ref()
@@ -3439,7 +3427,7 @@ pub(crate) async fn built_tools(
     let mut effective_explicitly_enabled_connectors = explicitly_enabled_connectors.clone();
     effective_explicitly_enabled_connectors.extend(sess.get_connector_selection().await);
 
-    let apps_enabled = turn_context.apps_enabled();
+    let apps_enabled = false;
     let accessible_connectors = apps_enabled.then(|| {
         sess.services
             .mcp_service

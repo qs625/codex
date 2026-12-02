@@ -14,16 +14,13 @@ use app_server_protocol::McpResourceReadResponse;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
-use app_test_support::ChatGptAuthFixture;
 use app_test_support::McpProcess;
 use app_test_support::run_current_thread_test_with_stack;
 use app_test_support::to_response;
-use app_test_support::write_chatgpt_auth;
 use axum::Router;
 use arg0::Arg0DispatchPaths;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
-use config_service::types::AuthCredentialsStoreMode;
 use exec_server::EnvironmentManager;
 use feedback::Feedback;
 use core_test_support::responses;
@@ -54,7 +51,6 @@ const TEST_RESOURCE_BLOB: &str = "YmluYXJ5LXJlc291cmNl";
 const TEST_RESOURCE_TEXT: &str = "Resource body from the MCP server.";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources it via user config"]
 async fn mcp_resource_read_returns_resource_contents() -> Result<()> {
     let responses_server = responses::start_mock_server().await;
     let (apps_server_url, apps_server_handle) = start_resource_apps_mcp_server().await?;
@@ -70,11 +66,10 @@ approval_policy = "untrusted"
 sandbox_mode = "read-only"
 
 model_provider = "mock_provider"
-chatgpt_base_url = "{apps_server_url}"
 mcp_oauth_credentials_store = "file"
 
-[features]
-apps = true
+[mcp_servers.test_resources]
+url = "{apps_server_url}/api/codex/apps"
 
 [model_providers.mock_provider]
 name = "Mock provider for test"
@@ -84,14 +79,6 @@ request_max_retries = 0
 stream_max_retries = 0
 "#
         ),
-    )?;
-    write_chatgpt_auth(
-        codex_home.path(),
-        ChatGptAuthFixture::new("chatgpt-token")
-            .account_id("account-123")
-            .chatgpt_user_id("user-123")
-            .chatgpt_account_id("account-123"),
-        AuthCredentialsStoreMode::File,
     )?;
 
     let mut mcp = McpProcess::new(codex_home.path()).await?;
@@ -113,7 +100,7 @@ stream_max_retries = 0
     let read_request_id = mcp
         .send_mcp_resource_read_request(McpResourceReadParams {
             thread_id: Some(thread.id),
-            server: "codex_apps".to_string(),
+            server: "test_resources".to_string(),
             uri: TEST_RESOURCE_URI.to_string(),
         })
         .await?;
@@ -134,7 +121,6 @@ stream_max_retries = 0
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources it via user config"]
 async fn mcp_resource_read_returns_resource_contents_without_thread() -> Result<()> {
     let (apps_server_url, apps_server_handle) = start_resource_apps_mcp_server().await?;
 
@@ -143,21 +129,12 @@ async fn mcp_resource_read_returns_resource_contents_without_thread() -> Result<
         codex_home.path().join("config.toml"),
         format!(
             r#"
-chatgpt_base_url = "{apps_server_url}"
 mcp_oauth_credentials_store = "file"
 
-[features]
-apps = true
+[mcp_servers.test_resources]
+url = "{apps_server_url}/api/codex/apps"
 "#
         ),
-    )?;
-    write_chatgpt_auth(
-        codex_home.path(),
-        ChatGptAuthFixture::new("chatgpt-token")
-            .account_id("account-123")
-            .chatgpt_user_id("user-123")
-            .chatgpt_account_id("account-123"),
-        AuthCredentialsStoreMode::File,
     )?;
 
     let mut mcp = McpProcess::new(codex_home.path()).await?;
@@ -166,7 +143,7 @@ apps = true
     let read_request_id = mcp
         .send_mcp_resource_read_request(McpResourceReadParams {
             thread_id: None,
-            server: "codex_apps".to_string(),
+            server: "test_resources".to_string(),
             uri: TEST_RESOURCE_URI.to_string(),
         })
         .await?;
