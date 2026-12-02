@@ -181,7 +181,6 @@ struct SessionMcpStartupPlan {
 
 fn derive_session_mcp_startup_plan(
     features: &ManagedFeatures,
-    auth_snapshot: Option<&RequestAuthSnapshot>,
     mcp_servers: &HashMap<String, EffectiveMcpServer>,
 ) -> SessionMcpStartupPlan {
     let mut required_mcp_servers: Vec<String> = mcp_servers
@@ -212,13 +211,12 @@ pub(super) async fn start_session_mcp_runtime(
     sess: &Arc<Session>,
     config: &Arc<Config>,
     session_configuration: &SessionConfiguration,
-    auth_snapshot: Option<RequestAuthSnapshot>,
     mcp_servers: HashMap<String, EffectiveMcpServer>,
     auth_statuses: HashMap<String, McpAuthStatusEntry>,
     tx_event: Sender<Event>,
 ) -> anyhow::Result<()> {
     let startup_plan =
-        derive_session_mcp_startup_plan(&config.features, auth_snapshot.as_ref(), &mcp_servers);
+        derive_session_mcp_startup_plan(&config.features, &mcp_servers);
     let tool_plugin_provenance = sess
         .services
         .mcp_service
@@ -349,8 +347,6 @@ pub(super) async fn start_session_mcp_runtime(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use auth_types::AuthMode;
-    use auth_types::BearerRequestAuthSnapshot;
     use config_types::McpServerConfig;
     use config_types::McpServerTransportConfig;
     use features::Features;
@@ -476,17 +472,6 @@ mod tests {
         ManagedFeatures::from(features)
     }
 
-    fn auth_snapshot(auth_mode: AuthMode) -> RequestAuthSnapshot {
-        RequestAuthSnapshot::Bearer(BearerRequestAuthSnapshot {
-            auth_mode,
-            token: None,
-            account_id: None,
-            chatgpt_user_id: None,
-            is_workspace_account: false,
-            is_fedramp_account: false,
-        })
-    }
-
     fn mcp_server(enabled: bool, required: bool) -> EffectiveMcpServer {
         EffectiveMcpServer::configured(McpServerConfig {
             transport: McpServerTransportConfig::Stdio {
@@ -524,7 +509,7 @@ mod tests {
             ("optional".to_string(), mcp_server(true, false)),
         ]);
 
-        let plan = derive_session_mcp_startup_plan(&features, None, &mcp_servers);
+        let plan = derive_session_mcp_startup_plan(&features, &mcp_servers);
 
         assert_eq!(
             plan.required_mcp_servers,
@@ -540,14 +525,14 @@ mod tests {
         let mcp_servers = HashMap::new();
 
         let chatgpt_plan =
-            derive_session_mcp_startup_plan(&features, Some(&auth_snapshot(AuthMode::Chatgpt)), &mcp_servers);
+            derive_session_mcp_startup_plan(&features, &mcp_servers);
         assert_eq!(
             chatgpt_plan.client_elicitation_support,
             McpClientElicitationSupport::AuthElicitation
         );
 
         let api_key_plan =
-            derive_session_mcp_startup_plan(&features, Some(&auth_snapshot(AuthMode::ApiKey)), &mcp_servers);
+            derive_session_mcp_startup_plan(&features, &mcp_servers);
         assert_eq!(
             api_key_plan.client_elicitation_support,
             McpClientElicitationSupport::AuthElicitation

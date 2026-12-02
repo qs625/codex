@@ -235,7 +235,7 @@ impl Session {
         let (
             thread_persistence_result,
             (state_db_ctx, state_db_ms),
-            (auth_snapshot, mcp_servers, auth_statuses, auth_timings),
+            (_, mcp_servers, auth_statuses, auth_timings),
         ) = tokio::join!(thread_persistence_fut, state_db_fut, auth_and_mcp_fut);
         // Split the timing off the result without changing how errors surface:
         // the `LiveThreadInitGuard` below still maps and propagates them.
@@ -980,7 +980,6 @@ impl Session {
                 &sess,
                 &config,
                 &session_configuration,
-                auth_snapshot,
                 mcp_servers,
                 auth_statuses,
                 tx_event.clone(),

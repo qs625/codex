@@ -817,7 +817,6 @@ impl MessageProcessor {
             thread_service.clone(),
             Arc::clone(&skill_service),
             Arc::clone(&plugins_manager),
-            Arc::clone(&environment_manager),
             Arc::clone(&workspace_settings_cache),
             analytics_events_client,
         );

@@ -34,7 +34,6 @@ use config_types::HookHandlerConfig as CoreHookHandlerConfig;
 use config_types::ManagedHooksRequirementsToml;
 use config_types::MatcherGroup as CoreMatcherGroup;
 use config_types::ResidencyRequirement as CoreResidencyRequirement;
-use exec_server::EnvironmentManager;
 use features::canonical_feature_for_key;
 use features::feature_for_key;
 use login::AuthManager;
@@ -119,11 +118,9 @@ pub(crate) struct ConfigRequestProcessor {
     outgoing: Arc<OutgoingMessageSender>,
     config_manager: ConfigManager,
     auth_manager: Arc<AuthManager>,
-    plugin_runtime: plugin_service_api::SharedPluginRuntime,
     reload_runtime: Arc<dyn ConfigReloadRuntime>,
     skill_service: SharedSkillServiceApi,
     plugins_manager: Arc<PluginsManager>,
-    environment_manager: Arc<EnvironmentManager>,
     workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
     analytics_events_client: AnalyticsEventsClient,
 }
@@ -137,21 +134,17 @@ impl ConfigRequestProcessor {
         thread_service: Arc<ThreadService>,
         skill_service: SharedSkillServiceApi,
         plugins_manager: Arc<PluginsManager>,
-        environment_manager: Arc<EnvironmentManager>,
         workspace_settings_cache: Arc<workspace_settings::WorkspaceSettingsCache>,
         analytics_events_client: AnalyticsEventsClient,
     ) -> Self {
-        let plugin_runtime = thread_service.plugin_runtime();
         let reload_runtime: Arc<dyn ConfigReloadRuntime> = thread_service;
         Self {
             outgoing,
             config_manager,
             auth_manager,
-            plugin_runtime,
             reload_runtime,
             skill_service,
             plugins_manager,
-            environment_manager,
             workspace_settings_cache,
             analytics_events_client,
         }
@@ -756,16 +749,13 @@ mod tests {
             temp_dir.path().to_path_buf(),
             Some(Product::Codex),
         ));
-        let environment_manager = Arc::new(EnvironmentManager::default_for_tests());
         let processor = ConfigRequestProcessor {
             outgoing,
             config_manager,
             auth_manager,
-            plugin_runtime: Arc::new(plugin_service_api::DisabledPluginRuntime),
             reload_runtime: reload_runtime.clone(),
             skill_service,
             plugins_manager,
-            environment_manager,
             workspace_settings_cache: Arc::default(),
             analytics_events_client: AnalyticsEventsClient::disabled(),
         };
