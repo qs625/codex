@@ -80,6 +80,7 @@ pub fn should_persist_response_item(item: &ResponseItem) -> bool {
         | ResponseItem::WorkflowRunProgress { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::McpInput { .. }
         | ResponseItem::InterAgentCommunication { .. }
         | ResponseItem::ThreadGoalUpdate { .. }
         | ResponseItem::ModelContextQuarantine { .. }
@@ -104,6 +105,7 @@ pub fn should_persist_response_item_for_memories(item: &ResponseItem) -> bool {
         | ResponseItem::WebSearchCall { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::McpInput { .. }
         | ResponseItem::InterAgentCommunication { .. } => true,
         ResponseItem::CommandWait { .. }
         | ResponseItem::CommandWriteStdin { .. }
@@ -949,5 +951,22 @@ mod tests {
             &event,
             EventPersistenceMode::Limited
         ));
+    }
+
+    #[test]
+    fn mcp_input_response_item_is_persisted_for_durable_replay() {
+        let item = protocol::models::ResponseItem::McpInput {
+            id: None,
+            input: protocol::mcp_input::McpInput {
+                kind: protocol::mcp_input::McpInputKind::McpServer,
+                server_name: "github".to_string(),
+                input_id: "evt-1".to_string(),
+                content: serde_json::json!({"hello": "world"}),
+            },
+        };
+        assert!(
+            super::should_persist_response_item(&item),
+            "MCP input must be written to the rollout so it replays after restart"
+        );
     }
 }

@@ -248,6 +248,9 @@ fn chat_message_from_response_item(item: ResponseItem) -> Option<ChatMessage> {
         item @ ResponseItem::CodeModeCellNotification { .. } => {
             chat_message_from_response_item(protocol::models::code_mode_cell_notification_message(item))
         }
+        ResponseItem::McpInput { input, .. } => {
+            chat_message_from_response_item(input.to_response_item())
+        }
         ResponseItem::Message { role, content, .. } => {
             let role = if role == "developer" { "system" } else { &role };
             Some(ChatMessage {

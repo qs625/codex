@@ -135,6 +135,7 @@ fn format_typed_response_item_for_provider(item: ResponseItem) -> Option<Respons
         | ResponseItem::ThreadGoalUpdate { .. } => None,
         ResponseItem::EventCommandEvent { event, .. } => Some(event.to_response_item()),
         ResponseItem::EventDrivenTool { trigger, .. } => Some(trigger.to_response_item()),
+        ResponseItem::McpInput { input, .. } => Some(input.to_response_item()),
         ResponseItem::InterAgentCommunication { communication, .. } => {
             Some(communication.to_response_input_item().into())
         }

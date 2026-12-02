@@ -174,6 +174,7 @@ pub(crate) struct McpServerLaunchSpec {
     pub(crate) client_elicitation_capability: ElicitationCapability,
     pub(crate) thread_id: Option<String>,
     pub(crate) tx_event: Sender<Event>,
+    pub(crate) mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
 }
 
 impl McpServerLaunchSpec {
@@ -191,6 +192,7 @@ impl McpServerLaunchSpec {
             self.runtime_auth_provider.clone(),
             self.client_elicitation_capability.clone(),
             self.thread_id.clone(),
+            self.mcp_input_sink.clone(),
         )
     }
 }
@@ -212,6 +214,7 @@ impl AsyncManagedClient {
         runtime_auth_provider: Option<SharedMcpAuthHeaderProvider>,
         client_elicitation_capability: ElicitationCapability,
         thread_id: Option<String>,
+        mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
     ) -> Self {
         let tool_filter = server
             .configured_config()
@@ -267,6 +270,7 @@ impl AsyncManagedClient {
                         tools_cache,
                         client_elicitation_capability,
                         thread_id: thread_id.clone(),
+                        mcp_input_sink: mcp_input_sink.clone(),
                     },
                 )
                 .await
@@ -698,12 +702,24 @@ async fn start_server_task(
         tools_cache,
         client_elicitation_capability,
         thread_id,
+        mcp_input_sink,
     } = params;
+    // Advertise the `io.codex/mcp-input` extension so servers know they may push
+    // free-form inputs via `notifications/io.codex/mcp-input`. Only advertise it
+    // when this connection actually has a sink to admit the input.
+    let extensions = mcp_input_sink.as_ref().map(|_| {
+        let mut extensions = rmcp::model::ExtensionCapabilities::new();
+        extensions.insert(
+            "io.codex/mcp-input".to_string(),
+            serde_json::Map::new(),
+        );
+        extensions
+    });
     let params = InitializeRequestParams {
         meta: None,
         capabilities: ClientCapabilities {
             experimental: None,
-            extensions: None,
+            extensions,
             roots: None,
             sampling: None,
             elicitation: Some(client_elicitation_capability),
@@ -721,10 +737,26 @@ async fn start_server_task(
     };
 
     let send_elicitation = elicitation_requests.make_sender(server_name.clone(), tx_event);
+    let send_mcp_input = mcp_input_sink.map(|sink| {
+        let server_name = server_name.clone();
+        Box::new(move |input_id: String, content: JsonValue| {
+            let sink = sink.clone();
+            let server_name = server_name.clone();
+            async move {
+                sink.push(mcp_types::McpInputPush {
+                    server_name,
+                    input_id,
+                    content,
+                })
+                .await
+            }
+            .boxed()
+        }) as rmcp_client::SendMcpInput
+    });
 
     let initialize_start = Instant::now();
     let initialize_result = client
-        .initialize(params, startup_timeout, send_elicitation)
+        .initialize(params, startup_timeout, send_elicitation, send_mcp_input)
         .await
         .map_err(StartupOutcomeError::from)?;
     let initialize_elapsed = initialize_start.elapsed();
@@ -818,6 +850,7 @@ struct StartServerTaskParams {
     tools_cache: Option<ServerToolsCache>,
     client_elicitation_capability: ElicitationCapability,
     thread_id: Option<String>,
+    mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
 }
 
 async fn make_rmcp_client(
@@ -1006,6 +1039,7 @@ mod tests {
                 },
                 Some(Duration::from_secs(3)),
                 requests.make_sender("synthetic".into(), tx),
+                /*send_mcp_input*/ None,
             )
             .await
             .unwrap();
@@ -1542,6 +1576,7 @@ mod tests {
                 tools_cache: Some(cache.clone()),
                 client_elicitation_capability: ElicitationCapability::default(),
                 thread_id: None,
+                mcp_input_sink: None,
             },
         )
         .await
@@ -1663,6 +1698,7 @@ mod tests {
             client_elicitation_capability: ElicitationCapability::default(),
             thread_id: None,
             tx_event,
+            mcp_input_sink: None,
         }
     }
 

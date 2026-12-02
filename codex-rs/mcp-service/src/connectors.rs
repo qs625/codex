@@ -282,6 +282,7 @@ pub async fn list_accessible_connectors_from_mcp_tools_with_environment_provider
             tool_plugin_provenance: ToolPluginProvenance::default(),
             codex_apps_auth_provider: codex_apps_auth_provider(auth_snapshot),
             elicitation_reviewer: /*elicitation_reviewer*/ None,
+            mcp_input_sink: /*mcp_input_sink*/ None,
         })
         .await;
     let mcp_connection_manager = mcp_runtime_start.runtime.as_mut();

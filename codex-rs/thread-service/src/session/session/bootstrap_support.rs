@@ -304,6 +304,7 @@ pub(super) async fn start_session_mcp_runtime(
                     auth_snapshot.as_ref(),
                 ),
                 elicitation_reviewer: Some(sess.mcp_elicitation_reviewer()),
+                mcp_input_sink: Some(sess.mcp_input_sink()),
             },
         )
         .instrument(info_span!(

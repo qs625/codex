@@ -255,6 +255,7 @@ fn build_arc_monitor_message_item(
         | ResponseItem::CommandExecutionNotification { .. }
         | ResponseItem::EventCommandEvent { .. }
         | ResponseItem::EventDrivenTool { .. }
+        | ResponseItem::McpInput { .. }
         | ResponseItem::ThreadGoalUpdate { .. }
         | ResponseItem::InterAgentCommunication { .. }
         | ResponseItem::ModelContextQuarantine { .. }

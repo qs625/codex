@@ -28,6 +28,7 @@ use schemars::JsonSchema;
 use crate::error::ModelContextQuarantineReference;
 use crate::event_command::EventCommandEvent;
 use crate::event_driven_tool::EventDrivenToolTrigger;
+use crate::mcp_input::McpInput;
 use crate::mcp::CallToolResult;
 use crate::protocol::InterAgentCommunication;
 
@@ -930,6 +931,15 @@ pub enum ResponseItem {
         #[ts(skip)]
         id: Option<String>,
         trigger: EventDrivenToolTrigger,
+    },
+    /// Model-context record for an input an MCP server pushed into the agent
+    /// context out of band. The durable copy carries the structured provenance
+    /// (`server_name`, `input_id`) so the dedup table can be rebuilt on replay.
+    McpInput {
+        #[serde(default, skip_serializing)]
+        #[ts(skip)]
+        id: Option<String>,
+        input: McpInput,
     },
     /// Model-context record for inter-agent communication.
     InterAgentCommunication {

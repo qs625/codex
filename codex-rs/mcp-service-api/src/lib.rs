@@ -354,6 +354,9 @@ pub struct McpConnectionRuntimeStartRequest {
     pub tool_plugin_provenance: ToolPluginProvenance,
     pub codex_apps_auth_provider: Option<SharedMcpAuthHeaderProvider>,
     pub elicitation_reviewer: Option<ElicitationReviewerHandle>,
+    /// Sink that admits server-pushed `io.codex/mcp-input` inputs into the
+    /// owning thread's context. `None` for callers that do not accept pushes.
+    pub mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
 }
 
 /// Concrete MCP connection runtime plus its startup cancellation handle.

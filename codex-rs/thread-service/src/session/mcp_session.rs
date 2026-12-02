@@ -10,6 +10,10 @@ use mcp_types::ElicitationReviewRequest;
 use mcp_types::ElicitationReviewer;
 use mcp_types::ElicitationReviewerHandle;
 use mcp_types::McpServerElicitationRequestParams;
+use mcp_types::McpInputPush;
+use mcp_types::McpInputSink;
+use mcp_types::McpInputSinkFuture;
+use mcp_types::McpInputSinkHandle;
 use mcp_types::codex_apps_tools_cache_key;
 use mcp_types::effective_mcp_servers_from_configured;
 use mcp_types::host_owned_codex_apps_enabled;
@@ -64,9 +68,58 @@ impl ElicitationReviewer for GuardianMcpElicitationReviewer {
     }
 }
 
+struct SessionMcpInputSink {
+    session: std::sync::Weak<Session>,
+}
+
+impl McpInputSink for SessionMcpInputSink {
+    fn push(&self, input: McpInputPush) -> McpInputSinkFuture {
+        let session = self.session.clone();
+        Box::pin(async move {
+            let Some(session) = session.upgrade() else {
+                return Err(anyhow::anyhow!("thread no longer exists"));
+            };
+            let response_item = protocol::models::ResponseItem::McpInput {
+                id: None,
+                input: protocol::mcp_input::McpInput {
+                    kind: protocol::mcp_input::McpInputKind::McpServer,
+                    server_name: input.server_name,
+                    input_id: input.input_id,
+                    content: input.content,
+                },
+            };
+            // Enqueue through the normal pending-input path (durable + hooks +
+            // display). Turn start acquires its own runtime-restart permit, so we
+            // do not take one here; this also matches the mailbox enqueue path.
+            let should_start_turn = session
+                .enqueue_async_input(crate::PendingInputItem::from(response_item))
+                .await;
+            if should_start_turn {
+                session.maybe_start_turn_for_pending_work().await;
+            }
+            Ok(())
+        })
+    }
+}
+
 impl Session {
     pub(crate) fn mcp_elicitation_reviewer(self: &Arc<Self>) -> ElicitationReviewerHandle {
         Arc::new(GuardianMcpElicitationReviewer::new(self))
+    }
+
+    /// Sink that admits server-pushed `io.codex/mcp-input` inputs into this
+    /// thread's context. Inputs are queued as pending input: they run through the
+    /// normal pending-input/hooks path, are persisted to the durable rollout, and
+    /// are consumed on the next turn (or the next drain when a turn is running)
+    /// without interrupting an in-flight turn.
+    pub(crate) fn mcp_input_sink(&self) -> McpInputSinkHandle {
+        Arc::new(SessionMcpInputSink {
+            session: self
+                .self_weak
+                .get()
+                .cloned()
+                .unwrap_or_else(|| std::sync::Weak::new()),
+        })
     }
 
     #[expect(
@@ -291,6 +344,7 @@ impl Session {
                         auth_snapshot.as_ref(),
                     ),
                     elicitation_reviewer,
+                    mcp_input_sink: Some(self.mcp_input_sink()),
                 },
             )
             .await;
