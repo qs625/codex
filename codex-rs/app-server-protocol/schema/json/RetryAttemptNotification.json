@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Typed projection of an upcoming automatic retry, forwarded verbatim from the thread-service `RetryAttempt` event. The client retry card is driven solely by these fields.",
+  "properties": {
+    "attempt": {
+      "description": "1-based ordinal of the upcoming retry.",
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "baseDelayMs": {
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "delayMs": {
+      "description": "Planned wait before the next attempt, in milliseconds.",
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "limit": {
+      "description": "Configured retry limit; absent means no retry limit.",
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "maxDelayMs": {
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "nextAttemptAtMs": {
+      "description": "Unix timestamp (milliseconds) at which the next attempt will fire.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "retryAfterMs": {
+      "format": "uint64",
+      "minimum": 0.0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "source": {
+      "description": "`backoff` or `retryAfter`.",
+      "type": "string"
+    },
+    "threadId": {
+      "type": "string"
+    },
+    "turnId": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "attempt",
+    "baseDelayMs",
+    "delayMs",
+    "maxDelayMs",
+    "nextAttemptAtMs",
+    "source",
+    "threadId",
+    "turnId"
+  ],
+  "title": "RetryAttemptNotification",
+  "type": "object"
+}

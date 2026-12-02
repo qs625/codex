@@ -11404,6 +11404,41 @@
       ],
       "type": "object"
     },
+    "McpInput": {
+      "description": "A single input an MCP server pushed into the agent context out of band.\n\nThe content is deliberately unconstrained: the server owns its shape and the client only serializes it into the rendered message. The provenance fields (`kind`, `server_name`, `input_id`) are structured so the model and audit trail can tell where the input came from without parsing the content.\n\n`server_name` always comes from the connection the input arrived on, never from the payload, so it cannot be spoofed by the server.",
+      "properties": {
+        "content": {
+          "description": "Arbitrary server-provided content. Opaque to the client."
+        },
+        "inputId": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/definitions/McpInputKind"
+        },
+        "serverName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "content",
+        "inputId",
+        "kind",
+        "serverName"
+      ],
+      "type": "object"
+    },
+    "McpInputKind": {
+      "oneOf": [
+        {
+          "description": "A server-initiated push of free-form input into the agent context.",
+          "enum": [
+            "mcp_server"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "McpResourceReadParams": {
       "properties": {
         "server": {
@@ -14954,6 +14989,34 @@
           "type": "object"
         },
         {
+          "description": "Model-context record for an input an MCP server pushed into the agent context out of band. The durable copy carries the structured provenance (`server_name`, `input_id`) for display/audit and future reply routing or deduplication. Deduplication is intentionally not implemented yet, so a repeated `input_id` is treated as an independent input.",
+          "properties": {
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "writeOnly": true
+            },
+            "input": {
+              "$ref": "#/definitions/McpInput"
+            },
+            "type": {
+              "enum": [
+                "mcp_input"
+              ],
+              "title": "McpInputResponseItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "input",
+            "type"
+          ],
+          "title": "McpInputResponseItem",
+          "type": "object"
+        },
+        {
           "description": "Model-context record for inter-agent communication.",
           "properties": {
             "communication": {
@@ -15631,6 +15694,76 @@
         }
       ]
     },
+    "RetryAttemptNotification": {
+      "description": "Typed projection of an upcoming automatic retry, forwarded verbatim from the thread-service `RetryAttempt` event. The client retry card is driven solely by these fields.",
+      "properties": {
+        "attempt": {
+          "description": "1-based ordinal of the upcoming retry.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "baseDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "delayMs": {
+          "description": "Planned wait before the next attempt, in milliseconds.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "limit": {
+          "description": "Configured retry limit; absent means no retry limit.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxDelayMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "nextAttemptAtMs": {
+          "description": "Unix timestamp (milliseconds) at which the next attempt will fire.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "retryAfterMs": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "`backoff` or `retryAfter`.",
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt",
+        "baseDelayMs",
+        "delayMs",
+        "maxDelayMs",
+        "nextAttemptAtMs",
+        "source",
+        "threadId",
+        "turnId"
+      ],
+      "type": "object"
+    },
     "ReviewDelivery": {
       "enum": [
         "inline",
@@ -16004,6 +16137,27 @@
             "params"
           ],
           "title": "ErrorNotification",
+          "type": "object"
+        },
+        {
+          "description": "Typed projection of an upcoming automatic retry (drives the retry card).",
+          "properties": {
+            "method": {
+              "enum": [
+                "retry/attempt"
+              ],
+              "title": "Retry/attemptNotificationMethod",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/definitions/RetryAttemptNotification"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "title": "Retry/attemptNotification",
           "type": "object"
         },
         {

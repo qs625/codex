@@ -277,6 +277,8 @@ export type { MarketplaceUpgradeErrorInfo } from "./MarketplaceUpgradeErrorInfo"
 export type { MarketplaceUpgradeParams } from "./MarketplaceUpgradeParams";
 export type { MarketplaceUpgradeResponse } from "./MarketplaceUpgradeResponse";
 export type { McpAuthStatus } from "./McpAuthStatus";
+export type { McpInput } from "./McpInput";
+export type { McpInputKind } from "./McpInputKind";
 export type { McpResourceReadParams } from "./McpResourceReadParams";
 export type { McpResourceReadResponse } from "./McpResourceReadResponse";
 export type { McpServerElicitationAction } from "./McpServerElicitationAction";
@@ -408,6 +410,7 @@ export type { ResourceContent } from "./ResourceContent";
 export type { ResourceTemplate } from "./ResourceTemplate";
 export type { ResponseItem } from "./ResponseItem";
 export type { ResponsesApiWebSearchAction } from "./ResponsesApiWebSearchAction";
+export type { RetryAttemptNotification } from "./RetryAttemptNotification";
 export type { ReviewDelivery } from "./ReviewDelivery";
 export type { ReviewStartParams } from "./ReviewStartParams";
 export type { ReviewStartResponse } from "./ReviewStartResponse";
