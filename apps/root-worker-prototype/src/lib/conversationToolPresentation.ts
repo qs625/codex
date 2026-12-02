@@ -97,13 +97,6 @@ class CommandExecutionPresentation {
       `${getTranslator("conversation")("status")}\n${this.item.status}`,
     ];
 
-    if (
-      this.item.initialWaitMs !== null &&
-      this.item.initialWaitMs !== undefined
-    ) {
-      sections.push(`${getTranslator("conversation")("initialWait")}\n${this.item.initialWaitMs} ms`);
-    }
-
     if (this.item.notifyOn) {
       sections.push(`${getTranslator("conversation")("notifyOn")}\n${this.item.notifyOn}`);
     }

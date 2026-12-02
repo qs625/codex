@@ -86,7 +86,6 @@ test("command inspector maps typed command facts without terminal ownership", ()
   assert.deepEqual(model.parameters, {
     command: "pnpm test",
     cwd: "/work/project",
-    initialWaitMs: null,
     notifyOn: null,
   });
 });

@@ -140,7 +140,6 @@ export type ThreadItem = ThreadItemTimestamps &
         processId?: string | null;
         source?: string | null;
         status: string;
-        initialWaitMs?: number | null;
         notifyOn?: "output" | "exit" | string | null;
         aggregatedOutput: string | null;
         exitCode: number | null;
