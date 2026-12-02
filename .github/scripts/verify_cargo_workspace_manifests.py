@@ -13,7 +13,8 @@ Cargo and Bazel builds.
 
 Name checks only cover `codex-rs/<crate>/Cargo.toml` and
 `codex-rs/utils/<crate>/Cargo.toml`; crates nested elsewhere (e.g. `ext/*`) are
-not constrained by this policy.
+not constrained by the name policy, though the metadata and `[lints]` checks
+still apply to every manifest.
 """
 
 from __future__ import annotations
