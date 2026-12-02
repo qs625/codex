@@ -26,7 +26,6 @@ use app_server_protocol::AgentDeleteResponse;
 use app_server_protocol::AgentType;
 use app_server_protocol::AgentTypeListParams;
 use app_server_protocol::AgentTypeListResponse;
-use app_server_protocol::AppInfo;
 use app_server_protocol::AppSummary;
 use app_server_protocol::AskForApproval;
 use app_server_protocol::AuthFailure;
