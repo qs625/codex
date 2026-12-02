@@ -521,21 +521,21 @@ mod tests {
 
     #[test]
     fn mcp_startup_plan_derives_auth_and_elicitation_flags() {
-        let features = managed_features(&[Feature::AuthElicitation]);
         let mcp_servers = HashMap::new();
 
-        let chatgpt_plan =
-            derive_session_mcp_startup_plan(&features, &mcp_servers);
+        let enabled_plan = derive_session_mcp_startup_plan(
+            &managed_features(&[Feature::AuthElicitation]),
+            &mcp_servers,
+        );
         assert_eq!(
-            chatgpt_plan.client_elicitation_support,
+            enabled_plan.client_elicitation_support,
             McpClientElicitationSupport::AuthElicitation
         );
 
-        let api_key_plan =
-            derive_session_mcp_startup_plan(&features, &mcp_servers);
+        let disabled_plan = derive_session_mcp_startup_plan(&managed_features(&[]), &mcp_servers);
         assert_eq!(
-            api_key_plan.client_elicitation_support,
-            McpClientElicitationSupport::AuthElicitation
+            disabled_plan.client_elicitation_support,
+            McpClientElicitationSupport::Disabled
         );
     }
 }
