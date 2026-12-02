@@ -31,8 +31,13 @@ const BROWSER_MCP_URL_ENV_VAR: &str = "MORPHEUS_BROWSER_MCP_URL";
 #[derive(Debug, Clone)]
 pub struct McpConfig {
     /// Base URL for ChatGPT-hosted app MCP servers, copied from the root config.
+    ///
+    /// No longer read by the MCP runtime after codex_apps removal (62b5e939);
+    /// retained for the remaining apps/connectors surfaces removed in stage 2.
     pub chatgpt_base_url: String,
     /// Optional path override for the host-owned apps MCP server.
+    ///
+    /// No longer read by the MCP runtime (62b5e939); retained for stage 2.
     pub apps_mcp_path_override: Option<String>,
     /// Codex home directory used for MCP OAuth state and app-tool cache files.
     pub codex_home: PathBuf,
@@ -86,7 +91,11 @@ pub fn with_codex_apps_mcp(
     servers
 }
 
-// TODO(62b5e939 stage 2 / B4): remove with the connectors probe.
+// TODO(62b5e939 stage 2 / B4): remove with the connectors probe. Note: the
+// thread path still derives a `host_owned_codex_apps_enabled` value from
+// `features.apps_enabled_for_auth` and passes it into the connection runtime;
+// B4 must delete that source too or a user-configured `[mcp_servers.codex_apps]`
+// would still be treated as host-owned there.
 /// Deprecated: `codex_apps` is never host-owned anymore, so this is always
 /// `false`. Retained for the connector probe (stage-2 removal target).
 pub fn host_owned_codex_apps_enabled(
