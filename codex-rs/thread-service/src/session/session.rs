@@ -127,6 +127,18 @@ pub struct Session {
     pub(crate) mcp_idle_release_policy: Mutex<Option<(super::McpIdleReleasePolicy, std::time::Duration)>>,
     pub(crate) code_mode_output_commit: Mutex<super::code_mode_output::CodeModeCommitState>,
     pub(crate) display_rollout_items: Mutex<super::display_history::DisplayRolloutItems>,
+    /// Single-entry cache of the immutable sealed-prefix fold for the last
+    /// prepared-dispatch lineage read. The live head segment is never cached
+    /// here; it is re-folded every dispatch. Invalidated whenever the manifest
+    /// segment list, rollout path, or initialization id changes.
+    pub(crate) prepared_prefix_fold_cache:
+        Mutex<Option<super::events_history::PreparedPrefixFoldCache>>,
+    /// Per-session count of sealed-prefix folds (cache misses). Test-only so a
+    /// regression test can prove repeated dispatches fold the prefix once; a
+    /// per-session counter avoids cross-test flakiness that a process-global
+    /// atomic would suffer under parallel `cargo test`.
+    #[cfg(test)]
+    pub(crate) prepared_prefix_fold_count: std::sync::atomic::AtomicUsize,
     pub(crate) display_presentation: Mutex<thread_service_api::LiveThreadPresentationSnapshot>,
     pub(crate) scheduler: Mutex<()>,
     pub(crate) code_mode_continuations: Mutex<crate::code_mode_continuation::CodeModeContinuationQueue>,
