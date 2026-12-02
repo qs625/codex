@@ -227,10 +227,9 @@ impl McpServiceApi for McpService {
         config: &'a config_service::Config,
         app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
-        apps_enabled: bool,
     ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>> {
         Box::pin(async move {
-            if !apps_enabled || !tool_suggest_enabled {
+            if !tool_suggest_enabled {
                 return Ok(Vec::new());
             }
 

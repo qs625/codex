@@ -671,7 +671,6 @@ pub trait McpServiceApi: Send + Sync + 'static {
         config: &'a Config,
         app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
-        apps_enabled: bool,
     ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>>;
 
     fn build_tool_exposure(
