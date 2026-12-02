@@ -145,7 +145,6 @@ mod tests {
             process_id: Some("process-1".to_string()),
             source: app_server_protocol::CommandExecutionSource::Agent,
             status: app_server_protocol::CommandExecutionStatus::Completed,
-            initial_wait_ms: None,
             notify_on: None,
             command_actions: vec![app_server_protocol::CommandAction::Unknown {
                 command: "cargo test".to_string(),

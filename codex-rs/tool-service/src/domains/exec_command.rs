@@ -183,7 +183,6 @@ async fn dispatch_exec_command(
 
     let ExecCommandArgs {
         tty,
-        initial_wait_ms,
         notify_on,
         output_notification_interval_ms,
         max_output_tokens,
@@ -347,8 +346,6 @@ async fn dispatch_exec_command(
         shell_type: resolved_command.shell_type,
         hook_command: hook_command.clone(),
         process_id,
-        yield_time_ms: initial_wait_ms
-            .unwrap_or(command_service_api::DEFAULT_EXEC_INITIAL_WAIT_MS),
         max_output_tokens: Some(max_output_tokens),
         cwd,
         sandbox_cwd: turn_environment.sandbox_cwd,
@@ -437,21 +434,6 @@ fn normalize_exec_command_arguments<'a>(
             )
         })?;
         object.insert("cmd".to_string(), command);
-    }
-    // Legacy `shell_command` callers used `timeout_ms` and, later, `yield_time_ms`
-    // to mean the initial wait. Translate either into `initial_wait_ms` (which
-    // the current `exec_command` schema accepts) so old aliases keep working
-    // instead of being rejected by the removed `yield_time_ms` field.
-    if !object.contains_key("initial_wait_ms") {
-        let legacy_wait = object
-            .remove("timeout_ms")
-            .or_else(|| object.remove("yield_time_ms"));
-        if let Some(legacy_wait) = legacy_wait {
-            object.insert("initial_wait_ms".to_string(), legacy_wait);
-        }
-    } else {
-        object.remove("timeout_ms");
-        object.remove("yield_time_ms");
     }
 
     serde_json::to_string(&value)
@@ -752,7 +734,7 @@ mod tests {
     fn legacy_shell_command_arguments_normalize_to_exec_command_shape() {
         let arguments = normalize_exec_command_arguments(
             &ToolName::plain(LEGACY_SHELL_COMMAND_TOOL_NAME),
-            r#"{"command":"python3 -c 'print(42)'","workdir":"/tmp","timeout_ms":5000}"#,
+            r#"{"command":"python3 -c 'print(42)'","workdir":"/tmp"}"#,
         )
         .expect("legacy shell arguments should normalize");
         let arguments: serde_json::Value =
@@ -760,34 +742,17 @@ mod tests {
 
         assert_eq!(arguments["cmd"], "python3 -c 'print(42)'");
         assert_eq!(arguments["workdir"], "/tmp");
-        assert_eq!(arguments["initial_wait_ms"], 5000);
-        assert!(arguments.get("yield_time_ms").is_none());
         assert!(arguments.get("command").is_none());
     }
 
     #[test]
-    fn exec_command_rejects_removed_yield_time_ms_argument() {
-        let parsed: Result<command_service_api::ExecCommandArgs, _> =
-            serde_json::from_str(r#"{"cmd":"echo hi","yield_time_ms":5000}"#);
-        let err = parsed.expect_err("yield_time_ms must be rejected as unsupported");
-        assert!(
-            err.to_string().contains("yield_time_ms"),
-            "error should name the rejected field, got: {err}"
-        );
-    }
-
-    #[test]
-    fn legacy_shell_command_yield_time_ms_translates_to_initial_wait_ms() {
-        let arguments = normalize_exec_command_arguments(
-            &ToolName::plain(LEGACY_SHELL_COMMAND_TOOL_NAME),
-            r#"{"command":"echo hi","yield_time_ms":4000}"#,
-        )
-        .expect("legacy shell arguments should normalize");
-        let arguments: serde_json::Value =
-            serde_json::from_str(&arguments).expect("normalized arguments should be JSON");
-        assert_eq!(arguments["cmd"], "echo hi");
-        assert_eq!(arguments["initial_wait_ms"], 4000);
-        assert!(arguments.get("yield_time_ms").is_none());
+    fn exec_command_ignores_removed_wait_fields() {
+        // The initial wait window is now fixed at 10s and is no longer
+        // model-settable; legacy wait fields are silently ignored on parse.
+        let parsed: command_service_api::ExecCommandArgs =
+            serde_json::from_str(r#"{"cmd":"echo hi","yield_time_ms":5000,"initial_wait_ms":3000}"#)
+                .expect("legacy wait fields should be ignored");
+        assert_eq!(parsed.cmd, "echo hi");
     }
 
     #[test]

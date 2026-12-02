@@ -297,7 +297,6 @@ use super::*;
                 let ThreadItem::CommandExecution {
                     id,
                     process_id,
-                    initial_wait_ms,
                     notify_on,
                     ..
                 } = payload.item
@@ -306,7 +305,6 @@ use super::*;
                 };
                 assert_eq!(id, "cmd-1");
                 assert_eq!(process_id, None);
-                assert_eq!(initial_wait_ms, None);
                 assert_eq!(notify_on, None);
             }
             other => bail!("unexpected message: {other:?}"),
@@ -324,7 +322,6 @@ use super::*;
                 parsed_cmd: Vec::new(),
                 source: protocol::protocol::ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: Some(500),
                 notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Output),
             }),
         };
@@ -355,7 +352,6 @@ use super::*;
                     id,
                     process_id,
                     status,
-                    initial_wait_ms,
                     notify_on,
                     ..
                 } = payload.item
@@ -365,7 +361,6 @@ use super::*;
                 assert_eq!(id, "cmd-1");
                 assert_eq!(process_id.as_deref(), Some("pid-1"));
                 assert_eq!(status, CommandExecutionStatus::InProgress);
-                assert_eq!(initial_wait_ms, Some(500));
                 assert_eq!(
                     notify_on,
                     Some(app_server_protocol::CommandExecutionNotifyOn::Output)

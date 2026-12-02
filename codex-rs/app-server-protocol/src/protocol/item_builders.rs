@@ -39,9 +39,6 @@ pub(crate) fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent
         process_id: payload.process_id.clone(),
         source: payload.source.into(),
         status: CommandExecutionStatus::InProgress,
-        initial_wait_ms: payload
-            .initial_wait_ms
-            .and_then(|value| i64::try_from(value).ok()),
         notify_on: payload.notify_on.map(CommandExecutionNotifyOn::from),
         command_actions: payload
             .parsed_cmd
@@ -70,9 +67,6 @@ pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) ->
         process_id: payload.process_id.clone(),
         source: payload.source.into(),
         status: (&payload.status).into(),
-        initial_wait_ms: payload
-            .initial_wait_ms
-            .and_then(|value| i64::try_from(value).ok()),
         notify_on: payload.notify_on.map(CommandExecutionNotifyOn::from),
         command_actions: payload
             .parsed_cmd
@@ -104,7 +98,6 @@ pub fn build_item_from_guardian_event(
                 process_id: None,
                 source: CommandExecutionSource::Agent,
                 status,
-                initial_wait_ms: None,
                 notify_on: None,
                 command_actions,
                 aggregated_output: None,
@@ -134,7 +127,6 @@ pub fn build_item_from_guardian_event(
                 process_id: None,
                 source: CommandExecutionSource::Agent,
                 status,
-                initial_wait_ms: None,
                 notify_on: None,
                 command_actions,
                 aggregated_output: None,
@@ -346,7 +338,6 @@ mod tests {
                         process_id: None,
                         source: CommandExecutionSource::Agent,
                         status: CommandExecutionStatus::Declined,
-                        initial_wait_ms: None,
                         notify_on: None,
                         command_actions: vec![CommandAction::Unknown {
                             command: command.into()

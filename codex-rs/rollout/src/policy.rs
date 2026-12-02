@@ -515,7 +515,6 @@ mod tests {
             }],
             source: protocol::protocol::ExecCommandSource::Agent,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
         });
 
@@ -541,7 +540,6 @@ mod tests {
             }],
             source: protocol::protocol::ExecCommandSource::UserShell,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
         });
 
@@ -567,7 +565,6 @@ mod tests {
             }],
             source: protocol::protocol::ExecCommandSource::UnifiedExecStartup,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
             stdout: "hello\n".into(),
             stderr: String::new(),
@@ -605,7 +602,6 @@ mod tests {
                     }],
                     source: protocol::protocol::ExecCommandSource::UnifiedExecStartup,
                     interaction_input: None,
-                    initial_wait_ms: Some(1_000),
                     notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
                     stdout: large_output.clone(),
                     stderr: large_output.clone(),
@@ -644,7 +640,6 @@ mod tests {
             }],
             source: protocol::protocol::ExecCommandSource::UserShell,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
             stdout: "hello\n".into(),
             stderr: String::new(),

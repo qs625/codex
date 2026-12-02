@@ -168,7 +168,6 @@ pub(crate) fn spawn_exit_watcher(
     exit_notification_output: Arc<Mutex<HeadTailBuffer>>,
     started_at: Instant,
     notification_state: Arc<CommandNotificationState>,
-    initial_wait_ms: u64,
     notify_on: CommandNotificationFilter,
     manager_handle: UnifiedExecManagerHandle,
 ) {
@@ -219,7 +218,6 @@ pub(crate) fn spawn_exit_watcher(
                 cwd.clone(),
                 process_id_for_event.clone(),
                 output,
-                initial_wait_ms,
                 command_notification_filter_to_protocol(notify_on),
                 status,
                 completed_at_ms,
@@ -247,7 +245,6 @@ pub(crate) fn spawn_exit_watcher(
                 String::new(),
                 message,
                 duration,
-                initial_wait_ms,
                 command_notification_filter_to_protocol(notify_on),
             )
             .await;
@@ -264,7 +261,6 @@ pub(crate) fn spawn_exit_watcher(
                 String::new(),
                 exit_code,
                 duration,
-                initial_wait_ms,
                 command_notification_filter_to_protocol(notify_on),
             )
             .await;
@@ -300,7 +296,6 @@ fn exec_end_event_for_unified_exec(
     cwd: AbsolutePathBuf,
     process_id: Option<String>,
     output: ExecToolCallOutput,
-    initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
     status: ExecCommandStatus,
     completed_at_ms: i64,
@@ -324,7 +319,6 @@ fn exec_end_event_for_unified_exec(
         parsed_cmd: parse_command(&command),
         source: ExecCommandSource::UnifiedExecStartup,
         interaction_input: None,
-        initial_wait_ms: Some(initial_wait_ms),
         notify_on: Some(notify_on),
         stdout: stdout.text,
         stderr: stderr.text,
@@ -559,7 +553,6 @@ pub(crate) async fn emit_exec_end_for_unified_exec(
     fallback_output: String,
     exit_code: i32,
     duration: Duration,
-    initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
 ) {
     emit_unified_exec_end(
@@ -573,7 +566,6 @@ pub(crate) async fn emit_exec_end_for_unified_exec(
         fallback_output,
         exit_code,
         duration,
-        initial_wait_ms,
         notify_on,
         ExecCommandStatus::Completed,
     )
@@ -592,7 +584,6 @@ pub(crate) async fn emit_failed_exec_end_for_unified_exec(
     fallback_output: String,
     message: String,
     duration: Duration,
-    initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
 ) {
     let stdout = if fallback_output.is_empty() {
@@ -621,7 +612,6 @@ pub(crate) async fn emit_failed_exec_end_for_unified_exec(
         cwd,
         process_id,
         output,
-        initial_wait_ms,
         notify_on,
         ExecCommandStatus::Failed,
     )

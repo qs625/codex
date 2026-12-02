@@ -2416,7 +2416,6 @@ mod tests {
             }],
             source: ExecCommandSource::Agent,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(ExecCommandNotifyOn::Exit),
         }
     }

@@ -49,7 +49,6 @@ use crate::unified_exec::async_watcher::emit_exec_end_for_unified_exec;
 use crate::unified_exec::async_watcher::emit_failed_exec_end_for_unified_exec;
 use crate::unified_exec::async_watcher::spawn_exit_watcher;
 use crate::unified_exec::async_watcher::start_streaming_output;
-use crate::unified_exec::clamp_yield_time;
 use crate::unified_exec::collect_output_until_deadline;
 use crate::unified_exec::command_notification_filter_to_protocol;
 use crate::unified_exec::command_process_id_to_prune;
@@ -697,7 +696,6 @@ async fn emit_failed_initial_exec_end_if_unstored(
         fallback_output,
         message,
         wall_time,
-        request.yield_time_ms,
         command_notification_filter_to_protocol(request.notify_on),
     )
     .await;
@@ -840,6 +838,7 @@ impl UnifiedExecProcessManager {
         request: ExecCommandRequest,
         context: &UnifiedExecContext,
     ) -> Result<ExecCommandRunOutput, UnifiedExecError> {
+        let initial_wait_ms = command_service_api::DEFAULT_EXEC_INITIAL_WAIT_MS;
         let cwd = request.cwd.clone();
         let process = self
             .open_session_with_sandbox(&request, cwd.clone(), context)
@@ -868,7 +867,6 @@ impl UnifiedExecProcessManager {
             &cwd,
             ExecCommandSource::UnifiedExecStartup,
             Some(request.process_id.to_string()),
-            request.yield_time_ms,
             command_notification_filter_to_protocol(request.notify_on),
         )
         .await;
@@ -901,18 +899,16 @@ impl UnifiedExecProcessManager {
                 Arc::clone(&transcript),
                 Arc::clone(&notification_state),
                 Arc::clone(&exit_notification_output),
-                request.yield_time_ms,
                 request.notify_on,
             )
             .await;
         }
 
-        let yield_time_ms = clamp_yield_time(request.yield_time_ms);
         // For the initial exec_command call, we both stream output to events
         // (via start_streaming_output above) and collect a snapshot here for
         // the tool response body.
         let output_handles = process.output_handles();
-        let deadline = start + Duration::from_millis(yield_time_ms);
+        let deadline = start + Duration::from_millis(initial_wait_ms);
         let collected = collect_output_until_deadline(
             &output_handles,
             Some(
@@ -1029,7 +1025,6 @@ impl UnifiedExecProcessManager {
                 text.clone(),
                 exit,
                 wall_time,
-                request.yield_time_ms,
                 command_notification_filter_to_protocol(request.notify_on),
             )
             .await;
@@ -1229,7 +1224,6 @@ impl UnifiedExecProcessManager {
         transcript: Arc<tokio::sync::Mutex<HeadTailBuffer>>,
         notification_state: Arc<CommandNotificationState>,
         exit_notification_output: Arc<tokio::sync::Mutex<HeadTailBuffer>>,
-        initial_wait_ms: u64,
         notify_on: CommandNotificationFilter,
     ) {
         let entry = ProcessEntry {
@@ -1245,7 +1239,9 @@ impl UnifiedExecProcessManager {
             last_used: started_at,
             notification_state: Arc::clone(&notification_state),
             last_consumed_notification: CommandNotificationSnapshot::default(),
-            command_wait_initial_timeout: Duration::from_millis(initial_wait_ms),
+            command_wait_initial_timeout: Duration::from_millis(
+                command_service_api::DEFAULT_EXEC_INITIAL_WAIT_MS,
+            ),
         };
         let pruned_entry = {
             let mut store = self.process_store.lock().await;
@@ -1272,7 +1268,6 @@ impl UnifiedExecProcessManager {
             exit_notification_output,
             started_at,
             notification_state,
-            initial_wait_ms,
             notify_on,
             UnifiedExecManagerHandle::new(Arc::downgrade(self)),
         );

@@ -829,10 +829,6 @@ pub struct ExecCommandBeginEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub interaction_input: Option<String>,
-    /// Initial wait window requested by exec_command, in milliseconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub initial_wait_ms: Option<u64>,
     /// Notification policy requested by exec_command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -863,10 +859,6 @@ pub struct ExecCommandEndEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub interaction_input: Option<String>,
-    /// Initial wait window requested by exec_command, in milliseconds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub initial_wait_ms: Option<u64>,
     /// Notification policy requested by exec_command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

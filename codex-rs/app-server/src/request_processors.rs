@@ -2511,7 +2511,6 @@ mod build_api_turns_from_rollout_items_tests {
             }],
             source,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(ExecCommandNotifyOn::Exit),
         }
     }
@@ -2529,7 +2528,6 @@ mod build_api_turns_from_rollout_items_tests {
             }],
             source,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(ExecCommandNotifyOn::Exit),
             stdout: "hello world\n".into(),
             stderr: String::new(),
@@ -2618,7 +2616,6 @@ mod build_api_turns_from_rollout_items_tests {
                 process_id: Some("pid-1".into()),
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
-                initial_wait_ms: Some(1_000),
                 notify_on: Some(ApiCommandExecutionNotifyOn::Exit),
                 command_actions: vec![CommandAction::Unknown {
                     command: "echo hello world".into(),

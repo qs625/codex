@@ -185,7 +185,6 @@ use super::*;
                         process_id: None,
                         source: CommandExecutionSource::Agent,
                         status: CommandExecutionStatus::InProgress,
-                        initial_wait_ms: None,
                         notify_on: None,
                         command_actions: completion_item.command_actions.clone(),
                         aggregated_output: None,
