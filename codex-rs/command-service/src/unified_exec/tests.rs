@@ -295,13 +295,6 @@ fn wait_backoff_advances_to_max_and_resets_to_initial() {
 }
 
 #[test]
-fn clamps_yield_time_to_supported_range() {
-    assert_eq!(clamp_yield_time(1), MIN_YIELD_TIME_MS);
-    assert_eq!(clamp_yield_time(10_000), 10_000);
-    assert_eq!(clamp_yield_time(60_000), MAX_YIELD_TIME_MS);
-}
-
-#[test]
 fn resolves_default_max_tokens() {
     assert_eq!(resolve_max_tokens(None), DEFAULT_MAX_OUTPUT_TOKENS);
     assert_eq!(resolve_max_tokens(Some(123)), 123);

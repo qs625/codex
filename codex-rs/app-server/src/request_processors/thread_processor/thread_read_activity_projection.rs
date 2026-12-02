@@ -3133,7 +3133,6 @@ mod restore_persisted_injected_context_turns_tests {
             process_id: Some("process-1".to_string()),
             source: app_server_protocol::CommandExecutionSource::Agent,
             status,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(app_server_protocol::CommandExecutionNotifyOn::Exit),
             command_actions: vec![app_server_protocol::CommandAction::Unknown {
                 command: "cargo test".to_string(),
@@ -3174,7 +3173,6 @@ mod restore_persisted_injected_context_turns_tests {
                 }],
                 source: protocol::protocol::ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: Some(1_000),
                 notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
             },
         ))
@@ -6244,7 +6242,6 @@ mod turns_projection_cost_tests {
                         }],
                         source: protocol::protocol::ExecCommandSource::Agent,
                         interaction_input: None,
-                        initial_wait_ms: Some(1_000),
                         notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
                     },
                 )));
@@ -6259,7 +6256,6 @@ mod turns_projection_cost_tests {
                         parsed_cmd: Vec::new(),
                         source: protocol::protocol::ExecCommandSource::Agent,
                         interaction_input: None,
-                        initial_wait_ms: Some(1_000),
                         notify_on: None,
                         stdout: String::new(),
                         stderr: String::new(),

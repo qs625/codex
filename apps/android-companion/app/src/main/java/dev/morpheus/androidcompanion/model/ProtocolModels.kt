@@ -344,7 +344,6 @@ private fun JsonObject.commandExecutionPresentation(): ToolPresentation {
         section("Status", status),
         section("Process ID", string("processId")),
         section("Source", fieldText("source")),
-        section("Initial Wait", fieldText("initialWaitMs")?.let { "$it ms" }),
         section("Notify On", fieldText("notifyOn")),
         section("Duration", fieldText("durationMs")?.let { "$it ms" }),
         section("Exit Code", exitCode),

@@ -123,7 +123,6 @@ fn exec_end_event_moves_streams_and_clones_only_aggregated_output() {
         AbsolutePathBuf::try_from("/tmp").expect("absolute cwd"),
         Some("42".to_string()),
         output,
-        50,
         ExecCommandNotifyOn::Exit,
         ExecCommandStatus::Failed,
         456,

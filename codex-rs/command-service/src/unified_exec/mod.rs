@@ -36,7 +36,6 @@ pub(crate) use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use command_service_api::RunningCommandSnapshot;
 pub(crate) use command_service_api::WriteStdinOutput;
 pub(crate) use command_service_api::WriteStdinRequest;
-pub(crate) use command_service_api::clamp_yield_time;
 pub(crate) use command_service_api::generate_chunk_id;
 use exec_server_api::ExecEnvironment;
 use protocol::models::AdditionalPermissionProfile;
@@ -123,7 +122,6 @@ pub(crate) struct ExecCommandRequest {
     pub shell_type: ToolUserShellType,
     pub hook_command: String,
     pub process_id: i32,
-    pub yield_time_ms: u64,
     pub max_output_tokens: Option<usize>,
     pub cwd: AbsolutePathBuf,
     #[allow(dead_code)]
@@ -151,7 +149,6 @@ impl ExecCommandRequest {
             shell_type: request.shell_type,
             hook_command: request.hook_command,
             process_id: request.process_id,
-            yield_time_ms: request.yield_time_ms,
             max_output_tokens: request.max_output_tokens,
             cwd: request.cwd,
             sandbox_cwd: request.sandbox_cwd,

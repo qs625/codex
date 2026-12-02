@@ -551,7 +551,6 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
                 parsed_cmd: vec![ParsedCommand::Unknown { cmd: "ls".into() }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
                 stdout: String::new(),
                 stderr: String::new(),
@@ -578,7 +577,6 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
                 process_id: Some("pid-1".into()),
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
-                initial_wait_ms: None,
                 notify_on: None,
                 command_actions: vec![CommandAction::Unknown {
                     command: "ls".into(),
@@ -603,7 +601,6 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
             }],
             source,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
         }
     }
@@ -621,7 +618,6 @@ fn builtin_abort_requires_matching_turn_and_closes_known_calls_without_active_tu
             }],
             source,
             interaction_input: None,
-            initial_wait_ms: Some(1_000),
             notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
             stdout: "hello world\n".into(),
             stderr: String::new(),

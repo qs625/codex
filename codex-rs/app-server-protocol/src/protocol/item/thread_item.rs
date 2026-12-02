@@ -293,8 +293,6 @@ pub enum ThreadItem {
         #[serde(default)]
         source: CommandExecutionSource,
         status: CommandExecutionStatus,
-        #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
-        initial_wait_ms: Option<i64>,
         notify_on: Option<CommandExecutionNotifyOn>,
         command_actions: Vec<CommandAction>,
         aggregated_output: Option<String>,

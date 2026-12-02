@@ -47,9 +47,6 @@ pub(crate) fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent
         process_id: payload.process_id.clone(),
         source: payload.source.into(),
         status: CommandExecutionStatus::InProgress,
-        initial_wait_ms: payload
-            .initial_wait_ms
-            .and_then(|value| i64::try_from(value).ok()),
         notify_on: payload.notify_on.map(map_notify_on),
         command_actions: payload
             .parsed_cmd
@@ -78,9 +75,6 @@ pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) ->
         process_id: payload.process_id.clone(),
         source: payload.source.into(),
         status: (&payload.status).into(),
-        initial_wait_ms: payload
-            .initial_wait_ms
-            .and_then(|value| i64::try_from(value).ok()),
         notify_on: payload.notify_on.map(map_notify_on),
         command_actions: payload
             .parsed_cmd

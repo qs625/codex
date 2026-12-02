@@ -2267,7 +2267,6 @@ mod thread_processor_behavior_tests {
                 }],
                 source: protocol::protocol::ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
             }),
         );
@@ -2306,7 +2305,6 @@ mod thread_processor_behavior_tests {
                     }],
                     source: protocol::protocol::ExecCommandSource::Agent,
                     interaction_input: None,
-                    initial_wait_ms: None,
                     notify_on: None,
                     stdout: "ok\n".to_string(),
                     stderr: String::new(),
@@ -2336,7 +2334,6 @@ mod thread_processor_behavior_tests {
                 process_id: Some("pid-1".to_string()),
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
-                initial_wait_ms: None,
                 notify_on: None,
                 command_actions: vec![CommandAction::Unknown {
                     command: "rtk cargo test".to_string(),
@@ -2485,7 +2482,7 @@ mod thread_processor_behavior_tests {
         command: &str,
         status: CommandExecutionStatus,
     ) -> ThreadItem {
-        command_execution_item_with_options(id, command, status, Some("pid-1"), None)
+        command_execution_item_with_options(id, command, status, Some("pid-1"))
     }
 
     fn command_execution_item_with_options(
@@ -2493,7 +2490,6 @@ mod thread_processor_behavior_tests {
         command: &str,
         status: CommandExecutionStatus,
         process_id: Option<&str>,
-        initial_wait_ms: Option<i64>,
     ) -> ThreadItem {
         ThreadItem::CommandExecution {
             id: id.to_string(),
@@ -2502,7 +2498,6 @@ mod thread_processor_behavior_tests {
             process_id: process_id.map(ToString::to_string),
             source: CommandExecutionSource::Agent,
             status,
-            initial_wait_ms,
             notify_on: None,
             command_actions: vec![CommandAction::Unknown {
                 command: command.to_string(),
@@ -2527,7 +2522,6 @@ mod thread_processor_behavior_tests {
                 }],
                 source: protocol::protocol::ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
                 stdout: "ok\n".to_string(),
                 stderr: String::new(),
@@ -2548,7 +2542,6 @@ mod thread_processor_behavior_tests {
             process_id: Some("pid-1".to_string()),
             source: CommandExecutionSource::Agent,
             status: CommandExecutionStatus::Completed,
-            initial_wait_ms: None,
             notify_on: None,
             command_actions: vec![CommandAction::Unknown {
                 command: "rtk cargo test".to_string(),
@@ -2931,7 +2924,6 @@ mod thread_processor_behavior_tests {
                 "pnpm test",
                 CommandExecutionStatus::InProgress,
                 Some("pid-1"),
-                Some(1_000),
             )],
             items_view: TurnItemsView::Full,
             error: None,
@@ -3035,7 +3027,6 @@ mod thread_processor_behavior_tests {
                 "cargo test",
                 CommandExecutionStatus::InProgress,
                 Some("persisted-process"),
-                None,
             )],
         )];
         let active_turn = in_progress_turn(
@@ -3045,7 +3036,6 @@ mod thread_processor_behavior_tests {
                 "cargo test",
                 CommandExecutionStatus::InProgress,
                 Some("live-process"),
-                None,
             )],
         );
 
@@ -3450,7 +3440,6 @@ mod thread_processor_behavior_tests {
                     }],
                     source: protocol::protocol::ExecCommandSource::Agent,
                     interaction_input: None,
-                    initial_wait_ms: None,
                     notify_on: None,
                     stdout: " M file.ts\n".to_string(),
                     stderr: String::new(),

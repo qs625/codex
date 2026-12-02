@@ -4254,7 +4254,6 @@ class CommandExecutionThreadItem(BaseModel):
     duration_ms: Annotated[int | None, Field(alias="durationMs")] = None
     exit_code: Annotated[int | None, Field(alias="exitCode")] = None
     id: str
-    initial_wait_ms: Annotated[int | None, Field(alias="initialWaitMs")] = None
     notify_on: Annotated[CommandExecutionNotifyOn | None, Field(alias="notifyOn")] = None
     process_id: Annotated[str | None, Field(alias="processId")] = None
     source: CommandExecutionSource | None = "agent"

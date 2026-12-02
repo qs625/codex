@@ -36,7 +36,6 @@ use super::*;
                 }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
                 stdout: String::new(),
                 stderr: String::new(),
@@ -86,7 +85,6 @@ use super::*;
                 process_id: Some("pid-1".into()),
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
-                initial_wait_ms: None,
                 notify_on: None,
                 command_actions: vec![CommandAction::Unknown {
                     command: "echo hello world".into(),
@@ -138,7 +136,6 @@ use super::*;
                 process_id: None,
                 source: CommandExecutionSource::UnifiedExecStartup,
                 status: CommandExecutionStatus::Completed,
-                initial_wait_ms: Some(1000),
                 notify_on: Some(CommandExecutionNotifyOn::Exit),
                 command_actions: vec![CommandAction::Unknown {
                     command: "echo done".into(),
@@ -170,7 +167,6 @@ use super::*;
                 }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: Some(1000),
                 notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
             })),
             RolloutItem::EventMsg(EventMsg::ExecCommandEnd(ExecCommandEndEvent {
@@ -185,7 +181,6 @@ use super::*;
                 }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: Some(1000),
                 notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
                 stdout: "done\n".into(),
                 stderr: String::new(),
@@ -210,7 +205,6 @@ use super::*;
                 process_id: Some("pid-1".into()),
                 source: CommandExecutionSource::Agent,
                 status: CommandExecutionStatus::Completed,
-                initial_wait_ms: Some(1000),
                 notify_on: Some(CommandExecutionNotifyOn::Exit),
                 command_actions: vec![CommandAction::Unknown {
                     command: "echo done".into(),
@@ -248,7 +242,6 @@ use super::*;
                 }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
                 stdout: "done\n".into(),
                 stderr: String::new(),
@@ -328,7 +321,6 @@ use super::*;
                 }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
             })),
             RolloutItem::EventMsg(EventMsg::ExecCommandEnd(ExecCommandEndEvent {
@@ -343,7 +335,6 @@ use super::*;
                 }],
                 source: ExecCommandSource::Agent,
                 interaction_input: None,
-                initial_wait_ms: None,
                 notify_on: None,
                 stdout: " M file.ts\n".into(),
                 stderr: String::new(),

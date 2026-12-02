@@ -818,7 +818,6 @@ pub(super) fn begin_exec_with_source(
         process_id: None,
         source,
         status: AppServerCommandExecutionStatus::InProgress,
-        initial_wait_ms: None,
         notify_on: None,
         command_actions,
         aggregated_output: None,
@@ -843,7 +842,6 @@ pub(super) fn begin_unified_exec_startup(
         process_id: Some(process_id.to_string()),
         source: ExecCommandSource::UnifiedExecStartup,
         status: AppServerCommandExecutionStatus::InProgress,
-        initial_wait_ms: None,
         notify_on: None,
         command_actions: Vec::new(),
         aggregated_output: None,
@@ -1075,7 +1073,6 @@ pub(super) fn end_exec(
             } else {
                 AppServerCommandExecutionStatus::Failed
             },
-            initial_wait_ms: None,
             notify_on: None,
             command_actions,
             aggregated_output: (!aggregated.is_empty()).then_some(aggregated),

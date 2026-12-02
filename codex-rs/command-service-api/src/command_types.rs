@@ -3,10 +3,9 @@ use std::time::Duration;
 use rand::Rng;
 use rand::rng;
 
-pub const MIN_YIELD_TIME_MS: u64 = 250;
-pub const MAX_YIELD_TIME_MS: u64 = 30_000;
-/// Default initial wait before returning a running `exec_command` session,
-/// used when the caller does not supply `initial_wait_ms`.
+/// Fixed initial wait before returning a running `exec_command` session.
+/// This window is not model-settable: a command that finishes within it
+/// returns its output directly, otherwise the session moves to the background.
 pub const DEFAULT_EXEC_INITIAL_WAIT_MS: u64 = 10_000;
 pub const DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS: u64 = 300_000;
 pub const DEFAULT_MAX_OUTPUT_TOKENS: usize = 10_000;
@@ -93,10 +92,6 @@ impl WaitBackoffState {
     pub fn reset_after_event(&mut self) {
         self.current_window = self.initial_window;
     }
-}
-
-pub fn clamp_yield_time(yield_time_ms: u64) -> u64 {
-    yield_time_ms.clamp(MIN_YIELD_TIME_MS, MAX_YIELD_TIME_MS)
 }
 
 pub fn resolve_max_tokens(max_tokens: Option<usize>) -> usize {

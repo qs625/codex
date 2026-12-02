@@ -19748,13 +19748,6 @@
             "id": {
               "type": "string"
             },
-            "initialWaitMs": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
             "notifyOn": {
               "anyOf": [
                 {

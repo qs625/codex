@@ -56,12 +56,6 @@ fn exec_command_tool_matches_expected_spec() {
                 )),
         ),
         (
-            "initial_wait_ms".to_string(),
-            JsonSchema::number(Some(
-                    "How long to wait initially (in milliseconds) before returning a running command session. Defaults to 10000ms.".to_string(),
-                )),
-        ),
-        (
             "notify_on".to_string(),
             JsonSchema::string(Some(
                     "When the model should be notified after the initial response: \"output\" wakes on new output or exit; \"exit\" wakes only when the command exits. Defaults to \"exit\".".to_string(),

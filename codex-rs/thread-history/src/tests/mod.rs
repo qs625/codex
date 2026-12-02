@@ -140,7 +140,6 @@ fn completed_exec_event(call_id: &str, process_id: Option<String>) -> EventMsg {
         }],
         source: ExecCommandSource::UnifiedExecStartup,
         interaction_input: None,
-        initial_wait_ms: Some(1000),
         notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
         stdout: "done\n".into(),
         stderr: String::new(),

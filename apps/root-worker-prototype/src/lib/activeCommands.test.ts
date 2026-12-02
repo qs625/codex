@@ -24,7 +24,6 @@ function command(
     processId,
     source: "agent",
     status,
-    initialWaitMs: null,
     notifyOn: null,
     aggregatedOutput: null,
     exitCode: null,

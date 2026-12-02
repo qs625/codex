@@ -53,7 +53,6 @@ pub(crate) async fn emit_unified_exec_begin(
     cwd: &AbsolutePathBuf,
     source: ExecCommandSource,
     process_id: Option<String>,
-    initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
 ) {
     session_ref
@@ -69,7 +68,6 @@ pub(crate) async fn emit_unified_exec_begin(
                 parsed_cmd: parse_command(command),
                 source,
                 interaction_input: None,
-                initial_wait_ms: Some(initial_wait_ms),
                 notify_on: Some(notify_on),
             }),
         )
@@ -88,7 +86,6 @@ pub(crate) async fn emit_unified_exec_end(
     fallback_output: String,
     exit_code: i32,
     duration: Duration,
-    initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
     status: ExecCommandStatus,
 ) {
@@ -109,7 +106,6 @@ pub(crate) async fn emit_unified_exec_end(
         cwd,
         process_id,
         output,
-        initial_wait_ms,
         notify_on,
         status,
     )
@@ -125,7 +121,6 @@ pub(crate) async fn emit_unified_exec_end_with_output(
     cwd: AbsolutePathBuf,
     process_id: Option<String>,
     output: ExecToolCallOutput,
-    initial_wait_ms: u64,
     notify_on: ExecCommandNotifyOn,
     status: ExecCommandStatus,
 ) {
@@ -143,7 +138,6 @@ pub(crate) async fn emit_unified_exec_end_with_output(
                 parsed_cmd: parse_command(&command),
                 source: ExecCommandSource::UnifiedExecStartup,
                 interaction_input: None,
-                initial_wait_ms: Some(initial_wait_ms),
                 notify_on: Some(notify_on),
                 stdout: output.stdout.text.clone(),
                 stderr: output.stderr.text.clone(),

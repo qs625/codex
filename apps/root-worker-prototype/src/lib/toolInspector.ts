@@ -123,7 +123,6 @@ export function buildToolInspectorViewModel(
       parameters: redactSensitiveValues({
         command: item.command,
         cwd: item.cwd,
-        initialWaitMs: item.initialWaitMs ?? null,
         notifyOn: item.notifyOn ?? null,
       }),
       recordedResult: item.aggregatedOutput ?? "",

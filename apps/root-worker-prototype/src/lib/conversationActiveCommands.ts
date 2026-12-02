@@ -121,7 +121,6 @@ function commandExecutionItemsEqual(
     left.processId === right.processId &&
     left.source === right.source &&
     left.status === right.status &&
-    left.initialWaitMs === right.initialWaitMs &&
     left.notifyOn === right.notifyOn &&
     left.aggregatedOutput === right.aggregatedOutput &&
     left.exitCode === right.exitCode &&

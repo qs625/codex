@@ -578,7 +578,6 @@ test("conversation renders live active command anchor without active output tail
         command: "cargo test",
         cwd: "/tmp/project",
         status: "running",
-        initialWaitMs: 1000,
         notifyOn: "exit",
         aggregatedOutput: "ACTIVE_STDOUT",
         exitCode: null,
