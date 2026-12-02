@@ -831,6 +831,7 @@ async fn plugin_install_errors_when_remote_bundle_download_fails() -> Result<()>
 }
 
 #[tokio::test]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources accessible connectors"]
 async fn plugin_install_returns_apps_needing_auth() -> Result<()> {
     let connectors = vec![
         AppInfo {

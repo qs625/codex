@@ -54,6 +54,7 @@ const TEST_RESOURCE_BLOB: &str = "YmluYXJ5LXJlc291cmNl";
 const TEST_RESOURCE_TEXT: &str = "Resource body from the MCP server.";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources it via user config"]
 async fn mcp_resource_read_returns_resource_contents() -> Result<()> {
     let responses_server = responses::start_mock_server().await;
     let (apps_server_url, apps_server_handle) = start_resource_apps_mcp_server().await?;
@@ -133,6 +134,7 @@ stream_max_retries = 0
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "codex_apps MCP server injection removed in 62b5e939 (B1); re-enable when B4 re-sources it via user config"]
 async fn mcp_resource_read_returns_resource_contents_without_thread() -> Result<()> {
     let (apps_server_url, apps_server_handle) = start_resource_apps_mcp_server().await?;
 
