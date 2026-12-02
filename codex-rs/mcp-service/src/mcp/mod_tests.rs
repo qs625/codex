@@ -145,6 +145,43 @@ fn with_codex_apps_mcp_never_injects_a_host_owned_server() {
     assert!(servers.is_empty(), "codex_apps is no longer injected");
     assert!(!servers.contains_key(CODEX_APPS_MCP_SERVER_NAME));
     assert!(!host_owned_codex_apps_enabled(&config, Some(&auth_context)));
+
+    // The shim must also pass a non-empty input map through unchanged.
+    let mut existing = HashMap::new();
+    existing.insert(
+        "sample".to_string(),
+        mcp_types::EffectiveMcpServer::configured(config_types::McpServerConfig {
+            transport: McpServerTransportConfig::Stdio {
+                command: "sample".to_string(),
+                args: Vec::new(),
+                env: None,
+                env_vars: Vec::new(),
+                cwd: None,
+            },
+            experimental_environment: None,
+            enabled: true,
+            required: false,
+            supports_parallel_tool_calls: false,
+            tool_exposure: Default::default(),
+            disabled_reason: None,
+            startup_timeout_sec: None,
+            tool_timeout_sec: None,
+            default_tools_approval_mode: None,
+            enabled_tools: None,
+            disabled_tools: None,
+            scopes: None,
+            oauth: None,
+            oauth_resource: None,
+            tools: HashMap::new(),
+        }),
+    );
+    let passthrough = with_codex_apps_mcp(existing, Some(&auth_context), &config);
+    assert_eq!(
+        passthrough.keys().collect::<Vec<_>>(),
+        vec![&"sample".to_string()],
+        "the no-op shim must not drop or add servers"
+    );
+    assert!(!passthrough.contains_key(CODEX_APPS_MCP_SERVER_NAME));
 }
 
 #[tokio::test]
