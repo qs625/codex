@@ -126,15 +126,18 @@ fn exec_tool_available(request: &TypedToolSpecRequest<'_>) -> bool {
 }
 
 /// Removes directly exposed MCP tools (i.e. not marked `defer_loading`) from the
-/// top-level specs and returns every MCP tool spec so the `exec` description can
-/// document them all.
+/// top-level specs and returns them so the `exec` description can document them.
 ///
 /// Deferred MCP tools stay in the top-level list as lightweight `defer_loading`
-/// stubs: they carry no output schema, and `tool_search` plus the provider need
-/// those stubs to load them on demand. The `exec` description documents the full
-/// set (direct + deferred) so any MCP tool can be called through `exec` without a
-/// prior search; only the direct full schemas are removed from the top level, so
-/// no tool is exposed twice as a full top-level schema.
+/// stubs so `tool_search` keeps discovering them; they are not rendered into the
+/// `exec` description (the `ALL_TOOLS` guidance covers them) and remain callable
+/// through `exec`. Only direct full schemas are removed from the top level, so no
+/// tool is exposed twice as a full top-level schema.
+///
+/// Computer-use MCP tools are deliberately left top-level: the direct MCP path
+/// auto-forwards `content[]` image blocks to the model, while an `exec` nested
+/// call only returns JSON and would require the script to re-emit images via
+/// `image(...)`. Keeping them direct preserves screenshot behavior.
 fn take_direct_mcp_tools_out_of_top_level(
     specs: &mut Vec<ToolSpec>,
     request: &TypedToolSpecRequest<'_>,
@@ -191,6 +194,7 @@ fn mcp_namespaces_with_direct_tools(
         .mcp_tools
         .into_iter()
         .flatten()
+        .filter(|tool| tool.server_name != mcp_types::COMPUTER_USE_MCP_SERVER_NAME)
         .filter_map(|tool| tool.canonical_tool_name().namespace)
         .collect()
 }

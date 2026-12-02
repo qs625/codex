@@ -486,6 +486,17 @@ mod dispatch_inventory_tests {
         }
     }
 
+    fn mcp_tool_info_for_server(
+        server_name: &str,
+        name: &str,
+        namespace: &str,
+    ) -> mcp_types::ToolInfo {
+        mcp_types::ToolInfo {
+            server_name: server_name.into(),
+            ..mcp_tool_info(name, namespace)
+        }
+    }
+
     fn top_level_mcp_namespaces(specs: &[tool_service_api::ToolSpec]) -> Vec<String> {
         specs
             .iter()
@@ -613,6 +624,80 @@ mod dispatch_inventory_tests {
             "deferred MCP tools keep the defer_loading marker"
         );
     }
+
+    #[tokio::test]
+    async fn computer_use_mcp_tools_stay_top_level_while_exec_available() {
+        let computer_use = [mcp_tool_info_for_server(
+            mcp_types::COMPUTER_USE_MCP_SERVER_NAME,
+            "computer_observe",
+            "mcp__computer_use__",
+        )];
+        let specs = specs_for(/*freeform_exec_tool*/ true, &computer_use, &[]).await;
+
+        assert_eq!(
+            top_level_mcp_namespaces(&specs),
+            vec!["mcp__computer_use__".to_string()],
+            "computer-use tools stay top-level so image blocks auto-forward to the model"
+        );
+        let description = exec_description(&specs);
+        assert!(
+            !description.contains("mcp__computer_use__computer_observe"),
+            "computer-use tools must not also be documented inside exec: {description}"
+        );
+    }
+
+    #[tokio::test]
+    async fn mixed_namespace_keeps_deferred_stub_and_documents_only_direct() {
+        let direct = [mcp_tool_info("direct_tool", "mcp__example__")];
+        let deferred = [mcp_tool_info("deferred_tool", "mcp__example__")];
+        let specs = specs_for(/*freeform_exec_tool*/ true, &direct, &deferred).await;
+
+        let namespace = specs
+            .iter()
+            .find_map(|spec| match spec {
+                tool_service_api::ToolSpec::Namespace(namespace)
+                    if namespace.name == "mcp__example__" =>
+                {
+                    Some(namespace)
+                }
+                _ => None,
+            })
+            .expect("deferred stub keeps the namespace top-level");
+        assert_eq!(namespace.tools.len(), 1, "only the deferred stub remains");
+        let tool_service_api::ResponsesApiNamespaceTool::Function(function) = &namespace.tools[0];
+        assert_eq!(function.name, "deferred_tool");
+        assert_eq!(function.defer_loading, Some(true));
+
+        let description = exec_description(&specs);
+        assert!(
+            description.contains("mcp__example__direct_tool"),
+            "exec documents the direct tool"
+        );
+        assert!(
+            !description.contains("mcp__example__deferred_tool"),
+            "exec must not re-document deferred tools (ALL_TOOLS covers them)"
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_available_without_mcp_tools_keeps_template_only_description() {
+        let specs = specs_for(/*freeform_exec_tool*/ true, &[], &[]).await;
+
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "no MCP tools means no MCP namespaces"
+        );
+        let description = exec_description(&specs);
+        assert!(
+            description.contains("Run JavaScript code to orchestrate/compose tool calls"),
+            "exec description keeps its base template"
+        );
+        assert!(
+            !description.contains("### `mcp__"),
+            "no MCP tool sections are rendered without MCP tools: {description}"
+        );
+    }
+
 
 
     #[tokio::test]
