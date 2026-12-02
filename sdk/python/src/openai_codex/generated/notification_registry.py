@@ -10,7 +10,9 @@ from .v2_all import AccountRateLimitsUpdatedNotification
 from .v2_all import AccountUpdatedNotification
 from .v2_all import AgentMessageDeltaNotification
 from .v2_all import AppListUpdatedNotification
+from .v2_all import CommandExecExitedNotification
 from .v2_all import CommandExecOutputDeltaNotification
+from .v2_all import CommandExecStartedNotification
 from .v2_all import CommandExecutionOutputDeltaNotification
 from .v2_all import ConfigWarningNotification
 from .v2_all import ContextCompactedNotification
@@ -28,6 +30,7 @@ from .v2_all import HookStartedNotification
 from .v2_all import ItemCompletedNotification
 from .v2_all import ItemGuardianApprovalReviewCompletedNotification
 from .v2_all import ItemGuardianApprovalReviewStartedNotification
+from .v2_all import ItemRetractedNotification
 from .v2_all import ItemStartedNotification
 from .v2_all import McpServerOauthLoginCompletedNotification
 from .v2_all import McpServerStatusUpdatedNotification
@@ -45,6 +48,7 @@ from .v2_all import ServerRequestResolvedNotification
 from .v2_all import SkillsChangedNotification
 from .v2_all import TerminalInteractionNotification
 from .v2_all import ThreadArchivedNotification
+from .v2_all import ThreadCacheUsageUpdatedNotification
 from .v2_all import ThreadClosedNotification
 from .v2_all import ThreadContextUsageUpdatedNotification
 from .v2_all import ThreadGoalClearedNotification
@@ -76,7 +80,9 @@ NOTIFICATION_MODELS: dict[str, type[BaseModel]] = {
     "account/rateLimits/updated": AccountRateLimitsUpdatedNotification,
     "account/updated": AccountUpdatedNotification,
     "app/list/updated": AppListUpdatedNotification,
+    "command/exec/exited": CommandExecExitedNotification,
     "command/exec/outputDelta": CommandExecOutputDeltaNotification,
+    "command/exec/started": CommandExecStartedNotification,
     "configWarning": ConfigWarningNotification,
     "deprecationNotice": DeprecationNoticeNotification,
     "error": ErrorNotification,
@@ -100,6 +106,7 @@ NOTIFICATION_MODELS: dict[str, type[BaseModel]] = {
     "item/reasoning/summaryPartAdded": ReasoningSummaryPartAddedNotification,
     "item/reasoning/summaryTextDelta": ReasoningSummaryTextDeltaNotification,
     "item/reasoning/textDelta": ReasoningTextDeltaNotification,
+    "item/retracted": ItemRetractedNotification,
     "item/started": ItemStartedNotification,
     "mcpServer/oauthLogin/completed": McpServerOauthLoginCompletedNotification,
     "mcpServer/startupStatus/updated": McpServerStatusUpdatedNotification,
@@ -111,6 +118,7 @@ NOTIFICATION_MODELS: dict[str, type[BaseModel]] = {
     "serverRequest/resolved": ServerRequestResolvedNotification,
     "skills/changed": SkillsChangedNotification,
     "thread/archived": ThreadArchivedNotification,
+    "thread/cacheUsage/updated": ThreadCacheUsageUpdatedNotification,
     "thread/closed": ThreadClosedNotification,
     "thread/compacted": ContextCompactedNotification,
     "thread/contextUsage/updated": ThreadContextUsageUpdatedNotification,
@@ -151,6 +159,7 @@ DIRECT_TURN_ID_NOTIFICATION_TYPES: tuple[type[BaseModel], ...] = (
     ItemCompletedNotification,
     ItemGuardianApprovalReviewCompletedNotification,
     ItemGuardianApprovalReviewStartedNotification,
+    ItemRetractedNotification,
     ItemStartedNotification,
     McpToolCallProgressNotification,
     ModelReroutedNotification,
@@ -160,6 +169,7 @@ DIRECT_TURN_ID_NOTIFICATION_TYPES: tuple[type[BaseModel], ...] = (
     ReasoningSummaryTextDeltaNotification,
     ReasoningTextDeltaNotification,
     TerminalInteractionNotification,
+    ThreadCacheUsageUpdatedNotification,
     ThreadContextUsageUpdatedNotification,
     ThreadGoalUpdatedNotification,
     ThreadTokenUsageUpdatedNotification,

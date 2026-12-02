@@ -47,10 +47,13 @@ def test_thread_resume_response_accepts_auto_review_reviewer() -> None:
                 "cwd": "/tmp",
                 "ephemeral": False,
                 "id": "thread-1",
+                "threadId": "thread-1",
+                "lifecycleStatus": {"type": "notLoaded"},
                 "modelProvider": "openai",
                 "preview": "",
                 # The pinned runtime schema requires the session id on threads.
                 "sessionId": "session-1",
+                "runtimeSessionId": "session-1",
                 "source": "cli",
                 "status": {"type": "idle"},
                 "turns": [],
