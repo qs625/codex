@@ -647,6 +647,27 @@ mod dispatch_inventory_tests {
     }
 
     #[tokio::test]
+    async fn browser_mcp_tools_stay_top_level_while_exec_available() {
+        let browser = [mcp_tool_info_for_server(
+            mcp_types::BROWSER_MCP_SERVER_NAME,
+            "n",
+            "mcp__morpheus_browser__",
+        )];
+        let specs = specs_for(/*freeform_exec_tool*/ true, &browser, &[]).await;
+
+        assert_eq!(
+            top_level_mcp_namespaces(&specs),
+            vec!["mcp__morpheus_browser__".to_string()],
+            "browser screenshots must stay top-level so image blocks auto-forward"
+        );
+        let description = exec_description(&specs);
+        assert!(
+            !description.contains("mcp__morpheus_browser__n"),
+            "browser tools must not also be documented inside exec: {description}"
+        );
+    }
+
+    #[tokio::test]
     async fn mixed_namespace_keeps_deferred_stub_and_documents_only_direct() {
         let direct = [mcp_tool_info("direct_tool", "mcp__example__")];
         let deferred = [mcp_tool_info("deferred_tool", "mcp__example__")];

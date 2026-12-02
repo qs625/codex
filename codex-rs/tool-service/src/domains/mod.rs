@@ -134,10 +134,11 @@ fn exec_tool_available(request: &TypedToolSpecRequest<'_>) -> bool {
 /// through `exec`. Only direct full schemas are removed from the top level, so no
 /// tool is exposed twice as a full top-level schema.
 ///
-/// Computer-use MCP tools are deliberately left top-level: the direct MCP path
-/// auto-forwards `content[]` image blocks to the model, while an `exec` nested
-/// call only returns JSON and would require the script to re-emit images via
-/// `image(...)`. Keeping them direct preserves screenshot behavior.
+/// Image-returning MCP servers (computer-use, browser) are deliberately left
+/// top-level: the direct MCP path auto-forwards `content[]` image blocks to the
+/// model, while an `exec` nested call only returns JSON and would require the
+/// script to re-emit images via `image(...)`. Keeping them direct preserves
+/// screenshot behavior.
 fn take_direct_mcp_tools_out_of_top_level(
     specs: &mut Vec<ToolSpec>,
     request: &TypedToolSpecRequest<'_>,
@@ -194,9 +195,19 @@ fn mcp_namespaces_with_direct_tools(
         .mcp_tools
         .into_iter()
         .flatten()
-        .filter(|tool| tool.server_name != mcp_types::COMPUTER_USE_MCP_SERVER_NAME)
+        .filter(|tool| !is_image_returning_mcp_server(&tool.server_name))
         .filter_map(|tool| tool.canonical_tool_name().namespace)
         .collect()
+}
+
+/// MCP servers whose results can carry `content[]` image blocks that the direct
+/// path auto-forwards to the model. They must stay top-level: an `exec` nested
+/// call only returns JSON, so the model would see base64 text instead of images.
+fn is_image_returning_mcp_server(server_name: &str) -> bool {
+    matches!(
+        server_name,
+        mcp_types::COMPUTER_USE_MCP_SERVER_NAME | mcp_types::BROWSER_MCP_SERVER_NAME
+    )
 }
 
 pub(crate) fn model_visible_nested_specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
