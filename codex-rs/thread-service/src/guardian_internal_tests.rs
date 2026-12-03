@@ -8,6 +8,9 @@ use crate::config::test_config;
 use crate::session::history_test_support::SessionHistoryTestSupport;
 use crate::session::session::Session;
 use crate::session::turn_context::TurnContext;
+use crate::tasks::SessionTask;
+use crate::tasks::SessionTaskContext;
+use crate::TaskKind;
 use crate::test_support::create_model_provider_for_tests_with_provider_auth;
 use analytics_api::GuardianApprovalRequestSource;
 use features::Feature;
@@ -65,6 +68,7 @@ use protocol::protocol::ReviewDecision;
 use protocol::protocol::RolloutItem;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::TurnCompleteEvent;
+use protocol::user_input::UserInput;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -118,6 +122,87 @@ async fn guardian_test_session_and_turn_with_base_url(
     let turn = Arc::new(turn);
     let _ = turn.self_weak.set(Arc::downgrade(&turn));
     (session, turn)
+}
+
+/// Registers `turn` as the session's active turn so capability gates such as
+/// `approval_origin_active` (which require the turn to be a live active task)
+/// pass, mirroring how a real in-progress turn is admitted before review.
+async fn register_active_turn(session: &Arc<Session>, turn: &Arc<TurnContext>) {
+    struct HoldActiveTurn;
+    impl SessionTask for HoldActiveTurn {
+        fn kind(&self) -> TaskKind {
+            TaskKind::Regular
+        }
+
+        fn span_name(&self) -> &'static str {
+            "guardian_test.hold_active_turn"
+        }
+
+        async fn run(
+            self: Arc<Self>,
+            _session: Arc<SessionTaskContext>,
+            _ctx: Arc<TurnContext>,
+            _input: Vec<UserInput>,
+            cancellation_token: CancellationToken,
+        ) -> Option<String> {
+            cancellation_token.cancelled().await;
+            None
+        }
+    }
+
+    session
+        .start_task(Arc::clone(turn), Vec::new(), HoldActiveTurn)
+        .await;
+    assert_eq!(
+        session.active_turn_id().await.as_deref(),
+        Some(turn.sub_id.as_str()),
+        "guardian fixture must register the reviewed turn as the active turn"
+    );
+}
+
+/// Builds a guardian fixture whose session is backed by a live `ThreadService`.
+///
+/// The default fixture uses `AgentControl::default()`, a dead weak handle, so
+/// spawning the guardian review subagent is silently dropped and the review
+/// times out. Real approvals run against a live manager; mirror that here by
+/// keeping the manager (and its temp home) alive for the duration of the test.
+async fn guardian_test_session_and_turn_with_live_manager(
+    base_url: &str,
+) -> anyhow::Result<(
+    Arc<Session>,
+    Arc<TurnContext>,
+    TempDir,
+    crate::ThreadService,
+)> {
+    let codex_home = TempDir::new()?;
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        login::AuthMethod::from_api_key("Test API Key"),
+        ModelProviderInfo::create_openai_provider(Some(format!("{base_url}/v1"))),
+        crate::test_support::model_provider_factory_for_tests(),
+        codex_home.path().to_path_buf(),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+    );
+    let (session, turn, _rx) =
+        crate::session::tests::make_session_and_context_with_auth_config_home_and_rx(
+            login::AuthMethod::from_api_key("Test API Key"),
+            Vec::new(),
+            codex_home.path(),
+            Some(manager.agent_control()),
+            |config| {
+                config.model_provider.base_url = Some(format!("{base_url}/v1"));
+                config.model_provider.supports_websockets = false;
+                config.model_providers.insert(
+                    config.model_provider_id.clone(),
+                    config.model_provider.clone(),
+                );
+                config.user_instructions = None;
+            },
+        )
+        .await;
+    turn.self_weak
+        .set(Arc::downgrade(&turn))
+        .expect("turn self reference should be initialized once");
+    Ok((session, turn, codex_home, manager))
 }
 
 async fn seed_guardian_parent_history(session: &Arc<Session>, turn: &Arc<TurnContext>) {
@@ -1478,6 +1563,7 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
         .expect("guardian fixture must retain a live thread manager");
     drop(permit);
 
+    register_active_turn(&session, &turn).await;
     seed_guardian_parent_history(&session, &turn).await;
 
     let decision = review_approval_request(
@@ -1617,8 +1703,9 @@ async fn guardian_parallel_reviews_fork_from_last_committed_trunk_history() -> a
                 ])
                 .await;
 
-                let (session, turn) =
-                    guardian_test_session_and_turn_with_base_url(server.uri()).await;
+                let (session, turn, _codex_home, _manager) =
+                    guardian_test_session_and_turn_with_live_manager(server.uri()).await?;
+                register_active_turn(&session, &turn).await;
                 seed_guardian_parent_history(&session, &turn).await;
 
                 let initial_request = GuardianApprovalRequest::Shell {

@@ -378,11 +378,14 @@ async fn thread_rollback_drops_last_turn_from_history() {
 
 #[tokio::test]
 async fn thread_rollback_clears_history_when_num_turns_exceeds_existing_turns() {
-    let (mut sess, tc, rx) = make_session_and_context_with_rx().await;
-    attach_thread_persistence(
-        Arc::get_mut(&mut sess).expect("session should not have additional references"),
-    )
-    .await;
+    let (mut sess, mut tc) = make_session_and_context().await;
+    let (tx, rx) = async_channel::unbounded();
+    sess.tx_event = tx;
+    attach_thread_persistence(&mut sess).await;
+    let sess = Arc::new(sess);
+    let _ = sess.self_weak.set(Arc::downgrade(&sess));
+    tc.session = Arc::downgrade(&sess);
+    let tc = Arc::new(tc);
 
     let initial_context = sess.build_initial_context(tc.as_ref()).await;
     let turn_1 = vec![user_message("turn 1 user")];
@@ -430,11 +433,14 @@ async fn thread_rollback_fails_without_persisted_thread_history() {
 
 #[tokio::test]
 async fn thread_rollback_recomputes_previous_turn_settings_and_reference_context_from_replay() {
-    let (mut sess, tc, rx) = make_session_and_context_with_rx().await;
-    attach_thread_persistence(
-        Arc::get_mut(&mut sess).expect("session should not have additional references"),
-    )
-    .await;
+    let (mut sess, mut tc) = make_session_and_context().await;
+    let (tx, rx) = async_channel::unbounded();
+    sess.tx_event = tx;
+    attach_thread_persistence(&mut sess).await;
+    let sess = Arc::new(sess);
+    let _ = sess.self_weak.set(Arc::downgrade(&sess));
+    tc.session = Arc::downgrade(&sess);
+    let tc = Arc::new(tc);
 
     let first_context_item = tc.to_turn_context_item();
     let first_turn_id = first_context_item
@@ -657,11 +663,14 @@ async fn thread_rollback_restores_cleared_reference_context_item_after_compactio
 
 #[tokio::test]
 async fn thread_rollback_persists_marker_and_replays_cumulatively() {
-    let (mut sess, tc, rx) = make_session_and_context_with_rx().await;
-    let rollout_path = attach_thread_persistence(
-        Arc::get_mut(&mut sess).expect("session should not have additional references"),
-    )
-    .await;
+    let (mut sess, mut tc) = make_session_and_context().await;
+    let (tx, rx) = async_channel::unbounded();
+    sess.tx_event = tx;
+    let rollout_path = attach_thread_persistence(&mut sess).await;
+    let sess = Arc::new(sess);
+    let _ = sess.self_weak.set(Arc::downgrade(&sess));
+    tc.session = Arc::downgrade(&sess);
+    let tc = Arc::new(tc);
     let turn_context_item = tc.to_turn_context_item();
 
     sess.persist_rollout_items(&[
