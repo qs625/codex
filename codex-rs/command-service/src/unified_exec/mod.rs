@@ -124,8 +124,6 @@ pub(crate) struct ExecCommandRequest {
     pub process_id: i32,
     pub max_output_tokens: Option<usize>,
     pub cwd: AbsolutePathBuf,
-    #[allow(dead_code)]
-    pub sandbox_cwd: AbsolutePathBuf,
     pub environment: Arc<dyn ExecEnvironment>,
     pub network: Option<SharedNetworkProxyRuntime>,
     pub tty: bool,
@@ -151,7 +149,6 @@ impl ExecCommandRequest {
             process_id: request.process_id,
             max_output_tokens: request.max_output_tokens,
             cwd: request.cwd,
-            sandbox_cwd: request.sandbox_cwd,
             environment: request.environment,
             network,
             tty: request.tty,
