@@ -1,16 +1,12 @@
 use transport_client_identity::originator;
 use config_service::Config;
 use config_service::edit::ConfigEditsBuilder;
-use config_toml::config_toml::ConfigToml;
-use config_toml::profile_toml::ConfigProfile;
 use config_types::WindowsSandboxModeToml;
 use features::Feature;
 use features::Features;
-use features::FeaturesToml;
 use utils_string::sanitize_metric_tag_value;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::protocol::SandboxPolicy;
-use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -56,78 +52,10 @@ pub fn windows_sandbox_level_from_features(features: &Features) -> WindowsSandbo
     WindowsSandboxLevel::from_features(features)
 }
 
-pub fn resolve_windows_sandbox_mode(
-    cfg: &ConfigToml,
-    profile: &ConfigProfile,
-) -> Option<WindowsSandboxModeToml> {
-    if let Some(mode) = legacy_windows_sandbox_mode(profile.features.as_ref()) {
-        return Some(mode);
-    }
-    if legacy_windows_sandbox_keys_present(profile.features.as_ref()) {
-        return None;
-    }
-
-    profile
-        .windows
-        .as_ref()
-        .and_then(|windows| windows.sandbox)
-        .or_else(|| cfg.windows.as_ref().and_then(|windows| windows.sandbox))
-        .or_else(|| legacy_windows_sandbox_mode(cfg.features.as_ref()))
-}
-
-pub fn resolve_windows_sandbox_private_desktop(cfg: &ConfigToml, profile: &ConfigProfile) -> bool {
-    profile
-        .windows
-        .as_ref()
-        .and_then(|windows| windows.sandbox_private_desktop)
-        .or_else(|| {
-            cfg.windows
-                .as_ref()
-                .and_then(|windows| windows.sandbox_private_desktop)
-        })
-        .unwrap_or(true)
-}
-
-fn legacy_windows_sandbox_keys_present(features: Option<&FeaturesToml>) -> bool {
-    let Some(entries) = features.map(FeaturesToml::entries) else {
-        return false;
-    };
-    entries.contains_key(Feature::WindowsSandboxElevated.key())
-        || entries.contains_key(Feature::WindowsSandbox.key())
-        || entries.contains_key("enable_experimental_windows_sandbox")
-}
-
-pub fn legacy_windows_sandbox_mode(
-    features: Option<&FeaturesToml>,
-) -> Option<WindowsSandboxModeToml> {
-    let entries = features.map(FeaturesToml::entries)?;
-    legacy_windows_sandbox_mode_from_entries(&entries)
-}
-
-pub fn legacy_windows_sandbox_mode_from_entries(
-    entries: &BTreeMap<String, bool>,
-) -> Option<WindowsSandboxModeToml> {
-    if entries
-        .get(Feature::WindowsSandboxElevated.key())
-        .copied()
-        .unwrap_or(false)
-    {
-        return Some(WindowsSandboxModeToml::Elevated);
-    }
-    if entries
-        .get(Feature::WindowsSandbox.key())
-        .copied()
-        .unwrap_or(false)
-        || entries
-            .get("enable_experimental_windows_sandbox")
-            .copied()
-            .unwrap_or(false)
-    {
-        Some(WindowsSandboxModeToml::Unelevated)
-    } else {
-        None
-    }
-}
+pub use config_toml::legacy_windows_sandbox_mode;
+pub use config_toml::legacy_windows_sandbox_mode_from_entries;
+pub use config_toml::resolve_windows_sandbox_mode;
+pub use config_toml::resolve_windows_sandbox_private_desktop;
 
 #[cfg(target_os = "windows")]
 pub fn sandbox_setup_is_complete(codex_home: &Path) -> bool {
