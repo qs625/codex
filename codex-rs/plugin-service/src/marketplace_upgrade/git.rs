@@ -5,6 +5,8 @@ use std::process::Output;
 use std::process::Stdio;
 use std::time::Duration;
 
+use crate::git_command::ensure_git_success;
+
 pub(super) fn git_remote_revision(
     source: &str,
     ref_name: Option<&str>,
@@ -203,21 +205,6 @@ fn run_git_command_with_timeout(
         }
 
         std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
-fn ensure_git_success(output: &Output, context: &str) -> Result<(), String> {
-    if output.status.success() {
-        return Ok(());
-    }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    if stderr.is_empty() {
-        Err(format!("{context} failed with status {}", output.status))
-    } else {
-        Err(format!(
-            "{context} failed with status {}: {stderr}",
-            output.status
-        ))
     }
 }
 

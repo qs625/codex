@@ -1,5 +1,6 @@
 pub mod config_layers;
 mod discoverable;
+mod git_command;
 pub mod installed_marketplaces;
 pub mod loader;
 mod manager;
