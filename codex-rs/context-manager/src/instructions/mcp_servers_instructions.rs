@@ -97,7 +97,7 @@ mod tests {
         let section = McpServersInstructions::from_servers(vec![entry("alpha", "Alpha.")])
             .expect("section");
         let rendered = section.render();
-        let message = section.into();
+        let message = ContextualUserFragment::into(section);
         let protocol::models::ResponseItem::Message { role, content, .. } = message else {
             panic!("expected developer message");
         };

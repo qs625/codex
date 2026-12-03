@@ -3107,7 +3107,7 @@ fn ready_server_instructions_empty_without_servers() {
 }
 
 #[tokio::test]
-fn ready_server_instructions_omits_servers_without_instructions() {
+async fn ready_server_instructions_omits_servers_without_instructions() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
@@ -3125,7 +3125,7 @@ fn ready_server_instructions_omits_servers_without_instructions() {
 }
 
 #[tokio::test]
-fn ready_server_instructions_are_sorted_by_server_name() {
+async fn ready_server_instructions_are_sorted_by_server_name() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
@@ -3144,7 +3144,7 @@ fn ready_server_instructions_are_sorted_by_server_name() {
 }
 
 #[tokio::test]
-fn ready_server_instructions_skips_still_initializing_servers() {
+async fn ready_server_instructions_skips_still_initializing_servers() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
     let mut manager =
