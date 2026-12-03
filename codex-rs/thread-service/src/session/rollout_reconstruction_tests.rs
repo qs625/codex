@@ -816,7 +816,7 @@ async fn reconstruction_resolves_compaction_full_then_ordinary_identity_after_ro
 async fn ordinary_turns_do_not_rewrite_the_full_prepared_payload() {
     use crate::session::tests::{attach_thread_persistence, make_session_and_context};
 
-    let (mut session, mut turn_context) = make_session_and_context().await;
+    let (mut session, turn_context) = make_session_and_context().await;
     let rollout_path = attach_thread_persistence(&mut session).await;
     session
         .record_initial_context_and_set_reference_context_item(&turn_context)
