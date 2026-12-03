@@ -2020,7 +2020,10 @@ impl Session {
             }
         }
 
-        self.record_conversation_items(turn_context, &[section.into()])
+        self.record_conversation_items(
+            turn_context,
+            &[context_manager::ContextualUserFragment::into(section)],
+        )
             .await;
     }
 
@@ -5038,7 +5041,7 @@ impl Session {
         if let Some(section) = self.build_mcp_servers_section().await {
             let rendered = section.render();
             append_mcp_servers_display_section(&mut initialization_display_item, rendered);
-            response_items.push(section.into());
+            response_items.push(context_manager::ContextualUserFragment::into(section));
         }
         initialization_display_item.injection_reason = Some("compaction".to_string());
         initialization_display_item.preview = format!(
