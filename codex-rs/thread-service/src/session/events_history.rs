@@ -5495,9 +5495,19 @@ impl Session {
                 crate::legacy_init_context::ensure_legacy_init_context_snapshot(snapshot);
             }
             let Some(mut context) = snapshot.prepared_display_item.clone() else {
-                return Err(ProtocolErr::DurableCheckpointFailed(
-                    "prepared-context audit is missing its stable display identity".to_string(),
-                ));
+                // The tool audit is a durable record, not a precondition for
+                // dispatch. A persisted session restored from a rollout that
+                // predates structured init-context identity (e.g. threads older
+                // than the identity migration) has no auditable display item and
+                // no way to synthesize one. Hard-failing here aborted every
+                // ordinary turn of such a session, so skip the audit like the
+                // no-live-thread path above. Never fabricate an identity: a
+                // synthetic id would record a section the model/UI never saw.
+                debug!(
+                    thread_id = %self.conversation_id,
+                    "skipping prepared-context tool audit: no stable display identity"
+                );
+                return Ok(());
             };
             if context.kind == Some(InjectedContextKind::CompactionBoundary)
                 && context.injection_reason.as_deref() != Some("compaction")
@@ -5633,9 +5643,14 @@ impl Session {
             }
             TurnItem::InjectedContext(context)
         } else {
-            return Err(ProtocolErr::DurableCheckpointFailed(
-                "prepared-context tool audit is missing its stable display identity".to_string(),
-            ));
+            // No reference init-context snapshot at all (e.g. a resumed legacy
+            // thread whose last TurnContext carried none). The audit is not a
+            // dispatch precondition, so skip it rather than abort the turn.
+            debug!(
+                thread_id = %self.conversation_id,
+                "skipping prepared-context tool audit: no init-context snapshot"
+            );
+            return Ok(());
         };
         let item_id = match &item {
             TurnItem::InjectedContext(context) => context.id.clone(),
