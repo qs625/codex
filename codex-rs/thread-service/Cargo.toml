@@ -33,7 +33,6 @@ test-support = [
 [dependencies]
 anyhow = { workspace = true }
 base64 = { workspace = true }
-app-server-protocol = { workspace = true }
 async-channel = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 approval-service-api = { workspace = true }
@@ -151,6 +150,7 @@ openssl-sys = { workspace = true, features = ["vendored"] }
 windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
 
 [dev-dependencies]
+app-server-protocol = { workspace = true }
 git-info = { workspace = true, features = ["collect-counter"] }
 code-mode = { workspace = true, features = ["test-support"] }
 approval-service = { workspace = true }

@@ -26,7 +26,6 @@ app-server-protocol = { workspace = true }
 auth-types = { workspace = true }
 login = { workspace = true }
 model-service-api = { workspace = true }
-state = { workspace = true }
 state-api = { workspace = true }
 uds = { workspace = true }
 utils-absolute-path = { workspace = true }
@@ -36,7 +35,6 @@ utils-rustls-provider = { workspace = true }
 constant_time_eq = { workspace = true }
 futures = { workspace = true }
 gethostname = { workspace = true }
-hmac = { workspace = true }
 jsonwebtoken = { workspace = true }
 owo-colors = { workspace = true, features = ["supports-colors"] }
 serde = { workspace = true, features = ["derive"] }
@@ -57,6 +55,8 @@ uuid = { workspace = true, features = ["serde", "v7"] }
 [dev-dependencies]
 chrono = { workspace = true }
 config-types = { workspace = true }
+hmac = { workspace = true }
+state = { workspace = true }
 thread-service = { workspace = true, features = ["test-support"] }
 pretty_assertions = { workspace = true }
 tempfile = { workspace = true }
