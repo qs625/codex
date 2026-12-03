@@ -293,6 +293,8 @@ async fn guardian_allows_exec_command_additional_permissions_requests_past_polic
 
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
     install_real_tool_service(&mut session, &turn_context_raw);
+    session.services.sandbox_runtime =
+        Arc::new(crate::test_support::PassthroughSandboxRuntime);
     turn_context_raw.codex_linux_sandbox_exe = codex_linux_sandbox_exe_or_skip!();
     turn_context_raw
         .approval_policy
@@ -325,8 +327,11 @@ async fn guardian_allows_exec_command_additional_permissions_requests_past_polic
         turn_context_raw.provider.auth_manager(),
     );
     let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
+    // The session fixture's cwd is a dropped TempDir; use a live workdir so the
+    // real exec spawn has an existing cwd.
+    let workdir_dir = tempdir().expect("workdir");
     #[allow(deprecated)]
-    let workdir = Some(turn_context.cwd.to_string_lossy().to_string());
+    let workdir = Some(workdir_dir.path().to_string_lossy().to_string());
     let output = super::dispatch_exec_command_via_tool_service(
         Arc::clone(&session),
         Arc::clone(&turn_context),
@@ -373,6 +378,8 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
 
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
     install_real_tool_service(&mut session, &turn_context_raw);
+    session.services.sandbox_runtime =
+        Arc::new(crate::test_support::PassthroughSandboxRuntime);
     let active_turn = crate::state::ActiveTurn::default();
     let originating_turn_state = Arc::clone(&active_turn.turn_state);
     *session.active_turn.lock().await = Some(active_turn);
@@ -417,8 +424,11 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
     );
     let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
 
+    // The session fixture's cwd is a dropped TempDir; use a live workdir so the
+    // real exec spawn has an existing cwd.
+    let workdir_dir = tempdir().expect("workdir");
     #[allow(deprecated)]
-    let workdir = Some(turn_context.cwd.to_string_lossy().to_string());
+    let workdir = Some(workdir_dir.path().to_string_lossy().to_string());
     let output = super::dispatch_exec_command_via_tool_service(
         Arc::clone(&session),
         Arc::clone(&turn_context),

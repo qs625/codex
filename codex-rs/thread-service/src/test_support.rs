@@ -101,6 +101,58 @@ static TEST_MODEL_PRESETS: LazyLock<Vec<ModelPreset>> = LazyLock::new(|| {
 
 const TEST_MODELS_REFRESH_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// A `SandboxRuntime` that performs no isolation: it returns the command
+/// unchanged (as if `SandboxType::None`) so tests can exercise real command
+/// execution without a platform sandbox. Test-only; never use in production.
+#[derive(Debug, Default)]
+pub struct PassthroughSandboxRuntime;
+
+impl sandboxing_api::SandboxRuntime for PassthroughSandboxRuntime {
+    fn transform(
+        &self,
+        request: sandboxing_api::SandboxTransformRequest<'_>,
+    ) -> Result<
+        sandboxing_api::SandboxExecRequest,
+        sandboxing_api::SandboxTransformError,
+    > {
+        let sandboxing_api::SandboxTransformRequest {
+            command,
+            permissions,
+            network,
+            windows_sandbox_level,
+            windows_sandbox_private_desktop,
+            ..
+        } = request;
+        let effective_permission_profile = sandboxing_api::policy_transforms::effective_permission_profile(
+            permissions,
+            command.additional_permissions.as_ref(),
+        );
+        let (file_system_sandbox_policy, network_sandbox_policy) =
+            effective_permission_profile.to_runtime_permissions();
+        let mut argv = Vec::with_capacity(1 + command.args.len());
+        argv.push(
+            command
+                .program
+                .into_string()
+                .unwrap_or_else(|value| value.to_string_lossy().into_owned()),
+        );
+        argv.extend(command.args);
+        Ok(sandboxing_api::SandboxExecRequest {
+            command: argv,
+            cwd: command.cwd,
+            env: command.env,
+            network: network.cloned(),
+            sandbox: sandboxing_api::SandboxType::None,
+            windows_sandbox_level,
+            windows_sandbox_private_desktop,
+            permission_profile: effective_permission_profile,
+            file_system_sandbox_policy,
+            network_sandbox_policy,
+            arg0: None,
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 struct TestModelProviderFactory;
 
