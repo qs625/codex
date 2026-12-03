@@ -18,7 +18,6 @@ async-utils = { workspace = true }
 futures = { workspace = true }
 transport-client-types = { workspace = true }
 auth-types = { workspace = true }
-connectors-api = { workspace = true }
 tool-service-api = { workspace = true }
 config-service = { workspace = true }
 config-types = { workspace = true }

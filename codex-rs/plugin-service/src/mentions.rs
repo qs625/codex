@@ -2,8 +2,6 @@ use std::collections::BTreeSet;
 
 use config_service::AgentRoleConfig;
 use config_service::agent_roles::merge_missing_agent_roles_from_plugin_dirs;
-use connectors_api::AppInfo;
-use connectors_api::metadata::connector_display_label;
 use context_manager::ContextualUserFragment;
 use context_manager::PluginInstructions;
 use file_system::LOCAL_FS;
@@ -17,7 +15,6 @@ pub use skill_service_api::injection::collect_explicit_plugin_mentions;
 pub fn build_plugin_injections(
     mentioned_plugins: &[PluginCapabilitySummary],
     mcp_tools: &[ToolInfo],
-    available_connectors: &[AppInfo],
 ) -> Vec<ResponseItem> {
     if mentioned_plugins.is_empty() {
         return Vec::new();
@@ -39,20 +36,7 @@ pub fn build_plugin_injections(
                 .collect::<BTreeSet<String>>()
                 .into_iter()
                 .collect::<Vec<_>>();
-            let available_apps = available_connectors
-                .iter()
-                .filter(|connector| {
-                    connector.is_enabled
-                        && connector
-                            .plugin_display_names
-                            .iter()
-                            .any(|plugin_name| plugin_name == &plugin.display_name)
-                })
-                .map(connector_display_label)
-                .collect::<BTreeSet<String>>()
-                .into_iter()
-                .collect::<Vec<_>>();
-            render_explicit_plugin_instructions(plugin, &available_mcp_servers, &available_apps)
+            render_explicit_plugin_instructions(plugin, &available_mcp_servers)
                 .map(PluginInstructions::new)
                 .map(ContextualUserFragment::into)
         })
@@ -100,7 +84,6 @@ pub async fn load_and_merge_plugin_agent_roles_for_config(
 fn render_explicit_plugin_instructions(
     plugin: &PluginCapabilitySummary,
     available_mcp_servers: &[String],
-    available_apps: &[String],
 ) -> Option<String> {
     let mut lines = vec![format!(
         "Capabilities from the `{}` plugin:",
@@ -120,17 +103,6 @@ fn render_explicit_plugin_instructions(
             available_mcp_servers
                 .iter()
                 .map(|server| format!("`{server}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
-
-    if !available_apps.is_empty() {
-        lines.push(format!(
-            "- Apps from this plugin available in this session: {}.",
-            available_apps
-                .iter()
-                .map(|app| format!("`{app}`"))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));

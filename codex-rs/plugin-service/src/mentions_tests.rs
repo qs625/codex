@@ -141,12 +141,11 @@ fn render_plugins_section_includes_descriptions_and_skill_naming_guidance() {
 
 #[test]
 fn render_explicit_plugin_instructions_includes_skill_prefix_without_visible_tools() {
-    let rendered = render_explicit_plugin_instructions(&plugin("sample@test", "sample"), &[], &[])
+    let rendered = render_explicit_plugin_instructions(&plugin("sample@test", "sample"), &[])
         .expect("plugin skills should produce instructions");
 
     assert!(rendered.contains("Skills from this plugin are prefixed with `sample:`."));
     assert!(!rendered.contains("MCP servers from this plugin"));
-    assert!(!rendered.contains("Apps from this plugin"));
 }
 
 #[test]
@@ -154,11 +153,9 @@ fn render_explicit_plugin_instructions_includes_skills_and_tools() {
     let rendered = render_explicit_plugin_instructions(
         &plugin("sample@test", "sample"),
         &["docs".to_string()],
-        &["Calendar".to_string()],
     )
     .expect("rendered");
 
     assert!(rendered.contains("`sample`"));
     assert!(rendered.contains("`docs`"));
-    assert!(rendered.contains("`Calendar`"));
 }

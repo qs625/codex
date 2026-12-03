@@ -69,7 +69,6 @@ mod prompt_debug;
 #[doc(hidden)]
 pub use prompt_debug::build_prompt_input;
 mod mentions {
-    pub(crate) use skill_service_api::build_connector_slug_counts;
     pub(crate) use skill_service_api::build_skill_name_counts;
     pub(crate) use skill_service_api::injection::collect_explicit_plugin_mentions;
 }

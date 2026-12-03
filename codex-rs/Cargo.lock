@@ -9411,7 +9411,6 @@ dependencies = [
  "chrono",
  "config-service",
  "config-types",
- "connectors-api",
  "context-manager",
  "dirs",
  "file-system",
