@@ -1,3 +1,4 @@
+use super::shared::SandboxMode;
 use super::shared::camel_case_enum_from_core;
 use utils_absolute_path::AbsolutePathBuf;
 use protocol::approvals::ExecPolicyAmendment as CoreExecPolicyAmendment;
@@ -27,6 +28,7 @@ use serde::Deserializer;
 use serde::Serialize;
 use serde::Serializer;
 use std::num::NonZeroUsize;
+use std::path::Path;
 use std::path::PathBuf;
 #[cfg(feature = "schema-export")]
 #[cfg(feature = "schema-export")]
@@ -898,4 +900,32 @@ pub struct PermissionsRequestApprovalResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "schema-export", ts(optional))]
     pub strict_auto_review: Option<bool>,
+}
+
+/// Projects a core permission profile onto the legacy app-server sandbox mode.
+///
+/// Shared across clients so the mapping stays identical; `None` means the
+/// profile has no legacy sandbox-mode equivalent.
+#[doc(hidden)]
+pub fn sandbox_mode_from_permission_profile(
+    permission_profile: &CorePermissionProfile,
+    cwd: &Path,
+) -> Option<SandboxMode> {
+    match permission_profile {
+        CorePermissionProfile::Disabled => Some(SandboxMode::DangerFullAccess),
+        CorePermissionProfile::External { .. } => None,
+        CorePermissionProfile::Managed { .. } => {
+            let file_system_policy = permission_profile.file_system_sandbox_policy();
+            if file_system_policy.has_full_disk_write_access() {
+                permission_profile
+                    .network_sandbox_policy()
+                    .is_enabled()
+                    .then_some(SandboxMode::DangerFullAccess)
+            } else if file_system_policy.can_write_path_with_cwd(cwd, cwd) {
+                Some(SandboxMode::WorkspaceWrite)
+            } else {
+                Some(SandboxMode::ReadOnly)
+            }
+        }
+    }
 }
