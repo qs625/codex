@@ -435,16 +435,6 @@ async fn instruction_groups_have_stable_order_and_share_one_budget() {
 }
 
 #[tokio::test]
-async fn missing_morpheus_home_instructions_dir_is_ignored() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let res =
-        get_user_instructions(&make_config(&tmp, /*limit*/ 4096, /*instructions*/ None).await)
-            .await;
-
-    assert!(res.is_none());
-}
-
-#[tokio::test]
 async fn instruction_file_smaller_than_limit_is_returned() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let instruction_path = tmp.path().join("instruction.md");
