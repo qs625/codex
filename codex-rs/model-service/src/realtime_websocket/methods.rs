@@ -1,4 +1,5 @@
 use crate::request_headers::merge_request_headers;
+use crate::request_headers::with_default_client_headers;
 use crate::realtime_websocket::methods_common::conversation_function_call_output_message;
 use crate::realtime_websocket::methods_common::conversation_item_create_message;
 use crate::realtime_websocket::methods_common::normalized_session_mode;
@@ -17,7 +18,6 @@ use crate::realtime_websocket::protocol::RealtimeVoice;
 use crate::realtime_websocket::protocol::parse_realtime_event;
 use transport_client::backoff;
 use transport_client::maybe_build_rustls_client_config_with_custom_ca;
-use transport_client_identity::default_headers as default_client_headers;
 use utils_rustls_provider::ensure_rustls_crypto_provider;
 use futures::SinkExt;
 use futures::StreamExt;
@@ -869,12 +869,6 @@ impl RealtimeWebsocketClientRuntime for RealtimeWebsocketClient {
             Ok(Box::new(connection) as Box<dyn RealtimeWebsocketConnectionRuntime>)
         })
     }
-}
-
-fn with_default_client_headers(default_headers: HeaderMap) -> HeaderMap {
-    let mut headers = default_client_headers();
-    headers.extend(default_headers);
-    headers
 }
 
 fn with_session_id_header(

@@ -50,13 +50,13 @@ use tracing::instrument;
 use tracing::trace;
 use transport_client::TransportError;
 use transport_client::maybe_build_rustls_client_config_with_custom_ca;
-use transport_client_identity::default_headers as default_client_headers;
 use tungstenite::extensions::ExtensionsConfig;
 use tungstenite::extensions::compression::deflate::DeflateConfig;
 use tungstenite::protocol::WebSocketConfig;
 use url::Url;
 
 use crate::request_headers::merge_request_headers;
+use crate::request_headers::with_default_client_headers;
 use crate::responses_requests::validate_responses_input_items;
 use crate::responses_sse::ResponsesStreamEvent;
 use crate::responses_sse::process_responses_event_observed;
@@ -602,12 +602,6 @@ fn close_frame_to_probe(frame: CloseFrame) -> ResponsesWebsocketClose {
         code: frame.code.to_string(),
         reason: frame.reason.to_string(),
     }
-}
-
-fn with_default_client_headers(default_headers: HeaderMap) -> HeaderMap {
-    let mut headers = default_client_headers();
-    headers.extend(default_headers);
-    headers
 }
 
 async fn connect_websocket(
