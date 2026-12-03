@@ -56,6 +56,7 @@ use tungstenite::extensions::compression::deflate::DeflateConfig;
 use tungstenite::protocol::WebSocketConfig;
 use url::Url;
 
+use crate::request_headers::merge_request_headers;
 use crate::responses_requests::validate_responses_input_items;
 use crate::responses_sse::ResponsesStreamEvent;
 use crate::responses_sse::process_responses_event_observed;
@@ -601,21 +602,6 @@ fn close_frame_to_probe(frame: CloseFrame) -> ResponsesWebsocketClose {
         code: frame.code.to_string(),
         reason: frame.reason.to_string(),
     }
-}
-
-fn merge_request_headers(
-    provider_headers: &HeaderMap,
-    extra_headers: HeaderMap,
-    default_headers: HeaderMap,
-) -> HeaderMap {
-    let mut headers = provider_headers.clone();
-    headers.extend(extra_headers);
-    for (name, value) in &default_headers {
-        if let http::header::Entry::Vacant(entry) = headers.entry(name) {
-            entry.insert(value.clone());
-        }
-    }
-    headers
 }
 
 fn with_default_client_headers(default_headers: HeaderMap) -> HeaderMap {
@@ -1581,38 +1567,5 @@ mod tests {
             ApiError::Stream("websocket closed by server before response.completed".to_string());
 
         assert!(!is_websocket_request_send_closed_error(&err));
-    }
-
-    #[test]
-    fn merge_request_headers_matches_http_precedence() {
-        let mut provider_headers = HeaderMap::new();
-        provider_headers.insert(
-            "originator",
-            HeaderValue::from_static("provider-originator"),
-        );
-        provider_headers.insert("x-priority", HeaderValue::from_static("provider"));
-
-        let mut extra_headers = HeaderMap::new();
-        extra_headers.insert("x-priority", HeaderValue::from_static("extra"));
-
-        let mut default_headers = HeaderMap::new();
-        default_headers.insert("originator", HeaderValue::from_static("default-originator"));
-        default_headers.insert("x-priority", HeaderValue::from_static("default"));
-        default_headers.insert("x-default-only", HeaderValue::from_static("default-only"));
-
-        let merged = merge_request_headers(&provider_headers, extra_headers, default_headers);
-
-        assert_eq!(
-            merged.get("originator"),
-            Some(&HeaderValue::from_static("provider-originator"))
-        );
-        assert_eq!(
-            merged.get("x-priority"),
-            Some(&HeaderValue::from_static("extra"))
-        );
-        assert_eq!(
-            merged.get("x-default-only"),
-            Some(&HeaderValue::from_static("default-only"))
-        );
     }
 }
