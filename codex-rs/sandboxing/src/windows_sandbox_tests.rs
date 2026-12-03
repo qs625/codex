@@ -1,5 +1,7 @@
 use super::*;
 use config_service::types::WindowsToml;
+use config_toml::config_toml::ConfigToml;
+use config_toml::profile_toml::ConfigProfile;
 use features::Features;
 use features::FeaturesToml;
 use pretty_assertions::assert_eq;
