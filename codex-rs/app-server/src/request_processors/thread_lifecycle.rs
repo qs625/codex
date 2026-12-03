@@ -1,7 +1,6 @@
 use super::*;
 use super::thread_processor::CloseAgentArchiveDeps;
 use super::thread_processor::spawn_close_agent_archive;
-use protocol::SessionId;
 use protocol::protocol::EventMsg;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
@@ -1000,6 +999,7 @@ pub(super) async fn resolve_pending_server_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use protocol::SessionId;
     use std::collections::VecDeque;
     use std::sync::atomic::AtomicUsize;
     use std::sync::atomic::Ordering;
