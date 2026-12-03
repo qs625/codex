@@ -19,6 +19,7 @@ pub use state_api::SortKey;
 pub use state_api::ThreadMetadata;
 pub use state_api::ThreadMetadataBuilder;
 pub use state_api::ThreadsPage;
+pub(crate) use state_api::epoch_millis_to_datetime;
 
 #[derive(Debug)]
 pub(crate) struct ThreadRow {
@@ -184,19 +185,6 @@ pub(crate) fn datetime_to_epoch_millis(dt: DateTime<Utc>) -> i64 {
 
 pub(crate) fn datetime_to_epoch_seconds(dt: DateTime<Utc>) -> i64 {
     dt.timestamp()
-}
-
-pub(crate) fn epoch_millis_to_datetime(value: i64) -> Result<DateTime<Utc>> {
-    // Values older than 2020 if interpreted as milliseconds are legacy second-precision rows.
-    // Convert them in memory so old state DBs keep ordering correctly after new writes use ms.
-    const MIN_EPOCH_MILLIS: i64 = 1_577_836_800_000;
-    let millis = if value < MIN_EPOCH_MILLIS {
-        value.saturating_mul(1000)
-    } else {
-        value
-    };
-    DateTime::<Utc>::from_timestamp_millis(millis)
-        .ok_or_else(|| anyhow::anyhow!("invalid unix timestamp millis: {value}"))
 }
 
 pub(crate) fn epoch_seconds_to_datetime(value: i64) -> Result<DateTime<Utc>> {
