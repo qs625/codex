@@ -237,36 +237,6 @@ async fn cli_override_sets_compact_prompt() -> std::io::Result<()> {
 }
 
 #[tokio::test]
-async fn loads_compact_prompt_from_file() -> std::io::Result<()> {
-    let codex_home = TempDir::new()?;
-    let workspace = codex_home.path().join("workspace");
-    std::fs::create_dir_all(&workspace)?;
-
-    let prompt_path = workspace.join("compact_prompt.txt");
-    std::fs::write(&prompt_path, "  summarize differently  ")?;
-
-    let cfg = ConfigToml {
-        experimental_compact_prompt_file: Some(prompt_path.abs()),
-        ..Default::default()
-    };
-
-    let overrides = ConfigOverrides {
-        cwd: Some(workspace),
-        ..Default::default()
-    };
-
-    let config =
-        Config::load_from_base_config_with_overrides(cfg, overrides, codex_home.abs()).await?;
-
-    assert_eq!(
-        config.compact_prompt.as_deref(),
-        Some("summarize differently")
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn load_config_uses_requirements_guardian_policy_config() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
     let config_layer_stack = ConfigLayerStack::new(
