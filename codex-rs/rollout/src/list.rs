@@ -1,5 +1,3 @@
-#![allow(warnings, clippy::all)]
-
 use async_trait::async_trait;
 use utils_path as path_utils;
 use std::cmp::Reverse;
@@ -307,10 +305,6 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    fn new(ts: OffsetDateTime) -> Self {
-        Self { ts, id: None }
-    }
-
     pub(crate) fn new_with_id(ts: OffsetDateTime, id: Uuid) -> Self {
         Self { ts, id: Some(id) }
     }
@@ -1040,28 +1034,6 @@ where
     Ok(vec)
 }
 
-/// Collects files in a directory and parses them with `parse`.
-async fn collect_files<T, F>(parent: &Path, parse: F) -> io::Result<Vec<T>>
-where
-    F: Fn(&str, &Path) -> Option<T>,
-{
-    let mut dir = tokio::fs::read_dir(parent).await?;
-    let mut collected: Vec<T> = Vec::new();
-    while let Some(entry) = dir.next_entry().await? {
-        if entry
-            .file_type()
-            .await
-            .map(|ft| ft.is_file())
-            .unwrap_or(false)
-            && let Some(s) = entry.file_name().to_str()
-            && let Some(v) = parse(s, &entry.path())
-        {
-            collected.push(v);
-        }
-    }
-    Ok(collected)
-}
-
 async fn collect_flat_rollout_files(
     root: &Path,
     scanned_files: &mut usize,
@@ -1403,6 +1375,7 @@ impl<'a> ProviderMatcher<'a> {
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn read_head_summary(path: &Path) -> io::Result<HeadTailSummary> {
     Ok(read_head_summary_accumulator(path).await?.into_summary())
 }
@@ -1524,6 +1497,7 @@ fn head_summary_double_envelope_scan() -> bool {
     false
 }
 
+#[cfg(test)]
 pub(crate) async fn read_head_summary_accumulator(
     path: &Path,
 ) -> io::Result<HeadSummaryAccumulator> {
