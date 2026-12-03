@@ -443,7 +443,10 @@ fn datetime_to_epoch_millis(dt: DateTime<Utc>) -> i64 {
     dt.timestamp_millis()
 }
 
-fn epoch_millis_to_datetime(value: i64) -> Result<DateTime<Utc>> {
+#[doc(hidden)]
+pub fn epoch_millis_to_datetime(value: i64) -> Result<DateTime<Utc>> {
+    // Values older than 2020 if interpreted as milliseconds are legacy second-precision rows.
+    // Convert them in memory so old state DBs keep ordering correctly after new writes use ms.
     const MIN_EPOCH_MILLIS: i64 = 1_577_836_800_000;
     let millis = if value < MIN_EPOCH_MILLIS {
         value.saturating_mul(1000)
