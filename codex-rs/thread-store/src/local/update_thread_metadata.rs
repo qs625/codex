@@ -845,7 +845,6 @@ fn rollout_path_is_archived(store: &LocalThreadStore, path: &Path) -> bool {
 mod tests {
     use pretty_assertions::assert_eq;
     use protocol::subscriptions::PersistedSubscription;
-    use protocol::subscriptions::ScheduleSpec;
     use serde_json::Value;
     use serde_json::json;
     use tempfile::TempDir;
@@ -1149,13 +1148,11 @@ mod tests {
                 cwd: None,
                 label: Some("build".to_string()),
             },
-            PersistedSubscription::Schedule {
+            PersistedSubscription::EventCommand {
                 subscription_id: "sub_schedule".to_string(),
-                schedule: ScheduleSpec::EveryInterval {
-                    interval_ms: 60_000,
-                },
+                command: "tail -f log".to_string(),
+                cwd: None,
                 label: Some("poll".to_string()),
-                message: None,
             },
         ];
 
@@ -1290,13 +1287,11 @@ mod tests {
         .await
         .expect("state db should initialize");
         let store = LocalThreadStore::new(config, Some(runtime.clone()));
-        let subscriptions = vec![PersistedSubscription::Schedule {
+        let subscriptions = vec![PersistedSubscription::EventCommand {
             subscription_id: "sub_schedule".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: Some("poll".to_string()),
-            message: None,
         }];
 
         apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, subscriptions.as_slice())
@@ -1328,13 +1323,11 @@ mod tests {
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         let path =
             write_session_file(home.path(), "2025-01-03T19-00-00", uuid).expect("session file");
-        let subscriptions = vec![PersistedSubscription::Schedule {
+        let subscriptions = vec![PersistedSubscription::EventCommand {
             subscription_id: "legacy_active".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }];
         apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, subscriptions.as_slice())
             .await
@@ -1411,13 +1404,11 @@ mod tests {
         let archived_path =
             write_archived_session_file(home.path(), "2025-01-03T19-20-00", archived_uuid)
                 .expect("archived session file");
-        let subscriptions = vec![PersistedSubscription::Schedule {
+        let subscriptions = vec![PersistedSubscription::EventCommand {
             subscription_id: "legacy_active".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }];
         apply_thread_subscriptions_to_rollout(
             active_path.as_path(),
@@ -1467,13 +1458,11 @@ mod tests {
         .expect("state db should initialize");
         let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
 
-        let subscriptions = vec![PersistedSubscription::Schedule {
+        let subscriptions = vec![PersistedSubscription::EventCommand {
             subscription_id: "legacy_only".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }];
 
         // Two threads with an explicit NULL `subscriptions` column: one whose
@@ -1541,13 +1530,11 @@ mod tests {
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         let path =
             write_session_file(home.path(), "2025-01-03T21-10-00", uuid).expect("session file");
-        let subscriptions = vec![PersistedSubscription::Schedule {
+        let subscriptions = vec![PersistedSubscription::EventCommand {
             subscription_id: "rowless".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }];
         apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, subscriptions.as_slice())
             .await
@@ -1697,13 +1684,11 @@ mod tests {
             write_session_file(home.path(), "2025-01-03T21-20-00", uuid).expect("session file");
         // The rollout still carries an old active snapshot; the cleared SQLite
         // snapshot must win and the scan must not even run.
-        let stale = vec![PersistedSubscription::Schedule {
+        let stale = vec![PersistedSubscription::EventCommand {
             subscription_id: "stale".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }];
         apply_thread_subscriptions_to_rollout(path.as_path(), thread_id, stale.as_slice())
             .await

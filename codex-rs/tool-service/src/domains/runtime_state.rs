@@ -8,7 +8,6 @@ use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
 use protocol::subscriptions::PersistedSubscription;
-use protocol::subscriptions::ScheduleSpec;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -237,13 +236,6 @@ enum ActiveSubscriptionSummary {
         command_text: String,
         cwd: Option<String>,
     },
-    Schedule {
-        subscription_id: String,
-        label: Option<String>,
-        status: &'static str,
-        schedule: ScheduleSpec,
-        message: Option<String>,
-    },
     ProcessExit {
         subscription_id: String,
         label: Option<String>,
@@ -278,18 +270,6 @@ impl From<PersistedSubscription> for ActiveSubscriptionSummary {
                 status: "active",
                 command_text: command,
                 cwd,
-            },
-            PersistedSubscription::Schedule {
-                subscription_id,
-                schedule,
-                label,
-                message,
-            } => Self::Schedule {
-                subscription_id,
-                label,
-                status: "active",
-                schedule,
-                message,
             },
             PersistedSubscription::ProcessExit {
                 subscription_id,
@@ -561,12 +541,6 @@ mod tests {
                     cwd: Some("/repo".to_string()),
                     label: None,
                 }),
-                ActiveSubscriptionSummary::from(PersistedSubscription::Schedule {
-                    subscription_id: "schedule-1".to_string(),
-                    schedule: ScheduleSpec::EveryInterval { interval_ms: 1000 },
-                    label: Some("tick".to_string()),
-                    message: Some("check".to_string()),
-                }),
                 ActiveSubscriptionSummary::from(PersistedSubscription::ProcessExit {
                     subscription_id: "process-1".to_string(),
                     session_id: 9,
@@ -579,8 +553,7 @@ mod tests {
 
         assert_eq!(value["subscriptions"][0]["type"], "fs");
         assert_eq!(value["subscriptions"][1]["type"], "event_command");
-        assert_eq!(value["subscriptions"][2]["type"], "schedule");
-        assert_eq!(value["subscriptions"][3]["type"], "process_exit");
+        assert_eq!(value["subscriptions"][2]["type"], "process_exit");
         for subscription in value["subscriptions"].as_array().expect("subscriptions") {
             assert_eq!(subscription["status"], "active");
         }

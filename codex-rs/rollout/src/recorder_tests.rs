@@ -1606,11 +1606,11 @@ async fn subscription_projection_matches_snapshot() -> std::io::Result<()> {
             "cli_version": "fixture", "source": "cli"}
     });
     let missing = meta.to_string();
-    let subscriptions = vec![protocol::subscriptions::PersistedSubscription::Schedule {
+    let subscriptions = vec![protocol::subscriptions::PersistedSubscription::EventCommand {
         subscription_id: "fixture".into(),
-        schedule: protocol::subscriptions::ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        command: "tail -f log".into(),
+        cwd: None,
         label: None,
-        message: None,
     }];
     meta["payload"]["subscriptions"] = serde_json::json!(subscriptions);
     let active = meta.to_string();
@@ -1640,11 +1640,11 @@ async fn subscription_projection_matches_snapshot() -> std::io::Result<()> {
 async fn subscription_projection_matches_snapshot_under_type_prefilter() -> std::io::Result<()> {
     let home = TempDir::new()?;
     let path = home.path().join("subscriptions.jsonl");
-    let subscriptions = vec![protocol::subscriptions::PersistedSubscription::Schedule {
+    let subscriptions = vec![protocol::subscriptions::PersistedSubscription::EventCommand {
         subscription_id: "a".into(),
-        schedule: protocol::subscriptions::ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        command: "tail -f log".into(),
+        cwd: None,
         label: None,
-        message: None,
     }];
     let meta = |id: &str, subscriptions: Option<&serde_json::Value>| {
         let mut payload = serde_json::json!({
@@ -5370,16 +5370,15 @@ async fn resume_falls_back_when_the_first_line_meta_is_unparsable() -> std::io::
 #[tokio::test]
 async fn latest_subscriptions_from_items_matches_file_scan() -> std::io::Result<()> {
     use protocol::subscriptions::PersistedSubscription;
-    use protocol::subscriptions::ScheduleSpec;
 
     let home = TempDir::new()?;
     let path = home.path().join("subscriptions-items.jsonl");
     let thread_id = ThreadId::new();
-    let schedule = |id: &str| PersistedSubscription::Schedule {
+    let schedule = |id: &str| PersistedSubscription::EventCommand {
         subscription_id: id.to_string(),
-        schedule: ScheduleSpec::EveryInterval { interval_ms: 60_000 },
+        command: "tail -f log".to_string(),
+        cwd: None,
         label: None,
-        message: None,
     };
     let meta = |subscriptions: Option<Vec<PersistedSubscription>>| {
         let ts = "2026-11-17T00:00:00Z";

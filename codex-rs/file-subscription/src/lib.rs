@@ -2,7 +2,6 @@ mod event_command_stdin;
 mod extension;
 mod registry;
 mod runtime;
-mod schema;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -24,10 +23,11 @@ pub trait SubscriptionActivityObserver: Send + Sync {
 
 /// Installs the event subscription extension into the extension registry.
 ///
-/// The extension exposes file, schedule, and process-exit subscription tools to
-/// the model. When a subscribed event fires, the runtime automatically injects
-/// a new user turn into the owning thread so the model can observe and respond
-/// to the change.
+/// The extension no longer exposes any model-facing tool: schedule moved to the
+/// client-owned `morpheus_browser` MCP server. File and event-command
+/// subscriptions still run through this extension's registry lifecycle, and
+/// when a subscribed event fires the runtime injects a new user turn into the
+/// owning thread so the model can observe and respond to the change.
 pub fn install<C>(
     registry: &mut ExtensionRegistryBuilder<C>,
     file_watcher: Arc<FileWatcher>,

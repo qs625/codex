@@ -21,11 +21,10 @@
 //! response that is not `thread/read` still carries them. Re-rendering MCP
 //! images in the inspector would be a separate product change.
 //!
-//! Scope note: only `thread.turns` is walked. `active_subscription_items` and
-//! `active_command_items` are derived exclusively from `schedule_subscribe`
-//! builtin calls and in-progress command executions today, so they cannot carry
-//! an MCP image. If MCP calls are ever mirrored into those sets, this function
-//! must cover them too.
+//! Scope note: only `thread.turns` is walked. `active_subscription_items` is
+//! empty (schedule moved to the client) and `active_command_items` is derived
+//! from in-progress command executions, so neither can carry an MCP image. If
+//! MCP calls are ever mirrored into those sets, this function must cover them.
 
 use app_server_protocol::Thread;
 use app_server_protocol::ThreadItem;

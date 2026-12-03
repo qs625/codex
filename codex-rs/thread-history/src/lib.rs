@@ -86,7 +86,6 @@ pub struct ThreadHistoryBuilder {
     latest_compaction_index: Option<usize>,
     pending_checkpoint_compaction: Option<PendingCheckpointCompaction>,
     pending_compact_summary_echo: Option<ResponseItem>,
-    schedule_activities: HashMap<String, ScheduleSubscriptionActivity>,
     command_activities: HashMap<String, CommandExecutionActivity>,
     rolled_back_turn_ids: HashSet<String>,
     committed_compaction_boundary: Option<CommittedCompactionBoundary>,
@@ -119,7 +118,6 @@ impl ThreadHistoryBuilder {
             latest_compaction_index: None,
             pending_checkpoint_compaction: None,
             pending_compact_summary_echo: None,
-            schedule_activities: HashMap::new(),
             command_activities: HashMap::new(),
             rolled_back_turn_ids: HashSet::new(),
             committed_compaction_boundary: None,
@@ -268,7 +266,6 @@ impl ThreadHistoryBuilder {
             RolloutItem::EventMsg(event) => {
                 self.pending_compact_summary_echo = None;
                 self.handle_event(event);
-                self.record_schedule_subscription_event(event);
             }
             RolloutItem::Compacted(payload) => {
                 self.latest_compaction_index = Some(self.current_rollout_index);
@@ -291,96 +288,8 @@ impl ThreadHistoryBuilder {
         // but display recovery is driven by persisted typed activity events.
     }
 
-    fn record_schedule_subscription_event(&mut self, event: &EventMsg) {
-        let Some((tool, status, output)) = builtin_tool_event_parts(event) else {
-            return;
-        };
-        if status != protocol::protocol::BuiltinToolCallStatus::Completed {
-            return;
-        }
-        let Some(subscription_id) = output.as_ref().and_then(subscription_id_from_json) else {
-            return;
-        };
-
-        match tool {
-            "schedule_subscribe" => {
-                let Some(item) = projected_thread_item(event) else {
-                    return;
-                };
-                self.schedule_activities.insert(
-                    subscription_id,
-                    ScheduleSubscriptionActivity {
-                        subscribe_index: self.current_rollout_index,
-                        subscribe_item: item,
-                        unsubscribe: None,
-                    },
-                );
-            }
-            "schedule_unsubscribe"
-                if output
-                    .as_ref()
-                    .and_then(|output| output.get("unsubscribed"))
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true) =>
-            {
-                let Some(item) = projected_thread_item(event) else {
-                    return;
-                };
-                self.schedule_activities
-                    .entry(subscription_id)
-                    .and_modify(|activity| {
-                        activity.unsubscribe = Some(ActivityItem {
-                            index: self.current_rollout_index,
-                            item: item.clone(),
-                        });
-                    })
-                    .or_insert_with(|| ScheduleSubscriptionActivity {
-                        subscribe_index: 0,
-                        subscribe_item: item.clone(),
-                        unsubscribe: Some(ActivityItem {
-                            index: self.current_rollout_index,
-                            item,
-                        }),
-                    });
-            }
-            _ => {}
-        }
-    }
-
     fn append_runtime_activity_items(&mut self) {
-        self.append_subscription_activity_items();
         self.append_command_activity_items();
-    }
-
-    fn append_subscription_activity_items(&mut self) {
-        if self.schedule_activities.is_empty() {
-            return;
-        };
-        let Some(compaction_index) = self.latest_compaction_index else {
-            return;
-        };
-        let eligible_activities = self
-            .schedule_activities
-            .values()
-            .filter(|activity| activity.subscribe_index < compaction_index)
-            .collect::<Vec<_>>();
-        if eligible_activities.is_empty() {
-            return;
-        }
-        let items = eligible_activities
-            .into_iter()
-            .filter(|activity| {
-                activity
-                    .unsubscribe
-                    .as_ref()
-                    .is_none_or(|unsubscribe| unsubscribe.index < activity.subscribe_index)
-            })
-            .map(|activity| activity.subscribe_item.clone())
-            .collect::<Vec<_>>();
-
-        let mut turn = self.new_turn(Some("active-subscriptions".to_string()));
-        turn.items = items;
-        self.turns.push(Turn::from(turn));
     }
 
     fn append_command_activity_items(&mut self) {
@@ -416,43 +325,9 @@ struct ActivityItem {
 }
 
 #[derive(Clone)]
-struct ScheduleSubscriptionActivity {
-    subscribe_index: usize,
-    subscribe_item: ThreadItem,
-    unsubscribe: Option<ActivityItem>,
-}
-
-#[derive(Clone)]
 struct CommandExecutionActivity {
     begin: ActivityItem,
     end: Option<ActivityItem>,
-}
-
-fn builtin_tool_event_parts(
-    event: &EventMsg,
-) -> Option<(
-    &str,
-    protocol::protocol::BuiltinToolCallStatus,
-    &Option<serde_json::Value>,
-)> {
-    match event {
-        EventMsg::BuiltinToolCallStarted(event) => Some((&event.tool, event.status, &event.output)),
-        EventMsg::BuiltinToolCallCompleted(event) => {
-            Some((&event.tool, event.status, &event.output))
-        }
-        _ => None,
-    }
-}
-
-fn subscription_id_from_json(output: &serde_json::Value) -> Option<String> {
-    output
-        .get("subscription_id")
-        .and_then(|value| value.as_str())
-        .map(ToOwned::to_owned)
-}
-
-fn projected_thread_item(event: &EventMsg) -> Option<ThreadItem> {
-    Some(project_event_msg_item(event)?.into_history_item().1)
 }
 
 fn is_recoverable_command_source(source: ExecCommandSource) -> bool {

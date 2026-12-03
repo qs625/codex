@@ -51,8 +51,8 @@ use super::*;
             RolloutItem::ResponseItem(ResponseItem::EventDrivenTool {
                 id: Some("trigger-1".into()),
                 trigger: EventDrivenToolTrigger {
-                    tool: "schedule_subscribe".into(),
-                    title: "Schedule triggered".into(),
+                    tool: "event_command_subscribe".into(),
+                    title: "Event triggered".into(),
                     text: "tick".into(),
                 },
             }),

@@ -973,13 +973,11 @@ mod tests {
         let home = TempDir::new().expect("temp dir");
         let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
 
-        let subscriptions = vec![PersistedSubscription::Schedule {
+        let subscriptions = vec![PersistedSubscription::EventCommand {
             subscription_id: "ordered".to_string(),
-            schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }];
         let mut candidates = Vec::new();
         for (uuid, ts, padding) in [

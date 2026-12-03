@@ -22,7 +22,7 @@ fn unavailable_runtime() -> Arc<UnavailableFileSubscriptionThreadRuntime> {
 }
 
 #[test]
-fn tools_include_file_and_timer_subscriptions_without_exec_manager() {
+fn extension_contributes_no_model_tools_after_schedule_moved_to_client() {
     let extension =
         FsSubscriptionExtension::new(Arc::new(FileWatcher::noop()), unavailable_runtime(), None);
     let registry = Arc::new(FsSubscriptionRegistry::new(
@@ -38,14 +38,11 @@ fn tools_include_file_and_timer_subscriptions_without_exec_manager() {
         .map(|tool| tool.tool_name().to_string())
         .collect::<Vec<_>>();
 
-    assert_eq!(
-        tool_names,
-        vec!["schedule_subscribe", "schedule_unsubscribe",]
-    );
+    assert!(tool_names.is_empty());
 }
 
 #[test]
-fn old_process_exit_tools_are_not_contributed_with_exec_manager_handle() {
+fn old_process_exit_tools_are_not_contributed() {
     let extension =
         FsSubscriptionExtension::new(Arc::new(FileWatcher::noop()), unavailable_runtime(), None);
     let registry = Arc::new(FsSubscriptionRegistry::new(
@@ -62,8 +59,5 @@ fn old_process_exit_tools_are_not_contributed_with_exec_manager_handle() {
         .map(|tool| tool.tool_name().to_string())
         .collect::<Vec<_>>();
 
-    assert_eq!(
-        tool_names,
-        vec!["schedule_subscribe", "schedule_unsubscribe",]
-    );
+    assert!(tool_names.is_empty());
 }
