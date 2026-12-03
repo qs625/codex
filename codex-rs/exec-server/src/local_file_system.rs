@@ -1,5 +1,4 @@
 use utils_absolute_path::AbsolutePathBuf;
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -20,6 +19,7 @@ use file_system::copy_dir_recursive;
 use file_system::copy_symlink;
 use file_system::destination_is_same_or_descendant_of_source;
 use file_system::reject_sandbox_context;
+use file_system::resolve_existing_path;
 use file_system::system_time_to_unix_ms;
 
 const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -482,27 +482,6 @@ fn reject_platform_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -
         ));
     }
     Ok(())
-}
-
-pub(crate) fn resolve_existing_path(path: &Path) -> io::Result<PathBuf> {
-    let mut unresolved_suffix = Vec::new();
-    let mut existing_path = path;
-    while !existing_path.exists() {
-        let Some(file_name) = existing_path.file_name() else {
-            break;
-        };
-        unresolved_suffix.push(file_name.to_os_string());
-        let Some(parent) = existing_path.parent() else {
-            break;
-        };
-        existing_path = parent;
-    }
-
-    let mut resolved = std::fs::canonicalize(existing_path)?;
-    for file_name in unresolved_suffix.iter().rev() {
-        resolved.push(file_name);
-    }
-    Ok(resolved)
 }
 
 pub(crate) fn current_sandbox_cwd() -> io::Result<PathBuf> {
