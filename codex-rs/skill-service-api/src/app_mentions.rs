@@ -4,8 +4,6 @@ use std::collections::HashSet;
 use connectors_api::AppInfo;
 use connectors_api::metadata::connector_mention_slug;
 use plugin_service_api::TOOL_MENTION_SIGIL;
-use protocol::models::ContentItem;
-use protocol::models::ResponseItem;
 
 use crate::injection::ToolMentionKind;
 use crate::injection::app_id_from_path;
@@ -16,10 +14,6 @@ use crate::injection::tool_kind_for_path;
 pub struct CollectedToolMentions {
     pub plain_names: HashSet<String>,
     pub paths: HashSet<String>,
-}
-
-pub fn collect_tool_mentions_from_messages(messages: &[String]) -> CollectedToolMentions {
-    collect_tool_mentions_from_messages_with_sigil(messages, TOOL_MENTION_SIGIL)
 }
 
 pub fn collect_tool_mentions_from_messages_with_sigil(
@@ -43,41 +37,13 @@ fn collect_tool_mentions_from_message_refs<'a>(
     CollectedToolMentions { plain_names, paths }
 }
 
-pub fn build_connector_slug_counts(connectors: &[AppInfo]) -> HashMap<String, usize> {
+fn build_connector_slug_counts(connectors: &[AppInfo]) -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for connector in connectors {
         let slug = connector_mention_slug(connector);
         *counts.entry(slug).or_insert(0) += 1;
     }
     counts
-}
-
-pub fn collect_explicit_app_ids_from_skill_items(
-    skill_items: &[ResponseItem],
-    connectors: &[AppInfo],
-    skill_name_counts_lower: &HashMap<String, usize>,
-) -> HashSet<String> {
-    if skill_items.is_empty() || connectors.is_empty() {
-        return HashSet::new();
-    }
-
-    let skill_messages = skill_items
-        .iter()
-        .filter_map(|item| match item {
-            ResponseItem::Message { content, .. } => {
-                content.iter().find_map(|content_item| match content_item {
-                    ContentItem::InputText { text } => Some(text.as_str()),
-                    _ => None,
-                })
-            }
-            _ => None,
-        })
-        .collect::<Vec<&str>>();
-    if skill_messages.is_empty() {
-        return HashSet::new();
-    }
-
-    collect_explicit_app_ids_from_messages(&skill_messages, connectors, skill_name_counts_lower)
 }
 
 pub fn collect_explicit_app_ids_from_messages(
@@ -207,17 +173,6 @@ mod tests {
             is_accessible: true,
             is_enabled: true,
             plugin_display_names: Vec::new(),
-        }
-    }
-
-    fn skill_message(text: &str) -> ResponseItem {
-        ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: vec![ContentItem::InputText {
-                text: text.to_string(),
-            }],
-            phase: None,
         }
     }
 
@@ -464,48 +419,5 @@ mod tests {
         );
 
         assert_eq!(selected, connectors);
-    }
-
-    #[test]
-    fn collect_explicit_app_ids_from_skill_items_includes_linked_mentions() {
-        let connectors = vec![make_connector("calendar", "Calendar")];
-        let skill_items = vec![skill_message(
-            "<skill>\n<name>demo</name>\n<path>/tmp/skills/demo/SKILL.md</path>\nuse [$calendar](app://calendar)\n</skill>",
-        )];
-
-        let connector_ids =
-            collect_explicit_app_ids_from_skill_items(&skill_items, &connectors, &HashMap::new());
-
-        assert_eq!(connector_ids, HashSet::from(["calendar".to_string()]));
-    }
-
-    #[test]
-    fn collect_explicit_app_ids_from_skill_items_resolves_unambiguous_plain_mentions() {
-        let connectors = vec![make_connector("calendar", "Calendar")];
-        let skill_items = vec![skill_message(
-            "<skill>\n<name>demo</name>\n<path>/tmp/skills/demo/SKILL.md</path>\nuse $calendar\n</skill>",
-        )];
-
-        let connector_ids =
-            collect_explicit_app_ids_from_skill_items(&skill_items, &connectors, &HashMap::new());
-
-        assert_eq!(connector_ids, HashSet::from(["calendar".to_string()]));
-    }
-
-    #[test]
-    fn collect_explicit_app_ids_from_skill_items_skips_plain_mentions_with_skill_conflicts() {
-        let connectors = vec![make_connector("calendar", "Calendar")];
-        let skill_items = vec![skill_message(
-            "<skill>\n<name>demo</name>\n<path>/tmp/skills/demo/SKILL.md</path>\nuse $calendar\n</skill>",
-        )];
-        let skill_name_counts_lower = HashMap::from([("calendar".to_string(), 1)]);
-
-        let connector_ids = collect_explicit_app_ids_from_skill_items(
-            &skill_items,
-            &connectors,
-            &skill_name_counts_lower,
-        );
-
-        assert_eq!(connector_ids, HashSet::<String>::new());
     }
 }
