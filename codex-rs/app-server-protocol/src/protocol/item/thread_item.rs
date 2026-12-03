@@ -795,7 +795,11 @@ impl ThreadItem {
     /// The first known time wins so a later replay/merge pass cannot shift an
     /// item's clock.
     pub fn set_created_at_ms_if_absent(&mut self, value: Option<i64>) {
-        let Some(value) = value else {
+        // Older rollouts predate these timestamp fields, so they deserialize as
+        // `0` (`#[serde(default)]`). Treat non-positive values as unknown so we
+        // never render a bogus 1970 clock; the client then falls back to the
+        // turn time.
+        let Some(value) = value.filter(|value| *value > 0) else {
             return;
         };
         let slot = match self {
