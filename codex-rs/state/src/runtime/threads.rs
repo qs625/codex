@@ -1843,7 +1843,6 @@ mod tests {
     use protocol::protocol::ThreadRunConfig;
     use protocol::protocol::ThreadSkillKind;
     use protocol::subscriptions::PersistedSubscription;
-    use protocol::subscriptions::ScheduleSpec;
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -3514,13 +3513,11 @@ END
             ThreadId::from_string("00000000-0000-0000-0000-000000000126").expect("valid thread id");
         let archived_id =
             ThreadId::from_string("00000000-0000-0000-0000-000000000127").expect("valid thread id");
-        let subscriptions = vec![PersistedSubscription::Schedule {
-            subscription_id: "sub_schedule".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+        let subscriptions = vec![PersistedSubscription::EventCommand {
+            subscription_id: "sub_command".to_string(),
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: Some("poll".to_string()),
-            message: None,
         }];
         let mut active = test_thread_metadata(&codex_home, active_id, codex_home.clone());
         active.subscriptions = Some(subscriptions.clone());
@@ -3611,13 +3608,11 @@ END
             .expect("state db should initialize");
         let thread_id =
             ThreadId::from_string("00000000-0000-0000-0000-000000000126").expect("valid thread id");
-        let subscriptions = vec![PersistedSubscription::Schedule {
-            subscription_id: "sub_schedule".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+        let subscriptions = vec![PersistedSubscription::EventCommand {
+            subscription_id: "sub_command".to_string(),
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: Some("poll".to_string()),
-            message: None,
         }];
         let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
         metadata.subscriptions = Some(subscriptions.clone());

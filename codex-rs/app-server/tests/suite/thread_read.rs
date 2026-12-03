@@ -100,7 +100,6 @@ use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use protocol::subscriptions::PersistedSubscription;
-use protocol::subscriptions::ScheduleSpec;
 use protocol::user_input::ByteRange;
 use protocol::user_input::TextElement;
 use serde_json::Value;
@@ -1037,92 +1036,6 @@ async fn thread_read_unknown_agent_role_returns_persisted_read_only_view() -> Re
     Ok(())
 }
 
-#[tokio::test]
-async fn thread_read_projects_active_schedule_after_compact_without_loaded_list_restore()
--> Result<()> {
-    let server = create_mock_responses_server_repeating_assistant("Done").await;
-    let codex_home = TempDir::new()?;
-    create_config_toml(codex_home.path(), &server.uri())?;
-
-    let filename_ts = "2025-01-05T12-00-00";
-    let meta_rfc3339 = "2025-01-05T12:00:00Z";
-    let conversation_id = create_fake_rollout_with_text_elements(
-        codex_home.path(),
-        filename_ts,
-        meta_rfc3339,
-        "Schedule exists",
-        Vec::new(),
-        Some("mock_provider"),
-        /*git_info*/ None,
-    )?;
-    append_compacted_item(
-        codex_home.path(),
-        filename_ts,
-        meta_rfc3339,
-        &conversation_id,
-    )?;
-    append_schedule_subscription_snapshot(
-        codex_home.path(),
-        filename_ts,
-        meta_rfc3339,
-        &conversation_id,
-    )?;
-
-    let mut mcp = McpProcess::new(codex_home.path()).await?;
-    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
-
-    let listed = list_threads(&mut mcp).await?;
-    let listed_thread = listed
-        .iter()
-        .find(|thread| thread.id == conversation_id)
-        .expect("thread/list should include the scheduled thread metadata");
-    assert_eq!(
-        listed_thread.lifecycle_status,
-        ThreadLifecycleStatus::completed(None),
-        "thread/list should expose semantic completion without synchronously restoring the thread"
-    );
-    let loaded = list_loaded_threads(&mut mcp).await?;
-    assert!(
-        !loaded.iter().any(|thread_id| thread_id == &conversation_id),
-        "thread/loaded/list should not recover missing-status scheduled threads"
-    );
-
-    let thread = read_thread(&mut mcp, &conversation_id, /*include_turns*/ true).await?;
-    assert!(
-        thread
-            .turns
-            .iter()
-            .all(|turn| turn.id != "active-subscriptions"),
-        "thread/read should keep active subscription snapshots out of ordinary turns"
-    );
-    let schedule_item = thread
-        .active_subscription_items
-        .as_deref()
-        .unwrap_or_default()
-        .iter()
-        .find(|item| {
-            matches!(
-                item,
-                ThreadItem::BuiltinToolCall {
-                    tool,
-                    status,
-                    output: Some(output),
-                    ..
-                } if tool == "schedule_subscribe"
-                    && *status == app_server_protocol::DynamicToolCallStatus::Completed
-                    && output
-                        .get("subscription_id")
-                        .and_then(|value| value.as_str())
-                        == Some("sub-schedule")
-            )
-        });
-    assert!(
-        schedule_item.is_some(),
-        "thread/read should include schedule_subscribe current-state items from persisted subscriptions"
-    );
-
-    Ok(())
-}
 
 #[tokio::test]
 async fn thread_read_empty_subscription_state_overrides_legacy_rollout_active_schedule()
@@ -1180,7 +1093,7 @@ async fn thread_read_empty_subscription_state_overrides_legacy_rollout_active_sc
         .find(|item| {
             matches!(
                 item,
-                ThreadItem::BuiltinToolCall { tool, .. } if tool == "schedule_subscribe"
+                ThreadItem::BuiltinToolCall { tool, .. } if tool == "event_command_subscribe"
             )
         });
     assert!(
@@ -3304,13 +3217,11 @@ fn append_schedule_subscription_snapshot(
         base_instructions: None,
         dynamic_tools: None,
         memory_mode: None,
-        subscriptions: Some(vec![PersistedSubscription::Schedule {
-            subscription_id: "sub-schedule".to_string(),
-            schedule: ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
-            label: Some("standup".to_string()),
-            message: Some("Run standup checks".to_string()),
+        subscriptions: Some(vec![PersistedSubscription::EventCommand {
+            subscription_id: "sub-command".to_string(),
+            command: "tail -f log".to_string(),
+            cwd: None,
+            label: Some("logs".to_string()),
         }]),
     };
     let line = json!({

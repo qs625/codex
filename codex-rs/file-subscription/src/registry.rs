@@ -11,7 +11,6 @@ use utils_pty::process_group::terminate_process_group;
 use protocol::ThreadId;
 use protocol::event_command::EventCommandEvent;
 use protocol::event_command::EventCommandEventKind;
-use protocol::event_driven_tool::EventDrivenToolTrigger;
 use protocol::subscriptions::PersistedSubscription;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
@@ -25,10 +24,8 @@ use tracing::warn;
 use crate::SubscriptionActivityObserver;
 use crate::event_command_stdin::EventCommandRuntime;
 use crate::runtime::FileSubscriptionThreadRuntime;
-use crate::tools::schedule::CompiledSchedule;
 
 const MAX_EVENT_COMMAND_OUTPUT_CHUNK_BYTES: usize = 16 * 1024;
-const MAX_SCHEDULE_MESSAGE_CHARS: usize = 4_000;
 const EVENT_COMMAND_EXIT_STDOUT_DRAIN_TIMEOUT: Duration = Duration::from_millis(50);
 const EVENT_COMMAND_TERM_GRACE_PERIOD: Duration = Duration::from_millis(250);
 
@@ -124,16 +121,6 @@ impl FsSubscriptionRegistry {
         if let Some(observer) = activity_observer {
             observer.active_subscription_count_changed(thread_id, active_count);
         }
-    }
-
-    async fn send_trigger_to_thread(
-        thread_runtime: &dyn FileSubscriptionThreadRuntime,
-        thread_id: ThreadId,
-        trigger: EventDrivenToolTrigger,
-    ) -> Result<(), String> {
-        thread_runtime
-            .append_event_driven_tool(thread_id, trigger)
-            .await
     }
 
     fn subscription_entry(
@@ -356,8 +343,8 @@ impl FsSubscriptionRegistry {
             };
             match &entry.persisted {
                 PersistedSubscription::EventCommand { .. } => {}
-                PersistedSubscription::Schedule { .. }
-                | PersistedSubscription::Fs { .. }
+                PersistedSubscription::Fs { .. }
+                | PersistedSubscription::Schedule { .. }
                 | PersistedSubscription::ProcessExit { .. } => {
                     return Err(format!(
                         "subscription is not an event command: {subscription_id}"
@@ -373,138 +360,8 @@ impl FsSubscriptionRegistry {
         runtime.write_stdin(subscription_id, chars).await
     }
 
-    pub(crate) async fn subscribe_schedule(
-        &self,
-        thread_id: ThreadId,
-        schedule_spec: protocol::subscriptions::ScheduleSpec,
-        schedule: CompiledSchedule,
-        label: Option<String>,
-        message: Option<String>,
-        subscription_id: String,
-    ) {
-        self.subscribe_schedule_with_persistence(
-            thread_id,
-            schedule_spec,
-            schedule,
-            label,
-            message,
-            subscription_id,
-            /*persist_after*/ true,
-        )
-        .await;
-    }
-
-    async fn subscribe_schedule_with_persistence(
-        &self,
-        thread_id: ThreadId,
-        schedule_spec: protocol::subscriptions::ScheduleSpec,
-        schedule: CompiledSchedule,
-        label: Option<String>,
-        message: Option<String>,
-        subscription_id: String,
-        persist_after: bool,
-    ) {
-        let message = normalize_schedule_message(message);
-        let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
-        let thread_runtime = Arc::clone(&self.thread_runtime);
-        let state = Arc::clone(&self.state);
-        let activity_observer = self.activity_observer.clone();
-        let sub_id_for_log = subscription_id.clone();
-        let persisted = PersistedSubscription::Schedule {
-            subscription_id: subscription_id.clone(),
-            schedule: schedule_spec,
-            label: label.clone(),
-            message: message.clone(),
-        };
-
-        tokio::spawn(async move {
-            tokio::pin!(cancel_rx);
-            loop {
-                let now = chrono::Utc::now();
-                let next_fire_at = match schedule.next_fire_at(now) {
-                    Ok(next_fire_at) => next_fire_at,
-                    Err(err) => {
-                        warn!("schedule subscription {sub_id_for_log}: {err}");
-                        break;
-                    }
-                };
-                let delay = match (next_fire_at - now).to_std() {
-                    Ok(delay) => delay,
-                    Err(_) => Duration::from_secs(0),
-                };
-                tokio::select! {
-                    biased;
-                    _ = &mut cancel_rx => break,
-                    _ = tokio::time::sleep(delay) => {}
-                }
-                let label_part = label
-                    .as_deref()
-                    .map(|value| format!(" ({value})"))
-                    .unwrap_or_default();
-                let text =
-                    schedule_trigger_text(&label_part, &schedule.summary(), message.as_deref());
-                let trigger = EventDrivenToolTrigger {
-                    tool: "schedule_subscribe".to_string(),
-                    title: "Schedule triggered".to_string(),
-                    text,
-                };
-                if let Err(err) =
-                    Self::send_trigger_to_thread(thread_runtime.as_ref(), thread_id, trigger).await
-                {
-                    if err != "thread manager unavailable" {
-                        warn!(
-                            "schedule subscription {sub_id_for_log}: thread {thread_id} unavailable: {err}"
-                        );
-                    }
-                    break;
-                }
-                if schedule.is_one_shot() {
-                    if let Err(err) = Self::remove_subscription_and_persist(
-                        thread_runtime.as_ref(),
-                        &state,
-                        thread_id,
-                        &sub_id_for_log,
-                    )
-                    .await
-                    {
-                        warn!(
-                            "failed to persist completed schedule subscription {sub_id_for_log}: {err}"
-                        );
-                    } else {
-                        Self::notify_active_subscription_count_for(
-                            thread_runtime.as_ref(),
-                            &state,
-                            activity_observer.as_ref(),
-                            thread_id,
-                        )
-                        .await;
-                    }
-                    break;
-                }
-            }
-        });
-
-        self.state.lock().await.insert(
-            SubscriptionKey {
-                thread_id,
-                subscription_id: subscription_id.clone(),
-            },
-            Self::subscription_entry(cancel_tx, persisted),
-        );
-        self.notify_active_subscription_count(thread_id).await;
-        if persist_after
-            && let Err(err) = Self::persist_thread_subscriptions(
-                self.thread_runtime.as_ref(),
-                &self.state,
-                thread_id,
-            )
-            .await
-        {
-            warn!("failed to persist schedule subscription {subscription_id}: {err}");
-        }
-    }
-
     /// Cancels a specific subscription. Returns `true` if the subscription existed.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) async fn unsubscribe(&self, thread_id: ThreadId, subscription_id: &str) -> bool {
         match Self::remove_subscription_and_persist(
             self.thread_runtime.as_ref(),
@@ -565,41 +422,10 @@ impl FsSubscriptionRegistry {
                     )
                     .await;
                 }
-                PersistedSubscription::Schedule {
-                    subscription_id,
-                    schedule,
-                    label,
-                    message,
-                } => match crate::tools::schedule::CompiledSchedule::compile(schedule.clone()) {
-                    Ok(compiled) => {
-                        self.subscribe_schedule_with_persistence(
-                            thread_id,
-                            schedule,
-                            compiled,
-                            label,
-                            message,
-                            subscription_id,
-                            /*persist_after*/ false,
-                        )
-                        .await;
-                    }
-                    Err(err) => {
-                        changed = true;
-                        let text = format!(
-                            "[Schedule subscription restore] Failed to restore subscription {subscription_id}: {err}"
-                        );
-                        let _ = Self::send_trigger_to_thread(
-                            self.thread_runtime.as_ref(),
-                            thread_id,
-                            EventDrivenToolTrigger {
-                                tool: "schedule_subscribe".to_string(),
-                                title: "Schedule restore failed".to_string(),
-                                text,
-                            },
-                        )
-                        .await;
-                    }
-                },
+                // Schedule moved to the client-owned MCP server. Old schedule
+                // entries are silently ignored on restore (never re-inserted,
+                // so the next persist drops them); logging would be noise.
+                PersistedSubscription::Schedule { .. } => {}
                 PersistedSubscription::Fs {
                     subscription_id, ..
                 }
@@ -631,53 +457,16 @@ fn subscription_id(subscription: &PersistedSubscription) -> &str {
         PersistedSubscription::EventCommand {
             subscription_id, ..
         }
-        | PersistedSubscription::Schedule {
+        | PersistedSubscription::Fs {
             subscription_id, ..
         }
-        | PersistedSubscription::Fs {
+        | PersistedSubscription::Schedule {
             subscription_id, ..
         }
         | PersistedSubscription::ProcessExit {
             subscription_id, ..
         } => subscription_id.as_str(),
     }
-}
-
-fn schedule_trigger_text(
-    label_part: &str,
-    schedule_summary: &str,
-    message: Option<&str>,
-) -> String {
-    let base = format!("[Schedule subscription{label_part}] Trigger fired: {schedule_summary}");
-    let Some(message) = message else {
-        return base;
-    };
-    let message = bounded_schedule_message(message);
-    if message.is_empty() {
-        return base;
-    }
-    format!("{base}\n\nTask:\n{message}")
-}
-
-fn normalize_schedule_message(message: Option<String>) -> Option<String> {
-    message.and_then(|message| {
-        let message = bounded_schedule_message(&message);
-        (!message.is_empty()).then_some(message)
-    })
-}
-
-fn bounded_schedule_message(message: &str) -> String {
-    let trimmed = message.trim();
-    if trimmed.chars().count() <= MAX_SCHEDULE_MESSAGE_CHARS {
-        return trimmed.to_string();
-    }
-
-    let mut out = trimmed
-        .chars()
-        .take(MAX_SCHEDULE_MESSAGE_CHARS)
-        .collect::<String>();
-    out.push_str("\n... truncated ...");
-    out
 }
 
 async fn run_event_command(run: EventCommandRun) -> Result<(), String> {
@@ -1028,7 +817,6 @@ mod tests {
     use protocol::event_command::EventCommandEventKind;
     use protocol::event_driven_tool::EventDrivenToolTrigger;
     use protocol::subscriptions::PersistedSubscription;
-    use protocol::subscriptions::ScheduleSpec;
     use tokio::io::BufReader;
     use tokio::sync::mpsc;
     use tokio::time::timeout;
@@ -1037,130 +825,34 @@ mod tests {
     use super::EventCommandOutputRead;
     use super::FsSubscriptionRegistry;
     use super::MAX_EVENT_COMMAND_OUTPUT_CHUNK_BYTES;
-    use super::MAX_SCHEDULE_MESSAGE_CHARS;
     use super::read_event_command_chunk;
     use super::recv_event_command_output_after_exit;
-    use super::schedule_trigger_text;
     #[cfg(unix)]
     use super::shell_command;
     #[cfg(unix)]
     use super::spawn_event_command_stdout_task;
-    use super::subscription_id;
     #[cfg(unix)]
     use super::terminate_event_command_process_tree;
     use super::truncate_event_command_chunk;
     use crate::runtime::FileSubscriptionThreadRuntime;
     use crate::runtime::SubscriptionRuntimeFuture;
     use crate::runtime::UnavailableFileSubscriptionThreadRuntime;
-    use crate::tools::schedule::CompiledSchedule;
-
-    struct StaticSubscriptionRuntime {
-        subscriptions: Vec<PersistedSubscription>,
-    }
-
-    impl FileSubscriptionThreadRuntime for StaticSubscriptionRuntime {
-        fn update_active_subscription_count<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _active_count: usize,
-        ) -> SubscriptionRuntimeFuture<'a, ()> {
-            Box::pin(async {})
-        }
-
-        fn append_event_driven_tool<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _trigger: EventDrivenToolTrigger,
-        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
-            Box::pin(async { Err("thread manager unavailable".to_string()) })
-        }
-
-        fn append_event_command_event<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _event: EventCommandEvent,
-        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
-            Box::pin(async { Err("thread manager unavailable".to_string()) })
-        }
-
-        fn persist_subscriptions<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _subscriptions: Vec<PersistedSubscription>,
-        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn load_persisted_subscriptions<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-        ) -> SubscriptionRuntimeFuture<'a, Result<Vec<PersistedSubscription>, String>> {
-            Box::pin(async { Ok(self.subscriptions.clone()) })
-        }
-    }
-
-    struct CapturingSubscriptionRuntime {
-        subscriptions: Vec<PersistedSubscription>,
-        trigger_tx: mpsc::UnboundedSender<EventDrivenToolTrigger>,
-    }
-
-    impl FileSubscriptionThreadRuntime for CapturingSubscriptionRuntime {
-        fn update_active_subscription_count<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _active_count: usize,
-        ) -> SubscriptionRuntimeFuture<'a, ()> {
-            Box::pin(async {})
-        }
-
-        fn append_event_driven_tool<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            trigger: EventDrivenToolTrigger,
-        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
-            Box::pin(async move {
-                self.trigger_tx
-                    .send(trigger)
-                    .map_err(|_| "trigger receiver dropped".to_string())
-            })
-        }
-
-        fn append_event_command_event<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _event: EventCommandEvent,
-        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn persist_subscriptions<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-            _subscriptions: Vec<PersistedSubscription>,
-        ) -> SubscriptionRuntimeFuture<'a, Result<(), String>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn load_persisted_subscriptions<'a>(
-            &'a self,
-            _thread_id: ThreadId,
-        ) -> SubscriptionRuntimeFuture<'a, Result<Vec<PersistedSubscription>, String>> {
-            Box::pin(async { Ok(self.subscriptions.clone()) })
-        }
-    }
 
     struct RestoringEventCommandRuntime {
         subscriptions: std::sync::Mutex<Vec<PersistedSubscription>>,
         event_tx: mpsc::UnboundedSender<(ThreadId, EventCommandEvent)>,
+        active_counts: std::sync::Mutex<Vec<usize>>,
     }
 
     impl FileSubscriptionThreadRuntime for RestoringEventCommandRuntime {
         fn update_active_subscription_count<'a>(
             &'a self,
             _thread_id: ThreadId,
-            _active_count: usize,
+            active_count: usize,
         ) -> SubscriptionRuntimeFuture<'a, ()> {
-            Box::pin(async {})
+            Box::pin(async move {
+                self.active_counts.lock().unwrap().push(active_count);
+            })
         }
 
         fn append_event_driven_tool<'a>(
@@ -1290,139 +982,6 @@ mod tests {
         assert_eq!(err, "event command subscription not found: missing-sub");
     }
 
-    #[tokio::test]
-    async fn rejects_non_event_command_stdin_subscription() {
-        let registry =
-            FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), unavailable_runtime(), None);
-        let thread_id = ThreadId::new();
-        let subscription_id = "schedule-sub".to_string();
-        let schedule_spec = ScheduleSpec::EveryInterval {
-            interval_ms: 60_000,
-        };
-        let schedule = CompiledSchedule::compile(schedule_spec.clone()).unwrap();
-        registry
-            .subscribe_schedule(
-                thread_id,
-                schedule_spec,
-                schedule,
-                None,
-                None,
-                subscription_id.clone(),
-            )
-            .await;
-
-        let err = registry
-            .write_event_command_stdin(thread_id, &subscription_id, "input\n")
-            .await
-            .expect_err("expected non-event-command subscription to be rejected");
-
-        assert_eq!(err, "subscription is not an event command: schedule-sub");
-    }
-
-    #[tokio::test]
-    async fn schedule_subscription_persists_bounded_message() {
-        let registry =
-            FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), unavailable_runtime(), None);
-        let thread_id = ThreadId::new();
-        let subscription_id_value = "schedule-sub".to_string();
-        let schedule_spec = ScheduleSpec::EveryInterval {
-            interval_ms: 60_000,
-        };
-        let schedule = CompiledSchedule::compile(schedule_spec.clone()).unwrap();
-        let message = format!(
-            "  {}中b  ",
-            "a".repeat(MAX_SCHEDULE_MESSAGE_CHARS - 1)
-        );
-
-        registry
-            .subscribe_schedule(
-                thread_id,
-                schedule_spec,
-                schedule,
-                Some("daily".to_string()),
-                Some(message),
-                subscription_id_value.clone(),
-            )
-            .await;
-
-        {
-            let state = registry.state.lock().await;
-            let entry = state
-                .values()
-                .find(|entry| subscription_id(&entry.persisted) == subscription_id_value)
-                .expect("schedule subscription should be active");
-            let PersistedSubscription::Schedule { message, .. } = &entry.persisted else {
-                panic!("expected schedule subscription");
-            };
-            let message = message.as_deref().expect("message should be persisted");
-            assert!(message.ends_with("\n... truncated ..."));
-            assert!(message.contains('中'));
-            assert!(!message.starts_with(' '));
-        }
-        registry.cancel_all_for_thread(thread_id).await;
-    }
-
-    #[tokio::test]
-    async fn restore_thread_subscriptions_preserves_schedule_message() {
-        let thread_id = ThreadId::new();
-        let runtime = Arc::new(StaticSubscriptionRuntime {
-            subscriptions: vec![PersistedSubscription::Schedule {
-                subscription_id: "schedule-sub".to_string(),
-                schedule: ScheduleSpec::EveryInterval {
-                    interval_ms: 60_000,
-                },
-                label: Some("daily".to_string()),
-                message: Some("  Clean checkout targets and report the result.  ".to_string()),
-            }],
-        });
-        let registry = FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), runtime, None);
-
-        registry.restore_thread_subscriptions(thread_id).await;
-
-        let active = registry.active_subscriptions(thread_id).await;
-        assert_eq!(
-            active,
-            vec![PersistedSubscription::Schedule {
-                subscription_id: "schedule-sub".to_string(),
-                schedule: ScheduleSpec::EveryInterval {
-                    interval_ms: 60_000,
-                },
-                label: Some("daily".to_string()),
-                message: Some("Clean checkout targets and report the result.".to_string()),
-            }]
-        );
-        registry.cancel_all_for_thread(thread_id).await;
-    }
-
-    #[tokio::test]
-    async fn restore_thread_subscriptions_restarts_schedule_timer() {
-        let thread_id = ThreadId::new();
-        let (trigger_tx, mut trigger_rx) = mpsc::unbounded_channel();
-        let runtime = Arc::new(CapturingSubscriptionRuntime {
-            subscriptions: vec![PersistedSubscription::Schedule {
-                subscription_id: "schedule-sub".to_string(),
-                schedule: ScheduleSpec::EveryInterval { interval_ms: 20 },
-                label: Some("heartbeat".to_string()),
-                message: Some("Check backend health".to_string()),
-            }],
-            trigger_tx,
-        });
-        let registry = FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), runtime, None);
-
-        registry.restore_thread_subscriptions(thread_id).await;
-
-        let trigger = timeout(Duration::from_secs(1), trigger_rx.recv())
-            .await
-            .expect("restored schedule should fire")
-            .expect("restored schedule should send a trigger");
-        assert_eq!(trigger.tool, "schedule_subscribe");
-        assert_eq!(trigger.title, "Schedule triggered");
-        assert!(trigger.text.contains("[Schedule subscription (heartbeat)]"));
-        assert!(trigger.text.contains("Task:\nCheck backend health"));
-        assert_eq!(registry.active_subscriptions(thread_id).await.len(), 1);
-        registry.cancel_all_for_thread(thread_id).await;
-    }
-
     #[cfg(unix)]
     #[tokio::test]
     async fn restore_thread_subscriptions_restarts_persisted_event_command() {
@@ -1439,6 +998,7 @@ mod tests {
         let runtime = Arc::new(RestoringEventCommandRuntime {
             subscriptions: std::sync::Mutex::new(Vec::new()),
             event_tx,
+            active_counts: std::sync::Mutex::new(Vec::new()),
         });
         runtime
             .persist_subscriptions(thread_id, vec![persisted.clone()])
@@ -1498,6 +1058,72 @@ mod tests {
         .expect("completed restored command should clear active and persisted state");
     }
 
+    // Legacy schedule entries in a restored snapshot are ignored, while an old
+    // EventCommand is still restored and reported as active. This is what keeps
+    // the EventSubscription wait state reachable in real data even though no
+    // backend tool can create one anymore.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restore_ignores_legacy_schedule_and_reports_event_command_active() {
+        let thread_id = ThreadId::new();
+        let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+        let runtime = Arc::new(RestoringEventCommandRuntime {
+            subscriptions: std::sync::Mutex::new(Vec::new()),
+            event_tx,
+            active_counts: std::sync::Mutex::new(Vec::new()),
+        });
+        runtime
+            .persist_subscriptions(
+                thread_id,
+                vec![
+                    PersistedSubscription::Schedule {
+                        subscription_id: "legacy-schedule".to_string(),
+                        label: Some("standup".to_string()),
+                    },
+                    PersistedSubscription::EventCommand {
+                        subscription_id: "restored".to_string(),
+                        command: "printf 'restored\\n'".to_string(),
+                        cwd: None,
+                        label: None,
+                    },
+                ],
+            )
+            .await
+            .expect("persist mixed legacy snapshot");
+
+        let registry =
+            FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), runtime.clone(), None);
+        registry.restore_thread_subscriptions(thread_id).await;
+
+        // Only the EventCommand survives; the legacy schedule is ignored.
+        let active = registry.active_subscriptions(thread_id).await;
+        assert_eq!(active.len(), 1, "legacy schedule must not be restored");
+        assert!(matches!(
+            &active[0],
+            PersistedSubscription::EventCommand { subscription_id, .. }
+                if subscription_id == "restored"
+        ));
+
+        // Drain the restored command so it does not outlive the test, and assert
+        // the runtime was told the thread has an active subscription (> 0).
+        timeout(Duration::from_secs(1), async {
+            while let Some((event_thread_id, event)) = event_rx.recv().await {
+                assert_eq!(event_thread_id, thread_id);
+                if event.kind == EventCommandEventKind::Exited {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("restored command should exit");
+        let counts = runtime.active_counts.lock().unwrap().clone();
+        assert!(
+            counts.iter().any(|count| *count > 0),
+            "restoring an EventCommand must report an active subscription count: {counts:?}"
+        );
+        registry.cancel_all_for_thread(thread_id).await;
+    }
+
     #[test]
     fn truncates_event_command_output_chunks_on_char_boundaries() {
         let chunk = format!(
@@ -1513,43 +1139,6 @@ mod tests {
             truncated,
             "a".repeat(MAX_EVENT_COMMAND_OUTPUT_CHUNK_BYTES - "中".len() + 1)
         );
-    }
-
-    #[test]
-    fn schedule_trigger_text_without_message_matches_notification_only_format() {
-        let text = schedule_trigger_text(" (daily)", "Every day at 01:00", None);
-
-        assert_eq!(
-            text,
-            "[Schedule subscription (daily)] Trigger fired: Every day at 01:00"
-        );
-    }
-
-    #[test]
-    fn schedule_trigger_text_includes_bounded_message_task() {
-        let text = schedule_trigger_text(
-            " (daily)",
-            "Every day at 01:00",
-            Some("  Clean the worktrees and report what changed.  "),
-        );
-
-        assert_eq!(
-            text,
-            "[Schedule subscription (daily)] Trigger fired: Every day at 01:00\n\nTask:\nClean the worktrees and report what changed."
-        );
-    }
-
-    #[test]
-    fn schedule_trigger_text_truncates_long_message_on_char_boundary() {
-        let message = format!("{}中b", "a".repeat(MAX_SCHEDULE_MESSAGE_CHARS - 1));
-        let text = schedule_trigger_text("", "Every minute", Some(&message));
-
-        let task = text
-            .split_once("\n\nTask:\n")
-            .expect("task section should be present")
-            .1;
-        assert!(task.ends_with("\n... truncated ..."));
-        assert!(task.contains('中'));
     }
 
     #[tokio::test]

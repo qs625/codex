@@ -1,45 +1,19 @@
 use std::sync::Arc;
 
 use extension_api::ExtensionToolExecutor;
-use extension_api::ResponsesApiTool;
-use extension_api::ToolSpec;
-use extension_api::parse_tool_input_schema;
 use protocol::ThreadId;
-use schemars::JsonSchema;
 
 use crate::registry::FsSubscriptionRegistry;
-use crate::schema::input_schema_for;
 
-pub(crate) mod schedule;
-mod schedule_subscribe;
-mod schedule_unsubscribe;
-
+/// Tools contributed by the event-subscription extension.
+///
+/// Schedule moved to the client-owned `morpheus_browser` MCP server, so this
+/// extension no longer exposes any model-facing tool. File and event-command
+/// subscriptions still run through the registry lifecycle, but their tools are
+/// not registered here.
 pub(crate) fn subscription_tools(
-    thread_id: ThreadId,
-    registry: Arc<FsSubscriptionRegistry>,
+    _thread_id: ThreadId,
+    _registry: Arc<FsSubscriptionRegistry>,
 ) -> Vec<Arc<dyn ExtensionToolExecutor>> {
-    let shared_registry = Arc::clone(&registry);
-    vec![
-        Arc::new(schedule_subscribe::ScheduleSubscribeTool {
-            thread_id,
-            registry: Arc::clone(&shared_registry),
-        }),
-        Arc::new(schedule_unsubscribe::ScheduleUnsubscribeTool {
-            thread_id,
-            registry: Arc::clone(&shared_registry),
-        }),
-    ]
-}
-
-pub(super) fn subscription_function_tool<I: JsonSchema>(name: &str, description: &str) -> ToolSpec {
-    let parameters = parse_tool_input_schema(&input_schema_for::<I>())
-        .unwrap_or_else(|err| panic!("generated input schema for {name} should parse: {err}"));
-    ToolSpec::Function(ResponsesApiTool {
-        name: name.to_string(),
-        description: description.to_string(),
-        strict: false,
-        defer_loading: None,
-        parameters,
-        output_schema: None,
-    })
+    Vec::new()
 }

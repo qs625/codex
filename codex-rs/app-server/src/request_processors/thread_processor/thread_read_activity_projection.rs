@@ -1688,106 +1688,15 @@ pub(super) fn is_active_subscriptions_turn(turn: &Turn) -> bool {
     turn.id == "active-subscriptions"
 }
 
+/// The `active_subscription_items` display set was derived exclusively from
+/// schedule builtin calls. Schedule now lives in the client-owned
+/// `morpheus_browser` MCP server, so this projection no longer produces items.
+/// The field is retained for wire compatibility.
 pub(super) fn active_subscription_items_from_rollout_items(
-    active_subscriptions: &[PersistedSubscription],
-    rollout_items: &[&RolloutItem],
+    _active_subscriptions: &[PersistedSubscription],
+    _rollout_items: &[&RolloutItem],
 ) -> Vec<ThreadItem> {
-    let mut active = active_subscriptions
-        .iter()
-        .enumerate()
-        .filter_map(|(index, subscription)| {
-            active_subscription_item_from_snapshot(subscription)
-                .map(|(subscription_id, item)| (subscription_id, (index, item)))
-        })
-        .collect::<HashMap<_, _>>();
-    let base_index = active_subscriptions.len();
-    for (index, item) in rollout_items.iter().enumerate() {
-        let item = *item;
-        let RolloutItem::EventMsg(event) = item else {
-            continue;
-        };
-        let EventMsg::BuiltinToolCallCompleted(event) = event else {
-            continue;
-        };
-        if event.status != protocol::protocol::BuiltinToolCallStatus::Completed {
-            continue;
-        }
-        let Some(subscription_id) = event
-            .output
-            .as_ref()
-            .and_then(|output| output.get("subscription_id"))
-            .and_then(|value| value.as_str())
-        else {
-            continue;
-        };
-        match event.tool.as_str() {
-            "schedule_subscribe" => {
-                let Some(app_server_protocol::ProjectedEventItem::Completed { item, .. }) =
-                    app_server_protocol::project_event_msg_item(
-                        &EventMsg::BuiltinToolCallCompleted(event.clone()),
-                    )
-                else {
-                    continue;
-                };
-                active.insert(subscription_id.to_string(), (base_index + index, item));
-            }
-            "schedule_unsubscribe"
-                if event
-                    .output
-                    .as_ref()
-                    .and_then(|output| output.get("unsubscribed"))
-                    .and_then(serde_json::Value::as_bool)
-                    == Some(true) =>
-            {
-                active.remove(subscription_id);
-            }
-            _ => {}
-        }
-    }
-    let mut items = active.into_values().collect::<Vec<_>>();
-    items.sort_by_key(|(index, _)| *index);
-    items.into_iter().map(|(_, item)| item).collect()
-}
-
-fn active_subscription_item_from_snapshot(
-    subscription: &PersistedSubscription,
-) -> Option<(String, ThreadItem)> {
-    let PersistedSubscription::Schedule {
-        subscription_id,
-        schedule,
-        label,
-        message,
-    } = subscription
-    else {
-        return None;
-    };
-    let mut arguments = serde_json::json!({ "schedule": schedule });
-    if let Some(object) = arguments.as_object_mut() {
-        if let Some(label) = label {
-            object.insert(
-                "label".to_string(),
-                serde_json::Value::String(label.clone()),
-            );
-        }
-        if let Some(message) = message {
-            object.insert(
-                "message".to_string(),
-                serde_json::Value::String(message.clone()),
-            );
-        }
-    }
-    Some((
-        subscription_id.clone(),
-        ThreadItem::BuiltinToolCall {
-            started_at_ms: None,
-            completed_at_ms: None,
-            id: format!("active-subscription:{subscription_id}"),
-            tool: "schedule_subscribe".to_string(),
-            arguments,
-            status: DynamicToolCallStatus::Completed,
-            output: Some(serde_json::json!({ "subscription_id": subscription_id })),
-        },
-    ))
+    Vec::new()
 }
 
 pub(super) fn is_active_commands_turn(turn: &Turn) -> bool {
@@ -3088,12 +2997,12 @@ mod restore_persisted_injected_context_turns_tests {
         );
     }
 
-    fn schedule_subscribe_item(id: &str, subscription_id: &str, label: &str) -> ThreadItem {
+    fn subscription_item(id: &str, subscription_id: &str, label: &str) -> ThreadItem {
         ThreadItem::BuiltinToolCall {
             started_at_ms: None,
             completed_at_ms: None,
             id: id.to_string(),
-            tool: "schedule_subscribe".to_string(),
+            tool: "event_command_subscribe".to_string(),
             arguments: serde_json::json!({
                 "schedule": {
                     "kind": "every_interval",
@@ -3108,12 +3017,12 @@ mod restore_persisted_injected_context_turns_tests {
         }
     }
 
-    fn schedule_unsubscribe_item(id: &str, subscription_id: &str) -> ThreadItem {
+    fn subscription_removal_item(id: &str, subscription_id: &str) -> ThreadItem {
         ThreadItem::BuiltinToolCall {
             started_at_ms: None,
             completed_at_ms: None,
             id: id.to_string(),
-            tool: "schedule_unsubscribe".to_string(),
+            tool: "event_command_unsubscribe".to_string(),
             arguments: serde_json::json!({
                 "subscription_id": subscription_id,
             }),
@@ -3929,7 +3838,7 @@ mod restore_persisted_injected_context_turns_tests {
 
     #[test]
     fn projected_display_turns_keep_activity_sidecars_after_compact_pruning() {
-        let subscription = schedule_subscribe_item(
+        let subscription = subscription_item(
             "active-subscription:sub-schedule",
             "sub-schedule",
             "standup",
@@ -4096,7 +4005,7 @@ mod restore_persisted_injected_context_turns_tests {
             ),
             turn(
                 "active-subscriptions",
-                vec![schedule_subscribe_item(
+                vec![subscription_item(
                     "active-subscription:sub-schedule",
                     "sub-schedule",
                     "standup",
@@ -4123,7 +4032,7 @@ mod restore_persisted_injected_context_turns_tests {
             ),
             turn(
                 "active-subscriptions",
-                vec![schedule_subscribe_item(
+                vec![subscription_item(
                     "active-subscription:sub-schedule",
                     "sub-schedule",
                     "standup",
@@ -4136,7 +4045,7 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(thread.turns.len(), 1);
         assert_eq!(
             thread.active_subscription_items,
-            Some(vec![schedule_subscribe_item(
+            Some(vec![subscription_item(
                 "active-subscription:sub-schedule",
                 "sub-schedule",
                 "standup"
@@ -4145,39 +4054,19 @@ mod restore_persisted_injected_context_turns_tests {
     }
 
     #[test]
-    fn active_subscription_snapshot_projects_current_schedule_state() {
-        let subscriptions = vec![PersistedSubscription::Schedule {
-            subscription_id: "sub-schedule".to_string(),
-            schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
-            label: Some("standup".to_string()),
-            message: Some("Run standup checks".to_string()),
+    fn active_subscription_snapshot_projects_no_schedule_items() {
+        // Schedule moved to the client-owned MCP server, so the backend no
+        // longer projects `active_subscription_items` from persisted state.
+        let subscriptions = vec![PersistedSubscription::EventCommand {
+            subscription_id: "sub-command".to_string(),
+            command: "tail -f log".to_string(),
+            cwd: None,
+            label: Some("logs".to_string()),
         }];
 
         let items = active_subscription_items_from_rollout_items(&subscriptions, &[]);
 
-        assert_eq!(
-            items,
-            vec![ThreadItem::BuiltinToolCall {
-                started_at_ms: None,
-                completed_at_ms: None,
-                id: "active-subscription:sub-schedule".to_string(),
-                tool: "schedule_subscribe".to_string(),
-                arguments: serde_json::json!({
-                    "schedule": {
-                        "kind": "every_interval",
-                        "interval_ms": 60_000,
-                    },
-                    "label": "standup",
-                    "message": "Run standup checks",
-                }),
-                status: DynamicToolCallStatus::Completed,
-                output: Some(serde_json::json!({
-                    "subscription_id": "sub-schedule",
-                })),
-            }]
-        );
+        assert!(items.is_empty());
     }
 
     #[test]
@@ -4218,18 +4107,15 @@ mod restore_persisted_injected_context_turns_tests {
         use protocol::protocol::SessionMeta;
         use protocol::protocol::SessionMetaLine;
         use protocol::subscriptions::PersistedSubscription;
-        use protocol::subscriptions::ScheduleSpec;
 
         let mut thread = thread_with_turns(Vec::new());
         let rollout_items = vec![RolloutItem::SessionMeta(SessionMetaLine {
             meta: SessionMeta {
-                subscriptions: Some(vec![PersistedSubscription::Schedule {
-                    subscription_id: "sub-schedule".to_string(),
-                    schedule: ScheduleSpec::EveryInterval {
-                        interval_ms: 60_000,
-                    },
-                    label: Some("standup".to_string()),
-                    message: None,
+                subscriptions: Some(vec![PersistedSubscription::EventCommand {
+                    subscription_id: "sub-command".to_string(),
+                    command: "tail -f log".to_string(),
+                    cwd: None,
+                    label: Some("logs".to_string()),
                 }]),
                 ..SessionMeta::default()
             },
@@ -4246,7 +4132,7 @@ mod restore_persisted_injected_context_turns_tests {
     fn restore_persisted_display_turns_skips_duplicate_schedule_subscription() {
         let mut thread = thread_with_turns(vec![turn(
             "turn-1",
-            vec![schedule_subscribe_item(
+            vec![subscription_item(
                 "call-schedule",
                 "sub-schedule",
                 "standup",
@@ -4254,7 +4140,7 @@ mod restore_persisted_injected_context_turns_tests {
         )]);
         let persisted_turns = vec![turn(
             "active-subscriptions",
-            vec![schedule_subscribe_item(
+            vec![subscription_item(
                 "active-subscription:sub-schedule",
                 "sub-schedule",
                 "standup",
@@ -4267,7 +4153,7 @@ mod restore_persisted_injected_context_turns_tests {
         assert!(thread.active_subscription_items.is_none());
         assert_eq!(
             thread.turns[0].items,
-            vec![schedule_subscribe_item(
+            vec![subscription_item(
                 "call-schedule",
                 "sub-schedule",
                 "standup"
@@ -4283,7 +4169,7 @@ mod restore_persisted_injected_context_turns_tests {
         )]);
         let persisted_turns = vec![turn(
             "active-subscriptions",
-            vec![schedule_unsubscribe_item(
+            vec![subscription_removal_item(
                 "active-subscription:sub-schedule:inactive",
                 "sub-schedule",
             )],
@@ -4296,7 +4182,7 @@ mod restore_persisted_injected_context_turns_tests {
         apply_runtime_activity_items_from_turns(&mut thread, &persisted_turns);
         assert_eq!(
             thread.active_subscription_items,
-            Some(vec![schedule_unsubscribe_item(
+            Some(vec![subscription_removal_item(
                 "active-subscription:sub-schedule:inactive",
                 "sub-schedule"
             )])
@@ -4309,7 +4195,7 @@ mod restore_persisted_injected_context_turns_tests {
             "turn-1",
             vec![agent_message_item("msg-1", "thread restored live")],
         )]);
-        thread.active_subscription_items = Some(vec![schedule_subscribe_item(
+        thread.active_subscription_items = Some(vec![subscription_item(
             "active-subscription:sub-schedule",
             "sub-schedule",
             "standup",
@@ -4342,7 +4228,7 @@ mod restore_persisted_injected_context_turns_tests {
             ),
             turn(
                 "active-subscriptions",
-                vec![schedule_subscribe_item(
+                vec![subscription_item(
                     "active-subscription:sub-one",
                     "sub-one",
                     "first",
@@ -4373,7 +4259,7 @@ mod restore_persisted_injected_context_turns_tests {
             ),
             turn(
                 "active-subscriptions",
-                vec![schedule_subscribe_item(
+                vec![subscription_item(
                     "active-subscription:sub-two",
                     "sub-two",
                     "second",
@@ -4448,7 +4334,7 @@ mod restore_persisted_injected_context_turns_tests {
     #[test]
     fn projected_activity_partition_preserves_absent_and_present_empty_fields() {
         let stale_subscription =
-            schedule_subscribe_item("active-subscription:stale", "stale", "stale");
+            subscription_item("active-subscription:stale", "stale", "stale");
         let stale_command =
             command_execution_item("stale-exec", CommandExecutionStatus::InProgress);
         let mut absent = thread_with_turns(vec![turn(
@@ -4471,7 +4357,7 @@ mod restore_persisted_injected_context_turns_tests {
             turn("turn-1", vec![agent_message_item("msg-1", "ordinary")]),
             turn("active-commands", Vec::new()),
         ]);
-        present_empty.active_subscription_items = Some(vec![schedule_subscribe_item(
+        present_empty.active_subscription_items = Some(vec![subscription_item(
             "active-subscription:stale",
             "stale",
             "stale",
@@ -5753,14 +5639,14 @@ mod restore_persisted_injected_context_turns_tests {
     fn restore_persisted_display_turns_skips_duplicate_schedule_unsubscription() {
         let mut thread = thread_with_turns(vec![turn(
             "turn-1",
-            vec![schedule_unsubscribe_item(
+            vec![subscription_removal_item(
                 "call-unsubscribe",
                 "sub-schedule",
             )],
         )]);
         let persisted_turns = vec![turn(
             "active-subscriptions",
-            vec![schedule_unsubscribe_item(
+            vec![subscription_removal_item(
                 "active-subscription:sub-schedule:inactive",
                 "sub-schedule",
             )],
@@ -5772,7 +5658,7 @@ mod restore_persisted_injected_context_turns_tests {
         assert!(thread.active_subscription_items.is_none());
         assert_eq!(
             thread.turns[0].items,
-            vec![schedule_unsubscribe_item(
+            vec![subscription_removal_item(
                 "call-unsubscribe",
                 "sub-schedule"
             )]
@@ -6905,7 +6791,6 @@ mod cold_display_offload_tests {
     use protocol::protocol::TurnCompleteEvent;
     use protocol::protocol::TurnStartedEvent;
     use protocol::subscriptions::PersistedSubscription;
-    use protocol::subscriptions::ScheduleSpec;
 
     fn thread_id() -> ThreadId {
         ThreadId::from_string("01a1f87f-8fd4-7f33-a593-c3ab66dc2581").expect("thread id")
@@ -7114,11 +6999,11 @@ mod cold_display_offload_tests {
             0,
             RolloutItem::SessionMeta(SessionMetaLine {
                 meta: SessionMeta {
-                    subscriptions: Some(vec![PersistedSubscription::Schedule {
-                        subscription_id: "sub-schedule".to_string(),
-                        schedule: ScheduleSpec::EveryInterval { interval_ms: 60_000 },
-                        label: Some("standup".to_string()),
-                        message: None,
+                    subscriptions: Some(vec![PersistedSubscription::EventCommand {
+                        subscription_id: "sub-command".to_string(),
+                        command: "tail -f log".to_string(),
+                        cwd: None,
+                        label: Some("logs".to_string()),
                     }]),
                     ..SessionMeta::default()
                 },

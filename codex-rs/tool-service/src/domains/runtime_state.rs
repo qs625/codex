@@ -8,7 +8,6 @@ use protocol::protocol::BuiltinToolCallDisplayEvent;
 use protocol::protocol::BuiltinToolCallStatus;
 use protocol::protocol::EventMsg;
 use protocol::subscriptions::PersistedSubscription;
-use protocol::subscriptions::ScheduleSpec;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -173,7 +172,7 @@ async fn list_subscriptions_for_session(
         .active_subscriptions()
         .await
         .into_iter()
-        .map(ActiveSubscriptionSummary::from)
+        .filter_map(|subscription| ActiveSubscriptionSummary::try_from(subscription).ok())
         .collect();
     ListSubscriptionsOutput { subscriptions }
 }
@@ -237,13 +236,6 @@ enum ActiveSubscriptionSummary {
         command_text: String,
         cwd: Option<String>,
     },
-    Schedule {
-        subscription_id: String,
-        label: Option<String>,
-        status: &'static str,
-        schedule: ScheduleSpec,
-        message: Option<String>,
-    },
     ProcessExit {
         subscription_id: String,
         label: Option<String>,
@@ -252,9 +244,11 @@ enum ActiveSubscriptionSummary {
     },
 }
 
-impl From<PersistedSubscription> for ActiveSubscriptionSummary {
-    fn from(subscription: PersistedSubscription) -> Self {
-        match subscription {
+impl TryFrom<PersistedSubscription> for ActiveSubscriptionSummary {
+    type Error = ();
+
+    fn try_from(subscription: PersistedSubscription) -> Result<Self, ()> {
+        Ok(match subscription {
             PersistedSubscription::Fs {
                 subscription_id,
                 path,
@@ -279,18 +273,9 @@ impl From<PersistedSubscription> for ActiveSubscriptionSummary {
                 command_text: command,
                 cwd,
             },
-            PersistedSubscription::Schedule {
-                subscription_id,
-                schedule,
-                label,
-                message,
-            } => Self::Schedule {
-                subscription_id,
-                label,
-                status: "active",
-                schedule,
-                message,
-            },
+            // Schedule moved to the client-owned MCP server and is never an
+            // active backend subscription; legacy entries are skipped.
+            PersistedSubscription::Schedule { .. } => return Err(()),
             PersistedSubscription::ProcessExit {
                 subscription_id,
                 session_id,
@@ -301,7 +286,7 @@ impl From<PersistedSubscription> for ActiveSubscriptionSummary {
                 status: "active",
                 session_id,
             },
-        }
+        })
     }
 }
 
@@ -549,29 +534,23 @@ mod tests {
     fn subscription_summary_serializes_all_active_subscription_kinds() {
         let subscriptions = ListSubscriptionsOutput {
             subscriptions: vec![
-                ActiveSubscriptionSummary::from(PersistedSubscription::Fs {
+                ActiveSubscriptionSummary::try_from(PersistedSubscription::Fs {
                     subscription_id: "fs-1".to_string(),
                     path: "/tmp/out.log".to_string(),
                     recursive: true,
                     label: Some("logs".to_string()),
-                }),
-                ActiveSubscriptionSummary::from(PersistedSubscription::EventCommand {
+                }).expect("fs subscription"),
+                ActiveSubscriptionSummary::try_from(PersistedSubscription::EventCommand {
                     subscription_id: "event-1".to_string(),
                     command: "rtk cargo test".to_string(),
                     cwd: Some("/repo".to_string()),
                     label: None,
-                }),
-                ActiveSubscriptionSummary::from(PersistedSubscription::Schedule {
-                    subscription_id: "schedule-1".to_string(),
-                    schedule: ScheduleSpec::EveryInterval { interval_ms: 1000 },
-                    label: Some("tick".to_string()),
-                    message: Some("check".to_string()),
-                }),
-                ActiveSubscriptionSummary::from(PersistedSubscription::ProcessExit {
+                }).expect("event command subscription"),
+                ActiveSubscriptionSummary::try_from(PersistedSubscription::ProcessExit {
                     subscription_id: "process-1".to_string(),
                     session_id: 9,
                     label: None,
-                }),
+                }).expect("process exit subscription"),
             ],
         };
 
@@ -579,8 +558,7 @@ mod tests {
 
         assert_eq!(value["subscriptions"][0]["type"], "fs");
         assert_eq!(value["subscriptions"][1]["type"], "event_command");
-        assert_eq!(value["subscriptions"][2]["type"], "schedule");
-        assert_eq!(value["subscriptions"][3]["type"], "process_exit");
+        assert_eq!(value["subscriptions"][2]["type"], "process_exit");
         for subscription in value["subscriptions"].as_array().expect("subscriptions") {
             assert_eq!(subscription["status"], "active");
         }

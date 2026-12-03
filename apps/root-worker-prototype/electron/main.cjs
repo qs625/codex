@@ -20,6 +20,11 @@ const {
   ProjectTaskStore,
   normalizeProjectPath,
 } = require("./projectTaskStore.cjs");
+const { ScheduleStore } = require("./scheduleStore.cjs");
+const {
+  recomputeNextFire,
+  scheduleTriggerText,
+} = require("./scheduleSpec.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
@@ -432,8 +437,19 @@ const browserMcpTools = createBrowserMcpTools({
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
+  scheduleStore: () => getScheduleStore(),
 });
-const browserMcpServer = createBrowserMcpServer(browserMcpTools);
+const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
+  onSseConnect: (threadId) => {
+    // A thread just became reachable: flush any schedule fires that could not
+    // be delivered while it was disconnected (never dropped).
+    try {
+      getScheduleStore().flushPending(threadId);
+    } catch (error) {
+      console.warn("[prototype] schedule pending flush skipped", error instanceof Error ? error.message : String(error));
+    }
+  },
+});
 async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
   signal.throwIfAborted();
   const stop = () => {
@@ -625,6 +641,9 @@ const threadAgentPathById = new Map();
 // Lazily opened client-owned project task store (its own SQLite file under
 // userData; never app-server state).
 let projectTaskStore = null;
+// Lazily opened client-owned schedule store (its own SQLite file under
+// userData; never app-server state). Schedules persist across App restarts.
+let scheduleStore = null;
 const localFilePreviewTargetsByToken = new Map();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
   protocolName: FILE_PREVIEW_PROTOCOL,
@@ -1285,6 +1304,68 @@ function projectTaskDatabasePath() {
   return path.join(app.getPath("userData"), "project-tasks.sqlite");
 }
 
+// Deliver a schedule fire to the owning thread via `io.codex/mcp-input`. The
+// server returns true only when the thread has a live SSE stream; otherwise the
+// store keeps the row pending for a later reconnect (never dropped).
+function deliverScheduleFire(entry) {
+  const inputId = `schedule:${entry.subscription_id}:${entry.next_fire_at_ms}`;
+  // Use the summary persisted at creation time. Recomputing it at delivery is
+  // wrong for one-shots: a `once_at` whose time has passed fails validation and
+  // a `once_after` would re-derive a bogus future time.
+  const text = scheduleTriggerText(entry.label, entry.summary, entry.message);
+  const content = {
+    tool: "schedule_subscribe",
+    title: "Schedule triggered",
+    text,
+  };
+  try {
+    return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content);
+  } catch {
+    return false;
+  }
+}
+
+function getScheduleStore() {
+  if (!scheduleStore) {
+    scheduleStore = new ScheduleStore({
+      filePath: scheduleDatabasePath(),
+      deliver: deliverScheduleFire,
+    });
+    // Catch up on anything that came due while the App was closed. A missed
+    // one-shot fires now; a recurring schedule advances to its next future
+    // occurrence without replaying missed ticks.
+    try {
+      scheduleStore.recoverOnStartup(recomputeNextFire);
+    } catch (error) {
+      console.warn(
+        "[prototype] schedule startup recovery skipped",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+    scheduleStore.start(recomputeNextFire);
+  }
+  return scheduleStore;
+}
+
+function scheduleDatabasePath() {
+  return path.join(app.getPath("userData"), "schedules.sqlite");
+}
+
+// Drop every schedule owned by a thread that is being archived or deleted, so a
+// reactivated thread cannot fire a stale reminder. Best-effort: a failure here
+// must never block the archive/delete operation.
+function purgeSchedulesForThread(threadId) {
+  if (typeof threadId !== "string" || !threadId) return;
+  try {
+    getScheduleStore().deleteForThread(threadId);
+  } catch (error) {
+    console.warn(
+      "[prototype] schedule purge skipped",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
 // Tell renderers that a project's task board changed. The payload carries the
 // project path and new version only; the board re-reads a whole snapshot, so
 // there is no incremental patch to trust.
@@ -1622,6 +1703,7 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
+  purgeSchedulesForThread(threadId);
   return { ok: true };
 });
 
@@ -1629,6 +1711,7 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   const response = await appServerClient.request("agent/delete", { threadId });
   for (const deletedThreadId of response?.deletedThreadIds ?? []) {
     threadRuntimeById.delete(deletedThreadId);
+    purgeSchedulesForThread(deletedThreadId);
   }
   return response;
 });
@@ -2591,6 +2674,8 @@ let computerUseQuitInFlight = null;
 function closeProjectTaskStoreForQuit() {
   projectTaskStore?.close();
   projectTaskStore = null;
+  scheduleStore?.close();
+  scheduleStore = null;
 }
 
 app.on("before-quit", (event) => {

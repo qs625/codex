@@ -2792,13 +2792,11 @@ mod tests {
     }
 
     fn subscription_snapshot_for(thread_id: ThreadId) -> Vec<PersistedSubscription> {
-        vec![PersistedSubscription::Schedule {
+        vec![PersistedSubscription::EventCommand {
             subscription_id: format!("sub-{thread_id}"),
-            schedule: protocol::subscriptions::ScheduleSpec::EveryInterval {
-                interval_ms: 60_000,
-            },
+            command: "tail -f log".to_string(),
+            cwd: None,
             label: None,
-            message: None,
         }]
     }
 

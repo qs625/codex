@@ -169,7 +169,15 @@ test("HTTP lifecycle, JSON-RPC handshake, validation, cancellation and restart",
     const waiting = post({ id: 4, method: "tools/call", params: { name: "browser", _meta: { threadId: "A" } } });
     await post({ method: "notifications/cancelled", params: { requestId: 4, _meta: { threadId: "A" } } });
     assert.equal((await (await waiting).json()).result.isError, true);
-    assert.equal((await fetch(endpoint)).status, 405);
+    // A GET without SSE headers is rejected (not the old blanket 405).
+    assert.equal((await fetch(endpoint)).status, 406);
+    // A GET with an unknown session cannot bind an SSE stream.
+    assert.equal(
+      (await fetch(endpoint, {
+        headers: { Accept: "text/event-stream", "Mcp-Session-Id": "unknown" },
+      })).status,
+      404,
+    );
     await server.stop();
     await assert.rejects(fetch(endpoint));
     endpoint = await server.start();
@@ -266,13 +274,19 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
-test("tools/list publishes both browser and manage_project_tasks", async () => {
+test("tools/list publishes browser, manage_project_tasks, and schedule tools", async () => {
   const { tools, store } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
     const listed = (await post(endpoint, { id: 1, method: "tools/list" })).result.tools;
-    assert.deepEqual(listed.map((tool) => tool.name), ["browser", "manage_project_tasks"]);
+    assert.deepEqual(listed.map((tool) => tool.name), [
+      "browser",
+      "manage_project_tasks",
+      "schedule_subscribe",
+      "schedule_unsubscribe",
+      "schedule_list",
+    ]);
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
     assert.equal(task.inputSchema.type, "object");
     assert.ok(task.inputSchema.properties.action.enum.includes("list"));
@@ -493,4 +507,124 @@ test("key dispatch releases and detaches after cancellation or a rejected keyDow
     isDestroyed: () => false, debugger: { isAttached: () => true, sendCommand() { commands++; } },
   }, "Enter", () => {}), { code: "debugger_busy" });
   assert.equal(commands, 0);
+});
+
+test("initialize without a thread id does not advertise a session", async () => {
+  const server = createBrowserMcpServer({ tools: [], callTool: async () => ({}) });
+  const endpoint = await server.start();
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }),
+    });
+    assert.equal(res.status, 200);
+    // No bound thread => no session header, so rmcp will not open a GET SSE
+    // stream that would 404 and log a spurious error.
+    assert.equal(res.headers.get("mcp-session-id"), null);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("initialize binds a thread session and GET SSE delivers mcp-input pushes", async () => {
+  let connected = null;
+  const server = createBrowserMcpServer({
+    tools: [],
+    callTool: async () => ({}),
+    onSseConnect: (threadId) => { connected = threadId; },
+  });
+  const endpoint = await server.start();
+  try {
+    // initialize advertises _meta.threadId and returns an Mcp-Session-Id header.
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-06-18", _meta: { threadId: "thread-A" } },
+      }),
+    });
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId);
+    assert.equal(server.isThreadReachable("thread-A"), false);
+
+    // A GET opens the SSE stream for that session; the server sees the thread as
+    // reachable and reports the connect.
+    const controller = new AbortController();
+    const sseRes = await fetch(endpoint, {
+      method: "GET",
+      headers: { Accept: "text/event-stream", "Mcp-Session-Id": sessionId },
+      signal: controller.signal,
+    });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+    const decoder = new TextDecoder();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(server.isThreadReachable("thread-A"), true);
+    assert.equal(connected, "thread-A");
+
+    // A push to the thread arrives as an io.codex/mcp-input notification.
+    assert.equal(
+      server.pushMcpInput("thread-A", "evt-1", { tool: "schedule_subscribe", text: "hi" }),
+      true,
+    );
+    let buffer = "";
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.includes("io.codex/mcp-input")) break;
+    }
+    assert.match(buffer, /io\.codex\/mcp-input/);
+    assert.match(buffer, /"inputId":"evt-1"/);
+
+    // Disconnect tears the session down; the thread is no longer reachable.
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(server.isThreadReachable("thread-A"), false);
+    assert.equal(server.pushMcpInput("thread-A", "evt-2", {}), false);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("DELETE ends a session so the thread is no longer reachable", async () => {
+  const server = createBrowserMcpServer({ tools: [], callTool: async () => ({}) });
+  const endpoint = await server.start();
+  try {
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2025-06-18", _meta: { threadId: "thread-D" } },
+      }),
+    });
+    const sessionId = initRes.headers.get("mcp-session-id");
+    assert.ok(sessionId);
+    const controller = new AbortController();
+    const sseRes = await fetch(endpoint, {
+      method: "GET",
+      headers: { Accept: "text/event-stream", "Mcp-Session-Id": sessionId },
+      signal: controller.signal,
+    });
+    assert.equal(sseRes.status, 200);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(server.isThreadReachable("thread-D"), true);
+
+    const del = await fetch(endpoint, {
+      method: "DELETE",
+      headers: { "Mcp-Session-Id": sessionId },
+    });
+    assert.equal(del.status, 200);
+    // After DELETE the thread must be unreachable and pushes must fail; a stale
+    // id must not survive in sessionsByThread.
+    assert.equal(server.isThreadReachable("thread-D"), false);
+    assert.equal(server.pushMcpInput("thread-D", "evt", {}), false);
+    controller.abort();
+  } finally {
+    await server.stop();
+  }
 });
