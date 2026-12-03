@@ -31,7 +31,7 @@ impl From<CoreExecCommandNotifyOn> for CommandExecutionNotifyOn {
     }
 }
 
-pub(crate) fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent) -> ThreadItem {
+pub fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent) -> ThreadItem {
     ThreadItem::CommandExecution {
         id: payload.call_id.clone(),
         command: format_shell_command(&payload.command),
@@ -53,7 +53,7 @@ pub(crate) fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent
     }
 }
 
-pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) -> ThreadItem {
+pub fn build_command_execution_end_item(payload: &ExecCommandEndEvent) -> ThreadItem {
     let aggregated_output = if payload.aggregated_output.is_empty() {
         None
     } else {
