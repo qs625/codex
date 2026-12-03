@@ -29,14 +29,15 @@ pub enum PersistedSubscription {
     /// whenever the snapshot is written again (metadata upsert, rollout
     /// segmenting/compaction, durability flush). If the variant could not be
     /// serialized, any such write-back would fail and lose the whole snapshot.
-    /// The `schedule`/`message` payload is preserved verbatim so the entry
-    /// round-trips unchanged; the restore path ignores it.
+    /// The `schedule`/`message` payload is preserved so the entry round-trips
+    /// without losing its data; other unknown fields are still dropped and the
+    /// restore path ignores the entry.
     Schedule {
         subscription_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         schedule: Option<serde_json::Value>,
         label: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
     #[serde(skip_serializing)]
@@ -70,9 +71,9 @@ mod tests {
             "label": "tests"
         }))
         .unwrap();
-        // Legacy schedule entries must still parse (with the unmodeled
-        // `schedule`/`message` payload ignored) so an old `session_meta` line is
-        // not dropped wholesale on read.
+        // Legacy schedule entries must still parse, preserving the modeled
+        // `schedule`/`message` payload, so an old `session_meta` line is not
+        // dropped wholesale on read.
         let schedule = serde_json::from_value::<PersistedSubscription>(serde_json::json!({
             "type": "schedule",
             "subscription_id": "sub-schedule",

@@ -1698,7 +1698,7 @@ async fn legacy_schedule_subscription_line_parses_without_dropping_snapshot()
         "both session_meta lines must be accepted",
     );
     // The later snapshot must win (not fall back to the earlier one). The legacy
-    // schedule entry is retained as a read-only variant at this layer and is
+    // schedule entry is carried through as a typed entry at this layer but
     // ignored by `restore_thread_subscriptions`; the live EventCommand is
     // preserved so resume does not revive the earlier cancelled command.
     assert_eq!(

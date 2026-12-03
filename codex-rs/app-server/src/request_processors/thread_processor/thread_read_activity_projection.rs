@@ -228,7 +228,9 @@ pub(crate) fn history_has_active_subscriptions(items: &[RolloutItem]) -> bool {
             | RolloutItem::Compacted(_)
             | RolloutItem::EventMsg(_) => None,
         })
-        .is_some_and(|subscriptions| super::support::has_active_backend_subscriptions(subscriptions))
+        .is_some_and(|subscriptions| {
+            super::support::has_active_backend_subscriptions(subscriptions)
+        })
 }
 
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {

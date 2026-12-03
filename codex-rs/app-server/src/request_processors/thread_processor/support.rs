@@ -11,6 +11,10 @@ use thread_service_api::ActiveEventSubscriptionTracker;
 /// client owns scheduling now), so a snapshot containing only `Schedule`
 /// entries must not make the thread look like it is waiting on an event
 /// subscription.
+///
+/// Note: legacy `Fs`/`ProcessExit` entries are still counted here even though
+/// restore also drops them; that mismatch predates this helper and is tracked
+/// separately, so this only narrows the `Schedule` case.
 pub(super) fn has_active_backend_subscriptions(
     subscriptions: &[PersistedSubscription],
 ) -> bool {
