@@ -31,6 +31,9 @@ pub use tool_contract::workflow_tool_output_json;
 use config_state::ConfigLayerEntry;
 use config_types::ConfigLayerSource;
 use config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::frontmatter::double_quote_end as workflow_manifest_double_quote_end;
+use config_types::frontmatter::parse_single_quoted_scalar as parse_workflow_manifest_single_quoted_scalar;
+use config_types::frontmatter::strip_inline_comment as strip_workflow_manifest_inline_comment;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -860,47 +863,6 @@ fn parse_workflow_manifest_scalar(value: &str, line_number: usize) -> Result<Str
     Ok(value.to_string())
 }
 
-fn workflow_manifest_double_quote_end(value: &str, line_number: usize) -> Result<usize, String> {
-    let mut escaped = false;
-    for (index, ch) in value.char_indices().skip(1) {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' => escaped = true,
-            '"' => return Ok(index),
-            _ => {}
-        }
-    }
-    Err(format!("line {line_number}: invalid double-quoted scalar"))
-}
-
-fn parse_workflow_manifest_single_quoted_scalar(
-    value: &str,
-    line_number: usize,
-) -> Result<(String, &str), String> {
-    let mut parsed = String::new();
-    let mut index = 1;
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            break;
-        };
-        if ch == '\'' {
-            let next_index = index + ch.len_utf8();
-            if value[next_index..].starts_with('\'') {
-                parsed.push('\'');
-                index = next_index + 1;
-                continue;
-            }
-            return Ok((parsed, &value[next_index..]));
-        }
-        parsed.push(ch);
-        index += ch.len_utf8();
-    }
-    Err(format!("line {line_number}: invalid single-quoted scalar"))
-}
-
 fn validate_workflow_manifest_trailing_comment(
     trailing: &str,
     line_number: usize,
@@ -912,21 +874,6 @@ fn validate_workflow_manifest_trailing_comment(
     Err(format!(
         "line {line_number}: unexpected content after quoted scalar"
     ))
-}
-
-fn strip_workflow_manifest_inline_comment(value: &str) -> &str {
-    for (index, ch) in value.char_indices() {
-        let comment_starts = ch == '#'
-            && (index == 0
-                || value[..index]
-                    .chars()
-                    .next_back()
-                    .is_some_and(char::is_whitespace));
-        if comment_starts {
-            return &value[..index];
-        }
-    }
-    value
 }
 
 fn required_workflow_manifest_string(value: Option<String>, field: &str) -> Result<String, String> {
