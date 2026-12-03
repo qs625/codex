@@ -119,7 +119,8 @@ impl PluginConfigLayerStack {
     }
 }
 
-fn merge_toml_values(base: &mut TomlValue, overlay: &TomlValue) {
+#[doc(hidden)]
+pub fn merge_toml_values(base: &mut TomlValue, overlay: &TomlValue) {
     if let TomlValue::Table(overlay_table) = overlay
         && let TomlValue::Table(base_table) = base
     {
