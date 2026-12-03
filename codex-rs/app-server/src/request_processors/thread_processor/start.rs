@@ -438,6 +438,7 @@ impl ThreadRequestProcessor {
             pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
             thread_watch_manager: self.thread_watch_manager.clone(),
             thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
+            close_agent_archive: Some(self.close_agent_archive_deps()),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
             thread_idle_unload_delay: std::time::Duration::from_secs(

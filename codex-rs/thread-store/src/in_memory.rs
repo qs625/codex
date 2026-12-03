@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::OnceLock;
 
+use chrono::DateTime;
 use chrono::Utc;
 use protocol::ThreadId;
 use protocol::protocol::AskForApproval;
@@ -282,6 +283,12 @@ struct InMemoryThreadStoreState {
     metadata_updates: HashMap<ThreadId, ThreadMetadataPatch>,
     names: HashMap<ThreadId, Option<String>>,
     rollout_paths: HashMap<PathBuf, ThreadId>,
+    /// Threads that have been archived through [`ThreadStore::archive_thread`].
+    ///
+    /// Read paths surface this as `StoredThread::archived_at`, mirroring the
+    /// local store so archive/idempotency logic behaves identically against the
+    /// in-memory store in tests.
+    archived_threads: HashMap<ThreadId, DateTime<Utc>>,
 }
 
 impl InMemoryThreadStore {
@@ -608,11 +615,17 @@ impl ThreadStore for InMemoryThreadStore {
 
     fn archive_thread(
         &self,
-        _params: ArchiveThreadParams,
+        params: ArchiveThreadParams,
     ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
         Box::pin(async move {
             let mut state = self.state.lock().await;
             state.calls.archive_thread += 1;
+            if state.created_threads.contains_key(&params.thread_id) {
+                state
+                    .archived_threads
+                    .entry(params.thread_id)
+                    .or_insert_with(Utc::now);
+            }
             Ok(())
         })
     }
@@ -624,6 +637,7 @@ impl ThreadStore for InMemoryThreadStore {
         Box::pin(async move {
             let mut state = self.state.lock().await;
             state.calls.unarchive_thread += 1;
+            state.archived_threads.remove(&params.thread_id);
             stored_thread_from_state(&state, params.thread_id, /*include_history*/ false)
         })
     }
@@ -673,7 +687,7 @@ fn stored_thread_from_state(
         updated_at: metadata
             .and_then(|metadata| metadata.updated_at)
             .unwrap_or_else(Utc::now),
-        archived_at: None,
+        archived_at: state.archived_threads.get(&thread_id).copied(),
         cwd: metadata
             .and_then(|metadata| metadata.cwd.clone())
             .unwrap_or_default(),

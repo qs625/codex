@@ -348,15 +348,8 @@ impl ThreadRequestProcessor {
     }
 
     pub(super) async fn finalize_thread_teardown(&self, thread_id: ThreadId) {
-        self.pending_thread_unloads.lock().await.remove(&thread_id);
-        self.outgoing
-            .cancel_requests_for_thread(thread_id, /*error*/ None)
-            .await;
-        self.thread_state_manager
-            .remove_thread_state(thread_id)
-            .await;
-        self.thread_watch_manager
-            .remove_thread(&thread_id.to_string())
+        self.thread_archive_deps()
+            .finalize_thread_teardown(thread_id)
             .await;
     }
 
@@ -393,74 +386,29 @@ impl ThreadRequestProcessor {
     }
 
     pub(super) async fn prepare_thread_for_archive(&self, thread_id: ThreadId) {
-        // Opt-in phase timing for the archive path. A real archive spent 5.4s
-        // here with no instrumentation; these laps split it into the live
-        // shutdown, the removal, and the teardown finalize. Gated by the
-        // performance-timings marker as the rest of the cheap performance events.
-        let trace_enabled = model_service::performance_timings_enabled();
-        let total_started = trace_enabled.then(std::time::Instant::now);
-        let mut live = false;
-        let mut shutdown = None;
-        let mut shutdown_timed_out = None;
-        let mut remove_live_thread = None;
-        let inspect_started = trace_enabled.then(std::time::Instant::now);
-        let is_live = self
-            .live_thread_inspection
-            .is_live_thread_loaded(thread_id)
+        self.thread_archive_deps()
+            .prepare_thread_for_archive(thread_id)
             .await;
-        let inspect_live = inspect_started.map(|started| started.elapsed());
-        if is_live {
-            live = true;
-            info!("thread {thread_id} was active; shutting down");
-            let started = trace_enabled.then(std::time::Instant::now);
-            match tokio::time::timeout(
-                Duration::from_secs(10),
-                self.thread_lifecycle_runtime
-                    .shutdown_live_thread(thread_id),
-            )
-            .await
-            {
-                Ok(Ok(_)) => shutdown_timed_out = Some(false),
-                Ok(Err(_)) => {
-                    shutdown_timed_out = Some(false);
-                    error!(
-                        "failed to submit Shutdown to thread {thread_id}; proceeding with archive"
-                    );
-                }
-                Err(_) => {
-                    shutdown_timed_out = Some(true);
-                    warn!("thread {thread_id} shutdown timed out; proceeding with archive");
-                }
-            }
-            shutdown = started.map(|started| started.elapsed());
-            let started = trace_enabled.then(std::time::Instant::now);
-            self.thread_lifecycle_runtime
-                .remove_live_thread(thread_id)
-                .await;
-            remove_live_thread = started.map(|started| started.elapsed());
+    }
+
+    pub(super) fn thread_archive_deps(&self) -> ThreadArchiveDeps {
+        ThreadArchiveDeps {
+            live_thread_inspection: Arc::clone(&self.live_thread_inspection),
+            thread_lifecycle_runtime: Arc::clone(&self.thread_lifecycle_runtime),
+            outgoing: Arc::clone(&self.outgoing),
+            pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
+            thread_state_manager: self.thread_state_manager.clone(),
+            thread_watch_manager: self.thread_watch_manager.clone(),
         }
-        let started = trace_enabled.then(std::time::Instant::now);
-        self.finalize_thread_teardown(thread_id).await;
-        let finalize_teardown = started.map(|started| started.elapsed());
-        let total = total_started.map(|started| started.elapsed());
-        if let Some(total) = total
-            && total >= Duration::from_millis(200)
-        {
-            let ms = |value: Option<Duration>| value.map(|d| d.as_secs_f64() * 1000.0);
-            tracing::warn!(
-                target: "app_server.performance",
-                event = "thread_archive_prepare_phases",
-                rpc_method = "thread/archive",
-                %thread_id,
-                live,
-                total_ms = ms(Some(total)),
-                inspect_live_ms = ms(inspect_live),
-                shutdown_live_thread_ms = ms(shutdown),
-                shutdown_timed_out,
-                remove_live_thread_ms = ms(remove_live_thread),
-                finalize_thread_teardown_ms = ms(finalize_teardown),
-                "thread archive prepare phase timing"
-            );
+    }
+
+    pub(super) fn close_agent_archive_deps(&self) -> CloseAgentArchiveDeps {
+        CloseAgentArchiveDeps {
+            archive: self.thread_archive_deps(),
+            thread_store: Arc::clone(&self.thread_store),
+            thread_agent_directory_runtime: Arc::clone(&self.thread_agent_directory_runtime),
+            thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
+            state_db: self.state_db.clone(),
         }
     }
 
@@ -480,6 +428,7 @@ impl ThreadRequestProcessor {
             pending_thread_unloads: Arc::clone(&self.pending_thread_unloads),
             thread_watch_manager: self.thread_watch_manager.clone(),
             thread_lifecycle_locks: self.thread_lifecycle_locks.clone(),
+            close_agent_archive: Some(self.close_agent_archive_deps()),
             codex_home: self.config.codex_home.to_path_buf(),
             skills_watcher: Arc::clone(&self.skills_watcher),
             thread_idle_unload_delay: std::time::Duration::from_secs(
