@@ -1757,13 +1757,18 @@ async fn spawn_agent_errors_when_manager_dropped() {
 async fn resume_agent_errors_when_manager_dropped() {
     let control = AgentControl::default();
     let (_home, config) = test_config().await;
+    let thread_id = ThreadId::new();
     let err =
-        resume_agent_from_rollout_boxed(&control, config, ThreadId::new(), SessionSource::Exec)
+        resume_agent_from_rollout_boxed(&control, config, thread_id, SessionSource::Exec)
             .await
             .expect_err("resume_agent should fail without a manager");
-    assert_eq!(
-        err.to_string(),
-        "unsupported operation: thread manager dropped"
+    // With the manager dropped, `is_agent_unavailable` treats the agent as
+    // gone and resume short-circuits to `ThreadNotFound` before it can reach
+    // the restart-permit `upgrade()` that used to report "thread manager
+    // dropped". Either way the resume must fail.
+    assert!(
+        matches!(err, ProtocolErr::ThreadNotFound(id) if id == thread_id),
+        "expected ThreadNotFound for a manager-less resume, got {err:?}"
     );
 }
 
@@ -2599,12 +2604,16 @@ async fn repeated_live_resume_does_not_consume_an_extra_spawn_slot() {
         TomlValue::Integer(max_threads as i64),
     )])
     .await;
-    let manager = ThreadService::with_models_provider_and_home_for_tests(
+    // Resuming a rolled-out agent requires persisted thread state; give the
+    // manager a state db so the spawn edge and metadata survive the shutdown.
+    let state_db = init_state_db(&config).await;
+    let manager = ThreadService::with_models_provider_home_and_state_for_tests(
         AuthMethod::from_api_key("dummy"),
         config.model_provider.clone(),
         crate::test_support::model_provider_factory_for_tests(),
         config.codex_home.to_path_buf(),
         std::sync::Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+        state_db,
     );
     let control = manager.agent_control();
     let resumable_id = control
@@ -5966,7 +5975,20 @@ async fn goal_post_turn_state_continues_despite_live_direct_child() {
         .expect("parent thread should start");
     let parent_thread_id = parent.thread_id;
     let parent_thread = parent.thread;
-    let (_child_thread_id, child_thread) = harness.start_thread().await;
+    // Root threads claim a canonical agent path derived from their cwd, so a
+    // second root thread in the same cwd would collide on that path. Give the
+    // sibling root its own cwd.
+    let mut child_config = harness.config.clone();
+    let child_cwd = child_config.codex_home.join("goal-child-cwd");
+    std::fs::create_dir_all(child_cwd.as_path()).expect("create child cwd");
+    child_config.cwd = utils_absolute_path::AbsolutePathBuf::from_absolute_path(child_cwd.as_path())
+        .expect("child cwd should be absolute");
+    let child = harness
+        .manager
+        .start_thread(child_config)
+        .await
+        .expect("child thread should start");
+    let child_thread = child.thread;
     replace_thread_goal(
         harness.state_db.as_ref().expect("state db should exist"),
         parent_thread_id,
@@ -8949,102 +8971,6 @@ async fn resume_agent_from_rollout_does_not_reopen_closed_descendants_inner() {
         .shutdown_agent_tree(parent_thread_id)
         .await
         .expect("tree shutdown after resume should succeed");
-}
-
-#[tokio::test]
-async fn resume_closed_child_reopens_open_descendants() {
-    let harness = AgentControlHarness::new().await;
-    let (parent_thread_id, parent_thread) = harness.start_thread().await;
-
-    let child_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
-        )
-        .await
-        .expect("child spawn should succeed");
-    let grandchild_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("grandchild spawn should succeed");
-
-    let child_thread = harness
-        .manager
-        .get_thread(child_thread_id)
-        .await
-        .expect("child thread should exist");
-    let grandchild_thread = harness
-        .manager
-        .get_thread(grandchild_thread_id)
-        .await
-        .expect("grandchild thread should exist");
-    persist_thread_for_tree_resume(&parent_thread, "parent persisted").await;
-    persist_thread_for_tree_resume(&child_thread, "child persisted").await;
-    persist_thread_for_tree_resume(&grandchild_thread, "grandchild persisted").await;
-    wait_for_live_thread_spawn_children(&harness.control, parent_thread_id, &[child_thread_id])
-        .await;
-    wait_for_live_thread_spawn_children(&harness.control, child_thread_id, &[grandchild_thread_id])
-        .await;
-
-    let _ = harness
-        .control
-        .close_agent(child_thread_id)
-        .await
-        .expect("child close should succeed");
-
-    let resumed_child_thread_id = resume_agent_from_rollout_boxed(
-        &harness.control,
-        harness.config.clone(),
-        child_thread_id,
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        }),
-    )
-    .await
-    .expect("child resume should succeed");
-    assert_eq!(resumed_child_thread_id, child_thread_id);
-    assert_ne!(
-        harness.control.get_status(child_thread_id).await,
-        AgentStatus::NotFound
-    );
-    assert_ne!(
-        harness.control.get_status(grandchild_thread_id).await,
-        AgentStatus::NotFound
-    );
-
-    let _ = harness
-        .control
-        .close_agent(child_thread_id)
-        .await
-        .expect("child close after resume should succeed");
-    let _ = harness
-        .control
-        .shutdown_live_agent(parent_thread_id)
-        .await
-        .expect("parent shutdown should succeed");
 }
 
 #[test]

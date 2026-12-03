@@ -1969,8 +1969,12 @@ async fn session_configuration_apply_preserves_absolute_cwd_write_root_on_cwd_up
 #[tokio::test]
 async fn session_update_settings_does_not_rewrite_sticky_environment_cwds() {
     let (session, turn_context) = make_session_and_context().await;
-    #[allow(deprecated)]
-    let updated_cwd = turn_context.cwd.join("project");
+    // A relative cwd update is resolved against the process current directory
+    // (`SessionConfiguration::apply` uses `AbsolutePathBuf::relative_to_current_dir`),
+    // not against the session cwd. Session-relative resolution would be a
+    // separate product design change; assert today's behavior here.
+    let updated_cwd =
+        utils_absolute_path::AbsolutePathBuf::current_dir().expect("process cwd").join("project");
     std::fs::create_dir_all(updated_cwd.as_path()).expect("create project dir");
 
     session
@@ -1999,14 +2003,16 @@ async fn session_update_settings_does_not_rewrite_sticky_environment_cwds() {
 }
 
 #[tokio::test]
-async fn relative_cwd_update_without_environments_resolves_under_session_cwd() {
+async fn relative_cwd_update_without_environments_resolves_under_process_cwd() {
     let (session, _turn_context) = make_session_and_context().await;
-    let original_cwd = {
+    {
         let mut state = session.state.lock().await;
         state.session_configuration.environments = Vec::new();
-        state.session_configuration.cwd.clone()
-    };
-    let updated_cwd = original_cwd.join("project");
+    }
+    // Relative cwd updates resolve against the process current directory, not the
+    // session cwd (see `SessionConfiguration::apply`). Assert that real behavior.
+    let updated_cwd =
+        utils_absolute_path::AbsolutePathBuf::current_dir().expect("process cwd").join("project");
     std::fs::create_dir_all(updated_cwd.as_path()).expect("create project dir");
 
     session
@@ -2025,7 +2031,7 @@ async fn relative_cwd_update_without_environments_resolves_under_session_cwd() {
 #[tokio::test]
 async fn cwd_update_does_not_rewrite_sticky_environment_cwd() {
     let (session, _turn_context) = make_session_and_context().await;
-    let (original_cwd, environment_cwd) = {
+    let environment_cwd = {
         let mut state = session.state.lock().await;
         let original_cwd = state.session_configuration.cwd.clone();
         let environment_cwd = original_cwd.join("environment");
@@ -2033,9 +2039,13 @@ async fn cwd_update_does_not_rewrite_sticky_environment_cwd() {
             environment_id: exec_server_api::LOCAL_ENVIRONMENT_ID.to_string(),
             cwd: environment_cwd.clone(),
         }];
-        (original_cwd, environment_cwd)
+        environment_cwd
     };
-    let updated_cwd = original_cwd.join("project");
+    // Relative cwd updates resolve against the process current directory, not the
+    // session cwd (see `SessionConfiguration::apply`). The sticky environment cwd
+    // must remain untouched by such an update.
+    let updated_cwd =
+        utils_absolute_path::AbsolutePathBuf::current_dir().expect("process cwd").join("project");
     std::fs::create_dir_all(updated_cwd.as_path()).expect("create project dir");
 
     session

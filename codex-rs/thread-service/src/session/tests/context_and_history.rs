@@ -2595,8 +2595,19 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
     let initial_len = session.clone_history().await.raw_items().len();
     let initial_text = response_input_text(session.clone_history().await.raw_items());
     assert!(initial_text.contains("project v1\n\nunchanged preference"));
-    assert!(initial_text.contains("role v1"));
     assert!(initial_text.contains("file-test-skill"));
+    // Agent role text lives in the top-level `instructions` field, so it stays
+    // out of the model-visible input history; the durable reference baseline
+    // still retains it as a developer section for resume/compact.
+    assert!(
+        !initial_text.contains("role v1"),
+        "agent role must stay out of the model-visible input history: {initial_text}"
+    );
+    let initial_base = session.base_instructions_for_turn(&context).await;
+    assert!(
+        initial_base.contains("# Agent Role: file-role") && initial_base.contains("role v1"),
+        "expected top-level instructions to carry the agent role, got {initial_base:?}"
+    );
     session
         .record_context_updates_and_set_reference_context_item(&context)
         .await;
@@ -2631,9 +2642,17 @@ async fn ordinary_file_updates_keep_unchanged_files_and_developer_sections_out_o
         .await;
     let history = session.clone_history().await;
     let added = response_input_text(&history.raw_items()[before..]);
-    assert!(added.contains("role v2"));
+    // The role body lives in top-level instructions and is re-resolved from
+    // disk; it must not be reinjected into the model-visible input history. The
+    // durable reference baseline picks up the refreshed role body instead.
+    assert!(!added.contains("role v2"));
     assert!(!added.contains("file-test-skill"));
     assert!(!added.contains("project v3"));
+    let base_instructions = session.base_instructions_for_turn(&context).await;
+    assert!(
+        base_instructions.contains("role v2") && !base_instructions.contains("role v1"),
+        "expected top-level instructions to carry the refreshed agent role, got {base_instructions:?}"
+    );
     outcome.skills[0].description = "skill v2".into();
     context.turn_skills = TurnSkillsContext::new(Arc::new(outcome));
     let before = history.raw_items().len();
@@ -2894,10 +2913,24 @@ async fn ordinary_context_update_emits_agent_role_diff_without_full_init_context
         session.build_initial_context(turn_context.as_ref()).await,
         "ordinary role diff must not append full Init Context"
     );
+    // Agent role text lives in the top-level `instructions` field, not in the
+    // model-visible input history. The ordinary update must not reinject it as
+    // an input item; it re-resolves the current role from disk instead.
     let text = response_input_text(history.raw_items());
-    assert!(text.contains("# Agent Role: ordinary-role"), "{text}");
-    assert!(text.contains("role instructions v2"), "{text}");
-    assert!(!text.contains("role instructions v1"), "{text}");
+    assert!(
+        !text.contains("# Agent Role: ordinary-role") && !text.contains("role instructions v"),
+        "agent role must stay out of the model-visible input history: {text}"
+    );
+    let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
+    assert!(
+        base_instructions.contains("# Agent Role: ordinary-role")
+            && base_instructions.contains("role instructions v2"),
+        "expected refreshed agent role in top-level instructions, got {base_instructions:?}"
+    );
+    assert!(
+        !base_instructions.contains("role instructions v1"),
+        "expected stale agent role instructions to be gone, got {base_instructions:?}"
+    );
 }
 
 #[tokio::test]
@@ -2956,8 +2989,18 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
 
     let history = session.clone_history().await;
     let text = response_input_text(history.raw_items());
-    assert!(text.contains("# Agent Role: resume-role"), "{text}");
-    assert!(text.contains("resume role instructions"), "{text}");
+    // Agent role text lives in the top-level `instructions` field, not the
+    // model-visible input history.
+    assert!(
+        !text.contains("# Agent Role: resume-role") && !text.contains("resume role instructions"),
+        "agent role must stay out of the model-visible input history: {text}"
+    );
+    let base_instructions = session.base_instructions_for_turn(turn_context.as_ref()).await;
+    assert!(
+        base_instructions.contains("# Agent Role: resume-role")
+            && base_instructions.contains("resume role instructions"),
+        "expected resumed agent role in top-level instructions, got {base_instructions:?}"
+    );
 }
 
 #[tokio::test]
@@ -4100,16 +4143,33 @@ async fn abort_regular_task_emits_turn_aborted_only() {
 
     // Interrupts persist a model-visible `<turn_aborted>` marker into history, but there is no
     // separate client-visible event for that marker (only `EventMsg::TurnAborted`).
-    let evt = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("timeout waiting for event")
-        .expect("event");
+    // Sealing the aborted turn also emits a cache-usage `TokenCount` checkpoint, which is a
+    // separate fact and not a turn lifecycle signal; skip it while waiting for the abort.
+    let evt = recv_until_turn_aborted(&rx).await;
     match evt.msg {
         EventMsg::TurnAborted(e) => assert_eq!(TurnAbortReason::Interrupted, e.reason),
         other => panic!("unexpected event: {other:?}"),
     }
     // No extra events should be emitted after an abort.
     assert!(rx.try_recv().is_err());
+}
+
+/// Receives events until the turn abort signal, skipping cache-usage `TokenCount`
+/// checkpoints that `seal_cache_turn` emits while aborting the active turn.
+async fn recv_until_turn_aborted(rx: &async_channel::Receiver<Event>) -> Event {
+    loop {
+        let evt = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .expect("timeout waiting for event")
+            .expect("event");
+        if matches!(
+            &evt.msg,
+            EventMsg::TokenCount(event) if event.info.is_none() && event.cache_usage.is_some()
+        ) {
+            continue;
+        }
+        return evt;
+    }
 }
 
 #[tokio::test]
@@ -4133,10 +4193,7 @@ async fn abort_gracefully_emits_turn_aborted_only() {
 
     // Even if tasks handle cancellation gracefully, interrupts still result in `TurnAborted`
     // being the only client-visible signal.
-    let evt = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("timeout waiting for event")
-        .expect("event");
+    let evt = recv_until_turn_aborted(&rx).await;
     match evt.msg {
         EventMsg::TurnAborted(e) => assert_eq!(TurnAbortReason::Interrupted, e.reason),
         other => panic!("unexpected event: {other:?}"),
