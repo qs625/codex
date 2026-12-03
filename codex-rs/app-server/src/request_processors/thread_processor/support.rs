@@ -2,8 +2,26 @@ use super::*;
 use app_server_protocol::ThreadStats;
 use agent_runtime::AgentMetadata;
 use protocol::AgentPath;
+use protocol::subscriptions::PersistedSubscription;
 #[cfg(test)]
 use thread_service_api::ActiveEventSubscriptionTracker;
+
+/// Whether any persisted subscription would actually keep a backend
+/// subscription active. Legacy `Schedule` entries are ignored on restore (the
+/// client owns scheduling now), so a snapshot containing only `Schedule`
+/// entries must not make the thread look like it is waiting on an event
+/// subscription.
+///
+/// Note: legacy `Fs`/`ProcessExit` entries are still counted here even though
+/// restore also drops them; that mismatch predates this helper and is tracked
+/// separately, so this only narrows the `Schedule` case.
+pub(super) fn has_active_backend_subscriptions(
+    subscriptions: &[PersistedSubscription],
+) -> bool {
+    subscriptions
+        .iter()
+        .any(|subscription| !matches!(subscription, PersistedSubscription::Schedule { .. }))
+}
 
 pub(super) fn xcode_26_4_mcp_elicitations_auto_deny(
     client_name: Option<&str>,
@@ -1080,4 +1098,40 @@ pub(super) fn build_thread_from_live_snapshot(
         &live_snapshot.config_snapshot,
         live_snapshot.info.rollout_path.clone(),
     )
+}
+
+#[cfg(test)]
+mod active_backend_subscriptions_tests {
+    use super::has_active_backend_subscriptions;
+    use protocol::subscriptions::PersistedSubscription;
+
+    fn schedule() -> PersistedSubscription {
+        PersistedSubscription::Schedule {
+            subscription_id: "legacy-schedule".to_string(),
+            schedule: None,
+            label: None,
+            message: None,
+        }
+    }
+
+    fn event_command() -> PersistedSubscription {
+        PersistedSubscription::EventCommand {
+            subscription_id: "live".to_string(),
+            command: "tail -f log".to_string(),
+            cwd: None,
+            label: None,
+        }
+    }
+
+    #[test]
+    fn schedule_only_is_not_active() {
+        assert!(!has_active_backend_subscriptions(&[schedule()]));
+        assert!(!has_active_backend_subscriptions(&[]));
+    }
+
+    #[test]
+    fn event_command_counts_even_alongside_schedule() {
+        assert!(has_active_backend_subscriptions(&[event_command()]));
+        assert!(has_active_backend_subscriptions(&[schedule(), event_command()]));
+    }
 }

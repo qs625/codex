@@ -228,7 +228,9 @@ pub(crate) fn history_has_active_subscriptions(items: &[RolloutItem]) -> bool {
             | RolloutItem::Compacted(_)
             | RolloutItem::EventMsg(_) => None,
         })
-        .is_some_and(|subscriptions| !subscriptions.is_empty())
+        .is_some_and(|subscriptions| {
+            super::support::has_active_backend_subscriptions(subscriptions)
+        })
 }
 
 fn boundary_facts_from_rollout_items(rollout_items: &[RolloutItem]) -> Vec<(String, ThreadItem)> {
@@ -7015,6 +7017,37 @@ mod cold_display_offload_tests {
         assert!(
             prepared.has_history_subscriptions,
             "prepared flag must surface active subscriptions from the rollout"
+        );
+    }
+
+    /// A snapshot containing only legacy `Schedule` entries must not look like
+    /// an active event subscription; scheduling is client-owned now.
+    #[tokio::test]
+    async fn offloaded_ignores_legacy_schedule_only_subscriptions() {
+        let mut items = fixture();
+        items.insert(
+            0,
+            RolloutItem::SessionMeta(SessionMetaLine {
+                meta: SessionMeta {
+                    subscriptions: Some(vec![PersistedSubscription::Schedule {
+                        subscription_id: "legacy-schedule".to_string(),
+                        schedule: None,
+                        label: Some("standup".to_string()),
+                        message: None,
+                    }]),
+                    ..SessionMeta::default()
+                },
+                git: None,
+            }),
+        );
+        assert!(
+            !history_has_active_subscriptions(&items),
+            "schedule-only snapshots must not count as active subscriptions"
+        );
+        let prepared = prepare_cold_display_blocking(thread_id(), items).await;
+        assert!(
+            !prepared.has_history_subscriptions,
+            "prepared flag must not surface schedule-only subscriptions"
         );
     }
 

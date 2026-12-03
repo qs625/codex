@@ -1803,7 +1803,9 @@ impl ThreadRequestProcessor {
             return stored_thread.thread_status.clone();
         }
         let has_active_subscriptions = match persisted_subscriptions {
-            Ok(Some(subscriptions)) => !subscriptions.is_empty(),
+            Ok(Some(subscriptions)) => {
+                super::support::has_active_backend_subscriptions(&subscriptions)
+            }
             Ok(None) => has_history_subscriptions,
             Err(err) => {
                 tracing::warn!(
