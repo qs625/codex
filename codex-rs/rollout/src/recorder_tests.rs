@@ -1706,7 +1706,12 @@ async fn legacy_schedule_subscription_line_parses_without_dropping_snapshot()
         Some(vec![
             protocol::subscriptions::PersistedSubscription::Schedule {
                 subscription_id: "legacy-schedule".into(),
+                schedule: Some(serde_json::json!({
+                    "kind": "every_interval",
+                    "interval_ms": 60_000
+                })),
                 label: Some("standup".into()),
+                message: Some("Run standup checks".into()),
             },
             protocol::subscriptions::PersistedSubscription::EventCommand {
                 subscription_id: "live".into(),
@@ -1716,6 +1721,57 @@ async fn legacy_schedule_subscription_line_parses_without_dropping_snapshot()
             },
         ]),
         "latest snapshot must be the later one, not the earlier cancelled command",
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_meta_with_legacy_schedule_writes_and_reloads() -> std::io::Result<()> {
+    // Writing a session_meta snapshot that still carries a legacy schedule
+    // entry (metadata upsert / segmenting / durability flush) must succeed and
+    // round-trip, instead of failing to serialize the whole snapshot.
+    let home = TempDir::new()?;
+    let path = home.path().join("write-legacy-schedule.jsonl");
+    let meta = SessionMetaLine {
+        meta: SessionMeta {
+            id: protocol::ThreadId::from_string("00000000-0000-4000-8000-000000000654")
+                .expect("thread id"),
+            subscriptions: Some(vec![
+                protocol::subscriptions::PersistedSubscription::Schedule {
+                    subscription_id: "legacy-schedule".into(),
+                    schedule: Some(serde_json::json!({
+                        "kind": "every_interval",
+                        "interval_ms": 60_000
+                    })),
+                    label: Some("standup".into()),
+                    message: Some("Run standup checks".into()),
+                },
+            ]),
+            ..SessionMeta::default()
+        },
+        git: None,
+    };
+    let line = serde_json::to_string(&RolloutLine {
+        timestamp: "2026-01-27T12:34:56Z".to_string(),
+        item: RolloutItem::SessionMeta(meta.clone()),
+    })
+    .expect("session_meta with legacy schedule must serialize");
+    tokio::fs::write(&path, format!("{line}\n")).await?;
+
+    let (items, _thread_id, parse_errors) = RolloutRecorder::load_rollout_items(&path).await?;
+    assert_eq!(parse_errors, 0, "written legacy schedule line must parse back");
+    let reloaded_meta = items
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::SessionMeta(line) => Some(line.meta.subscriptions.clone()),
+            _ => None,
+        })
+        .flatten()
+        .expect("reloaded subscriptions");
+    assert_eq!(
+        reloaded_meta,
+        meta.meta.subscriptions.unwrap(),
+        "legacy schedule entry must round-trip unchanged"
     );
     Ok(())
 }

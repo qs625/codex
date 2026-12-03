@@ -1078,7 +1078,9 @@ mod tests {
                 vec![
                     PersistedSubscription::Schedule {
                         subscription_id: "legacy-schedule".to_string(),
+                        schedule: None,
                         label: Some("standup".to_string()),
+                        message: None,
                     },
                     PersistedSubscription::EventCommand {
                         subscription_id: "restored".to_string(),

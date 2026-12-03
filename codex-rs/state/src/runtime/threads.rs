@@ -1876,6 +1876,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn serialize_subscriptions_accepts_legacy_schedule_entries() {
+        // A legacy schedule entry must serialize so metadata write-back
+        // (upsert/reconcile/backfill) does not fail for old threads.
+        let subscriptions = vec![
+            PersistedSubscription::Schedule {
+                subscription_id: "legacy-schedule".to_string(),
+                schedule: Some(json!({ "kind": "every_interval", "interval_ms": 60_000 })),
+                label: Some("standup".to_string()),
+                message: Some("Run standup checks".to_string()),
+            },
+            PersistedSubscription::EventCommand {
+                subscription_id: "live".to_string(),
+                command: "tail -f live.log".to_string(),
+                cwd: None,
+                label: None,
+            },
+        ];
+        let serialized = serialize_subscriptions(Some(&subscriptions))
+            .expect("subscriptions with a legacy schedule must serialize");
+        let round_tripped: Vec<PersistedSubscription> =
+            serde_json::from_str(serialized.as_deref().expect("serialized subscriptions"))
+                .expect("serialized subscriptions must parse back");
+        assert_eq!(round_tripped, subscriptions);
+    }
+
     #[tokio::test]
     async fn persist_thread_skills_replaces_and_clears_the_ordered_collection() {
         let codex_home = unique_temp_dir();

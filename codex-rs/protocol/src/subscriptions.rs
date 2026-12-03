@@ -23,16 +23,21 @@ pub enum PersistedSubscription {
     /// Legacy schedule subscription.
     ///
     /// Schedule moved to the client-owned `morpheus_browser` MCP server, so it
-    /// is never written again. The variant is kept solely so old rollouts whose
-    /// `session_meta.subscriptions` still contain a `{"type":"schedule", ...}`
-    /// entry keep deserializing: dropping it would make the whole `session_meta`
-    /// line fail to parse, lose the snapshot, and let an older snapshot's
-    /// cancelled `EventCommand` be revived on resume. The `schedule` payload is
-    /// intentionally not modeled; serde ignores the unknown field.
-    #[serde(skip_serializing)]
+    /// is no longer started by the backend. The variant must still round-trip:
+    /// old rollouts whose `session_meta.subscriptions` contain a
+    /// `{"type":"schedule", ...}` entry are read back and then re-serialized
+    /// whenever the snapshot is written again (metadata upsert, rollout
+    /// segmenting/compaction, durability flush). If the variant could not be
+    /// serialized, any such write-back would fail and lose the whole snapshot.
+    /// The `schedule`/`message` payload is preserved verbatim so the entry
+    /// round-trips unchanged; the restore path ignores it.
     Schedule {
         subscription_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        schedule: Option<serde_json::Value>,
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
     },
     #[serde(skip_serializing)]
     ProcessExit {
@@ -98,11 +103,19 @@ mod tests {
             schedule,
             PersistedSubscription::Schedule {
                 subscription_id: "sub-schedule".to_string(),
+                schedule: Some(serde_json::json!({
+                    "kind": "every_interval",
+                    "interval_ms": 60_000
+                })),
                 label: Some("standup".to_string()),
+                message: Some("Run standup checks".to_string()),
             }
         );
-        // Legacy schedule is read-only: like `Fs`/`ProcessExit`, serializing it
-        // back out is refused rather than written.
-        assert!(serde_json::to_value(&schedule).is_err());
+        // Legacy schedule must round-trip: it is read back from old rollouts and
+        // re-serialized whenever the snapshot is written again.
+        let serialized = serde_json::to_value(&schedule).expect("schedule must serialize");
+        let round_tripped = serde_json::from_value::<PersistedSubscription>(serialized)
+            .expect("schedule must deserialize again");
+        assert_eq!(round_tripped, schedule);
     }
 }
