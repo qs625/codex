@@ -100,7 +100,6 @@ use ::protocol::items::AgentMessageContent;
 use ::protocol::items::AgentMessageItem;
 use ::protocol::models::MessagePhase;
 use ::protocol::request_permissions::RequestPermissionsEvent;
-use ::protocol::user_input::ByteRange;
 use ::protocol::user_input::TextElement;
 use app_server_protocol::AddCreditsNudgeCreditType;
 use app_server_protocol::AddCreditsNudgeEmailStatus;

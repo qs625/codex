@@ -201,6 +201,7 @@ use super::slash_commands::find_slash_command;
 use super::slash_commands::has_slash_command_prefix;
 use crate::bottom_pane::paste_burst::FlushResult;
 use crate::bottom_pane::prompt_args::parse_slash_name;
+use crate::bottom_pane::prompt_args::slash_command_args_elements;
 use crate::key_hint::KeyBindingListExt;
 use crate::keymap::EditorKeymap;
 use crate::keymap::RuntimeKeymap;
@@ -3008,8 +3009,11 @@ impl ChatComposer {
 
         self.stage_slash_command_history(&command);
 
-        let mut args_elements =
-            Self::slash_command_args_elements(rest, rest_offset, &self.textarea.text_elements());
+        let mut args_elements = slash_command_args_elements(
+            rest,
+            rest_offset,
+            &self.textarea.text_elements(),
+        );
         let trimmed_rest = rest.trim();
         args_elements = Self::trim_text_elements(rest, trimmed_rest, args_elements);
         let SlashCommandItem::Builtin(cmd) = command else {
@@ -3038,7 +3042,7 @@ impl ChatComposer {
     ) -> Option<(String, Vec<TextElement>)> {
         let (prepared_text, prepared_elements) = self.prepare_submission_text(record_history)?;
         let (_, prepared_rest, prepared_rest_offset) = parse_slash_name(&prepared_text)?;
-        let mut args_elements = Self::slash_command_args_elements(
+        let mut args_elements = slash_command_args_elements(
             prepared_rest,
             prepared_rest_offset,
             &prepared_elements,
@@ -3117,34 +3121,6 @@ impl ChatComposer {
             mention_bindings: self.snapshot_mention_bindings(),
             pending_pastes: self.pending_pastes.clone(),
         });
-    }
-
-    /// Translate full-text element ranges into command-argument ranges.
-    ///
-    /// `rest_offset` is the byte offset where `rest` begins in the full text.
-    fn slash_command_args_elements(
-        rest: &str,
-        rest_offset: usize,
-        text_elements: &[TextElement],
-    ) -> Vec<TextElement> {
-        if rest.is_empty() || text_elements.is_empty() {
-            return Vec::new();
-        }
-        text_elements
-            .iter()
-            .filter_map(|elem| {
-                if elem.byte_range.end <= rest_offset {
-                    return None;
-                }
-                let start = elem.byte_range.start.saturating_sub(rest_offset);
-                let mut end = elem.byte_range.end.saturating_sub(rest_offset);
-                if start >= rest.len() {
-                    return None;
-                }
-                end = end.min(rest.len());
-                (start < end).then_some(elem.map_range(|_| ByteRange { start, end }))
-            })
-            .collect()
     }
 
     fn handle_remote_image_selection_key(
