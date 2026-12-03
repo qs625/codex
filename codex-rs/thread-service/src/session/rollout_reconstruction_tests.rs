@@ -998,7 +998,7 @@ async fn mcp_servers_upgrade_rewrites_stale_tools_audit_instead_of_failing() {
     use crate::session::tests::{attach_thread_persistence, make_session_and_context};
 
     let (mut session, mut turn_context) = make_session_and_context().await;
-    attach_thread_persistence(&mut session).await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
     session
         .record_initial_context_and_set_reference_context_item(&turn_context)
         .await;
@@ -1078,4 +1078,41 @@ async fn mcp_servers_upgrade_rewrites_stale_tools_audit_instead_of_failing() {
         vec!["first_tool", "second_tool"],
         "the upgraded Tools audit must reflect the current catalog"
     );
+
+    // The durable `TurnContext` written alongside the audit must carry the same
+    // rewritten Tools section as the `ItemCompleted`, so a later resume/audit
+    // compares identical facts.
+    session.flush_rollout().await.expect("flush upgrade");
+    let durable = rollout::RolloutRecorder::load_rollout_items(&rollout_path)
+        .await
+        .expect("load rollout")
+        .0;
+    let mut turn_context_tools = None;
+    for item in &durable {
+        if let RolloutItem::TurnContext(context) = item
+            && let Some(snapshot) = context.init_context_snapshot.as_ref()
+            && let Some(prepared) = snapshot.prepared_display_item.as_ref()
+            && prepared
+                .sections
+                .iter()
+                .any(|section| section.kind == "mcpServers")
+        {
+            turn_context_tools = prepared
+                .sections
+                .iter()
+                .find(|section| section.kind == "tools")
+                .map(|section| section.text.clone());
+        }
+    }
+    assert_eq!(
+        turn_context_tools.as_deref(),
+        Some(tools.text.as_str()),
+        "the durable TurnContext Tools section must match the ItemCompleted"
+    );
+
+    // A subsequent dispatch must not hard-fail comparing the upgraded fact.
+    session
+        .persist_initial_tools_before_dispatch(&turn_context, &second_tools, &cancellation)
+        .await
+        .expect("a later turn must accept the upgraded audit");
 }

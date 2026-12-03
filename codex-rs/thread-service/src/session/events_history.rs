@@ -5710,7 +5710,7 @@ impl Session {
         let mut existing_local_tool_section = None;
         let mut standalone_compaction_tools = None;
         let mut upgrade_tools_to_current = false;
-        let item = if let Some(snapshot) = reference_context_item
+        let mut item = if let Some(snapshot) = reference_context_item
             .as_mut()
             .and_then(|item| item.init_context_snapshot.as_mut())
         {
@@ -6116,6 +6116,17 @@ impl Session {
                 {
                     section.text = tools_json.clone();
                     section.structured = Some(expected_structured);
+                    // The durable `TurnContext` and the in-memory reference
+                    // carry their own clone of this prepared display item. Keep
+                    // them in lockstep with the rewritten `ItemCompleted`,
+                    // otherwise the next turn's audit compares the stale Tools
+                    // section and hard-fails.
+                    if let Some(snapshot) = reference_context_item
+                        .as_mut()
+                        .and_then(|item| item.init_context_snapshot.as_mut())
+                    {
+                        snapshot.prepared_display_item = Some(context.clone());
+                    }
                 }
             }
         }

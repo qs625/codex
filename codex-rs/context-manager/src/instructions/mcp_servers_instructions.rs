@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(
             section.render(),
             format!(
-                "{MCP_SERVERS_INSTRUCTIONS_OPEN_TAG}\n## MCP Servers\nThe following instructions were provided by MCP servers during initialization.\n### alpha\nAlpha instructions.\n### beta\nBeta instructions.\n\n{MCP_SERVERS_INSTRUCTIONS_CLOSE_TAG}"
+                "{MCP_SERVERS_INSTRUCTIONS_OPEN_TAG}\n## MCP Servers\nThe following instructions were provided by MCP servers during initialization.\n### alpha\nAlpha instructions.\n### beta\nBeta instructions.\n{MCP_SERVERS_INSTRUCTIONS_CLOSE_TAG}"
             )
         );
     }
