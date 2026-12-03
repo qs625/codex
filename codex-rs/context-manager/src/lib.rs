@@ -46,6 +46,8 @@ pub use instructions::EnvironmentContextEnvironments;
 pub use instructions::GuardianFollowupReviewReminder;
 pub use instructions::HookAdditionalContext;
 pub use instructions::ImageGenerationInstructions;
+pub use instructions::McpServerInstructionsEntry;
+pub use instructions::McpServersInstructions;
 pub use instructions::ModelSwitchInstructions;
 pub use instructions::MultiagentContext;
 pub use instructions::NetworkContext;

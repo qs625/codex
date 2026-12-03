@@ -354,6 +354,8 @@ use context_manager::AvailableSkillsInstructions;
 use context_manager::AvailableWorkflowsInstructions;
 use context_manager::CollaborationModeInstructions;
 use context_manager::ContextualUserFragment;
+use context_manager::McpServerInstructionsEntry;
+use context_manager::McpServersInstructions;
 use context_manager::MultiagentContext;
 use context_manager::NetworkRuleSaved;
 use context_manager::PermissionsInstructions;
@@ -990,6 +992,18 @@ impl Session {
     pub async fn list_all_mcp_tools(&self) -> Vec<mcp_types::ToolInfo> {
         let manager = self.services.mcp_connection_manager.read().await;
         manager.list_all_tools().await
+    }
+
+    /// MCP `initialize` instructions from servers whose startup already
+    /// settled, sorted by server name.
+    ///
+    /// Read-only: never starts or awaits a child. Callers invoke this only after
+    /// a turn has already listed tools, so it stays off the thread-creation path
+    /// and cannot pull MCP startup into a cold start.
+    #[allow(clippy::await_holding_invalid_type)]
+    pub(crate) async fn ready_mcp_server_instructions(&self) -> Vec<(String, String)> {
+        let manager = self.services.mcp_connection_manager.read().await;
+        mcp_service_api::McpConnectionRuntime::ready_server_instructions(manager.as_ref())
     }
 
     pub async fn mcp_server_origin(&self, server: &str) -> Option<String> {

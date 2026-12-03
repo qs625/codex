@@ -589,6 +589,15 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     sess.record_context_updates_and_set_reference_context_item(turn_context.as_ref())
         .await;
 
+    // MCP servers are started by the tools listing above, so this is the
+    // earliest point their `initialize` instructions are available without
+    // pulling startup onto thread creation. It runs after any pre-sampling
+    // compact so the rebuilt compact context is the one this section attaches
+    // to. The section is injected once per thread (guarded inside) and never
+    // blocks on an unfinished child.
+    sess.inject_mcp_servers_message_before_dispatch(turn_context.as_ref())
+        .await;
+
     // Permanently drop orphan tool outputs from the source history before any
     // history-index bookkeeping below. `for_prompt` only normalizes a clone, so
     // without this an orphan would be re-reported on every turn's projection.

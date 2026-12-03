@@ -3069,3 +3069,105 @@ fn rea_shaped_cache_seeds_snapshot_byte_identically() {
     );
 }
 
+
+fn ready_client_with_instructions(instructions: Option<&str>) -> AsyncManagedClient {
+    let instructions = instructions.map(str::to_string);
+    let future = async move {
+        let rmcp = rmcp_client::RmcpClient::new_in_process_client(Arc::new(NoopTransport))
+            .await
+            .map_err(|error| StartupOutcomeError::Failed {
+                error: error.to_string(),
+            })?;
+        Ok(ManagedClient {
+            client: Arc::new(rmcp),
+            tools: Arc::new(Vec::new()),
+            tool_filter: ToolFilter::default(),
+            tool_timeout: Some(Duration::from_secs(3)),
+            server_instructions: instructions,
+            server_supports_sandbox_state_meta_capability: false,
+            tools_cache: None,
+        })
+    };
+    AsyncManagedClient {
+        client: future.boxed().shared(),
+        startup_snapshot: None,
+        startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+        cancel_token: CancellationToken::new(),
+        child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+    }
+}
+
+#[test]
+fn ready_server_instructions_empty_without_servers() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let manager = McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    assert!(manager.settled_server_instructions().is_empty());
+}
+
+#[test]
+fn ready_server_instructions_omits_servers_without_instructions() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    manager.insert_test_client("with".to_string(), ready_client_with_instructions(Some("Use me.")));
+    manager.insert_test_client("without".to_string(), ready_client_with_instructions(None));
+    manager.insert_test_client(
+        "blank".to_string(),
+        ready_client_with_instructions(Some("   ")),
+    );
+    assert_eq!(
+        manager.settled_server_instructions(),
+        vec![("with".to_string(), "Use me.".to_string())]
+    );
+}
+
+#[test]
+fn ready_server_instructions_are_sorted_by_server_name() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    manager.insert_test_client("zeta".to_string(), ready_client_with_instructions(Some("z")));
+    manager.insert_test_client("alpha".to_string(), ready_client_with_instructions(Some("a")));
+    manager.insert_test_client("mid".to_string(), ready_client_with_instructions(Some("m")));
+    assert_eq!(
+        manager
+            .settled_server_instructions()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        vec!["alpha".to_string(), "mid".to_string(), "zeta".to_string()]
+    );
+}
+
+#[test]
+fn ready_server_instructions_skips_still_initializing_servers() {
+    let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
+    let permission_profile = Constrained::allow_any(PermissionProfile::default());
+    let mut manager =
+        McpConnectionManager::new_uninitialized(&approval_policy, &permission_profile);
+    let pending_client = futures::future::pending::<Result<ManagedClient, StartupOutcomeError>>()
+        .boxed()
+        .shared();
+    manager.insert_test_client(
+        "pending".to_string(),
+        AsyncManagedClient {
+            client: pending_client,
+            startup_snapshot: None,
+            startup_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            startup_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            tool_plugin_provenance: Arc::new(ToolPluginProvenance::default()),
+            cancel_token: CancellationToken::new(),
+            child_pid: Arc::new(std::sync::atomic::AtomicU32::new(0)),
+        },
+    );
+    manager.insert_test_client("ready".to_string(), ready_client_with_instructions(Some("r")));
+    assert_eq!(
+        manager.settled_server_instructions(),
+        vec![("ready".to_string(), "r".to_string())]
+    );
+}

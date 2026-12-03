@@ -606,6 +606,37 @@ mod tests {
     }
 
     #[test]
+    fn tool_search_source_lists_server_name_without_instructions() {
+        // After instructions moved to the `MCP Servers` init-context section,
+        // `namespace_description` no longer carries them. The tool_search source
+        // entry must therefore list only the server name, not synthesized text.
+        let tool = ToolInfo {
+            server_name: "notes".to_string(),
+            supports_parallel_tool_calls: false,
+            server_origin: None,
+            callable_name: "search".to_string(),
+            callable_namespace: "mcp__notes__".to_string(),
+            namespace_description: None,
+            tool: McpTool::new(
+                "search",
+                "Search notes.",
+                json!({"type": "object", "properties": {}}),
+            ),
+            connector_id: None,
+            connector_name: None,
+            plugin_display_names: Vec::new(),
+        };
+        let info = tool_info_to_search_info(&tool, /*deferred*/ true)
+            .expect("valid tool must yield search info");
+        let source = info
+            .source_info
+            .expect("deferred MCP tool must yield a source entry");
+        assert_eq!(source.name, "notes");
+        assert_eq!(source.description, None);
+        assert_eq!(source.server.as_deref(), Some("notes"));
+    }
+
+    #[test]
     fn computer_act_is_discoverable_with_runtime_enforced_exclusivity() {
         let tool = ToolInfo {
             server_name: "computer-use".to_string(),
