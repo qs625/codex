@@ -3,8 +3,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
 use tokio::io;
 
 use crate::CopyOptions;
@@ -18,6 +16,11 @@ use crate::FileSystemSandboxContext;
 use crate::ReadDirectoryEntry;
 use crate::RemoveOptions;
 use crate::sandboxed_file_system::SandboxedFileSystem;
+use file_system::copy_dir_recursive;
+use file_system::copy_symlink;
+use file_system::destination_is_same_or_descendant_of_source;
+use file_system::reject_sandbox_context;
+use file_system::system_time_to_unix_ms;
 
 const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -471,16 +474,6 @@ impl ExecutorFileSystem for DirectFileSystem {
     }
 }
 
-fn reject_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -> io::Result<()> {
-    if sandbox.is_some() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "direct filesystem operations do not accept sandbox context",
-        ));
-    }
-    Ok(())
-}
-
 fn reject_platform_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -> io::Result<()> {
     if sandbox.is_some_and(FileSystemSandboxContext::should_run_in_sandbox) {
         return Err(io::Error::new(
@@ -489,34 +482,6 @@ fn reject_platform_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -
         ));
     }
     Ok(())
-}
-
-fn copy_dir_recursive(source: &Path, target: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(target)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let source_path = entry.path();
-        let target_path = target.join(entry.file_name());
-        let file_type = entry.file_type()?;
-
-        if file_type.is_dir() {
-            copy_dir_recursive(&source_path, &target_path)?;
-        } else if file_type.is_file() {
-            std::fs::copy(&source_path, &target_path)?;
-        } else if file_type.is_symlink() {
-            copy_symlink(&source_path, &target_path)?;
-        }
-    }
-    Ok(())
-}
-
-fn destination_is_same_or_descendant_of_source(
-    source: &Path,
-    destination: &Path,
-) -> io::Result<bool> {
-    let source = std::fs::canonicalize(source)?;
-    let destination = resolve_existing_path(destination)?;
-    Ok(destination.starts_with(&source))
 }
 
 pub(crate) fn resolve_existing_path(path: &Path) -> io::Result<PathBuf> {
@@ -544,47 +509,6 @@ pub(crate) fn current_sandbox_cwd() -> io::Result<PathBuf> {
     let cwd = std::env::current_dir()
         .map_err(|err| io::Error::other(format!("failed to read current dir: {err}")))?;
     resolve_existing_path(cwd.as_path())
-}
-
-fn copy_symlink(source: &Path, target: &Path) -> io::Result<()> {
-    let link_target = std::fs::read_link(source)?;
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&link_target, target)
-    }
-    #[cfg(windows)]
-    {
-        if symlink_points_to_directory(source)? {
-            std::os::windows::fs::symlink_dir(&link_target, target)
-        } else {
-            std::os::windows::fs::symlink_file(&link_target, target)
-        }
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = link_target;
-        let _ = target;
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "copying symlinks is unsupported on this platform",
-        ))
-    }
-}
-
-#[cfg(windows)]
-fn symlink_points_to_directory(source: &Path) -> io::Result<bool> {
-    use std::os::windows::fs::FileTypeExt;
-
-    Ok(std::fs::symlink_metadata(source)?
-        .file_type()
-        .is_symlink_dir())
-}
-
-fn system_time_to_unix_ms(time: SystemTime) -> i64 {
-    time.duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
-        .unwrap_or(0)
 }
 
 #[cfg(all(test, unix))]
@@ -638,7 +562,10 @@ mod tests {
 
         std::fs::remove_dir(&source_dir)?;
 
-        assert_eq!(symlink_points_to_directory(&link_path)?, true);
+        assert_eq!(
+            file_system::symlink_points_to_directory(&link_path)?,
+            true
+        );
         Ok(())
     }
 }

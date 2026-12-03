@@ -419,7 +419,8 @@ impl ExecutorFileSystem for LocalFileSystem {
     }
 }
 
-fn reject_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -> io::Result<()> {
+#[doc(hidden)]
+pub fn reject_sandbox_context(sandbox: Option<&FileSystemSandboxContext>) -> io::Result<()> {
     if sandbox.is_some() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -457,7 +458,8 @@ where
     }
 }
 
-fn copy_dir_recursive(source: &Path, target: &Path) -> io::Result<()> {
+#[doc(hidden)]
+pub fn copy_dir_recursive(source: &Path, target: &Path) -> io::Result<()> {
     std::fs::create_dir_all(target)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
@@ -476,7 +478,8 @@ fn copy_dir_recursive(source: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn destination_is_same_or_descendant_of_source(
+#[doc(hidden)]
+pub fn destination_is_same_or_descendant_of_source(
     source: &Path,
     destination: &Path,
 ) -> io::Result<bool> {
@@ -506,7 +509,8 @@ fn resolve_existing_path(path: &Path) -> io::Result<PathBuf> {
     Ok(resolved)
 }
 
-fn copy_symlink(source: &Path, target: &Path) -> io::Result<()> {
+#[doc(hidden)]
+pub fn copy_symlink(source: &Path, target: &Path) -> io::Result<()> {
     let link_target = std::fs::read_link(source)?;
     #[cfg(unix)]
     {
@@ -532,7 +536,8 @@ fn copy_symlink(source: &Path, target: &Path) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-fn symlink_points_to_directory(source: &Path) -> io::Result<bool> {
+#[doc(hidden)]
+pub fn symlink_points_to_directory(source: &Path) -> io::Result<bool> {
     use std::os::windows::fs::FileTypeExt;
 
     Ok(std::fs::symlink_metadata(source)?
@@ -540,7 +545,8 @@ fn symlink_points_to_directory(source: &Path) -> io::Result<bool> {
         .is_symlink_dir())
 }
 
-fn system_time_to_unix_ms(time: SystemTime) -> i64 {
+#[doc(hidden)]
+pub fn system_time_to_unix_ms(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH)
         .ok()
         .and_then(|duration| i64::try_from(duration.as_millis()).ok())
