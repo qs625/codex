@@ -187,6 +187,11 @@ struct PersistedAgentPathCandidate {
     target: PersistedAgentTarget,
 }
 
+struct PersistedAgentPathScan {
+    available: Vec<PersistedAgentPathCandidate>,
+    unavailable_thread_ids: Vec<ThreadId>,
+}
+
 fn persisted_directory_ambiguity(
     agent_path: &str,
     candidates: &[AgentDirectoryMetadata],
@@ -758,12 +763,34 @@ impl AgentControl {
                 metadata.id
             )));
         }
-        let agent_metadata = persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
-            .ok_or_else(|| {
-                ProtocolErr::UnsupportedOperation(format!(
-                    "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
-                ))
-            })?;
+        let agent_metadata = match persisted_agent_metadata_from_state_metadata(
+            thread_id, &metadata,
+        ) {
+            Some(agent_metadata) => agent_metadata,
+            None => {
+                // A root thread (no subagent tree facts) persists no `agent_path`,
+                // so the subagent metadata conversion returns None. Fall back to the
+                // root metadata derivation, mirroring `persisted_agent_metadata`.
+                // Subagents without tree facts still fail: we never synthesize a
+                // root path for a real subagent.
+                let target = self
+                    .persisted_agent_target_for_thread_metadata(&metadata)
+                    .await
+                    .ok()
+                    .flatten();
+                let root_metadata = target
+                    .as_ref()
+                    .filter(|target| target.subagent_tree_facts().is_none())
+                    .and_then(|_| {
+                        root_thread_agent_metadata_from_state_metadata(thread_id, &metadata)
+                    });
+                root_metadata.ok_or_else(|| {
+                    ProtocolErr::UnsupportedOperation(format!(
+                        "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
+                    ))
+                })?
+            }
+        };
         let agent_path = agent_metadata.agent_path.as_ref().ok_or_else(|| {
             ProtocolErr::UnsupportedOperation(format!(
                 "loaded agent thread `{thread_id}` is missing a persisted agent path"
@@ -2113,13 +2140,28 @@ impl AgentControl {
         root_thread_id: ThreadId,
         agent_path: &AgentPath,
     ) -> ProtocolResult<Option<PersistedAgentTarget>> {
+        let scan = self
+            .persisted_agent_path_scan_for_path(root_thread_id, agent_path)
+            .await?;
+        self.select_persisted_agent_path_target(agent_path, scan.available)
+    }
+
+    async fn persisted_agent_path_scan_for_path(
+        &self,
+        root_thread_id: ThreadId,
+        agent_path: &AgentPath,
+    ) -> ProtocolResult<PersistedAgentPathScan> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(None);
+            return Ok(PersistedAgentPathScan {
+                available: Vec::new(),
+                unavailable_thread_ids: Vec::new(),
+            });
         };
         let mut queue = VecDeque::from([(root_thread_id, 0)]);
         let mut seen = HashSet::from([root_thread_id]);
-        let mut candidates = Vec::new();
+        let mut available = Vec::new();
+        let mut unavailable_thread_ids = Vec::new();
         while let Some((parent_thread_id, parent_depth)) = queue.pop_front() {
             let child_ids = state_db_ctx
                 .list_thread_spawn_children_with_status(
@@ -2148,21 +2190,31 @@ impl AgentControl {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
-                if self.is_agent_unavailable(child_thread_id).await {
-                    continue;
-                }
+                let unavailable = self.is_agent_unavailable(child_thread_id).await;
                 if metadata.agent_path.as_deref() == Some(agent_path.as_str()) {
                     let target = PersistedAgentTarget {
                         thread_id: child_thread_id,
                         parent_thread_id: Some(parent_thread_id),
                         depth: Some(depth),
                     };
-                    candidates.push(PersistedAgentPathCandidate { target });
+                    if unavailable {
+                        unavailable_thread_ids.push(child_thread_id);
+                    } else {
+                        available.push(PersistedAgentPathCandidate { target });
+                    }
+                }
+                // Do not traverse through unavailable agents: their subtree is
+                // being (or has been) torn down, matching the previous behavior.
+                if unavailable {
+                    continue;
                 }
                 queue.push_back((child_thread_id, depth));
             }
         }
-        self.select_persisted_agent_path_target(agent_path, candidates)
+        Ok(PersistedAgentPathScan {
+            available,
+            unavailable_thread_ids,
+        })
     }
 
     async fn persisted_agent_target_for_global_path(
@@ -2179,12 +2231,60 @@ impl AgentControl {
         &self,
         agent_path: &AgentPath,
     ) -> ProtocolResult<Vec<PersistedAgentPathCandidate>> {
+        Ok(self
+            .persisted_agent_path_scan_for_global_path(agent_path)
+            .await?
+            .available)
+    }
+
+    /// Read-path companion to `persisted_agent_target_for_reference`: returns
+    /// the thread id of a persisted agent matching the reference that exists but
+    /// is currently unavailable (mid-deletion or deleted), so the read path can
+    /// report `ThreadNotFound` like `read_agent` instead of an opaque
+    /// "unknown agent target".
+    async fn unavailable_persisted_agent_thread_id_for_reference(
+        &self,
+        current_thread_id: ThreadId,
+        current_session_source: &SessionSource,
+        agent_reference: &str,
+        agent_path: &AgentPath,
+    ) -> ProtocolResult<Option<ThreadId>> {
+        let scan = if agent_reference.starts_with('/') {
+            self.persisted_agent_path_scan_for_global_path(agent_path)
+                .await?
+        } else {
+            let Some(root_thread_id) = self
+                .root_thread_id_for_persisted_agent_lookup(
+                    current_thread_id,
+                    current_session_source,
+                )
+                .await
+            else {
+                return Ok(None);
+            };
+            self.persisted_agent_path_scan_for_path(root_thread_id, agent_path)
+                .await?
+        };
+        let mut thread_ids = scan.unavailable_thread_ids;
+        thread_ids.sort_by_key(ToString::to_string);
+        thread_ids.dedup();
+        Ok(thread_ids.into_iter().next())
+    }
+
+    async fn persisted_agent_path_scan_for_global_path(
+        &self,
+        agent_path: &AgentPath,
+    ) -> ProtocolResult<PersistedAgentPathScan> {
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(Vec::new());
+            return Ok(PersistedAgentPathScan {
+                available: Vec::new(),
+                unavailable_thread_ids: Vec::new(),
+            });
         };
         let mut anchor = None;
-        let mut candidates = Vec::new();
+        let mut available = Vec::new();
+        let mut unavailable_thread_ids = Vec::new();
         let allowed_sources: &[String] = &[];
         loop {
             let page = state_db_ctx
@@ -2224,28 +2324,34 @@ impl AgentControl {
                 #[cfg(test)]
                 self.agent_path_scan_rows_visited
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                if self.is_agent_unavailable(metadata.id).await {
-                    continue;
-                }
                 let Some(target) = self
                     .persisted_agent_target_for_thread_metadata(&metadata)
                     .await?
                 else {
                     continue;
                 };
-                self.materialize_legacy_chat_agent_path(&mut metadata, &target)
-                    .await?;
                 if !self.persisted_target_matches_agent_path(&metadata, &target, agent_path) {
                     continue;
                 }
-                candidates.push(PersistedAgentPathCandidate { target });
+                if self.is_agent_unavailable(metadata.id).await {
+                    unavailable_thread_ids.push(metadata.id);
+                    continue;
+                }
+                // Only materialize a legacy chat path for an available match, so
+                // deleted agents never get a backfilled path.
+                self.materialize_legacy_chat_agent_path(&mut metadata, &target)
+                    .await?;
+                available.push(PersistedAgentPathCandidate { target });
             }
             let Some(next_anchor) = page.next_anchor else {
                 break;
             };
             anchor = Some(next_anchor);
         }
-        Ok(candidates)
+        Ok(PersistedAgentPathScan {
+            available,
+            unavailable_thread_ids,
+        })
     }
 
     async fn persisted_agent_target_for_thread_metadata(
@@ -3580,6 +3686,17 @@ impl AgentControl {
                 return Err(ProtocolErr::ThreadNotFound(target.thread_id));
             }
             return Ok(target.thread_id);
+        }
+        if let Some(thread_id) = self
+            .unavailable_persisted_agent_thread_id_for_reference(
+                current_thread_id,
+                current_session_source,
+                agent_reference,
+                &agent_path,
+            )
+            .await?
+        {
+            return Err(ProtocolErr::ThreadNotFound(thread_id));
         }
         Err(ProtocolErr::UnsupportedOperation(format!(
             "unknown agent target `{}`",
