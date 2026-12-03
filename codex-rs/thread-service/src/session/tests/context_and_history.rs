@@ -4100,16 +4100,33 @@ async fn abort_regular_task_emits_turn_aborted_only() {
 
     // Interrupts persist a model-visible `<turn_aborted>` marker into history, but there is no
     // separate client-visible event for that marker (only `EventMsg::TurnAborted`).
-    let evt = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("timeout waiting for event")
-        .expect("event");
+    // Sealing the aborted turn also emits a cache-usage `TokenCount` checkpoint, which is a
+    // separate fact and not a turn lifecycle signal; skip it while waiting for the abort.
+    let evt = recv_until_turn_aborted(&rx).await;
     match evt.msg {
         EventMsg::TurnAborted(e) => assert_eq!(TurnAbortReason::Interrupted, e.reason),
         other => panic!("unexpected event: {other:?}"),
     }
     // No extra events should be emitted after an abort.
     assert!(rx.try_recv().is_err());
+}
+
+/// Receives events until the turn abort signal, skipping cache-usage `TokenCount`
+/// checkpoints that `seal_cache_turn` emits while aborting the active turn.
+async fn recv_until_turn_aborted(rx: &async_channel::Receiver<Event>) -> Event {
+    loop {
+        let evt = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .expect("timeout waiting for event")
+            .expect("event");
+        if matches!(
+            &evt.msg,
+            EventMsg::TokenCount(event) if event.info.is_none() && event.cache_usage.is_some()
+        ) {
+            continue;
+        }
+        return evt;
+    }
 }
 
 #[tokio::test]
@@ -4133,10 +4150,7 @@ async fn abort_gracefully_emits_turn_aborted_only() {
 
     // Even if tasks handle cancellation gracefully, interrupts still result in `TurnAborted`
     // being the only client-visible signal.
-    let evt = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("timeout waiting for event")
-        .expect("event");
+    let evt = recv_until_turn_aborted(&rx).await;
     match evt.msg {
         EventMsg::TurnAborted(e) => assert_eq!(TurnAbortReason::Interrupted, e.reason),
         other => panic!("unexpected event: {other:?}"),

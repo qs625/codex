@@ -1982,7 +1982,31 @@ where
         auth_manager.clone(),
         config.model_provider.clone(),
     );
-    let agent_control = agent_control.unwrap_or_default();
+    // `AgentControl` only holds a weak handle to the owning `ThreadService`, and
+    // `spawn_task`/turn admission go through `acquire_runtime_restart_permit`,
+    // which silently drops the task when that handle is dead. The default
+    // control therefore cannot start a turn. When the caller does not provide a
+    // control, build a real service and keep it alive for the whole session by
+    // parking it in the session extension data (typed map, no key collisions).
+    let (agent_control, agent_control_owner) = match agent_control {
+        Some(agent_control) => (agent_control, None),
+        None => {
+            // `with_models_provider_and_home_for_tests` requires built-in OpenAI
+            // provider metadata, so derive it from the base URL instead of
+            // forwarding a test-customized provider.
+            let provider = model_service_api::ModelProviderInfo::create_openai_provider(
+                config.model_provider.base_url.clone(),
+            );
+            let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+                AuthMethod::from_api_key("dummy"),
+                provider,
+                crate::test_support::model_provider_factory_for_tests(),
+                config.codex_home.to_path_buf(),
+                Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+            );
+            (manager.agent_control(), Some(Arc::new(manager)))
+        }
+    };
     let exec_policy = Arc::new(ExecPolicyManager::default());
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
     let model = get_model_offline_for_tests(config.model.as_deref());
@@ -2073,6 +2097,9 @@ where
     let session_extension_data =
         extension_api::ExtensionData::new(agent_control.session_id().to_string());
     session_extension_data.insert(command_service_state.manager_handle());
+    if let Some(agent_control_owner) = agent_control_owner {
+        session_extension_data.insert(agent_control_owner);
+    }
     let thread_extension_data = extension_api::ExtensionData::new(thread_id.to_string());
     let provider_auth_manager =
         login::model_provider_auth_manager(Some(Arc::clone(&auth_manager)));
