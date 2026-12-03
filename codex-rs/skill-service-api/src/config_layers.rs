@@ -1,4 +1,5 @@
 use config_types::ConfigLayerSource;
+use plugin_service_api::config_layers::merge_toml_values;
 use utils_absolute_path::AbsolutePathBuf;
 use toml::Value as TomlValue;
 
@@ -89,21 +90,5 @@ impl SkillConfigLayerStack {
             merge_toml_values(&mut merged, &layer.config);
         }
         merged
-    }
-}
-
-fn merge_toml_values(base: &mut TomlValue, overlay: &TomlValue) {
-    if let TomlValue::Table(overlay_table) = overlay
-        && let TomlValue::Table(base_table) = base
-    {
-        for (key, value) in overlay_table {
-            if let Some(existing) = base_table.get_mut(key) {
-                merge_toml_values(existing, value);
-            } else {
-                base_table.insert(key.clone(), value.clone());
-            }
-        }
-    } else {
-        *base = overlay.clone();
     }
 }
