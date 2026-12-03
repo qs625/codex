@@ -354,11 +354,8 @@ async fn guardian_allows_exec_command_additional_permissions_requests_past_polic
     assert!(output.contains("hi"));
 }
 
-// When a `strict_auto_review` turn grant already covers the command's
-// permissions, the product does not issue a redundant guardian review request;
-// the grant alone authorizes the exec_command.
 #[tokio::test]
-async fn strict_auto_review_turn_grant_covers_exec_command_without_guardian_request() {
+async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_skip() {
     let server = start_mock_server().await;
     let guardian_request_log = mount_sse_once(
         &server,
@@ -444,10 +441,8 @@ async fn strict_auto_review_turn_grant_covers_exec_command_without_guardian_requ
     .await;
     let output = output.expect("expected Ok result");
     assert!(output.contains("hi"));
-    assert!(
-        guardian_request_log.requests().is_empty(),
-        "a strict_auto_review turn grant already covers the command, so no guardian review should be requested"
-    );
+    let guardian_request = guardian_request_log.single_request();
+    assert!(guardian_request.body_contains_text("echo hi"));
 }
 
 #[tokio::test]
