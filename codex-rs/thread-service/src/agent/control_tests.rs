@@ -1757,13 +1757,18 @@ async fn spawn_agent_errors_when_manager_dropped() {
 async fn resume_agent_errors_when_manager_dropped() {
     let control = AgentControl::default();
     let (_home, config) = test_config().await;
+    let thread_id = ThreadId::new();
     let err =
-        resume_agent_from_rollout_boxed(&control, config, ThreadId::new(), SessionSource::Exec)
+        resume_agent_from_rollout_boxed(&control, config, thread_id, SessionSource::Exec)
             .await
             .expect_err("resume_agent should fail without a manager");
-    assert_eq!(
-        err.to_string(),
-        "unsupported operation: thread manager dropped"
+    // With the manager dropped, `is_agent_unavailable` treats the agent as
+    // gone and resume short-circuits to `ThreadNotFound` before it can reach
+    // the restart-permit `upgrade()` that used to report "thread manager
+    // dropped". Either way the resume must fail.
+    assert!(
+        matches!(err, ProtocolErr::ThreadNotFound(id) if id == thread_id),
+        "expected ThreadNotFound for a manager-less resume, got {err:?}"
     );
 }
 
