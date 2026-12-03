@@ -71,7 +71,6 @@ pub(crate) enum TrackEventRequest {
     WebSearch(WebSearchEventRequest),
     ImageGeneration(ImageGenerationEventRequest),
     AcceptedLineFingerprints(Box<AcceptedLineFingerprintsEventRequest>),
-    #[allow(dead_code)]
     ReviewEvent(ReviewEventRequest),
     PluginUsed(PluginUsedEventRequest),
     PluginInstalled(PluginEventRequest),
