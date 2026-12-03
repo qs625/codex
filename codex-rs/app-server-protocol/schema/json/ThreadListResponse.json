@@ -2688,6 +2688,13 @@
               },
               "type": "array"
             },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -2797,6 +2804,13 @@
         },
         {
           "properties": {
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -2874,6 +2888,13 @@
               },
               "type": "array"
             },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -2915,6 +2936,13 @@
                 "$ref": "#/definitions/CommandAction"
               },
               "type": "array"
+            },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "cwd": {
               "$ref": "#/definitions/AbsolutePathBuf"
@@ -3182,6 +3210,13 @@
               },
               "type": "array"
             },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -3208,6 +3243,13 @@
         {
           "properties": {
             "arguments": true,
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "durationMs": {
               "format": "int64",
               "type": [
@@ -3326,6 +3368,13 @@
               },
               "type": [
                 "array",
+                "null"
+              ]
+            },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
                 "null"
               ]
             },
@@ -3738,6 +3787,13 @@
               },
               "type": "array"
             },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -4089,6 +4145,13 @@
         },
         {
           "properties": {
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },

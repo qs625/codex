@@ -3055,7 +3055,9 @@ mod restore_persisted_injected_context_turns_tests {
             aggregated_output: None,
             exit_code: None,
             duration_ms: None,
-            created_at_ms: None,
+            // Matches `command_execution_rollout_item`'s begin started_at_ms so
+            // projected live/rollout command items compare equal.
+            created_at_ms: Some(1_000),
         }
     }
 

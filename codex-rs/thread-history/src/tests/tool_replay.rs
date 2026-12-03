@@ -92,7 +92,7 @@ fn reconstructs_tool_items_from_persisted_completion_events() {
             aggregated_output: Some("hello world\n".into()),
             exit_code: Some(0),
             duration_ms: Some(12),
-            created_at_ms: None,
+            created_at_ms: Some(0),
         }
     );
     assert_eq!(
@@ -145,7 +145,7 @@ fn inline_completed_exec_replay_does_not_create_exit_notification_item() {
             aggregated_output: Some("done\n".into()),
             exit_code: Some(0),
             duration_ms: Some(5),
-            created_at_ms: None,
+            created_at_ms: Some(123),
         }]
     );
 }
@@ -215,7 +215,7 @@ fn command_events_create_missing_explicit_turn_during_replay() {
             aggregated_output: Some("done\n".into()),
             exit_code: Some(0),
             duration_ms: Some(5),
-            created_at_ms: None,
+            created_at_ms: Some(123),
         }]
     );
 }
@@ -599,7 +599,7 @@ fn reconstructs_dynamic_tool_items_from_request_and_response_events() {
             }]),
             success: Some(true),
             duration_ms: Some(42),
-            created_at_ms: None,
+            created_at_ms: Some(0),
         }
     );
 }
@@ -663,7 +663,7 @@ fn rebuilds_dynamic_tool_item_from_response_event_alone() {
             }]),
             success: Some(true),
             duration_ms: Some(3),
-            created_at_ms: None,
+            created_at_ms: Some(0),
         }
     );
 }
@@ -857,5 +857,236 @@ fn typed_event_driven_tool_history_rebuilds_trigger_item() {
             title: "File watch triggered".into(),
             text: "build.log changed".into(),
         }]
+    );
+}
+
+/// Tool items whose completion event carries an absolute time must surface it
+/// as their own `created_at_ms` (not the turn clock), and it must stay stable
+/// once the turn completes.
+#[test]
+fn tool_items_take_their_own_completion_time_and_stay_stable() {
+    let exec_end = |completed_at_ms: i64| {
+        EventMsg::ExecCommandEnd(ExecCommandEndEvent {
+            call_id: "exec-1".into(),
+            process_id: Some("pid-1".into()),
+            turn_id: "turn-1".into(),
+            completed_at_ms,
+            command: vec!["echo".into(), "done".into()],
+            cwd: test_path_buf("/tmp").abs(),
+            parsed_cmd: vec![ParsedCommand::Unknown {
+                cmd: "echo done".into(),
+            }],
+            source: ExecCommandSource::Agent,
+            interaction_input: None,
+            notify_on: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            aggregated_output: "done\n".into(),
+            exit_code: 0,
+            duration: Duration::from_millis(5),
+            formatted_output: String::new(),
+            status: CoreExecCommandStatus::Completed,
+        })
+    };
+
+    let base = [
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "turn-1".into(),
+            started_at: Some(1_000),
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        exec_end(1_500),
+        EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
+            call_id: "dyn-1".into(),
+            turn_id: "turn-1".into(),
+            completed_at_ms: 1_700,
+            namespace: None,
+            tool: "publish".into(),
+            arguments: serde_json::json!({}),
+            content_items: vec![],
+            success: true,
+            error: None,
+            duration: Duration::from_millis(3),
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(
+        &base
+            .iter()
+            .cloned()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    let exec = turns[0]
+        .items
+        .iter()
+        .find(|item| item.id() == "exec-1")
+        .expect("exec item");
+    assert_eq!(exec.created_at_ms(), Some(1_500));
+    let dynamic = turns[0]
+        .items
+        .iter()
+        .find(|item| item.id() == "dyn-1")
+        .expect("dynamic item");
+    assert_eq!(dynamic.created_at_ms(), Some(1_700));
+
+    let mut completed = base.to_vec();
+    completed.push(EventMsg::TurnComplete(TurnCompleteEvent {
+        turn_id: "turn-1".into(),
+        last_agent_message: None,
+        completed_at: Some(9_600),
+        duration_ms: Some(8_600),
+        time_to_first_token_ms: None,
+    }));
+    let turns = build_turns_from_rollout_items(
+        &completed
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(turns[0].completed_at, Some(9_600));
+    let exec = turns[0]
+        .items
+        .iter()
+        .find(|item| item.id() == "exec-1")
+        .expect("exec item");
+    assert_eq!(exec.created_at_ms(), Some(1_500));
+}
+
+/// Events without a persisted absolute timestamp (patch apply, mcp call, web
+/// search, image generation) must keep `created_at_ms = None` so replay falls
+/// back to the turn clock instead of fabricating a time.
+#[test]
+fn events_without_persisted_timestamp_keep_created_at_none() {
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "turn-1".into(),
+            started_at: Some(1_000),
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::PatchApplyEnd(PatchApplyEndEvent {
+            call_id: "patch-1".into(),
+            turn_id: "turn-1".into(),
+            stdout: String::new(),
+            stderr: String::new(),
+            success: true,
+            changes: HashMap::new(),
+            status: CorePatchApplyStatus::Completed,
+        }),
+        EventMsg::McpToolCallEnd(McpToolCallEndEvent {
+            call_id: "mcp-1".into(),
+            invocation: McpInvocation {
+                server: "docs".into(),
+                tool: "lookup".into(),
+                arguments: Some(serde_json::json!({"id":"1"})),
+            },
+            mcp_app_resource_uri: None,
+            duration: Duration::from_millis(8),
+            result: Err("boom".into()),
+        }),
+        EventMsg::WebSearchEnd(WebSearchEndEvent {
+            call_id: "search-1".into(),
+            query: "codex".into(),
+            action: CoreWebSearchAction::Search {
+                query: Some("codex".into()),
+                queries: None,
+            },
+        }),
+        EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
+            call_id: "img-1".into(),
+            status: "completed".into(),
+            arguments: serde_json::json!({}),
+            revised_prompt: None,
+            result: "ok".into(),
+            saved_path: None,
+            image_url: None,
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(
+        &events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    for id in ["patch-1", "mcp-1", "search-1", "img-1"] {
+        let item = turns[0]
+            .items
+            .iter()
+            .find(|item| item.id() == id)
+            .unwrap_or_else(|| panic!("missing item {id}"));
+        assert_eq!(
+            item.created_at_ms(),
+            None,
+            "item {id} must fall back to turn"
+        );
+    }
+}
+
+/// A same-id ExecCommand begin (started_at_ms) then end (completed_at_ms) must
+/// settle on the completion time, not the start time, once finished.
+#[test]
+fn exec_begin_then_end_settles_created_at_on_completion_time() {
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "turn-1".into(),
+            started_at: Some(1_000),
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::ExecCommandBegin(ExecCommandBeginEvent {
+            call_id: "exec-1".into(),
+            started_at_ms: 1_200,
+            process_id: Some("pid-1".into()),
+            turn_id: "turn-1".into(),
+            command: vec!["echo".into(), "done".into()],
+            cwd: test_path_buf("/tmp").abs(),
+            parsed_cmd: vec![ParsedCommand::Unknown {
+                cmd: "echo done".into(),
+            }],
+            source: ExecCommandSource::Agent,
+            interaction_input: None,
+            notify_on: None,
+        }),
+        EventMsg::ExecCommandEnd(ExecCommandEndEvent {
+            call_id: "exec-1".into(),
+            process_id: Some("pid-1".into()),
+            turn_id: "turn-1".into(),
+            completed_at_ms: 1_800,
+            command: vec!["echo".into(), "done".into()],
+            cwd: test_path_buf("/tmp").abs(),
+            parsed_cmd: vec![ParsedCommand::Unknown {
+                cmd: "echo done".into(),
+            }],
+            source: ExecCommandSource::Agent,
+            interaction_input: None,
+            notify_on: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            aggregated_output: "done\n".into(),
+            exit_code: 0,
+            duration: Duration::from_millis(5),
+            formatted_output: String::new(),
+            status: CoreExecCommandStatus::Completed,
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(
+        &events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    let exec = turns[0]
+        .items
+        .iter()
+        .find(|item| item.id() == "exec-1")
+        .expect("exec item");
+    assert_eq!(
+        exec.created_at_ms(),
+        Some(1_800),
+        "finished command must show completion time, not start time"
     );
 }

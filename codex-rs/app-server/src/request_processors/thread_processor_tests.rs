@@ -2446,7 +2446,7 @@ mod thread_processor_behavior_tests {
                 aggregated_output: Some("ok\n".to_string()),
                 exit_code: Some(0),
                 duration_ms: Some(12),
-                created_at_ms: None,
+                created_at_ms: Some(123),
             }]
         );
     }
@@ -2656,7 +2656,7 @@ mod thread_processor_behavior_tests {
             aggregated_output: Some("ok\n".to_string()),
             exit_code: Some(0),
             duration_ms: Some(12),
-            created_at_ms: None,
+            created_at_ms: Some(123),
         }
     }
 

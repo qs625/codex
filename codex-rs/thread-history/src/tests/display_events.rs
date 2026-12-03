@@ -656,7 +656,7 @@ fn event_driven_tool_replay_does_not_override_specialized_items() {
             aggregated_output: None,
             exit_code: Some(0),
             duration_ms: Some(0),
-            created_at_ms: None,
+            created_at_ms: Some(0),
         }
     );
 }

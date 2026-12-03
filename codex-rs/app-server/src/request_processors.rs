@@ -2606,7 +2606,7 @@ mod build_api_turns_from_rollout_items_tests {
                 aggregated_output: Some("hello world\n".into()),
                 exit_code: Some(0),
                 duration_ms: Some(12),
-                created_at_ms: None,
+                created_at_ms: Some(123),
             }]
         );
     }
@@ -2847,7 +2847,7 @@ mod build_api_turns_from_rollout_items_tests {
                 ]),
                 success: Some(true),
                 duration_ms: Some(5),
-                created_at_ms: None,
+                created_at_ms: Some(7),
             }]
         );
     }

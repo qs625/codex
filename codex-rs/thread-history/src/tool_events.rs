@@ -54,6 +54,8 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_web_search_end(&mut self, payload: &WebSearchEndEvent) {
+        // No persisted timestamp on this event; keep created_at_ms = None so
+        // replay falls back to the turn clock instead of fabricating a time.
         let item = ThreadItem::WebSearch {
             id: payload.call_id.clone(),
             query: payload.query.clone(),
@@ -63,7 +65,11 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_exec_command_begin(&mut self, payload: &ExecCommandBeginEvent) {
-        let item = build_command_execution_begin_item(payload);
+        let mut item = build_command_execution_begin_item(payload);
+        // Fallback clock while the command runs. Once the matching end event
+        // arrives it carries `completed_at_ms`, which becomes the item's
+        // created_at_ms; this start time only sticks if no end is ever seen.
+        item.set_created_at_ms_if_absent(Some(payload.started_at_ms));
         if is_recoverable_command_source(payload.source) {
             self.command_activities.insert(
                 payload.call_id.clone(),
@@ -86,7 +92,10 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_exec_command_end(&mut self, payload: &ExecCommandEndEvent) {
-        let item = build_command_execution_end_item(payload);
+        let mut item = build_command_execution_end_item(payload);
+        // The completion time is authoritative; it overrides the begin's
+        // started_at_ms so a finished command shows when it finished.
+        item.set_created_at_ms_if_absent(Some(payload.completed_at_ms));
         if is_recoverable_command_source(payload.source)
             && let Some(activity) = self.command_activities.get_mut(&payload.call_id)
         {
@@ -139,6 +148,8 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_patch_apply_end(&mut self, payload: &PatchApplyEndEvent) {
+        // No persisted timestamp on this event; keep created_at_ms = None so
+        // replay falls back to the turn clock instead of fabricating a time.
         let item = build_file_change_end_item(payload);
         if payload.turn_id.is_empty() {
             self.upsert_item_in_current_turn(item);
@@ -151,7 +162,7 @@ impl ThreadHistoryBuilder {
         &mut self,
         payload: &protocol::dynamic_tools::DynamicToolCallRequest,
     ) {
-        let item = ThreadItem::DynamicToolCall {
+        let mut item = ThreadItem::DynamicToolCall {
             id: payload.call_id.clone(),
             namespace: payload.namespace.clone(),
             tool: payload.tool.clone(),
@@ -162,6 +173,7 @@ impl ThreadHistoryBuilder {
             duration_ms: None,
             created_at_ms: None,
         };
+        item.set_created_at_ms_if_absent(Some(payload.started_at_ms));
         if payload.turn_id.is_empty() {
             self.upsert_item_in_current_turn(item);
         } else {
@@ -179,7 +191,7 @@ impl ThreadHistoryBuilder {
             DynamicToolCallStatus::Failed
         };
         let duration_ms = i64::try_from(payload.duration.as_millis()).ok();
-        let item = ThreadItem::DynamicToolCall {
+        let mut item = ThreadItem::DynamicToolCall {
             id: payload.call_id.clone(),
             namespace: payload.namespace.clone(),
             tool: payload.tool.clone(),
@@ -190,6 +202,7 @@ impl ThreadHistoryBuilder {
             duration_ms,
             created_at_ms: None,
         };
+        item.set_created_at_ms_if_absent(Some(payload.completed_at_ms));
         if payload.turn_id.is_empty() {
             self.upsert_item_in_current_turn(item);
         } else {
@@ -218,6 +231,8 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_mcp_tool_call_end(&mut self, payload: &McpToolCallEndEvent) {
+        // McpToolCallEndEvent only carries a duration, no absolute time; keep
+        // created_at_ms = None so replay falls back to the turn clock.
         let status = if payload.is_success() {
             McpToolCallStatus::Completed
         } else {
@@ -281,6 +296,8 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_image_generation_end(&mut self, payload: &ImageGenerationEndEvent) {
+        // No persisted timestamp on this event; keep created_at_ms = None so
+        // replay falls back to the turn clock instead of fabricating a time.
         let item = ThreadItem::ImageGeneration {
             id: payload.call_id.clone(),
             status: payload.status.clone(),
