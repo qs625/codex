@@ -92,7 +92,7 @@ fn reconstructs_tool_items_from_persisted_completion_events() {
             aggregated_output: Some("hello world\n".into()),
             exit_code: Some(0),
             duration_ms: Some(12),
-            created_at_ms: Some(0),
+            created_at_ms: None,
         }
     );
     assert_eq!(
@@ -599,7 +599,7 @@ fn reconstructs_dynamic_tool_items_from_request_and_response_events() {
             }]),
             success: Some(true),
             duration_ms: Some(42),
-            created_at_ms: Some(0),
+            created_at_ms: None,
         }
     );
 }
@@ -663,7 +663,7 @@ fn rebuilds_dynamic_tool_item_from_response_event_alone() {
             }]),
             success: Some(true),
             duration_ms: Some(3),
-            created_at_ms: Some(0),
+            created_at_ms: None,
         }
     );
 }
@@ -1089,4 +1089,71 @@ fn exec_begin_then_end_settles_created_at_on_completion_time() {
         Some(1_800),
         "finished command must show completion time, not start time"
     );
+}
+
+/// Legacy rollouts predate the timestamp fields, so they deserialize as 0.
+/// A 0 must be treated as unknown: keep created_at_ms = None so the client
+/// falls back to the turn clock instead of rendering a 1970 time.
+#[test]
+fn zero_timestamps_from_legacy_rollout_are_treated_as_unknown() {
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "turn-1".into(),
+            started_at: Some(1_000),
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::ExecCommandEnd(ExecCommandEndEvent {
+            call_id: "exec-1".into(),
+            process_id: Some("pid-1".into()),
+            turn_id: "turn-1".into(),
+            completed_at_ms: 0,
+            command: vec!["echo".into(), "done".into()],
+            cwd: test_path_buf("/tmp").abs(),
+            parsed_cmd: vec![ParsedCommand::Unknown {
+                cmd: "echo done".into(),
+            }],
+            source: ExecCommandSource::Agent,
+            interaction_input: None,
+            notify_on: None,
+            stdout: String::new(),
+            stderr: String::new(),
+            aggregated_output: "done\n".into(),
+            exit_code: 0,
+            duration: Duration::from_millis(5),
+            formatted_output: String::new(),
+            status: CoreExecCommandStatus::Completed,
+        }),
+        EventMsg::DynamicToolCallResponse(DynamicToolCallResponseEvent {
+            call_id: "dyn-1".into(),
+            turn_id: "turn-1".into(),
+            completed_at_ms: 0,
+            namespace: None,
+            tool: "publish".into(),
+            arguments: serde_json::json!({}),
+            content_items: vec![],
+            success: true,
+            error: None,
+            duration: Duration::from_millis(3),
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(
+        &events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    for id in ["exec-1", "dyn-1"] {
+        let item = turns[0]
+            .items
+            .iter()
+            .find(|item| item.id() == id)
+            .unwrap_or_else(|| panic!("missing item {id}"));
+        assert_eq!(
+            item.created_at_ms(),
+            None,
+            "item {id} zero ts must be unknown"
+        );
+    }
 }

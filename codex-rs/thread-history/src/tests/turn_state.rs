@@ -961,6 +961,34 @@ fn persisted_completed_compaction_rebinds_generated_marker_to_live_identity() {
     );
 }
 
+/// A legacy compaction completion with `completed_at_ms = 0` must not stamp a
+/// 1970 clock. No `TurnStarted` precedes it, so it lands in the direct-insert
+/// fallback branch of `handle_context_compaction_completed`, which is the path
+/// that stamps via the guarded setter.
+#[test]
+fn zero_completed_at_compaction_keeps_created_at_unknown() {
+    let items = vec![RolloutItem::EventMsg(EventMsg::ItemCompleted(
+        ItemCompletedEvent {
+            thread_id: ThreadId::from_string("00000000-0000-0000-0000-000000000001")
+                .expect("valid thread id"),
+            turn_id: "turn-compact".into(),
+            item: CoreTurnItem::ContextCompaction(CoreContextCompactionItem {
+                id: "legacy-compact-id".into(),
+                summary: Some("summary".into()),
+                replacement_history: Vec::new(),
+            }),
+            completed_at_ms: 0,
+        },
+    ))];
+
+    let turns = build_turns_from_rollout_items(&items);
+
+    assert_eq!(
+        turns[0].items,
+        compaction_pair_at("legacy-compact-id", "summary", None)
+    );
+}
+
 #[test]
 fn committed_compaction_drops_prior_items_and_rejects_their_late_completions() {
     let thread_id =

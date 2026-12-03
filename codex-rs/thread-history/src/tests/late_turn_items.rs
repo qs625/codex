@@ -246,7 +246,7 @@ fn reconstructs_declined_exec_and_patch_items() {
             aggregated_output: Some("exec command rejected by user".into()),
             exit_code: Some(-1),
             duration_ms: Some(0),
-            created_at_ms: Some(0),
+            created_at_ms: None,
         }
     );
     assert_eq!(
@@ -506,7 +506,7 @@ fn assigns_late_exec_completion_to_original_turn() {
             aggregated_output: Some("done\n".into()),
             exit_code: Some(0),
             duration_ms: Some(5),
-            created_at_ms: Some(0),
+            created_at_ms: None,
         }
     );
 }
