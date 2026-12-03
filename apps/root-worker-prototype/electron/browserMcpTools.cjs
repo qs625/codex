@@ -15,6 +15,11 @@ const {
   buildProjectTaskToolSpec,
   executeProjectTaskTool,
 } = require("./projectTaskTool.cjs");
+const {
+  SCHEDULE_TOOLS,
+  isScheduleToolName,
+  executeScheduleTool,
+} = require("./scheduleTool.cjs");
 const string = { type: "string" };
 const schema = (properties, required) => ({
   type: "object", properties, required, additionalProperties: false,
@@ -404,13 +409,24 @@ function createBrowserMcpTools(adapter) {
     ...(tab.appUi === true ? { type: APP_UI_TAB_TYPE } : {}),
   });
   return {
-    tools: [browserTool, projectTaskTool],
+    tools: [browserTool, projectTaskTool, ...SCHEDULE_TOOLS],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
     async callTool(toolName, input, { threadId, signal }) {
       if (toolName === PROJECT_TASK_TOOL_NAME) {
         return callProjectTaskTool(input, { threadId, adapter });
+      }
+      if (isScheduleToolName(toolName)) {
+        let store = null;
+        try {
+          store = adapter.scheduleStore?.() ?? null;
+        } catch {
+          store = null;
+        }
+        // Schedule tools already return a complete CallToolResult; wrap it so
+        // browserMcpServer.cjs passes it through untouched.
+        return { mcpResult: executeScheduleTool(toolName, input, { store, threadId }) };
       }
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");
       const { action, ...args } = input ?? {};

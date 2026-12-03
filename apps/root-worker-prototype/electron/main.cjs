@@ -20,6 +20,12 @@ const {
   ProjectTaskStore,
   normalizeProjectPath,
 } = require("./projectTaskStore.cjs");
+const { ScheduleStore } = require("./scheduleStore.cjs");
+const {
+  recomputeNextFire,
+  scheduleTriggerText,
+  describeSchedule,
+} = require("./scheduleSpec.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
   app,
@@ -432,8 +438,19 @@ const browserMcpTools = createBrowserMcpTools({
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
+  scheduleStore: () => getScheduleStore(),
 });
-const browserMcpServer = createBrowserMcpServer(browserMcpTools);
+const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
+  onSseConnect: (threadId) => {
+    // A thread just became reachable: flush any schedule fires that could not
+    // be delivered while it was disconnected (never dropped).
+    try {
+      getScheduleStore().flushPending(threadId);
+    } catch (error) {
+      console.warn("[prototype] schedule pending flush skipped", error instanceof Error ? error.message : String(error));
+    }
+  },
+});
 async function navigateBrowserMcpTab({ panel, tab }, url, signal) {
   signal.throwIfAborted();
   const stop = () => {
@@ -625,6 +642,9 @@ const threadAgentPathById = new Map();
 // Lazily opened client-owned project task store (its own SQLite file under
 // userData; never app-server state).
 let projectTaskStore = null;
+// Lazily opened client-owned schedule store (its own SQLite file under
+// userData; never app-server state). Schedules persist across App restarts.
+let scheduleStore = null;
 const localFilePreviewTargetsByToken = new Map();
 const localHtmlDocumentRegistry = createLocalHtmlDocumentRegistry({
   protocolName: FILE_PREVIEW_PROTOCOL,
@@ -1283,6 +1303,61 @@ function getProjectTaskStore() {
 
 function projectTaskDatabasePath() {
   return path.join(app.getPath("userData"), "project-tasks.sqlite");
+}
+
+// Deliver a schedule fire to the owning thread via `io.codex/mcp-input`. The
+// server returns true only when the thread has a live SSE stream; otherwise the
+// store keeps the row pending for a later reconnect (never dropped).
+function deliverScheduleFire(entry) {
+  const inputId = `schedule:${entry.subscription_id}:${entry.next_fire_at_ms}`;
+  const summary = summarizeStoredSchedule(entry.spec);
+  const text = scheduleTriggerText(entry.label, summary, entry.message);
+  const content = {
+    tool: "schedule_subscribe",
+    title: "Schedule triggered",
+    text,
+  };
+  try {
+    return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content);
+  } catch {
+    return false;
+  }
+}
+
+// Human-readable summary of a stored schedule spec, matching the backend's
+// wording. Falls back to the kind name if the spec cannot be recompiled.
+function summarizeStoredSchedule(spec) {
+  try {
+    return describeSchedule(spec);
+  } catch {
+    return typeof spec?.kind === "string" ? spec.kind : "schedule";
+  }
+}
+
+function getScheduleStore() {
+  if (!scheduleStore) {
+    scheduleStore = new ScheduleStore({
+      filePath: scheduleDatabasePath(),
+      deliver: deliverScheduleFire,
+    });
+    // Catch up on anything that came due while the App was closed. A missed
+    // one-shot fires now; a recurring schedule advances to its next future
+    // occurrence without replaying missed ticks.
+    try {
+      scheduleStore.recoverOnStartup(recomputeNextFire);
+    } catch (error) {
+      console.warn(
+        "[prototype] schedule startup recovery skipped",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+    scheduleStore.start(recomputeNextFire);
+  }
+  return scheduleStore;
+}
+
+function scheduleDatabasePath() {
+  return path.join(app.getPath("userData"), "schedules.sqlite");
 }
 
 // Tell renderers that a project's task board changed. The payload carries the
@@ -2591,6 +2666,8 @@ let computerUseQuitInFlight = null;
 function closeProjectTaskStoreForQuit() {
   projectTaskStore?.close();
   projectTaskStore = null;
+  scheduleStore?.close();
+  scheduleStore = null;
 }
 
 app.on("before-quit", (event) => {

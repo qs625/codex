@@ -17,6 +17,7 @@ fixture = source / "applicationWindow.fixture.cjs"
 inputs = [source / name for name in [
     "main.cjs", "applicationWindow.cjs", "applicationWindow.fixture.cjs", "applicationWindow.fixturePixels.cjs", "applicationWindow.run.py",
     "browserMcpServer.cjs", "browserMcpResponse.cjs", "browserMcpTools.cjs", "browserMcpEvaluate.cjs",
+    "scheduleStore.cjs", "scheduleSpec.cjs", "scheduleTool.cjs",
     "browserMcpLocalFiles.cjs", "localHtmlDocument.cjs", "browserPanelConfig.cjs",
     "browserPanelSurface.cjs", "browserPanelTabs.cjs", "appLifecycle.cjs", "preload.cjs", "browserPagePreload.bundle.cjs",
 ]] + [binary]

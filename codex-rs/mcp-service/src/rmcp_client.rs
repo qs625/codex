@@ -52,6 +52,7 @@ use rmcp::model::ClientCapabilities;
 use rmcp::model::ElicitationCapability;
 use rmcp::model::Implementation;
 use rmcp::model::InitializeRequestParams;
+use rmcp::model::Meta;
 use rmcp::model::ProtocolVersion;
 use rmcp::model::Tool as RmcpTool;
 use serde::Serialize;
@@ -663,8 +664,19 @@ async fn start_server_task(
     // free-form inputs via `notifications/io.codex/mcp-input`. Only advertise it
     // when this connection actually has a sink to admit the input.
     let extensions = mcp_input_extensions(mcp_input_sink.is_some());
+    // Expose the owning thread to the server so it can bind a push channel (the
+    // client's GET SSE stream) to this thread. The server only ever uses it to
+    // scope server->client inputs; it never trusts a model-supplied identity.
+    let meta = thread_id.as_deref().map(|thread_id| {
+        let mut meta = Meta::new();
+        meta.0.insert(
+            "threadId".to_string(),
+            serde_json::Value::String(thread_id.to_string()),
+        );
+        meta
+    });
     let params = InitializeRequestParams {
-        meta: None,
+        meta,
         capabilities: ClientCapabilities {
             experimental: None,
             extensions,
