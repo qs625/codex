@@ -3069,7 +3069,6 @@ fn rea_shaped_cache_seeds_snapshot_byte_identically() {
     );
 }
 
-
 fn ready_client_with_instructions(instructions: Option<&str>) -> AsyncManagedClient {
     let instructions = instructions.map(str::to_string);
     let future = async move {
@@ -3107,7 +3106,7 @@ fn ready_server_instructions_empty_without_servers() {
     assert!(manager.settled_server_instructions().is_empty());
 }
 
-#[test]
+#[tokio::test]
 fn ready_server_instructions_omits_servers_without_instructions() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
@@ -3125,7 +3124,7 @@ fn ready_server_instructions_omits_servers_without_instructions() {
     );
 }
 
-#[test]
+#[tokio::test]
 fn ready_server_instructions_are_sorted_by_server_name() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());
@@ -3144,7 +3143,7 @@ fn ready_server_instructions_are_sorted_by_server_name() {
     );
 }
 
-#[test]
+#[tokio::test]
 fn ready_server_instructions_skips_still_initializing_servers() {
     let approval_policy = Constrained::allow_any(AskForApproval::OnFailure);
     let permission_profile = Constrained::allow_any(PermissionProfile::default());

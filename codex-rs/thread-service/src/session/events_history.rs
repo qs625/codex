@@ -5709,6 +5709,7 @@ impl Session {
                 });
         let mut existing_local_tool_section = None;
         let mut standalone_compaction_tools = None;
+        let mut upgrade_tools_to_current = false;
         let item = if let Some(snapshot) = reference_context_item
             .as_mut()
             .and_then(|item| item.init_context_snapshot.as_mut())
@@ -5955,6 +5956,11 @@ impl Session {
                         .iter()
                         .any(|section| section.kind == "mcpServers");
                     if expected_has_mcp_section && !persisted_has_mcp_section {
+                        // The durable fact predates the `MCP Servers` section.
+                        // Rewrite its Tools audit from this dispatch's current
+                        // tool set so the upgrade can never persist a stale
+                        // catalog captured by an earlier attempt.
+                        upgrade_tools_to_current = true;
                         standalone_compaction_tools = None;
                         true
                     } else {
@@ -6088,13 +6094,29 @@ impl Session {
             let expected_structured = InitContextStructured::Tools {
                 tools: tool_facts(prepared_tools_json),
             };
-            if existing_tool_section.text != tools_json
-                || existing_tool_section.structured.as_ref() != Some(&expected_structured)
-            {
-                return Err(ProtocolErr::DurableCheckpointFailed(
-                    "unpersisted prepared-context Tools section has different audit data"
-                        .to_string(),
-                ));
+            let differs = existing_tool_section.text != tools_json
+                || existing_tool_section.structured.as_ref() != Some(&expected_structured);
+            if differs {
+                // On the `MCP Servers` upgrade path the in-memory Tools audit
+                // may have been captured by an earlier attempt, so a legitimate
+                // tool-catalog change is expected. Rewrite the Tools section
+                // from this dispatch's current tool set instead of rejecting
+                // it. Outside that path a mismatch is still a real conflict.
+                if !upgrade_tools_to_current {
+                    return Err(ProtocolErr::DurableCheckpointFailed(
+                        "unpersisted prepared-context Tools section has different audit data"
+                            .to_string(),
+                    ));
+                }
+                if let TurnItem::InjectedContext(context) = &mut item
+                    && let Some(section) = context
+                        .sections
+                        .iter_mut()
+                        .find(|section| section.kind == "tools")
+                {
+                    section.text = tools_json.clone();
+                    section.structured = Some(expected_structured);
+                }
             }
         }
         let completed = EventMsg::ItemCompleted(ItemCompletedEvent {

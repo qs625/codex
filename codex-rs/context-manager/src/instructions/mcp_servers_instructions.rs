@@ -54,3 +54,58 @@ impl ContextualUserFragment for McpServersInstructions {
         format!("\n{}\n", lines.join("\n"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, instructions: &str) -> McpServerInstructionsEntry {
+        McpServerInstructionsEntry {
+            name: name.to_string(),
+            instructions: instructions.to_string(),
+        }
+    }
+
+    #[test]
+    fn renders_each_server_once_in_name_order() {
+        let section = McpServersInstructions::from_servers(vec![
+            entry("alpha", "Alpha instructions."),
+            entry("beta", "Beta instructions."),
+        ])
+        .expect("section");
+        assert_eq!(
+            section.render(),
+            format!(
+                "{MCP_SERVERS_INSTRUCTIONS_OPEN_TAG}\n## MCP Servers\nThe following instructions were provided by MCP servers during initialization.\n### alpha\nAlpha instructions.\n### beta\nBeta instructions.\n\n{MCP_SERVERS_INSTRUCTIONS_CLOSE_TAG}"
+            )
+        );
+    }
+
+    #[test]
+    fn skips_servers_without_instructions() {
+        assert!(
+            McpServersInstructions::from_servers(vec![
+                entry("blank", "   "),
+                entry("empty", ""),
+            ])
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn model_message_matches_section_render() {
+        let section = McpServersInstructions::from_servers(vec![entry("alpha", "Alpha.")])
+            .expect("section");
+        let rendered = section.render();
+        let message = section.into();
+        let protocol::models::ResponseItem::Message { role, content, .. } = message else {
+            panic!("expected developer message");
+        };
+        assert_eq!(role, "developer");
+        let [protocol::models::ContentItem::InputText { text }] = content.as_slice() else {
+            panic!("expected single input text");
+        };
+        assert_eq!(text, &rendered, "model message must equal the UI render");
+        assert!(text.starts_with(MCP_SERVERS_INSTRUCTIONS_OPEN_TAG));
+    }
+}
