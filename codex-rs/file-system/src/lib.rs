@@ -488,7 +488,8 @@ pub fn destination_is_same_or_descendant_of_source(
     Ok(destination.starts_with(&source))
 }
 
-fn resolve_existing_path(path: &Path) -> io::Result<PathBuf> {
+#[doc(hidden)]
+pub fn resolve_existing_path(path: &Path) -> io::Result<PathBuf> {
     let mut unresolved_suffix = Vec::new();
     let mut existing_path = path;
     while !existing_path.exists() {

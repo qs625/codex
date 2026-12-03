@@ -297,7 +297,7 @@ Example
 ---------------------------------------------------------- */
 
 /// Returns true if `arg` matches /^(\d+,)?\d+p$/
-fn is_valid_sed_n_arg(arg: Option<&str>) -> bool {
+pub(crate) fn is_valid_sed_n_arg(arg: Option<&str>) -> bool {
     // unwrap or bail
     let s = match arg {
         Some(s) => s,
