@@ -2070,13 +2070,13 @@ impl AgentControl {
                             "agent thread `{target_thread_id}` is archived"
                         )));
                     }
-                    if persisted_agent_metadata_from_state_metadata(child_thread_id, metadata)
-                        .is_none()
-                    {
-                        return Err(ProtocolErr::UnsupportedOperation(format!(
-                            "agent thread `{target_thread_id}` is missing persisted agent metadata"
-                        )));
-                    }
+                    // The target only needs thread_id/parent/depth, all derived
+                    // from the spawn edge. A missing agent_path (e.g. a legacy
+                    // or not-yet-materialized metadata row) must not block this:
+                    // `persisted_child_is_auto_resumable_generation` treats the
+                    // same state as resumable, so rejecting here would be
+                    // inconsistent. Only a genuinely absent row (above) or an
+                    // archived thread is unavailable.
                     return Ok(Some(PersistedAgentTarget {
                         thread_id: child_thread_id,
                         parent_thread_id: Some(parent_thread_id),
