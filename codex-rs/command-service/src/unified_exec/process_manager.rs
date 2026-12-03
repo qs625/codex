@@ -1434,7 +1434,7 @@ impl UnifiedExecProcessManager {
                     "failed to serialize Windows sandbox policy: {err}"
                 ))
             })?;
-            let codex_home = crate::config::find_codex_home().map_err(|err| {
+            let codex_home = utils_home_dir::find_codex_home().map_err(|err| {
                 UnifiedExecError::create_process(format!(
                     "windows sandbox: failed to resolve codex_home: {err}"
                 ))
