@@ -712,12 +712,7 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
         )
     } else {
         (
-            turns.iter().rev().find_map(|turn| {
-                turn.items.iter().find_map(|item| {
-                    is_compaction_tools_item(item)
-                        .then(|| (turn_metadata_shell(turn), item.clone()))
-                })
-            }),
+            compaction_tools_fact(turns, latest_context_compaction_turn_index(turns)),
             is_compaction_tools_item as fn(&ThreadItem) -> bool,
         )
     };
@@ -820,12 +815,7 @@ pub(crate) fn prune_turns_legacy_clone_reference(turns: &mut Vec<Turn>) {
         )
     } else {
         (
-            turns.iter().rev().find_map(|turn| {
-                turn.items.iter().find_map(|item| {
-                    is_compaction_tools_item(item)
-                        .then(|| (turn_metadata_shell(turn), item.clone()))
-                })
-            }),
+            compaction_tools_fact(turns, latest_context_compaction_turn_index(turns)),
             is_compaction_tools_item as fn(&ThreadItem) -> bool,
         )
     };
@@ -989,6 +979,41 @@ fn is_compaction_tools_item(item: &ThreadItem) -> bool {
             ..
         }
     )
+}
+
+/// Index of the turn containing the latest `ContextCompaction` marker, if any.
+fn latest_context_compaction_turn_index(turns: &[Turn]) -> Option<usize> {
+    turns.iter().enumerate().fold(None, |latest, (index, turn)| {
+        if turn
+            .items
+            .iter()
+            .any(|item| matches!(item, ThreadItem::ContextCompaction { .. }))
+        {
+            Some(index)
+        } else {
+            latest
+        }
+    })
+}
+
+/// The last `CompactionTools` capture that precedes (or shares the turn of) the
+/// latest compaction boundary.
+///
+/// A `CompactionTools` capture belongs to the compaction that follows it. Any
+/// capture appearing after the latest boundary is a stale duplicate from a
+/// segment that pruning drops, so the canonical capture is the last one at or
+/// before the latest `ContextCompaction` turn. Without a boundary marker the
+/// last capture overall is kept, matching the pre-boundary behavior.
+fn compaction_tools_fact(
+    turns: &[Turn],
+    latest_compaction_turn: Option<usize>,
+) -> Option<(Turn, ThreadItem)> {
+    let end = latest_compaction_turn.map_or(turns.len(), |index| index + 1);
+    turns[..end].iter().rev().find_map(|turn| {
+        turn.items.iter().find_map(|item| {
+            is_compaction_tools_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
+        })
+    })
 }
 
 /// A `Turn` carrying every field except `items`.
@@ -1845,6 +1870,45 @@ mod build_api_turns_from_rollout_items_tests {
                 ))
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn pruning_keeps_last_compaction_tools_before_boundary_and_drops_after() {
+        let stale = compaction_tools("compact-tools-stale", r#"["stale"]"#);
+        let boundary_adjacent = compaction_tools("compact-tools-adjacent", r#"["adjacent"]"#);
+        let after_boundary = compaction_tools("compact-tools-after", r#"["after"]"#);
+        let mut turns = vec![
+            completed_turn("stale-capture", vec![stale]),
+            completed_turn(
+                "compact",
+                vec![context_compaction("compact-1"), boundary_adjacent.clone()],
+            ),
+            completed_turn("after", vec![after_boundary]),
+        ];
+
+        prune_turns_to_latest_compaction_boundary(&mut turns);
+
+        let retained = turns
+            .iter()
+            .flat_map(|turn| turn.items.iter())
+            .filter(|item| {
+                matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionTools),
+                        ..
+                    }
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(retained, vec![boundary_adjacent]);
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| turn.items.iter())
+                .all(|item| item.id() != "compact-tools-stale" && item.id() != "compact-tools-after")
         );
     }
 
