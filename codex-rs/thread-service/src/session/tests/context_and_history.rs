@@ -5594,9 +5594,11 @@ async fn budget_limited_accounting_steers_active_turn_without_aborting() -> anyh
         .begin_turn_goal_accounting(sess.as_ref(), tc.as_ref(), TokenUsage::default())
         .await
         .map_err(anyhow::Error::msg)?;
-    // This isolated session has no thread manager/restart permit owner. Start
-    // the fixture task directly; spawn_task would return before creating it.
-    sess.start_task(
+    // The shared fixture now owns a live thread manager, so creating the goal
+    // above may already have reserved a goal-continuation turn. Use spawn_task
+    // (which replaces any such turn) to deterministically start this fixture
+    // task before exercising budget-limit steering.
+    sess.spawn_task(
         Arc::clone(&tc),
         Vec::new(),
         NeverEndingTask {
