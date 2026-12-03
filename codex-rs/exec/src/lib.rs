@@ -47,6 +47,7 @@ use app_server_protocol::TurnInterruptResponse;
 use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
 use app_server_protocol::TurnStartedNotification;
+use app_server_protocol::sandbox_mode_from_permission_profile;
 pub use cli::Cli;
 pub use cli::Command;
 pub use cli::ReviewArgs;
@@ -1044,29 +1045,6 @@ fn permissions_selection_from_active_profile(
     active: ActivePermissionProfile,
 ) -> PermissionProfileSelectionParams {
     PermissionProfileSelectionParams::new(active.id)
-}
-
-fn sandbox_mode_from_permission_profile(
-    permission_profile: &PermissionProfile,
-    cwd: &Path,
-) -> Option<app_server_protocol::SandboxMode> {
-    match permission_profile {
-        PermissionProfile::Disabled => Some(app_server_protocol::SandboxMode::DangerFullAccess),
-        PermissionProfile::External { .. } => None,
-        PermissionProfile::Managed { .. } => {
-            let file_system_policy = permission_profile.file_system_sandbox_policy();
-            if file_system_policy.has_full_disk_write_access() {
-                permission_profile
-                    .network_sandbox_policy()
-                    .is_enabled()
-                    .then_some(app_server_protocol::SandboxMode::DangerFullAccess)
-            } else if file_system_policy.can_write_path_with_cwd(cwd, cwd) {
-                Some(app_server_protocol::SandboxMode::WorkspaceWrite)
-            } else {
-                Some(app_server_protocol::SandboxMode::ReadOnly)
-            }
-        }
-    }
 }
 
 fn config_request_overrides_from_config(config: &Config) -> Option<HashMap<String, Value>> {
