@@ -1,6 +1,9 @@
 use crate::system::system_cache_root_dir;
 use config_types::ConfigLayerSource;
 use config_types::PROJECT_CONFIG_DIR_NAME;
+use config_types::frontmatter::double_quote_end as skill_yaml_double_quote_end;
+use config_types::frontmatter::parse_single_quoted_scalar as parse_skill_yaml_single_quoted_scalar;
+use config_types::frontmatter::strip_inline_comment as strip_skill_yaml_inline_comment;
 use file_system::ExecutorFileSystem;
 use file_system::FileMetadata;
 use file_system::ReadDirectoryEntry;
@@ -1990,47 +1993,6 @@ fn parse_skill_yaml_flow_list_item(
     Ok((raw.to_string(), &value[end..]))
 }
 
-fn skill_yaml_double_quote_end(value: &str, line_number: usize) -> Result<usize, String> {
-    let mut escaped = false;
-    for (index, ch) in value.char_indices().skip(1) {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' => escaped = true,
-            '"' => return Ok(index),
-            _ => {}
-        }
-    }
-    Err(format!("line {line_number}: invalid double-quoted scalar"))
-}
-
-fn parse_skill_yaml_single_quoted_scalar(
-    value: &str,
-    line_number: usize,
-) -> Result<(String, &str), String> {
-    let mut parsed = String::new();
-    let mut index = 1;
-    while index < value.len() {
-        let Some(ch) = value[index..].chars().next() else {
-            break;
-        };
-        if ch == '\'' {
-            let next_index = index + ch.len_utf8();
-            if value[next_index..].starts_with('\'') {
-                parsed.push('\'');
-                index = next_index + 1;
-                continue;
-            }
-            return Ok((parsed, &value[next_index..]));
-        }
-        parsed.push(ch);
-        index += ch.len_utf8();
-    }
-    Err(format!("line {line_number}: invalid single-quoted scalar"))
-}
-
 fn validate_skill_yaml_scalar_separator(trailing: &str, line_number: usize) -> Result<(), String> {
     let trailing = trailing.trim_start();
     if trailing.is_empty() || trailing.starts_with(',') {
@@ -2049,21 +2011,6 @@ fn validate_skill_yaml_trailing_comment(trailing: &str, line_number: usize) -> R
     Err(format!(
         "line {line_number}: unexpected content after scalar value"
     ))
-}
-
-fn strip_skill_yaml_inline_comment(value: &str) -> &str {
-    for (index, ch) in value.char_indices() {
-        let comment_starts = ch == '#'
-            && (index == 0
-                || value[..index]
-                    .chars()
-                    .next_back()
-                    .is_some_and(char::is_whitespace));
-        if comment_starts {
-            return &value[..index];
-        }
-    }
-    value
 }
 
 fn skip_skill_yaml_nested_block(

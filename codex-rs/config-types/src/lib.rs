@@ -9,6 +9,7 @@ mod agents;
 mod apps;
 mod config_lock;
 mod constraint;
+pub mod frontmatter;
 mod hooks;
 mod mcp;
 mod memories;
