@@ -11,7 +11,6 @@ use features::Feature;
 use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_env_var_dependencies;
 use skill_service_api::collect_explicit_app_ids_from_messages;
-use skill_service_api::collect_explicit_app_ids_from_skill_items;
 use skill_service_api::filter_connectors_for_user_messages;
 use skill_service_api::injection::SkillInjections;
 use skill_service_api::injection::SkillInvocationType;
@@ -33,7 +32,6 @@ use crate::compact::run_inline_auto_compact_task_with_retained_suffix;
 use crate::compact::run_inline_auto_compact_task_without_context_window_error_event;
 use crate::emit_thread_skills_update;
 use crate::feedback_tags;
-use crate::mentions::build_connector_slug_counts;
 use crate::mentions::build_skill_name_counts;
 use crate::mentions::collect_explicit_plugin_mentions;
 use crate::parse_turn_item;
@@ -371,8 +369,6 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     } else {
         Vec::new()
     };
-    let available_connectors = Vec::new();
-    let connector_slug_counts = build_connector_slug_counts(&available_connectors);
     let skill_name_counts_lower = skills_outcome
         .as_ref()
         .map_or_else(HashMap::new, |outcome| {
@@ -383,7 +379,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             &input,
             &outcome.skills,
             &outcome.disabled_paths,
-            &connector_slug_counts,
+            &HashMap::new(),
         )
     });
     let config = turn_context.config.clone();
@@ -457,8 +453,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         .map(|skill| ContextualUserFragment::into(SkillInstructions::from(skill)))
         .collect();
 
-    let plugin_items =
-        build_plugin_injections(&mentioned_plugins, &mcp_tools, &available_connectors);
+    let plugin_items = build_plugin_injections(&mentioned_plugins, &mcp_tools);
     let mentioned_plugin_metadata = mentioned_plugins
         .iter()
         .filter_map(PluginCapabilitySummary::telemetry_metadata)
@@ -471,27 +466,16 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
             _ => None,
         })
         .collect::<Vec<&str>>();
-    let mut explicitly_enabled_connectors = collect_explicit_app_ids_from_messages(
+    let explicitly_enabled_connectors = collect_explicit_app_ids_from_messages(
         &user_messages,
-        &available_connectors,
+        &[],
         &skill_name_counts_lower,
     );
-    explicitly_enabled_connectors.extend(collect_explicit_app_ids_from_skill_items(
-        &skill_items,
-        &available_connectors,
-        &skill_name_counts_lower,
-    ));
-    let connector_names_by_id = available_connectors
-        .iter()
-        .map(|connector| (connector.id.as_str(), connector.name.as_str()))
-        .collect::<HashMap<&str, &str>>();
     let mentioned_app_invocations = explicitly_enabled_connectors
         .iter()
         .map(|connector_id| AppInvocation {
             connector_id: Some(connector_id.clone()),
-            app_name: connector_names_by_id
-                .get(connector_id.as_str())
-                .map(|name| (*name).to_string()),
+            app_name: None,
             invocation_type: Some(InvocationType::Explicit),
         })
         .collect::<Vec<_>>();

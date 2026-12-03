@@ -1,7 +1,5 @@
 use std::collections::BTreeSet;
 
-use connectors_api::AppInfo;
-use connectors_api::metadata::connector_display_label;
 use context_manager::ContextualUserFragment;
 use context_manager::PluginInstructions;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
@@ -12,7 +10,6 @@ use protocol::models::ResponseItem;
 pub(crate) fn build_plugin_injections(
     mentioned_plugins: &[PluginCapabilitySummary],
     mcp_tools: &[ToolInfo],
-    available_connectors: &[AppInfo],
 ) -> Vec<ResponseItem> {
     if mentioned_plugins.is_empty() {
         return Vec::new();
@@ -32,18 +29,7 @@ pub(crate) fn build_plugin_injections(
                 })
                 .map(|tool| tool.server_name.clone())
                 .collect::<BTreeSet<String>>();
-            let available_apps = available_connectors
-                .iter()
-                .filter(|connector| {
-                    connector.is_enabled
-                        && connector
-                            .plugin_display_names
-                            .iter()
-                            .any(|plugin_name| plugin_name == &plugin.display_name)
-                })
-                .map(connector_display_label)
-                .collect::<BTreeSet<String>>();
-            render_explicit_plugin_instructions(plugin, available_mcp_servers, available_apps)
+            render_explicit_plugin_instructions(plugin, available_mcp_servers)
                 .map(PluginInstructions::new)
                 .map(ContextualUserFragment::into)
         })
@@ -53,7 +39,6 @@ pub(crate) fn build_plugin_injections(
 fn render_explicit_plugin_instructions(
     plugin: &PluginCapabilitySummary,
     available_mcp_servers: BTreeSet<String>,
-    available_apps: BTreeSet<String>,
 ) -> Option<String> {
     let mut lines = vec![format!(
         "Capabilities from the `{}` plugin:",
@@ -73,17 +58,6 @@ fn render_explicit_plugin_instructions(
             available_mcp_servers
                 .into_iter()
                 .map(|server| format!("`{server}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
-
-    if !available_apps.is_empty() {
-        lines.push(format!(
-            "- Apps from this plugin available in this session: {}.",
-            available_apps
-                .into_iter()
-                .map(|app| format!("`{app}`"))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -130,27 +104,6 @@ mod tests {
         }
     }
 
-    fn connector(id: &str, name: &str, is_enabled: bool, plugin_display_names: &[&str]) -> AppInfo {
-        AppInfo {
-            id: id.to_string(),
-            name: name.to_string(),
-            description: None,
-            logo_url: None,
-            logo_url_dark: None,
-            distribution_channel: None,
-            branding: None,
-            app_metadata: None,
-            labels: None,
-            install_url: None,
-            is_accessible: true,
-            is_enabled,
-            plugin_display_names: plugin_display_names
-                .iter()
-                .map(|name| (*name).to_string())
-                .collect(),
-        }
-    }
-
     fn plugin_message(text: &str) -> ResponseItem {
         ResponseItem::Message {
             id: None,
@@ -164,10 +117,10 @@ mod tests {
 
     #[test]
     fn omits_empty_and_capability_free_plugin_injections() {
-        assert!(build_plugin_injections(&[], &[], &[]).is_empty());
-        assert!(build_plugin_injections(&[plugin("empty", false)], &[], &[]).is_empty());
+        assert!(build_plugin_injections(&[], &[]).is_empty());
+        assert!(build_plugin_injections(&[plugin("empty", false)], &[]).is_empty());
         assert_eq!(
-            build_plugin_injections(&[plugin("skills", true)], &[], &[]),
+            build_plugin_injections(&[plugin("skills", true)], &[]),
             vec![plugin_message(
                 "Capabilities from the `skills` plugin:\n\
                  - Skills from this plugin are prefixed with `skills:`.\n\
@@ -192,29 +145,19 @@ mod tests {
             tool("beta", &["beta-plugin"]),
             tool("unrelated", &["other-plugin"]),
         ];
-        let connectors = vec![
-            connector("calendar-2", "Calendar", true, &["alpha-plugin"]),
-            connector("shared", "Shared", true, &["alpha-plugin"]),
-            connector("calendar-1", "Calendar", true, &["alpha-plugin"]),
-            connector("disabled", "Disabled", false, &["alpha-plugin"]),
-            connector("beta-app", "Beta App", true, &["beta-plugin"]),
-            connector("unrelated", "Unrelated", true, &["other-plugin"]),
-        ];
 
         assert_eq!(
-            build_plugin_injections(&mentioned_plugins, &mcp_tools, &connectors),
+            build_plugin_injections(&mentioned_plugins, &mcp_tools),
             vec![
                 plugin_message(
                     "Capabilities from the `alpha-plugin` plugin:\n\
                      - Skills from this plugin are prefixed with `alpha-plugin:`.\n\
                      - MCP servers from this plugin available in this session: `Shared`, `alpha`, `zeta`.\n\
-                     - Apps from this plugin available in this session: `Calendar`, `Shared`.\n\
                      Use these plugin-associated capabilities to help solve the task."
                 ),
                 plugin_message(
                     "Capabilities from the `beta-plugin` plugin:\n\
                      - MCP servers from this plugin available in this session: `beta`.\n\
-                     - Apps from this plugin available in this session: `Beta App`.\n\
                      Use these plugin-associated capabilities to help solve the task."
                 ),
             ]
