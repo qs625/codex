@@ -21,10 +21,7 @@ auth-types = { workspace = true }
 tool-service-api = { workspace = true }
 config-service = { workspace = true }
 config-types = { workspace = true }
-context-manager = { workspace = true }
-skill-service-api = { workspace = true }
 metrics-api = { workspace = true }
-mcp-types = { workspace = true }
 model-service-api = { workspace = true }
 plugin-service-api = { workspace = true }
 skill-service = { workspace = true }
