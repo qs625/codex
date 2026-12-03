@@ -1,6 +1,7 @@
 use http::HeaderMap;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
+use transport_client_identity::default_headers as default_client_headers;
 
 pub(crate) use model_service_api::build_session_headers;
 pub(crate) use model_service_api::insert_header;
@@ -17,6 +18,12 @@ pub(crate) fn merge_request_headers(
             entry.insert(value.clone());
         }
     }
+    headers
+}
+
+pub(crate) fn with_default_client_headers(default_headers: HeaderMap) -> HeaderMap {
+    let mut headers = default_client_headers();
+    headers.extend(default_headers);
     headers
 }
 
