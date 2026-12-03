@@ -14,6 +14,7 @@ use serde_json::Value;
 use serde_json::json;
 use thread_service_api::ThreadContextCapability;
 use thread_service_api::ThreadRuntimeCapability;
+use utils_string::command_label;
 use tool_service_api::AnyToolResult;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
@@ -368,18 +369,6 @@ fn now_unix_timestamp_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
         .unwrap_or(0)
-}
-
-fn command_label(command: &str) -> String {
-    const MAX_LEN: usize = 80;
-    let trimmed = command.trim();
-    if trimmed.chars().count() <= MAX_LEN {
-        return trimmed.to_string();
-    }
-
-    let mut out = trimmed.chars().take(MAX_LEN).collect::<String>();
-    out.push_str("...");
-    out
 }
 
 #[cfg(test)]
