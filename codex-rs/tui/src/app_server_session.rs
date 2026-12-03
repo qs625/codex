@@ -102,7 +102,6 @@ use app_server_protocol::TurnSteerResponse;
 use app_server_protocol::UserInput;
 use auth_types::AuthMode;
 use auth_types::TelemetryAuthMode;
-use utils_absolute_path::AbsolutePathBuf;
 use color_eyre::eyre::ContextCompat;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
@@ -117,6 +116,7 @@ use protocol::openai_models::ModelUpgrade;
 use protocol::openai_models::ReasoningEffortPreset;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use utils_absolute_path::AbsolutePathBuf;
 
 fn bootstrap_request_error(context: &'static str, err: TypedRequestError) -> color_eyre::Report {
     color_eyre::eyre::eyre!("{context}: {err}")
@@ -1585,8 +1585,6 @@ mod tests {
     use app_server_protocol::ThreadLifecycleStatus;
     use app_server_protocol::Turn;
     use app_server_protocol::TurnStatus;
-    use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
     use protocol::config_types::Personality;
     use protocol::config_types::ReasoningSummary;
@@ -1597,6 +1595,8 @@ mod tests {
     use protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
     use protocol::openai_models::ReasoningEffort;
     use tempfile::TempDir;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
 
     async fn build_config(temp_dir: &TempDir) -> Config {
         crate::config_builder()
@@ -2067,12 +2067,14 @@ mod tests {
                                 text_elements: Vec::new(),
                             }],
                             model_input_provenance: None,
+                            created_at_ms: None,
                         },
                         app_server_protocol::ThreadItem::AgentMessage {
                             id: "assistant-1".to_string(),
                             text: "assistant reply".to_string(),
                             phase: None,
                             memory_citation: None,
+                            created_at_ms: None,
                         },
                     ],
                     status: TurnStatus::Completed,

@@ -141,8 +141,8 @@ mod tests {
     use app_server_protocol::CommandExecutionSource;
     use app_server_protocol::CommandExecutionStatus;
     use app_server_protocol::ThreadItem;
-    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
+    use utils_absolute_path::AbsolutePathBuf;
 
     use super::*;
 
@@ -184,6 +184,7 @@ mod tests {
             aggregated_output: None,
             exit_code: None,
             duration_ms: None,
+            created_at_ms: None,
         }
     }
 

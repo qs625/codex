@@ -6,7 +6,6 @@ use crate::records::project_root_from_records;
 use crate::records::read_records;
 use crate::records::source_title_from_records;
 use crate::summarize_for_label;
-use utils_output_truncation::approx_tokens_from_byte_count_i64;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::protocol::AgentMessageEvent;
@@ -20,6 +19,7 @@ use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use std::io;
 use std::path::Path;
+use utils_output_truncation::approx_tokens_from_byte_count_i64;
 
 const EXTERNAL_SESSION_IMPORTED_MARKER: &str = "<EXTERNAL SESSION IMPORTED>";
 
@@ -199,10 +199,10 @@ fn turn_complete_item(
 mod tests {
     use super::*;
     use app_server_protocol::ThreadItem;
-    use thread_history::build_turns_from_rollout_items;
     use serde_json::Value as JsonValue;
     use std::path::Path;
     use tempfile::TempDir;
+    use thread_history::build_turns_from_rollout_items;
 
     #[test]
     fn builds_visible_turns_for_imported_history() {
@@ -235,6 +235,7 @@ mod tests {
                 text: EXTERNAL_SESSION_IMPORTED_MARKER.into(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             }
         );
     }
@@ -267,6 +268,7 @@ mod tests {
                 text: EXTERNAL_SESSION_IMPORTED_MARKER.into(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             })
         );
         let last_turn_complete = imported

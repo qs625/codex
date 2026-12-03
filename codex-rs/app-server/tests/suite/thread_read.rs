@@ -48,9 +48,6 @@ use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
-use protocol::user_input::ConversationAnnotationSelection;
-use protocol::user_input::ConversationAnnotationSource;
-use protocol::user_input::AppDomAnnotationDescriptor;
 use app_test_support::McpProcess;
 use app_test_support::create_fake_rollout_with_source;
 use app_test_support::create_fake_rollout_with_text_elements;
@@ -62,13 +59,13 @@ use app_test_support::test_absolute_path;
 use app_test_support::to_response;
 use app_test_support::write_mock_responses_config_toml;
 use arg0::Arg0DispatchPaths;
-use exec_server::EnvironmentManager;
-use feedback::Feedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use core_test_support::responses;
 use core_test_support::streaming_sse::StreamingSseChunk;
 use core_test_support::streaming_sse::start_streaming_sse_server;
+use exec_server::EnvironmentManager;
+use feedback::Feedback;
 use pretty_assertions::assert_eq;
 use protocol::items::AgentMessageContent as CoreAgentMessageContent;
 use protocol::items::AgentMessageItem as CoreAgentMessageItem;
@@ -100,7 +97,10 @@ use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::protocol::UserMessageEvent;
 use protocol::subscriptions::PersistedSubscription;
+use protocol::user_input::AppDomAnnotationDescriptor;
 use protocol::user_input::ByteRange;
+use protocol::user_input::ConversationAnnotationSelection;
+use protocol::user_input::ConversationAnnotationSource;
 use protocol::user_input::TextElement;
 use serde_json::Value;
 use serde_json::json;
@@ -130,13 +130,6 @@ use uuid::Uuid;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
-
-
-
-
-
-
-
 
 async fn read_thread(
     mcp: &mut McpProcess,
@@ -293,19 +286,6 @@ async fn try_read_thread(
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[tokio::test]
 async fn thread_read_returns_summary_without_turns() -> Result<()> {
@@ -869,7 +849,7 @@ async fn thread_read_cold_replay_preserves_compact_identity_and_typed_summary() 
         .iter()
         .flat_map(|turn| turn.items.iter())
         .filter_map(|item| match item {
-            ThreadItem::ContextCompaction { id, summary } => {
+            ThreadItem::ContextCompaction { id, summary, .. } => {
                 Some((id.as_str(), summary.as_deref()))
             }
             _ => None,
@@ -921,11 +901,6 @@ async fn thread_read_cold_replay_preserves_compact_identity_and_typed_summary() 
 
     Ok(())
 }
-
-
-
-
-
 
 #[tokio::test]
 async fn thread_read_can_include_turns() -> Result<()> {
@@ -1035,7 +1010,6 @@ async fn thread_read_unknown_agent_role_returns_persisted_read_only_view() -> Re
     assert_eq!(thread.active_command_items, Some(Vec::new()));
     Ok(())
 }
-
 
 #[tokio::test]
 async fn thread_read_empty_subscription_state_overrides_legacy_rollout_active_schedule()
@@ -1249,7 +1223,8 @@ async fn thread_read_effective_usage_without_prior_resume_or_notification_oracle
 }
 
 #[tokio::test]
-async fn thread_read_recomputes_context_usage_preserving_registered_definitions_after_resume() -> Result<()> {
+async fn thread_read_recomputes_context_usage_preserving_registered_definitions_after_resume()
+-> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml(codex_home.path(), &server.uri())?;
@@ -1348,14 +1323,23 @@ async fn thread_read_recomputes_context_usage_preserving_registered_definitions_
         .context_usage
         .expect("thread/read should project live history after resume");
     let expected_history_bytes = serde_json::to_vec(&protocol::models::ResponseItem::Message {
-        id: None, role: "user".into(), phase: None,
+        id: None,
+        role: "user".into(),
+        phase: None,
         content: vec![protocol::models::ContentItem::InputText {
             text: "Saved user message".into(),
         }],
-    })?.len() as i64;
-    assert_eq!(context_usage.categories.user_messages, expected_history_bytes);
+    })?
+    .len() as i64;
+    assert_eq!(
+        context_usage.categories.user_messages,
+        expected_history_bytes
+    );
     assert_eq!(context_usage.categories.tools_metadata, 13);
-    assert_eq!(context_usage.tools_metadata_source.as_deref(), Some("registeredTools"));
+    assert_eq!(
+        context_usage.tools_metadata_source.as_deref(),
+        Some("registeredTools")
+    );
     assert_eq!(context_usage.total_bytes, expected_history_bytes + 13);
     assert_eq!(context_usage.categories.tool_calls, 0);
     assert_eq!(context_usage.loaded_skills.loaded_count, 0);
@@ -1872,9 +1856,6 @@ fn thread_read_cold_include_turns_reuses_authoritative_store_history() -> Result
     })
 }
 
-
-
-
 fn run_current_thread_test_with_stack<Fut>(future: Fut) -> Result<()>
 where
     Fut: Future<Output = Result<()>> + Send + 'static,
@@ -2354,13 +2335,9 @@ async fn thread_read_preserves_effective_initialization_identity_and_filters_dis
         thread_path.exists(),
         "fresh thread rollout should be materialized at thread start"
     );
-    let fresh = wait_for_initialization_completed_for_thread_read(
-        &mut mcp,
-        &thread.id,
-        None,
-        false,
-    )
-    .await?;
+    let fresh =
+        wait_for_initialization_completed_for_thread_read(&mut mcp, &thread.id, None, false)
+            .await?;
     let mut fresh_effective_context = None;
     for tools_ready in [false, true] {
         let completed_turn_id = if tools_ready {
@@ -2509,6 +2486,7 @@ instruction_files = [
     let ThreadItem::ContextCompaction {
         id: started_compact_id,
         summary: started_summary,
+        created_at_ms: None,
     } = compact_started.item
     else {
         unreachable!("compaction start helper returned a non-compaction item");
@@ -2516,6 +2494,7 @@ instruction_files = [
     let ThreadItem::ContextCompaction {
         id: completed_compact_id,
         summary: completed_summary,
+        created_at_ms: None,
     } = compact_completed.item
     else {
         unreachable!("compaction completion helper returned a non-compaction item");
@@ -2542,7 +2521,7 @@ instruction_files = [
         .iter()
         .flat_map(|turn| turn.items.iter())
         .filter_map(|item| match item {
-            ThreadItem::ContextCompaction { id, summary } => {
+            ThreadItem::ContextCompaction { id, summary, .. } => {
                 Some((id.as_str(), summary.as_deref()))
             }
             _ => None,
@@ -2705,13 +2684,9 @@ async fn thread_turns_list_filters_initialization_but_preserves_completed_user_t
         thread_path.exists(),
         "fresh thread rollout should be materialized at thread start"
     );
-    let fresh = wait_for_initialization_completed_for_thread_read(
-        &mut mcp,
-        &thread.id,
-        None,
-        false,
-    )
-    .await?;
+    let fresh =
+        wait_for_initialization_completed_for_thread_read(&mut mcp, &thread.id, None, false)
+            .await?;
     for tools_ready in [false, true] {
         let completed_turn_id = if tools_ready {
             Some(send_turn_and_wait_for_thread_read(&mut mcp, &thread.id, "Hello").await?)
@@ -2744,7 +2719,8 @@ async fn thread_turns_list_filters_initialization_but_preserves_completed_user_t
             mcp.read_stream_until_response_message(RequestId::Integer(read_id)),
         )
         .await??;
-        let ThreadTurnsListResponse { data, .. } = to_response::<ThreadTurnsListResponse>(read_resp)?;
+        let ThreadTurnsListResponse { data, .. } =
+            to_response::<ThreadTurnsListResponse>(read_resp)?;
 
         assert_initialization_display_turns(&data, completed_turn_id.as_deref());
     }
@@ -2955,7 +2931,10 @@ async fn thread_read_without_turns_reports_active_loaded_turn() -> Result<()> {
     assert_eq!(with_turns.thread.id, thread.id);
     assert!(!with_turns.thread.turns.is_empty());
     assert_eq!(with_turns.thread.lifecycle_status, thread.lifecycle_status);
-    assert_eq!(with_turns.effective_init_context, Some(effective_init_context));
+    assert_eq!(
+        with_turns.effective_init_context,
+        Some(effective_init_context)
+    );
 
     let _ = complete_turn_tx.send(());
     timeout(DEFAULT_READ_TIMEOUT, response_completed).await??;
@@ -3190,7 +3169,6 @@ fn store_history_items() -> Vec<RolloutItem> {
         },
     ))]
 }
-
 
 fn append_schedule_subscription_snapshot(
     codex_home: &Path,
@@ -3478,16 +3456,18 @@ async fn wait_for_initialization_completed_for_thread_read(
                 .params
                 .ok_or_else(|| anyhow::anyhow!("item/completed params missing"))?,
         )?;
-        if completed.thread_id == thread_id && matches!(
-            &completed.item,
-            ThreadItem::InjectedContext {
-                id,
-                kind: Some(protocol::items::InjectedContextKind::Initialization),
-                sections,
-                ..
-            } if item_id.is_none_or(|expected| id == expected)
-                && sections.iter().any(|section| section.kind == "tools") == tools_ready
-        ) {
+        if completed.thread_id == thread_id
+            && matches!(
+                &completed.item,
+                ThreadItem::InjectedContext {
+                    id,
+                    kind: Some(protocol::items::InjectedContextKind::Initialization),
+                    sections,
+                    ..
+                } if item_id.is_none_or(|expected| id == expected)
+                    && sections.iter().any(|section| section.kind == "tools") == tools_ready
+            )
+        {
             return Ok(completed.item);
         }
     }
@@ -3499,19 +3479,39 @@ fn assert_initialization_notification(
     tools_ready: bool,
 ) {
     let ThreadItem::InjectedContext {
-        id, kind, injection_reason, title, sections, ..
-    } = expected else { panic!("typed canonical initialization notification required") };
+        id,
+        kind,
+        injection_reason,
+        title,
+        sections,
+        ..
+    } = expected
+    else {
+        panic!("typed canonical initialization notification required")
+    };
     assert!(!id.is_empty());
     assert_eq!(id, fresh.id());
-    assert_eq!(*kind, Some(protocol::items::InjectedContextKind::Initialization));
+    assert_eq!(
+        *kind,
+        Some(protocol::items::InjectedContextKind::Initialization)
+    );
     assert_eq!(injection_reason.as_deref(), Some("initialization"));
     assert_eq!(title, "Initialization Context");
-    let ThreadItem::InjectedContext { sections: fresh_sections, .. } = fresh else {
+    let ThreadItem::InjectedContext {
+        sections: fresh_sections,
+        ..
+    } = fresh
+    else {
         unreachable!()
     };
     assert!(!fresh_sections.is_empty());
-    assert!(sections.starts_with(fresh_sections), "Tools must preserve original context sections");
-    let tools_sections = sections.iter().filter(|section| section.kind == "tools")
+    assert!(
+        sections.starts_with(fresh_sections),
+        "Tools must preserve original context sections"
+    );
+    let tools_sections = sections
+        .iter()
+        .filter(|section| section.kind == "tools")
         .collect::<Vec<_>>();
     assert_eq!(tools_sections.len(), usize::from(tools_ready));
     if tools_ready {
@@ -3520,53 +3520,102 @@ fn assert_initialization_notification(
         assert_eq!(section.channel.as_deref(), Some("developer"));
         assert_eq!(section.placement.as_deref(), Some("initialContext"));
         assert_eq!(section.order, Some(fresh_sections.len() as u32));
-        assert_eq!(section.id.as_deref(),
-            Some(format!("{id}:{}", fresh_sections.len()).as_str()));
+        assert_eq!(
+            section.id.as_deref(),
+            Some(format!("{id}:{}", fresh_sections.len()).as_str())
+        );
         let tools: Value = serde_json::from_str(&section.text).expect("complete Tools JSON");
         let tools = tools.as_array().expect("Tools JSON array");
         assert!(!tools.is_empty());
         let Some(protocol::protocol::InitContextStructured::Tools { tools: facts }) =
-            section.structured.as_ref() else { panic!("typed structured Tools required") };
-        let expected_audits = tools.iter().flat_map(|tool| {
-            if tool.get("type").and_then(Value::as_str) == Some("namespace") {
-                tool["tools"].as_array().expect("namespace tools array").iter().collect::<Vec<_>>()
-            } else { vec![tool] }
-        }).collect::<Vec<_>>();
-        assert_eq!(facts.iter().map(|fact| &fact.audit_json).collect::<Vec<_>>(), expected_audits);
+            section.structured.as_ref()
+        else {
+            panic!("typed structured Tools required")
+        };
+        let expected_audits = tools
+            .iter()
+            .flat_map(|tool| {
+                if tool.get("type").and_then(Value::as_str) == Some("namespace") {
+                    tool["tools"]
+                        .as_array()
+                        .expect("namespace tools array")
+                        .iter()
+                        .collect::<Vec<_>>()
+                } else {
+                    vec![tool]
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            facts
+                .iter()
+                .map(|fact| &fact.audit_json)
+                .collect::<Vec<_>>(),
+            expected_audits
+        );
     }
 }
 
 fn assert_initialization_display_turns(turns: &[Turn], completed_turn_id: Option<&str>) {
-    assert!(!turns.iter().flat_map(|turn| &turn.items).any(|item| matches!(
-        item,
-        ThreadItem::InjectedContext {
-            kind: Some(protocol::items::InjectedContextKind::Initialization
-                | protocol::items::InjectedContextKind::InitializationTools),
-            ..
-        }
-    )), "ordinary initialization must not leak into the display projection");
+    assert!(
+        !turns
+            .iter()
+            .flat_map(|turn| &turn.items)
+            .any(|item| matches!(
+                item,
+                ThreadItem::InjectedContext {
+                    kind: Some(
+                        protocol::items::InjectedContextKind::Initialization
+                            | protocol::items::InjectedContextKind::InitializationTools
+                    ),
+                    ..
+                }
+            )),
+        "ordinary initialization must not leak into the display projection"
+    );
     let Some(completed_turn_id) = completed_turn_id else {
-        assert!(turns.is_empty(), "fresh initialization is not a conversation turn");
+        assert!(
+            turns.is_empty(),
+            "fresh initialization is not a conversation turn"
+        );
         return;
     };
-    let completed = turns.iter().filter(|turn| turn.id == completed_turn_id).collect::<Vec<_>>();
-    assert_eq!(completed.len(), 1, "the actual user turn must be returned exactly once");
+    let completed = turns
+        .iter()
+        .filter(|turn| turn.id == completed_turn_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        completed.len(),
+        1,
+        "the actual user turn must be returned exactly once"
+    );
     let turn = completed[0];
     assert_eq!(turn.status, TurnStatus::Completed);
-    let user_messages = turn.items.iter().filter_map(|item| match item {
-        ThreadItem::UserMessage { content, .. } => Some(content),
-        _ => None,
-    }).collect::<Vec<_>>();
+    let user_messages = turn
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::UserMessage { content, .. } => Some(content),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     assert_eq!(user_messages.len(), 1);
-    assert_eq!(serde_json::to_value(user_messages[0]).unwrap(),
+    assert_eq!(
+        serde_json::to_value(user_messages[0]).unwrap(),
         serde_json::to_value(vec![UserInput::Text {
             text: "Hello".to_string(),
             text_elements: Vec::new(),
-        }]).unwrap());
-    let assistant_messages = turn.items.iter().filter_map(|item| match item {
-        ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
-        _ => None,
-    }).collect::<Vec<_>>();
+        }])
+        .unwrap()
+    );
+    let assistant_messages = turn
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     assert_eq!(assistant_messages, vec!["Done"]);
 }
 

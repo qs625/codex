@@ -2,16 +2,16 @@ use super::*;
 use crate::memory_service_wiring::MemoryServiceHost;
 use crate::request_processors::thread_processor::apply_stored_agent_metadata_to_loaded_thread;
 use crate::request_processors::thread_processor::build_thread_from_snapshot;
+use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
 use crate::request_processors::thread_processor::load_resume_config_for_agent_role_with_live_layers_timed;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_history;
 use crate::request_processors::thread_processor::merge_persisted_resume_metadata_from_live_config;
 use crate::request_processors::thread_processor::native_agent_role_for_resume;
 use crate::request_processors::thread_processor::persist_reconciled_thread_run_config;
-use crate::request_processors::thread_processor::compact_native_turn_resume_display_input;
 use crate::request_processors::thread_processor::prepare_persisted_display_projection_owned;
-use crate::request_processors::thread_processor::thread_id_for_display_projection;
 use crate::request_processors::thread_processor::stored_thread_root_agent_metadata_with_persisted;
 use crate::request_processors::thread_processor::stored_thread_session_source_with_agent_metadata;
+use crate::request_processors::thread_processor::thread_id_for_display_projection;
 use crate::request_processors::thread_processor::thread_processor_new_thread;
 use crate::request_processors::thread_processor::thread_store_resume_read_error;
 use model_service_api::SharedModelServiceApi;
@@ -768,7 +768,10 @@ impl TurnRequestProcessor {
                 self.track_error_response(&request_id, error, /*error_type*/ None);
             })?;
         observation.thread_id = Some(thread_id.to_string());
-        let resume_lock = self.thread_state_manager.startup_resume_lock(thread_id).await;
+        let resume_lock = self
+            .thread_state_manager
+            .startup_resume_lock(thread_id)
+            .await;
         let (mut resume_guard, waited) = match resume_lock.try_lock() {
             Ok(guard) => (guard, false),
             Err(_) => (
@@ -787,27 +790,42 @@ impl TurnRequestProcessor {
                     .active_in_progress_turn_snapshot()
                     .is_some_and(|turn| turn.started_at.is_some())
             {
-                return Err(invalid_request("a turn started while waiting for thread resume"));
+                return Err(invalid_request(
+                    "a turn started while waiting for thread resume",
+                ));
             }
         }
         mark(&mut phases.lap, &mut phases.resume_lock);
-        if !waited || !self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
-            *turn_path = self.ensure_persisted_native_thread_loaded(
-                thread_id,
-                self.request_trace_context(&request_id).await,
-                phases,
-                // A turn is about to run: schedule the background prewarm so
-                // the first model request does not pay tool construction on
-                // its critical path.
-                thread_service::StartupPrewarmPolicy::Schedule,
-            )
-            .await
-            .inspect_err(|error| {
-                self.track_error_response(&request_id, error, /*error_type*/ None);
-            })?;
+        if !waited
+            || !self
+                .live_thread_inspection
+                .is_live_thread_loaded(thread_id)
+                .await
+        {
+            *turn_path = self
+                .ensure_persisted_native_thread_loaded(
+                    thread_id,
+                    self.request_trace_context(&request_id).await,
+                    phases,
+                    // A turn is about to run: schedule the background prewarm so
+                    // the first model request does not pay tool construction on
+                    // its critical path.
+                    thread_service::StartupPrewarmPolicy::Schedule,
+                )
+                .await
+                .inspect_err(|error| {
+                    self.track_error_response(&request_id, error, /*error_type*/ None);
+                })?;
         } else {
-            if self.pending_thread_unloads.lock().await.contains(&thread_id) {
-                return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
+            if self
+                .pending_thread_unloads
+                .lock()
+                .await
+                .contains(&thread_id)
+            {
+                return Err(invalid_request(format!(
+                    "thread {thread_id} is closing; retry after the thread is closed"
+                )));
             }
             *turn_path = "joined_loaded";
         }
@@ -1158,14 +1176,16 @@ impl TurnRequestProcessor {
                 "thread {thread_id} is closing; retry after the thread is closed"
             )));
         }
-        let live_before = self.live_thread_listener.live_thread_listener_handle(thread_id).await.ok().flatten();
+        let live_before = self
+            .live_thread_listener
+            .live_thread_listener_handle(thread_id)
+            .await
+            .ok()
+            .flatten();
         mark(&mut phases.resume.lap, &mut phases.resume.live_handle);
         let projected = if live_before.is_some() {
             self.thread_store
-                .read_loaded_resume_thread(
-                    thread_id,
-                    /*include_latest_run_config*/ false,
-                )
+                .read_loaded_resume_thread(thread_id, /*include_latest_run_config*/ false)
                 .await
         } else {
             None
@@ -1187,8 +1207,13 @@ impl TurnRequestProcessor {
                 Ok(true) => return Ok("loaded_projected"),
                 Ok(false) => {}
                 Err(error) => {
-                    if self.live_thread_listener.live_thread_listener_handle(thread_id).await
-                        .ok().flatten().is_some_and(|current| Arc::ptr_eq(&owner, &current))
+                    if self
+                        .live_thread_listener
+                        .live_thread_listener_handle(thread_id)
+                        .await
+                        .ok()
+                        .flatten()
+                        .is_some_and(|current| Arc::ptr_eq(&owner, &current))
                     {
                         return Err(error);
                     }
@@ -1216,7 +1241,11 @@ impl TurnRequestProcessor {
             )
             .await?;
         mark(&mut phases.resume.lap, &mut phases.resume.full_repair);
-        Ok(if repaired_loaded { "loaded_full" } else { "cold_full" })
+        Ok(if repaired_loaded {
+            "loaded_full"
+        } else {
+            "cold_full"
+        })
     }
 
     async fn repair_or_resume_native_thread(
@@ -1229,12 +1258,24 @@ impl TurnRequestProcessor {
         startup_prewarm_policy: thread_service::StartupPrewarmPolicy,
     ) -> Result<bool, JSONRPCErrorError> {
         let projected = expected_owner.is_some();
-        if self.pending_thread_unloads.lock().await.contains(&thread_id) {
-            return Err(invalid_request(format!("thread {thread_id} is closing; retry after the thread is closed")));
+        if self
+            .pending_thread_unloads
+            .lock()
+            .await
+            .contains(&thread_id)
+        {
+            return Err(invalid_request(format!(
+                "thread {thread_id} is closing; retry after the thread is closed"
+            )));
         }
         if let Some(expected) = expected_owner.as_ref()
-            && !self.live_thread_listener.live_thread_listener_handle(thread_id).await
-                .ok().flatten().is_some_and(|current| Arc::ptr_eq(expected, &current))
+            && !self
+                .live_thread_listener
+                .live_thread_listener_handle(thread_id)
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|current| Arc::ptr_eq(expected, &current))
         {
             return Ok(false);
         }
@@ -1328,11 +1369,23 @@ impl TurnRequestProcessor {
             persisted?;
         }
 
-        let live_snapshot = if self.live_thread_inspection.is_live_thread_loaded(thread_id).await {
-            match self.live_thread_inspection.live_thread_config_refresh_snapshot(thread_id).await {
+        let live_snapshot = if self
+            .live_thread_inspection
+            .is_live_thread_loaded(thread_id)
+            .await
+        {
+            match self
+                .live_thread_inspection
+                .live_thread_config_refresh_snapshot(thread_id)
+                .await
+            {
                 Ok(snapshot) => Some(snapshot),
                 Err(ProtocolErr::ThreadNotFound(_)) if projected => return Ok(false),
-                Err(err) => return Err(internal_error(format!("failed to read live config for thread {thread_id}: {err}"))),
+                Err(err) => {
+                    return Err(internal_error(format!(
+                        "failed to read live config for thread {thread_id}: {err}"
+                    )));
+                }
             }
         } else {
             None
@@ -1364,7 +1417,8 @@ impl TurnRequestProcessor {
             .is_live_thread_loaded(thread_id)
             .await
         {
-            let repaired = self.live_thread_turn
+            let repaired = self
+                .live_thread_turn
                 .apply_live_thread_persisted_resume_metadata(
                     thread_id,
                     expected_owner,
@@ -1387,16 +1441,15 @@ impl TurnRequestProcessor {
             if projected && matches!(repaired, Err(ProtocolErr::ThreadNotFound(_))) {
                 return Ok(false);
             }
-            repaired
-                .map_err(|err| match err {
-                    ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
-                    }
-                    ProtocolErr::InvalidRequest(message) => invalid_request(message),
-                    err => internal_error(format!(
-                        "failed to repair live thread resume metadata: {err}"
-                    )),
-                })?;
+            repaired.map_err(|err| match err {
+                ProtocolErr::ThreadNotFound(thread_id) => {
+                    invalid_request(format!("thread not found: {thread_id}"))
+                }
+                ProtocolErr::InvalidRequest(message) => invalid_request(message),
+                err => internal_error(format!(
+                    "failed to repair live thread resume metadata: {err}"
+                )),
+            })?;
             return Ok(true);
         }
         if projected {
@@ -1407,7 +1460,9 @@ impl TurnRequestProcessor {
         // `phases.enabled` is false on a normal install, so no clock is read.
         let mut cold_lap = phases.enabled.then(std::time::Instant::now);
         let display_input = match &thread_history {
-            InitialHistory::Resumed(history) => compact_native_turn_resume_display_input(&history.history),
+            InitialHistory::Resumed(history) => {
+                compact_native_turn_resume_display_input(&history.history)
+            }
             _ => unreachable!("native turn restore always uses resumed history"),
         };
         mark(&mut cold_lap, &mut phases.resume.cold_display_input);
@@ -1452,8 +1507,7 @@ impl TurnRequestProcessor {
                 restore_timings.spawn_thread_finalize;
             phases.resume.cold_restore_spawn_thread_lifecycle =
                 restore_timings.spawn_thread_lifecycle;
-            phases.resume.cold_restore_spawn_id =
-                restore_timings.spawn_id.map(|id| id.to_string());
+            phases.resume.cold_restore_spawn_id = restore_timings.spawn_id.map(|id| id.to_string());
             phases.resume.cold_restore_persist_metadata = restore_timings.persist_metadata;
         }
         let new_thread = thread_processor_new_thread(new_thread);
@@ -1480,12 +1534,9 @@ impl TurnRequestProcessor {
         // the owned `loaded_thread` and `display_input` into the blocking pool
         // and get the mutated thread back. Nothing is cloned: both values are
         // moved in and the thread is moved back out.
-        let projection = apply_owned_display_projection_blocking(
-            loaded_thread,
-            display_input,
-            phases.enabled,
-        )
-        .await;
+        let projection =
+            apply_owned_display_projection_blocking(loaded_thread, display_input, phases.enabled)
+                .await;
         let mut loaded_thread = projection.thread;
         // The three sub-laps were measured inside the blocking task, covering
         // their real work. Reset the lap so the following marks (stored agent
@@ -1896,6 +1947,7 @@ impl TurnRequestProcessor {
                     text_elements: Vec::new(),
                 }],
                 model_input_provenance: None,
+                created_at_ms: None,
             }]
         };
 
@@ -2341,13 +2393,10 @@ mod tests {
             let mut fields = Fields::default();
             event.record(&mut fields);
             if fields.0.get("event").map(String::as_str) == Some("turn_start_phases") {
-                self.0
-                    .lock()
-                    .unwrap()
-                    .push(CapturedEvent {
-                        fields: fields.0,
-                        level: *event.metadata().level(),
-                    });
+                self.0.lock().unwrap().push(CapturedEvent {
+                    fields: fields.0,
+                    level: *event.metadata().level(),
+                });
             }
         }
     }
@@ -2451,9 +2500,12 @@ mod tests {
         phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_micros(1));
-        phases.resume.cold_restore_spawn_thread_codex_spawn = Some(std::time::Duration::from_micros(3));
-        phases.resume.cold_restore_spawn_thread_finalize = Some(std::time::Duration::from_micros(1));
-        phases.resume.cold_restore_spawn_thread_lifecycle = Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_thread_codex_spawn =
+            Some(std::time::Duration::from_micros(3));
+        phases.resume.cold_restore_spawn_thread_finalize =
+            Some(std::time::Duration::from_micros(1));
+        phases.resume.cold_restore_spawn_thread_lifecycle =
+            Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_id = Some("spawn-id-1".to_string());
         phases.resume.cold_restore_persist_metadata = Some(std::time::Duration::from_micros(4));
         super::mark(&mut cold_lap, &mut phases.resume.cold_apply_display);
@@ -2582,5 +2634,4 @@ mod tests {
         .expect_err("unexpected errors must surface");
         assert!(error.message.contains("failed to read live config"));
     }
-
 }

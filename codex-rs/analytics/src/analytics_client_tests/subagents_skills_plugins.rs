@@ -106,24 +106,22 @@ async fn subagent_thread_started_inherits_parent_connection_for_new_thread() {
     events.clear();
     reducer
         .ingest(
-            AnalyticsFact::Custom(CustomAnalyticsFact::Compaction(Box::new(
-                CompactionEvent {
-                    thread_id: "thread-review".to_string(),
-                    turn_id: "turn-compact".to_string(),
-                    trigger: CompactionTrigger::Manual,
-                    reason: CompactionReason::UserRequested,
-                    implementation: CompactionImplementation::Responses,
-                    phase: CompactionPhase::StandaloneTurn,
-                    strategy: CompactionStrategy::Memento,
-                    status: CompactionStatus::Completed,
-                    error: None,
-                    active_context_tokens_before: 131_000,
-                    active_context_tokens_after: 64_000,
-                    started_at: 100,
-                    completed_at: 101,
-                    duration_ms: Some(1200),
-                },
-            ))),
+            AnalyticsFact::Custom(CustomAnalyticsFact::Compaction(Box::new(CompactionEvent {
+                thread_id: "thread-review".to_string(),
+                turn_id: "turn-compact".to_string(),
+                trigger: CompactionTrigger::Manual,
+                reason: CompactionReason::UserRequested,
+                implementation: CompactionImplementation::Responses,
+                phase: CompactionPhase::StandaloneTurn,
+                strategy: CompactionStrategy::Memento,
+                status: CompactionStatus::Completed,
+                error: None,
+                active_context_tokens_before: 131_000,
+                active_context_tokens_after: 64_000,
+                started_at: 100,
+                completed_at: 101,
+                duration_ms: Some(1200),
+            }))),
             &mut events,
         )
         .await;

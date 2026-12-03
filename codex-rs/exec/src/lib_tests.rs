@@ -1,11 +1,9 @@
 use super::*;
-use otel::set_parent_from_w3c_trace_context;
-use utils_absolute_path::test_support::PathBufExt;
-use utils_absolute_path::test_support::test_path_buf;
 use opentelemetry::trace::TraceContextExt;
 use opentelemetry::trace::TraceId;
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_sdk::trace::SdkTracerProvider;
+use otel::set_parent_from_w3c_trace_context;
 use pretty_assertions::assert_eq;
 use protocol::config_types::ApprovalsReviewer;
 use protocol::models::ActivePermissionProfile;
@@ -16,6 +14,8 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tempfile::tempdir;
 use tracing_opentelemetry::OpenTelemetrySpanExt;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::test_path_buf;
 
 fn test_tracing_subscriber() -> impl tracing::Subscriber + Send + Sync {
     let provider = SdkTracerProvider::builder().build();
@@ -339,6 +339,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
                     text: "hello".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 }],
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,
@@ -371,6 +372,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
             text: "hello".to_string(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }])
     );
     assert_eq!(turn_items_for_thread(&thread, "missing-turn"), None);

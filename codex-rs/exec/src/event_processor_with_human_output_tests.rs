@@ -2,9 +2,6 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnStatus;
-use utils_absolute_path::test_support::PathBufExt;
-use utils_absolute_path::test_support::test_path_buf;
-use utils_sandbox_summary::summarize_permission_profile;
 use owo_colors::Style;
 use pretty_assertions::assert_eq;
 use protocol::SessionId;
@@ -18,6 +15,9 @@ use protocol::permissions::NetworkSandboxPolicy;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::SessionConfiguredEvent;
 use thread_service::config::ConfigBuilder;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::test_path_buf;
+use utils_sandbox_summary::summarize_permission_profile;
 
 use super::EventProcessorWithHumanOutput;
 use super::config_summary_entries;
@@ -247,6 +247,7 @@ fn final_message_from_turn_items_uses_latest_agent_message() {
             text: "first".to_string(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         },
         ThreadItem::Plan {
             id: "plan-1".to_string(),
@@ -257,6 +258,7 @@ fn final_message_from_turn_items_uses_latest_agent_message() {
             text: "second".to_string(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         },
     ]);
 
@@ -270,6 +272,7 @@ fn final_message_from_turn_items_falls_back_to_latest_plan() {
             id: "reasoning-1".to_string(),
             summary: vec!["inspect".to_string()],
             content: Vec::new(),
+            created_at_ms: None,
         },
         ThreadItem::Plan {
             id: "plan-1".to_string(),
@@ -315,6 +318,7 @@ fn turn_completed_recovers_final_message_from_turn_items() {
                     text: "final answer".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 }],
                 status: TurnStatus::Completed,
                 error: None,
@@ -325,10 +329,7 @@ fn turn_completed_recovers_final_message_from_turn_items() {
         },
     ));
 
-    assert_eq!(
-        status,
-        crate::event_processor::ExecStatus::InitiateShutdown
-    );
+    assert_eq!(status, crate::event_processor::ExecStatus::InitiateShutdown);
     assert_eq!(processor.final_message.as_deref(), Some("final answer"));
 }
 
@@ -363,6 +364,7 @@ fn turn_completed_overwrites_stale_final_message_from_turn_items() {
                     text: "final answer".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 }],
                 status: TurnStatus::Completed,
                 error: None,
@@ -373,10 +375,7 @@ fn turn_completed_overwrites_stale_final_message_from_turn_items() {
         },
     ));
 
-    assert_eq!(
-        status,
-        crate::event_processor::ExecStatus::InitiateShutdown
-    );
+    assert_eq!(status, crate::event_processor::ExecStatus::InitiateShutdown);
     assert_eq!(processor.final_message.as_deref(), Some("final answer"));
     assert!(!processor.final_message_rendered);
 }
@@ -417,10 +416,7 @@ fn turn_completed_preserves_streamed_final_message_when_turn_items_are_empty() {
         },
     ));
 
-    assert_eq!(
-        status,
-        crate::event_processor::ExecStatus::InitiateShutdown
-    );
+    assert_eq!(status, crate::event_processor::ExecStatus::InitiateShutdown);
     assert_eq!(processor.final_message.as_deref(), Some("streamed answer"));
     assert!(processor.emit_final_message_on_shutdown);
 }
@@ -461,10 +457,7 @@ fn turn_failed_clears_stale_final_message() {
         },
     ));
 
-    assert_eq!(
-        status,
-        crate::event_processor::ExecStatus::InitiateShutdown
-    );
+    assert_eq!(status, crate::event_processor::ExecStatus::InitiateShutdown);
     assert_eq!(processor.final_message, None);
     assert!(!processor.final_message_rendered);
     assert!(!processor.emit_final_message_on_shutdown);
@@ -506,10 +499,7 @@ fn turn_interrupted_clears_stale_final_message() {
         },
     ));
 
-    assert_eq!(
-        status,
-        crate::event_processor::ExecStatus::InitiateShutdown
-    );
+    assert_eq!(status, crate::event_processor::ExecStatus::InitiateShutdown);
     assert_eq!(processor.final_message, None);
     assert!(!processor.final_message_rendered);
     assert!(!processor.emit_final_message_on_shutdown);

@@ -187,6 +187,7 @@ async fn live_app_server_review_prompt_item_is_not_rendered() {
                     text_elements: Vec::new(),
                 }],
                 model_input_provenance: None,
+                created_at_ms: None,
             },
         }),
         /*replay_kind*/ None,

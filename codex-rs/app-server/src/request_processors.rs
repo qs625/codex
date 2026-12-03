@@ -15,6 +15,10 @@ use crate::outgoing_message::ThreadScopedOutgoingMessageSender;
 use crate::skills_watcher::SkillsWatcher;
 use crate::thread_status::ThreadWatchManager;
 use crate::thread_status::resolve_thread_status;
+use analytics::AnalyticsEventsClient;
+use analytics::AnalyticsJsonRpcError;
+use analytics::InputError;
+use analytics::TurnSteerRequestError;
 use app_server_protocol::Account;
 use app_server_protocol::AccountLoginCompletedNotification;
 use app_server_protocol::AccountUpdatedNotification;
@@ -35,7 +39,6 @@ use app_server_protocol::CancelLoginAccountStatus;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
-use app_server_protocol::ErrorInfo;
 use app_server_protocol::CollaborationModeListParams;
 use app_server_protocol::CollaborationModeListResponse;
 use app_server_protocol::CommandExecParams;
@@ -47,6 +50,7 @@ use app_server_protocol::DeprecationNoticeNotification;
 use app_server_protocol::DynamicToolSpec as ApiDynamicToolSpec;
 use app_server_protocol::EnvironmentAddParams;
 use app_server_protocol::EnvironmentAddResponse;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::ExperimentalFeature as ApiExperimentalFeature;
 use app_server_protocol::ExperimentalFeatureListParams;
 use app_server_protocol::ExperimentalFeatureListResponse;
@@ -255,18 +259,22 @@ use app_server_protocol::WindowsSandboxSetupCompletedNotification;
 use app_server_protocol::WindowsSandboxSetupMode;
 use app_server_protocol::WindowsSandboxSetupStartParams;
 use app_server_protocol::WindowsSandboxSetupStartResponse;
-use base64::Engine as _;
-use chrono::Duration as ChronoDuration;
-use chrono::SecondsFormat;
-use analytics::AnalyticsEventsClient;
-use analytics::AnalyticsJsonRpcError;
-use analytics::InputError;
-use analytics::TurnSteerRequestError;
 use arg0::Arg0DispatchPaths;
 use auth_types::AuthMode;
 use auth_types::RequestAuthSnapshot;
+use base64::Engine as _;
 use chatgpt::connectors as chatgpt_connectors;
 use chatgpt::workspace_settings;
+use chrono::Duration as ChronoDuration;
+use chrono::SecondsFormat;
+use command_service::create_env;
+use command_service_api::ExecCapturePolicy;
+use command_service_api::ExecExpiration;
+use command_service_api::ExecParams;
+use config_service::CloudRequirementsLoadError;
+use config_service::CloudRequirementsLoadErrorCode;
+use config_service::ConfigLayerStack;
+use config_service::project_trust_key;
 use config_types::McpServerTransportConfig;
 use exec_server::EnvironmentManager;
 use exec_server::LOCAL_FS;
@@ -278,8 +286,8 @@ use feedback::FeedbackAttachmentPath;
 use feedback::FeedbackUploadOptions;
 use git_info::resolve_root_git_project_for_trust;
 use login::AuthManager;
-use login::CLIENT_ID;
 use login::AuthMethod;
+use login::CLIENT_ID;
 use login::ServerOptions as LoginServerOptions;
 use login::ShutdownHandle;
 use login::auth::login_with_chatgpt_auth_tokens;
@@ -287,21 +295,6 @@ use login::complete_device_code_login;
 use login::login_with_api_key;
 use login::request_device_code;
 use login::run_login_server;
-use rmcp_client::perform_oauth_login_return_url;
-use sandboxing::WindowsSandboxLevelExt;
-use sandboxing::WindowsSandboxSetupMode as CoreWindowsSandboxSetupMode;
-use sandboxing::WindowsSandboxSetupRequest;
-use sandboxing::sandbox_setup_is_complete;
-use utils_absolute_path::AbsolutePathBuf;
-use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
-use command_service::create_env;
-use command_service_api::ExecCapturePolicy;
-use command_service_api::ExecExpiration;
-use command_service_api::ExecParams;
-use config_service::CloudRequirementsLoadError;
-use config_service::CloudRequirementsLoadErrorCode;
-use config_service::ConfigLayerStack;
-use config_service::project_trust_key;
 use mcp_service as core_connectors;
 use mcp_service::McpServerStatusSnapshot;
 use mcp_service::McpSnapshotDetail;
@@ -376,12 +369,17 @@ use protocol::protocol::USER_MESSAGE_BEGIN;
 use protocol::protocol::W3cTraceContext;
 use protocol::user_input::MAX_USER_INPUT_TEXT_CHARS;
 use protocol::user_input::UserInput as CoreInputItem;
+use rmcp_client::perform_oauth_login_return_url;
 use rollout::EventPersistenceMode;
 #[cfg(test)]
 use rollout::SessionMeta;
 use rollout::is_persisted_rollout_item;
 use rollout::state_db::StateDbHandle;
 use rollout::state_db::reconcile_rollout;
+use sandboxing::WindowsSandboxLevelExt;
+use sandboxing::WindowsSandboxSetupMode as CoreWindowsSandboxSetupMode;
+use sandboxing::WindowsSandboxSetupRequest;
+use sandboxing::sandbox_setup_is_complete;
 use state::ThreadMetadata;
 use state::log_db::LogDbLayer;
 use state_api::ExternalGoalPreviousStatus;
@@ -411,10 +409,10 @@ use thread_service::config::edit::ConfigEdit;
 use thread_service::config::edit::ConfigEditsBuilder;
 use thread_service::path_utils;
 use thread_service_api::AppServerClientInfo;
-use thread_service_api::ThreadTurnContextOverrides;
 use thread_service_api::LiveThreadSnapshot;
 use thread_service_api::ThreadConfigSnapshot;
 use thread_service_api::ThreadCreatedEvent;
+use thread_service_api::ThreadTurnContextOverrides;
 use thread_store::ArchiveThreadParams as StoreArchiveThreadParams;
 use thread_store::GitInfoPatch as StoreGitInfoPatch;
 use thread_store::ListThreadsParams as StoreListThreadsParams;
@@ -438,6 +436,8 @@ use tracing::Instrument;
 use tracing::error;
 use tracing::info;
 use tracing::warn;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
 use uuid::Uuid;
 
 #[cfg(test)]
@@ -579,8 +579,8 @@ mod environment_selection_tests {
 pub(crate) use account_processor::AccountRequestProcessor;
 pub(crate) use catalog_processor::CatalogRequestProcessor;
 pub(crate) use command_exec_processor::CommandExecRequestProcessor;
-pub(crate) use config_processor::ConfigRequestProcessor;
 pub(crate) use config_processor::ConfigReloadRuntime;
+pub(crate) use config_processor::ConfigRequestProcessor;
 pub(crate) use environment_processor::EnvironmentRequestProcessor;
 pub(crate) use external_agent_config_processor::ExternalAgentConfigRequestProcessor;
 pub(crate) use feedback_processor::FeedbackRequestProcessor;
@@ -679,7 +679,10 @@ pub(crate) fn build_api_turns_from_rollout_items(items: &[RolloutItem]) -> Vec<T
     builder.finish()
 }
 
-pub(crate) fn apply_thread_cache_usage_from_rollout_items(thread: &mut Thread, items: &[RolloutItem]) {
+pub(crate) fn apply_thread_cache_usage_from_rollout_items(
+    thread: &mut Thread,
+    items: &[RolloutItem],
+) {
     thread.cache_usage = Some(thread_service::cache_usage_from_rollout(&thread.id, items));
 }
 
@@ -702,23 +705,22 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
             is_compaction_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
         })
     });
-    let (compaction_fact, same_compaction_boundary) =
-        if let Some(fact) = compaction_boundary_fact {
-            (
-                Some(fact),
-                is_compaction_boundary_item as fn(&ThreadItem) -> bool,
-            )
-        } else {
-            (
-                turns.iter().rev().find_map(|turn| {
-                    turn.items.iter().find_map(|item| {
-                        is_compaction_tools_item(item)
-                            .then(|| (turn_metadata_shell(turn), item.clone()))
-                    })
-                }),
-                is_compaction_tools_item as fn(&ThreadItem) -> bool,
-            )
-        };
+    let (compaction_fact, same_compaction_boundary) = if let Some(fact) = compaction_boundary_fact {
+        (
+            Some(fact),
+            is_compaction_boundary_item as fn(&ThreadItem) -> bool,
+        )
+    } else {
+        (
+            turns.iter().rev().find_map(|turn| {
+                turn.items.iter().find_map(|item| {
+                    is_compaction_tools_item(item)
+                        .then(|| (turn_metadata_shell(turn), item.clone()))
+                })
+            }),
+            is_compaction_tools_item as fn(&ThreadItem) -> bool,
+        )
+    };
     for turn in turns.iter_mut() {
         // A turn with no compaction marker or `:summary` message comes out of
         // `normalize_compaction_display_items` byte-identical, so skip the
@@ -762,8 +764,7 @@ fn prune_turns_impl(turns: &mut Vec<Turn>, skip_compaction_free_turns: bool) {
             // boundary payload, and `turn.items` is replaced below anyway.
             let items = std::mem::take(&mut turn.items);
             retained_prefix.extend(retain_committed_compaction_head_and_continuation_owned(
-                items,
-                item_index,
+                items, item_index,
             ));
         }
         turn.items = retained_prefix;
@@ -812,20 +813,22 @@ pub(crate) fn prune_turns_legacy_clone_reference(turns: &mut Vec<Turn>) {
             is_compaction_boundary_item(item).then(|| (turn_metadata_shell(turn), item.clone()))
         })
     });
-    let (compaction_fact, same_compaction_boundary) =
-        if let Some(fact) = compaction_boundary_fact {
-            (Some(fact), is_compaction_boundary_item as fn(&ThreadItem) -> bool)
-        } else {
-            (
-                turns.iter().rev().find_map(|turn| {
-                    turn.items.iter().find_map(|item| {
-                        is_compaction_tools_item(item)
-                            .then(|| (turn_metadata_shell(turn), item.clone()))
-                    })
-                }),
-                is_compaction_tools_item as fn(&ThreadItem) -> bool,
-            )
-        };
+    let (compaction_fact, same_compaction_boundary) = if let Some(fact) = compaction_boundary_fact {
+        (
+            Some(fact),
+            is_compaction_boundary_item as fn(&ThreadItem) -> bool,
+        )
+    } else {
+        (
+            turns.iter().rev().find_map(|turn| {
+                turn.items.iter().find_map(|item| {
+                    is_compaction_tools_item(item)
+                        .then(|| (turn_metadata_shell(turn), item.clone()))
+                })
+            }),
+            is_compaction_tools_item as fn(&ThreadItem) -> bool,
+        )
+    };
     for turn in turns.iter_mut() {
         if turn_has_compaction_facts(turn) {
             turn.items = normalize_compaction_display_items(&turn.items);
@@ -850,7 +853,11 @@ pub(crate) fn prune_turns_legacy_clone_reference(turns: &mut Vec<Turn>) {
         if index > turn_index {
             continue;
         }
-        let prefix_end = if index == turn_index { item_index } else { turn.items.len() };
+        let prefix_end = if index == turn_index {
+            item_index
+        } else {
+            turn.items.len()
+        };
         let mut retained_prefix = retain_compaction_display_pairs(&turn.items[..prefix_end]);
         if index == turn_index {
             retained_prefix.extend(retain_committed_compaction_head_and_continuation(
@@ -906,7 +913,10 @@ fn dedupe_compaction_display_pairs_legacy_clone(turns: &mut [Turn]) {
             }
         }
     }
-    let compaction_ids = latest_marker_positions.keys().cloned().collect::<HashSet<_>>();
+    let compaction_ids = latest_marker_positions
+        .keys()
+        .cloned()
+        .collect::<HashSet<_>>();
     for (turn_index, turn) in turns.iter_mut().enumerate() {
         if !turn_has_compaction_facts(turn) {
             continue;
@@ -1020,9 +1030,8 @@ fn restore_boundary_fact(
     if let Some((source_turn, item)) = fact {
         let item_id = item.id().to_string();
         for turn in turns.iter_mut() {
-            turn.items.retain(|candidate| {
-                candidate.id() != item_id && !same_boundary(candidate)
-            });
+            turn.items
+                .retain(|candidate| candidate.id() != item_id && !same_boundary(candidate));
         }
         turns
             .retain(|turn| !turn.items.is_empty() || matches!(turn.status, TurnStatus::InProgress));
@@ -1100,7 +1109,9 @@ fn retain_committed_compaction_head_and_continuation_owned(
     let mut retained: Vec<ThreadItem> = iter.by_ref().take(pair_end - marker_index).collect();
     if let Some(continuation_index) = continuation_index {
         // Skip the gap between pair_end and the continuation, keep the tail.
-        iter.by_ref().take(continuation_index - pair_end).for_each(drop);
+        iter.by_ref()
+            .take(continuation_index - pair_end)
+            .for_each(drop);
         retained.extend(iter);
     }
     retained
@@ -1184,6 +1195,7 @@ fn merge_compaction_summary_items(existing: &ThreadItem, next: &ThreadItem) -> T
                 text: next_text,
                 phase: next_phase,
                 memory_citation: next_memory_citation,
+                created_at_ms: None,
             },
         ) => ThreadItem::AgentMessage {
             id: id.clone(),
@@ -1192,6 +1204,7 @@ fn merge_compaction_summary_items(existing: &ThreadItem, next: &ThreadItem) -> T
             memory_citation: next_memory_citation
                 .clone()
                 .or_else(|| existing_memory_citation.clone()),
+            created_at_ms: None,
         },
         _ => next.clone(),
     }
@@ -1220,10 +1233,11 @@ fn normalize_compaction_display_items(items: &[ThreadItem]) -> Vec<ThreadItem> {
 
     for item in items {
         match item {
-            ThreadItem::ContextCompaction { id, summary } => {
+            ThreadItem::ContextCompaction { id, summary, .. } => {
                 normalized.push(ThreadItem::ContextCompaction {
                     id: id.clone(),
                     summary: None,
+                    created_at_ms: None,
                 });
                 let typed_summary = summary_items.get(id.as_str());
                 let typed_summary_text = typed_summary.and_then(|item| match item {
@@ -1255,6 +1269,7 @@ fn normalize_compaction_display_items(items: &[ThreadItem]) -> Vec<ThreadItem> {
                         text: summary_text.to_string(),
                         phase,
                         memory_citation,
+                        created_at_ms: None,
                     });
                 }
             }
@@ -1298,7 +1313,7 @@ fn normalize_compaction_display_items_owned(items: Vec<ThreadItem>) -> Vec<Threa
 
     for item in items {
         match item {
-            ThreadItem::ContextCompaction { id, summary } => {
+            ThreadItem::ContextCompaction { id, summary, .. } => {
                 let typed_summary = summary_items.get(id.as_str());
                 let typed_summary_text = typed_summary.and_then(|item| match item {
                     ThreadItem::AgentMessage { text, .. } => Some(text.as_str()),
@@ -1316,8 +1331,11 @@ fn normalize_compaction_display_items_owned(items: Vec<ThreadItem>) -> Vec<Threa
                 let summary_meta = if !summary_text.trim().is_empty() {
                     let (phase, memory_citation) = typed_summary
                         .and_then(|item| match item {
-                            ThreadItem::AgentMessage { phase, memory_citation, .. } =>
-                                Some((phase.clone(), memory_citation.clone())),
+                            ThreadItem::AgentMessage {
+                                phase,
+                                memory_citation,
+                                ..
+                            } => Some((phase.clone(), memory_citation.clone())),
                             _ => None,
                         })
                         .unwrap_or((None, None));
@@ -1325,13 +1343,18 @@ fn normalize_compaction_display_items_owned(items: Vec<ThreadItem>) -> Vec<Threa
                 } else {
                     None
                 };
-                normalized.push(ThreadItem::ContextCompaction { id: id.clone(), summary: None });
+                normalized.push(ThreadItem::ContextCompaction {
+                    id: id.clone(),
+                    summary: None,
+                    created_at_ms: None,
+                });
                 if let Some((text, phase, memory_citation)) = summary_meta {
                     normalized.push(ThreadItem::AgentMessage {
                         id: format!("{id}:summary"),
                         text,
                         phase,
                         memory_citation,
+                        created_at_ms: None,
                     });
                 }
             }
@@ -1401,8 +1424,6 @@ mod build_api_turns_from_rollout_items_tests {
     use app_server_protocol::ThreadItem;
     use app_server_protocol::Turn;
     use app_server_protocol::TurnStatus;
-    use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::test_path_buf;
     use pretty_assertions::assert_eq;
     use protocol::models::ContentItem;
     use protocol::models::ResponseItem;
@@ -1420,6 +1441,8 @@ mod build_api_turns_from_rollout_items_tests {
     use rollout::EventPersistenceMode;
     use rollout::persisted_rollout_items;
     use std::time::Duration;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
 
     fn completed_turn(id: &str, items: Vec<ThreadItem>) -> Turn {
         Turn {
@@ -1452,6 +1475,7 @@ mod build_api_turns_from_rollout_items_tests {
             text: text.into(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }
     }
 
@@ -1459,6 +1483,7 @@ mod build_api_turns_from_rollout_items_tests {
         ThreadItem::ContextCompaction {
             id: id.into(),
             summary: None,
+            created_at_ms: None,
         }
     }
 
@@ -1542,6 +1567,7 @@ mod build_api_turns_from_rollout_items_tests {
             text: "x".repeat(4096),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         };
         let free_a = completed_turn(
             "free-a",
@@ -1589,6 +1615,7 @@ mod build_api_turns_from_rollout_items_tests {
             text: "y".repeat(2048),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         };
         let history = || {
             vec![
@@ -1850,10 +1877,12 @@ mod build_api_turns_from_rollout_items_tests {
         assert_eq!(retained.len(), 2);
         assert!(retained.contains(&initialization));
         assert!(retained.contains(&compaction));
-        assert!(turns
-            .iter()
-            .flat_map(|turn| &turn.items)
-            .all(|item| item.id() != "compact-tools-old"));
+        assert!(
+            turns
+                .iter()
+                .flat_map(|turn| &turn.items)
+                .all(|item| item.id() != "compact-tools-old")
+        );
     }
 
     #[test]
@@ -1886,6 +1915,7 @@ mod build_api_turns_from_rollout_items_tests {
                 ThreadItem::ContextCompaction {
                     id: "compact-1".into(),
                     summary: Some("legacy summary".into()),
+                    created_at_ms: None,
                 },
                 agent_message("after-agent", "after"),
             ],
@@ -1943,6 +1973,7 @@ mod build_api_turns_from_rollout_items_tests {
                     ThreadItem::ContextCompaction {
                         id: "compact-1".into(),
                         summary: Some(marker_summary.into()),
+                        created_at_ms: None,
                     },
                     agent_message("compact-1:summary", typed_summary),
                 ],
@@ -2230,7 +2261,10 @@ mod build_api_turns_from_rollout_items_tests {
     /// compaction marker/summary). This is the proof that avoiding the deep
     /// clones does not change any output byte.
     #[test]
-    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "test emits bench/diagnostic timing output to stderr"
+    )]
     fn move_based_prune_is_byte_identical_to_legacy_clone_prune() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -2572,6 +2606,7 @@ mod build_api_turns_from_rollout_items_tests {
                 aggregated_output: Some("hello world\n".into()),
                 exit_code: Some(0),
                 duration_ms: Some(12),
+                created_at_ms: Some(123),
             }]
         );
     }
@@ -2812,6 +2847,7 @@ mod build_api_turns_from_rollout_items_tests {
                 ]),
                 success: Some(true),
                 duration_ms: Some(5),
+                created_at_ms: Some(7),
             }]
         );
     }

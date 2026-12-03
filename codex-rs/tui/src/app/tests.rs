@@ -70,10 +70,9 @@ use app_server_protocol::TurnStatus;
 use app_server_protocol::UserInput;
 use app_server_protocol::UserInput as AppServerUserInput;
 use app_server_protocol::WarningNotification;
-use otel::SessionTelemetry;
-use utils_absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyModifiers;
 use insta::assert_snapshot;
+use otel::SessionTelemetry;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
 use protocol::config_types::CollaborationMode;
@@ -93,6 +92,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use tempfile::tempdir;
 use tokio::time;
+use utils_absolute_path::AbsolutePathBuf;
 
 macro_rules! assert_app_snapshot {
     ($name:expr, $value:expr $(,)?) => {
@@ -299,6 +299,7 @@ async fn enqueue_primary_thread_session_replays_turns_before_initial_prompt_subm
                     text_elements: Vec::new(),
                 }],
                 model_input_provenance: None,
+                created_at_ms: None,
             }],
         )],
     )
@@ -2557,6 +2558,7 @@ async fn inactive_thread_file_change_approval_recovers_buffered_changes() {
                     diff: "hello\n".to_string(),
                 }],
                 status: app_server_protocol::PatchApplyStatus::InProgress,
+                created_at_ms: None,
             },
         }),
     )
@@ -3379,6 +3381,7 @@ async fn side_thread_snapshot_hides_forked_parent_transcript() {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }],
     );
 
@@ -4795,6 +4798,7 @@ async fn replay_thread_snapshot_replays_turn_history_in_order() {
                             text_elements: Vec::new(),
                         }],
                         model_input_provenance: None,
+                        created_at_ms: None,
                     }],
                     status: TurnStatus::Completed,
                     error: None,
@@ -4813,12 +4817,14 @@ async fn replay_thread_snapshot_replays_turn_history_in_order() {
                                 text_elements: Vec::new(),
                             }],
                             model_input_provenance: None,
+                            created_at_ms: None,
                         },
                         ThreadItem::AgentMessage {
                             id: "assistant-2".to_string(),
                             text: "done".to_string(),
                             phase: None,
                             memory_citation: None,
+                            created_at_ms: None,
                         },
                     ],
                     status: TurnStatus::Completed,
@@ -4963,6 +4969,7 @@ async fn refreshed_snapshot_session_persists_resumed_turns() {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }],
     )];
     let resumed_session = ThreadSessionState {

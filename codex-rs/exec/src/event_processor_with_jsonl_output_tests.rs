@@ -17,6 +17,7 @@ fn failed_turn_does_not_overwrite_output_last_message_file() {
                 text: "partial answer".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),

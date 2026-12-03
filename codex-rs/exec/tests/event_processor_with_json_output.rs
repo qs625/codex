@@ -24,8 +24,6 @@ use app_server_protocol::TurnError;
 use app_server_protocol::TurnStartedNotification;
 use app_server_protocol::TurnStatus;
 use app_server_protocol::WebSearchAction as ApiWebSearchAction;
-use utils_absolute_path::test_support::PathBufExt;
-use utils_absolute_path::test_support::test_path_buf;
 use pretty_assertions::assert_eq;
 use protocol::SessionId;
 use protocol::ThreadId;
@@ -34,9 +32,10 @@ use protocol::models::WebSearchAction;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::SessionConfiguredEvent;
 use serde_json::json;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::test_path_buf;
 
 use exec::AgentMessageItem;
-use exec::ExecStatus;
 use exec::CollabAgentState;
 use exec::CollabAgentStatus;
 use exec::CollabTool;
@@ -47,6 +46,7 @@ use exec::CommandExecutionItem;
 use exec::CommandExecutionStatus;
 use exec::ErrorItem;
 use exec::EventProcessorWithJsonOutput;
+use exec::ExecStatus;
 use exec::ExecThreadItem;
 use exec::FileChangeItem;
 use exec::FileUpdateChange as ExecFileUpdateChange;
@@ -145,6 +145,7 @@ fn command_execution_started_and_completed_translate_to_thread_events() {
         aggregated_output: None,
         exit_code: None,
         duration_ms: None,
+        created_at_ms: None,
     };
 
     let started =
@@ -186,6 +187,7 @@ fn command_execution_started_and_completed_translate_to_thread_events() {
                 aggregated_output: Some("a.txt\n".to_string()),
                 exit_code: Some(0),
                 duration_ms: Some(3),
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -221,6 +223,7 @@ fn empty_reasoning_items_are_ignored() {
                 id: "reasoning-1".to_string(),
                 summary: Vec::new(),
                 content: vec!["raw reasoning".to_string()],
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -268,6 +271,7 @@ fn unsupported_items_do_not_consume_synthetic_ids() {
                 text: "hello".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -301,6 +305,7 @@ fn reasoning_items_emit_summary_not_raw_content() {
                 id: "reasoning-1".to_string(),
                 summary: vec!["safe summary".to_string()],
                 content: vec!["raw reasoning".to_string()],
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -450,6 +455,7 @@ fn mcp_tool_call_begin_and_end_emit_item_events() {
                 result: None,
                 error: None,
                 duration_ms: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -471,6 +477,7 @@ fn mcp_tool_call_begin_and_end_emit_item_events() {
                 })),
                 error: None,
                 duration_ms: Some(1_000),
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -539,6 +546,7 @@ fn mcp_tool_call_failure_sets_failed_status() {
                     message: "tool exploded".to_string(),
                 }),
                 duration_ms: Some(5),
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -585,6 +593,7 @@ fn mcp_tool_call_defaults_arguments_and_preserves_structured_content() {
                 result: None,
                 error: None,
                 duration_ms: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -609,6 +618,7 @@ fn mcp_tool_call_defaults_arguments_and_preserves_structured_content() {
                 })),
                 error: None,
                 duration_ms: Some(10),
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -793,6 +803,7 @@ fn file_change_completion_maps_change_kinds() {
                     },
                 ],
                 status: ApiPatchApplyStatus::Completed,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -841,6 +852,7 @@ fn file_change_retraction_closes_started_jsonl_lifecycle() {
             diff: "@@ -1 +1 @@".to_string(),
         }],
         status: ApiPatchApplyStatus::InProgress,
+        created_at_ms: None,
     };
 
     let started =
@@ -921,6 +933,7 @@ fn file_change_declined_maps_to_failed_status() {
                     diff: "@@ -1 +1 @@".to_string(),
                 }],
                 status: ApiPatchApplyStatus::Declined,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -959,6 +972,7 @@ fn agent_message_item_updates_final_message() {
                 text: "hello".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -994,6 +1008,7 @@ fn agent_message_item_started_is_ignored() {
                 text: "hello".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -1019,6 +1034,7 @@ fn reasoning_item_completed_uses_synthetic_id() {
                 id: "rs-1".to_string(),
                 summary: vec!["thinking...".to_string()],
                 content: vec!["raw".to_string()],
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -1148,6 +1164,7 @@ fn turn_completion_recovers_final_message_from_turn_items() {
                     text: "final answer".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 }],
                 status: TurnStatus::Completed,
                 error: None,
@@ -1188,6 +1205,7 @@ fn turn_completion_reconciles_started_items_from_turn_items() {
                 aggregated_output: None,
                 exit_code: None,
                 duration_ms: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -1229,6 +1247,7 @@ fn turn_completion_reconciles_started_items_from_turn_items() {
                     aggregated_output: Some("a.txt\n".to_string()),
                     exit_code: Some(0),
                     duration_ms: Some(3),
+                    created_at_ms: None,
                 }],
                 status: TurnStatus::Completed,
                 error: None,
@@ -1273,6 +1292,7 @@ fn turn_completion_overwrites_stale_final_message_from_turn_items() {
                 text: "stale answer".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -1291,6 +1311,7 @@ fn turn_completion_overwrites_stale_final_message_from_turn_items() {
                     text: "final answer".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 }],
                 status: TurnStatus::Completed,
                 error: None,
@@ -1323,6 +1344,7 @@ fn turn_completion_preserves_streamed_final_message_when_turn_items_are_empty() 
                 text: "streamed answer".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),
@@ -1369,6 +1391,7 @@ fn failed_turn_clears_stale_final_message() {
                 text: "partial answer".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             thread_id: "thread-1".to_string(),
             turn_id: "turn-1".to_string(),

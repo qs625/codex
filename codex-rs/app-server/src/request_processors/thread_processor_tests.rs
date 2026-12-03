@@ -1,9 +1,8 @@
 mod ephemeral_startup_projection_tests {
     #[test]
     fn ephemeral_startup_projection_keeps_memory_root_identity_without_rollout() {
-        let cwd = utils_absolute_path::AbsolutePathBuf::from_absolute_path(
-            std::env::temp_dir(),
-        ).expect("absolute temp path");
+        let cwd = utils_absolute_path::AbsolutePathBuf::from_absolute_path(std::env::temp_dir())
+            .expect("absolute temp path");
         let snapshot = thread_service_api::ThreadConfigSnapshot {
             model: "offline-test-model".into(),
             model_provider_id: "offline-test-provider".into(),
@@ -23,7 +22,10 @@ mod ephemeral_startup_projection_tests {
             thread_source: Some(protocol::protocol::ThreadSource::User),
         };
         let thread = super::super::thread_processor::build_thread_from_snapshot(
-            protocol::ThreadId::new(), "test-session".into(), &snapshot, None,
+            protocol::ThreadId::new(),
+            "test-session".into(),
+            &snapshot,
+            None,
         );
         let value = serde_json::to_value(thread).expect("startup thread projection");
         assert_eq!(value["ephemeral"], true);
@@ -37,9 +39,9 @@ mod ephemeral_startup_projection_tests {
 mod thread_list_cwd_filter_tests {
     use super::super::normalize_thread_list_cwd_filters;
     use app_server_protocol::ThreadListCwdFilter;
-    use utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use std::path::PathBuf;
+    use utils_absolute_path::AbsolutePathBuf;
 
     #[test]
     fn normalize_thread_list_cwd_filter_preserves_absolute_paths() {
@@ -125,14 +127,12 @@ mod thread_processor_behavior_tests {
     use app_server_protocol::ToolRequestUserInputParams;
     use chrono::DateTime;
     use chrono::Utc;
-    use git_info::GitSha;
-    use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::test_path_buf;
     use config_service::CloudRequirementsLoader;
     use config_service::LoaderOverrides;
     use config_service::SessionThreadConfig;
     use config_service::StaticThreadConfigLoader;
     use config_service::ThreadConfigSource;
+    use git_info::GitSha;
     use model_service_api::ModelProviderInfo;
     use model_service_api::WireApi;
     use pretty_assertions::assert_eq;
@@ -163,6 +163,8 @@ mod thread_processor_behavior_tests {
     use tempfile::TempDir;
     use thread_service_api::ActiveEventSubscriptionTracker;
     use thread_store::StoredThread;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
 
     #[test]
     fn validate_dynamic_tools_rejects_unsupported_input_schema() {
@@ -365,11 +367,7 @@ mod thread_processor_behavior_tests {
         metadata.cwd = home.path().to_path_buf();
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let cwd = Some(home.path().to_path_buf());
         let actual = load_resume_config_for_agent_role_with_live_layers(
             &manager,
@@ -450,12 +448,7 @@ mod thread_processor_behavior_tests {
                 true,
             )
             .into_iter()
-            .filter(|layer| {
-                matches!(
-                    layer.name,
-                    config_types::ConfigLayerSource::SessionFlags
-                )
-            })
+            .filter(|layer| matches!(layer.name, config_types::ConfigLayerSource::SessionFlags))
             .cloned()
             .collect::<Vec<_>>();
         let metadata = metadata_with_run_config(
@@ -469,11 +462,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
 
         let config = load_resume_config_for_agent_role_with_live_layers(
             &manager,
@@ -530,11 +519,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let config = load_resume_config_for_agent_role_with_live_layers(
             &manager,
             request_overrides,
@@ -585,11 +570,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let config = load_resume_config_for_agent_role_with_live_layers(
             &manager,
             request_overrides,
@@ -677,11 +658,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let result = load_resume_config_for_agent_role_with_live_layers(
             &manager,
             request_overrides,
@@ -727,11 +704,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         // Reference error: the same load without the resume wrapper, so any
         // rewriting by the deferred provider probe would show up as a mismatch.
         // Mirror `load_resume_config_for_agent_role_with_live_layers`: the same
@@ -837,11 +810,7 @@ mod thread_processor_behavior_tests {
         metadata.cwd = first_cwd.path().to_path_buf();
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
 
         let config = load_resume_config_for_agent_role_with_live_layers(
             &manager,
@@ -969,11 +938,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let config = load_resume_config_for_agent_role_with_live_layers(
             &manager,
             request_overrides,
@@ -1005,8 +970,11 @@ mod thread_processor_behavior_tests {
     #[tokio::test]
     async fn vanished_provider_warning_survives_agent_role_rebuild() -> Result<()> {
         let home = tempfile::TempDir::new()?;
-        tokio::fs::write(home.path().join("role.toml"), "developer_instructions = \"role\"\n")
-            .await?;
+        tokio::fs::write(
+            home.path().join("role.toml"),
+            "developer_instructions = \"role\"\n",
+        )
+        .await?;
         tokio::fs::write(
             home.path().join("config.toml"),
             "model_provider = \"openai\"\n\
@@ -1027,11 +995,7 @@ mod thread_processor_behavior_tests {
         );
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
-        merge_persisted_resume_metadata(
-            &mut request_overrides,
-            &mut typesafe_overrides,
-            &metadata,
-        );
+        merge_persisted_resume_metadata(&mut request_overrides, &mut typesafe_overrides, &metadata);
         let config = load_resume_config_for_agent_role_with_live_layers(
             &manager,
             request_overrides,
@@ -1197,16 +1161,23 @@ mod thread_processor_behavior_tests {
         let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
             home.path().to_path_buf(),
         );
-        let fresh = manager.load_for_cwd(None, ConfigOverrides::default(),
-            Some(home.path().to_path_buf())).await?;
+        let fresh = manager
+            .load_for_cwd(
+                None,
+                ConfigOverrides::default(),
+                Some(home.path().to_path_buf()),
+            )
+            .await?;
         let requirements = fresh.config_layer_stack.requirements().clone();
         let requirements_toml = fresh.config_layer_stack.requirements_toml().clone();
         let raw = "model = 'discarded'\n[skills]\ninclude_instructions = false\n[features]\nplugins = false\n";
         let hooks = AbsolutePathBuf::from_absolute_path(home.path())?;
         let caller = config_service::ConfigLayerEntry::new_with_raw_toml(
             config_types::ConfigLayerSource::SessionFlags,
-            toml::from_str(raw)?, raw.into(),
-        ).with_hooks_config_folder_override(Some(hooks));
+            toml::from_str(raw)?,
+            raw.into(),
+        )
+        .with_hooks_config_folder_override(Some(hooks));
         let mut disabled = caller.clone();
         disabled.disabled_reason = Some("disabled test flags".into());
         disabled.config["skills"]["include_instructions"] = toml::Value::Boolean(true);
@@ -1214,17 +1185,36 @@ mod thread_processor_behavior_tests {
             caller.caller_capability_flags()?.unwrap(),
             disabled.caller_capability_flags()?.unwrap(),
         ];
-        let rebuilt = manager.retain_live_caller_capability_flags(
-            fresh, &[caller, disabled], ConfigOverrides::default(),
-        ).await?;
-        assert!(!rebuilt.include_skill_instructions, "disabled higher layer must not apply");
-        let actual = rebuilt.config_layer_stack.get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
-        ).into_iter().filter(|layer| layer.config.get("skills").is_some())
-            .cloned().collect::<Vec<_>>();
-        assert_eq!(actual, expected, "source, disabled, raw, hooks and order survive rebuild");
+        let rebuilt = manager
+            .retain_live_caller_capability_flags(
+                fresh,
+                &[caller, disabled],
+                ConfigOverrides::default(),
+            )
+            .await?;
+        assert!(
+            !rebuilt.include_skill_instructions,
+            "disabled higher layer must not apply"
+        );
+        let actual = rebuilt
+            .config_layer_stack
+            .get_layers(
+                config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+                true,
+            )
+            .into_iter()
+            .filter(|layer| layer.config.get("skills").is_some())
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual, expected,
+            "source, disabled, raw, hooks and order survive rebuild"
+        );
         assert_eq!(rebuilt.config_layer_stack.requirements(), &requirements);
-        assert_eq!(rebuilt.config_layer_stack.requirements_toml(), &requirements_toml);
+        assert_eq!(
+            rebuilt.config_layer_stack.requirements_toml(),
+            &requirements_toml
+        );
         Ok(())
     }
 
@@ -1239,55 +1229,115 @@ mod thread_processor_behavior_tests {
         let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
             home.path().to_path_buf(),
         );
-        let mut initial = manager.load_for_cwd(Some(HashMap::from([
-            ("skills.include_instructions".into(), serde_json::json!(false)),
-            ("features.plugins".into(), serde_json::json!(false)),
-            ("model".into(), serde_json::json!("stale-caller-model")),
-            ("model_reasoning_effort".into(), serde_json::json!("high")),
-            ("service_tier".into(), serde_json::json!("flex")),
-        ])), ConfigOverrides::default(), Some(home.path().to_path_buf())).await?;
-        agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
+        let mut initial = manager
+            .load_for_cwd(
+                Some(HashMap::from([
+                    (
+                        "skills.include_instructions".into(),
+                        serde_json::json!(false),
+                    ),
+                    ("features.plugins".into(), serde_json::json!(false)),
+                    ("model".into(), serde_json::json!("stale-caller-model")),
+                    ("model_reasoning_effort".into(), serde_json::json!("high")),
+                    ("service_tier".into(), serde_json::json!("flex")),
+                ])),
+                ConfigOverrides::default(),
+                Some(home.path().to_path_buf()),
+            )
+            .await?;
+        agent_runtime::apply_role_to_config(&mut initial, Some("live_role"))
+            .await
             .map_err(anyhow::Error::msg)?;
-        let layers = initial.config_layer_stack.get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
-        ).into_iter().filter(|layer| matches!(layer.name,
-            config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+        let layers = initial
+            .config_layer_stack
+            .get_layers(
+                config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+                true,
+            )
+            .into_iter()
+            .filter(|layer| matches!(layer.name, config_types::ConfigLayerSource::SessionFlags))
+            .cloned()
+            .collect::<Vec<_>>();
         tokio::fs::write(&config_path,
             "include_environment_context = false\n[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n").await?;
         tokio::fs::write(&role_path, "developer_instructions = \"fresh role\"\n").await?;
         let run_config = ThreadRunConfig {
-            model: "durable-model".into(), model_provider: "openai".into(),
-            reasoning_effort: Some(ReasoningEffort::Low), service_tier: Some("priority".into()),
+            model: "durable-model".into(),
+            model_provider: "openai".into(),
+            reasoning_effort: Some(ReasoningEffort::Low),
+            service_tier: Some("priority".into()),
         };
         let mut metadata = metadata_with_run_config(ThreadId::new(), run_config);
         let mut request = None;
         let mut typed = ConfigOverrides::default();
         merge_persisted_resume_metadata_from_history(
-            &mut request, &mut typed, &mut metadata, &InitialHistory::New,
+            &mut request,
+            &mut typed,
+            &mut metadata,
+            &InitialHistory::New,
         );
         let refreshed = load_resume_config_for_agent_role_with_live_layers(
-            &manager, request, typed, &InitialHistory::New, Some(&metadata),
-            Some(home.path().to_path_buf()), Some("live_role"), true, /*persisted_model_provider_override*/ false, Some(&layers),
-        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+            &manager,
+            request,
+            typed,
+            &InitialHistory::New,
+            Some(&metadata),
+            Some(home.path().to_path_buf()),
+            Some("live_role"),
+            true,
+            /*persisted_model_provider_override*/ false,
+            Some(&layers),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(!refreshed.include_skill_instructions);
         assert!(!refreshed.features.enabled(features::Feature::Plugins));
-        assert!(!refreshed.include_environment_context, "fresh unoverridden home field");
-        assert_eq!(refreshed.developer_instructions.as_deref(), Some("fresh role"));
+        assert!(
+            !refreshed.include_environment_context,
+            "fresh unoverridden home field"
+        );
+        assert_eq!(
+            refreshed.developer_instructions.as_deref(),
+            Some("fresh role")
+        );
         assert_eq!(refreshed.model.as_deref(), Some("durable-model"));
         assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::Low));
         assert_eq!(refreshed.service_tier.as_deref(), Some("priority"));
         let default = load_resume_config_for_agent_role_with_live_layers(
-            &manager, None, ConfigOverrides::default(), &InitialHistory::New, None,
-            Some(home.path().to_path_buf()), None, true, /*persisted_model_provider_override*/ false, None,
-        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+            &manager,
+            None,
+            ConfigOverrides::default(),
+            &InitialHistory::New,
+            None,
+            Some(home.path().to_path_buf()),
+            None,
+            true,
+            /*persisted_model_provider_override*/ false,
+            None,
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(default.include_skill_instructions);
         assert!(default.features.enabled(features::Feature::Plugins));
-        tokio::fs::write(&role_path,
-            "[skills]\ninclude_instructions = true\n[features]\nplugins = true\n").await?;
+        tokio::fs::write(
+            &role_path,
+            "[skills]\ninclude_instructions = true\n[features]\nplugins = true\n",
+        )
+        .await?;
         let role_enabled = load_resume_config_for_agent_role_with_live_layers(
-            &manager, None, ConfigOverrides::default(), &InitialHistory::New, None,
-            Some(home.path().to_path_buf()), Some("live_role"), true, /*persisted_model_provider_override*/ false, Some(&layers),
-        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
+            &manager,
+            None,
+            ConfigOverrides::default(),
+            &InitialHistory::New,
+            None,
+            Some(home.path().to_path_buf()),
+            Some("live_role"),
+            true,
+            /*persisted_model_provider_override*/ false,
+            Some(&layers),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
         assert!(role_enabled.include_skill_instructions);
         assert!(role_enabled.features.enabled(features::Feature::Plugins));
         Ok(())
@@ -1297,35 +1347,78 @@ mod thread_processor_behavior_tests {
     async fn live_resume_keeps_fresh_role_profile_model_precedence() -> Result<()> {
         let home = tempfile::TempDir::new()?;
         let config_path = home.path().join("config.toml");
-        let home_config = |model: &str| format!(
-            "[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n\
+        let home_config = |model: &str| {
+            format!(
+                "[agents.live_role]\ndescription = \"live role fixture\"\nconfig_file = \"live-role.toml\"\n\
              [profiles.role_profile]\nmodel = \"{model}\"\nmodel_reasoning_effort = \"high\"\n"
-        );
+            )
+        };
         tokio::fs::write(&config_path, home_config("old-profile-model")).await?;
-        tokio::fs::write(home.path().join("live-role.toml"), "profile = \"role_profile\"\n").await?;
+        tokio::fs::write(
+            home.path().join("live-role.toml"),
+            "profile = \"role_profile\"\n",
+        )
+        .await?;
         let manager = crate::config_manager::ConfigManager::without_managed_config_for_tests(
             home.path().to_path_buf(),
         );
-        let mut initial = manager.load_for_cwd(Some(HashMap::from([
-            ("skills.include_instructions".into(), serde_json::json!(false)),
-            ("profile".into(), serde_json::json!("caller_profile")),
-            ("profiles.caller_profile.model".into(), serde_json::json!("caller-profile-model")),
-        ])), ConfigOverrides::default(), Some(home.path().to_path_buf())).await?;
-        agent_runtime::apply_role_to_config(&mut initial, Some("live_role")).await
+        let mut initial = manager
+            .load_for_cwd(
+                Some(HashMap::from([
+                    (
+                        "skills.include_instructions".into(),
+                        serde_json::json!(false),
+                    ),
+                    ("profile".into(), serde_json::json!("caller_profile")),
+                    (
+                        "profiles.caller_profile.model".into(),
+                        serde_json::json!("caller-profile-model"),
+                    ),
+                ])),
+                ConfigOverrides::default(),
+                Some(home.path().to_path_buf()),
+            )
+            .await?;
+        agent_runtime::apply_role_to_config(&mut initial, Some("live_role"))
+            .await
             .map_err(anyhow::Error::msg)?;
-        let layers = initial.config_layer_stack.get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst, true,
-        ).into_iter().filter(|layer| matches!(layer.name,
-            config_types::ConfigLayerSource::SessionFlags)).cloned().collect::<Vec<_>>();
+        let layers = initial
+            .config_layer_stack
+            .get_layers(
+                config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
+                true,
+            )
+            .into_iter()
+            .filter(|layer| matches!(layer.name, config_types::ConfigLayerSource::SessionFlags))
+            .cloned()
+            .collect::<Vec<_>>();
         tokio::fs::write(&config_path, home_config("fresh-profile-model")).await?;
         let refreshed = load_resume_config_for_agent_role_with_live_layers(
-            &manager, None, ConfigOverrides { model: Some("durable-model".into()), ..Default::default() },
-            &InitialHistory::New, None, Some(home.path().to_path_buf()), Some("live_role"),
-            true, /*persisted_model_provider_override*/ false, Some(&layers),
-        ).await.map_err(|error| anyhow::anyhow!("{}", error.message))?;
-        assert_eq!(refreshed.model.as_deref(), Some("fresh-profile-model"),
-            "retain existing durable-then-role order; not a durable-last policy change");
-        assert_eq!(refreshed.model_reasoning_effort, Some(ReasoningEffort::High));
+            &manager,
+            None,
+            ConfigOverrides {
+                model: Some("durable-model".into()),
+                ..Default::default()
+            },
+            &InitialHistory::New,
+            None,
+            Some(home.path().to_path_buf()),
+            Some("live_role"),
+            true,
+            /*persisted_model_provider_override*/ false,
+            Some(&layers),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("{}", error.message))?;
+        assert_eq!(
+            refreshed.model.as_deref(),
+            Some("fresh-profile-model"),
+            "retain existing durable-then-role order; not a durable-last policy change"
+        );
+        assert_eq!(
+            refreshed.model_reasoning_effort,
+            Some(ReasoningEffort::High)
+        );
         assert!(!refreshed.include_skill_instructions);
         Ok(())
     }
@@ -1463,7 +1556,10 @@ mod thread_processor_behavior_tests {
         );
         assert_eq!(metadata.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
         assert_eq!(metadata.model_provider, "traex");
-        assert_eq!(typesafe_overrides.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
+        assert_eq!(
+            typesafe_overrides.model.as_deref(),
+            Some("DeepSeek-V4.1-Flash")
+        );
         assert_eq!(typesafe_overrides.model_provider.as_deref(), Some("traex"));
     }
 
@@ -1498,7 +1594,10 @@ mod thread_processor_behavior_tests {
             &history,
         );
 
-        assert!(reconciled, "a run config that is the last fact must converge");
+        assert!(
+            reconciled,
+            "a run config that is the last fact must converge"
+        );
         assert_eq!(metadata.model.as_deref(), Some("deepseek-flash"));
         assert_eq!(metadata.model_provider, "deepseek");
         assert_eq!(metadata.reasoning_effort, Some(ReasoningEffort::Low));
@@ -1583,7 +1682,10 @@ mod thread_processor_behavior_tests {
             &live_config,
         );
 
-        assert!(reconciled, "drifted metadata must converge to the live session");
+        assert!(
+            reconciled,
+            "drifted metadata must converge to the live session"
+        );
         assert_eq!(metadata.model.as_deref(), Some("DeepSeek-V4.1-Flash"));
         assert_eq!(metadata.model_provider, "traex");
         assert_eq!(
@@ -1626,7 +1728,10 @@ mod thread_processor_behavior_tests {
             &live_config,
         );
 
-        assert!(!reconciled, "a steady-state read must not write to the database");
+        assert!(
+            !reconciled,
+            "a steady-state read must not write to the database"
+        );
     }
 
     #[test]
@@ -1760,7 +1865,10 @@ mod thread_processor_behavior_tests {
         assert!(reconciled);
         assert_eq!(metadata.reasoning_effort, None);
         assert_eq!(
-            metadata.run_config.as_ref().map(|run_config| run_config.reasoning_effort),
+            metadata
+                .run_config
+                .as_ref()
+                .map(|run_config| run_config.reasoning_effort),
             Some(None),
             "the in-memory run config must be repaired to the cleared projection"
         );
@@ -1781,8 +1889,7 @@ mod thread_processor_behavior_tests {
     }
 
     #[tokio::test]
-    async fn head_only_snapshot_never_rewrites_model_from_a_superseded_run_config()
-    -> Result<()> {
+    async fn head_only_snapshot_never_rewrites_model_from_a_superseded_run_config() -> Result<()> {
         let home = tempfile::TempDir::new()?;
         let path = home.path().join("rollout.jsonl");
         let thread_id = ThreadId::from_string("019e62fa-2c20-77c3-b942-858ef2a52137")?;
@@ -1838,15 +1945,13 @@ mod thread_processor_behavior_tests {
         // Reconciling head-only items would read the superseded run config as
         // the newest fact, so the projected path must not use them.
         assert_eq!(
-            last_model_fact(&head_history.get_rollout_items())
-                .map(|fact| fact.model),
+            last_model_fact(&head_history.get_rollout_items()).map(|fact| fact.model),
             Some("deepseek-flash".to_string()),
             "head-only facts cannot distinguish a superseded run config"
         );
 
         // The projected path reconciles from the live config instead.
-        let mut projected_metadata =
-            metadata_with_run_config(thread_id, run_config.clone());
+        let mut projected_metadata = metadata_with_run_config(thread_id, run_config.clone());
         projected_metadata.model = Some("deepseek-flash".to_string());
         projected_metadata.model_provider = "deepseek".to_string();
         projected_metadata.reasoning_effort = Some(ReasoningEffort::Low);
@@ -1885,8 +1990,7 @@ mod thread_processor_behavior_tests {
     /// site's `false` would leave this test green. The end-to-end wiring is
     /// covered by `message_processor_tracing_tests::warm_turn_model_comes_from_live_config_not_the_tail`.
     #[tokio::test]
-    async fn warm_projection_resolves_model_from_live_config_not_a_tail_run_config()
-    -> Result<()> {
+    async fn warm_projection_resolves_model_from_live_config_not_a_tail_run_config() -> Result<()> {
         let home = tempfile::TempDir::new()?;
         let path = home.path().join("tail-config.jsonl");
         let thread_id = ThreadId::from_string("019e62fa-2c20-77c3-b942-858ef2a52138")?;
@@ -1942,10 +2046,10 @@ mod thread_processor_behavior_tests {
         // Warm path: no tail scan, so the history cannot supply any model.
         let warm = rollout::RolloutRecorder::load_loaded_resume_snapshot(&path, false).await?;
         assert!(
-            !warm
-                .items
-                .iter()
-                .any(|item| matches!(item, RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_)))),
+            !warm.items.iter().any(|item| matches!(
+                item,
+                RolloutItem::EventMsg(EventMsg::ThreadRunConfigUpdated(_))
+            )),
             "the warm projection must not carry the tail run config"
         );
         assert_eq!(
@@ -2215,6 +2319,7 @@ mod thread_processor_behavior_tests {
                     text_elements: Vec::new(),
                 }],
                 model_input_provenance: None,
+                created_at_ms: None,
             }],
             items_view: TurnItemsView::Full,
             error: None,
@@ -2341,6 +2446,7 @@ mod thread_processor_behavior_tests {
                 aggregated_output: Some("ok\n".to_string()),
                 exit_code: Some(0),
                 duration_ms: Some(12),
+                created_at_ms: Some(123),
             }]
         );
     }
@@ -2505,6 +2611,7 @@ mod thread_processor_behavior_tests {
             aggregated_output: None,
             exit_code: None,
             duration_ms: None,
+            created_at_ms: None,
         }
     }
 
@@ -2549,6 +2656,7 @@ mod thread_processor_behavior_tests {
             aggregated_output: Some("ok\n".to_string()),
             exit_code: Some(0),
             duration_ms: Some(12),
+            created_at_ms: Some(123),
         }
     }
 
@@ -2558,6 +2666,7 @@ mod thread_processor_behavior_tests {
             text: text.to_string(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }
     }
 
@@ -2565,6 +2674,7 @@ mod thread_processor_behavior_tests {
         ThreadItem::ContextCompaction {
             id: id.to_string(),
             summary: None,
+            created_at_ms: None,
         }
     }
 
@@ -3079,7 +3189,7 @@ mod thread_processor_behavior_tests {
         );
         assert!(matches!(
             &thread.turns[0].items[0],
-            ThreadItem::ContextCompaction { id, summary: None }
+            ThreadItem::ContextCompaction { id, summary: None, created_at_ms: None }
                 if id == "item-1"
         ));
         assert!(matches!(
@@ -3215,6 +3325,7 @@ mod thread_processor_behavior_tests {
             items: vec![ThreadItem::ContextCompaction {
                 id: "item-2".to_string(),
                 summary: None,
+                created_at_ms: None,
             }],
             items_view: TurnItemsView::Full,
             error: None,
@@ -3273,6 +3384,7 @@ mod thread_processor_behavior_tests {
                 ThreadItem::ContextCompaction {
                     id: "item-1".to_string(),
                     summary: None,
+                    created_at_ms: None,
                 },
                 ThreadItem::InjectedContext {
                     id: "ctx-1".to_string(),
@@ -3287,6 +3399,7 @@ mod thread_processor_behavior_tests {
                     text: "live agent suffix".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 },
             ],
             items_view: TurnItemsView::Full,
@@ -3317,7 +3430,7 @@ mod thread_processor_behavior_tests {
         );
         assert!(matches!(
             &turns[0].items[0],
-            ThreadItem::ContextCompaction { id, summary: None }
+            ThreadItem::ContextCompaction { id, summary: None, created_at_ms: None }
                 if id == "item-1"
         ));
         assert!(matches!(
@@ -3369,7 +3482,7 @@ mod thread_processor_behavior_tests {
         );
         assert!(matches!(
             &items[0],
-            ThreadItem::ContextCompaction { id, summary: None }
+            ThreadItem::ContextCompaction { id, summary: None, created_at_ms: None }
                 if id == "item-3"
         ));
         assert!(matches!(
@@ -3601,6 +3714,7 @@ mod thread_processor_behavior_tests {
             ThreadItem::ContextCompaction {
                 id: compact_id,
                 summary: None,
+                created_at_ms: None,
             },
             ThreadItem::AgentMessage {
                 id: summary_id,

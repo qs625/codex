@@ -535,6 +535,7 @@ pub(super) fn handle_agent_reasoning_final(chat: &mut ChatWidget) {
                 id: "reasoning-1".to_string(),
                 summary: Vec::new(),
                 content: Vec::new(),
+                created_at_ms: None,
             },
         }),
         /*replay_kind*/ None,
@@ -642,6 +643,7 @@ pub(super) fn handle_patch_apply_begin(
                 id: call_id.into(),
                 changes: file_update_changes_from_tui(changes),
                 status: AppServerPatchApplyStatus::InProgress,
+                created_at_ms: None,
             },
         }),
         /*replay_kind*/ None,
@@ -664,6 +666,7 @@ pub(super) fn handle_patch_apply_end(
                 id: call_id.into(),
                 changes: file_update_changes_from_tui(changes),
                 status,
+                created_at_ms: None,
             },
         }),
         /*replay_kind*/ None,
@@ -725,6 +728,7 @@ pub(super) fn replay_user_message_inputs(
             id: item_id.to_string(),
             content,
             model_input_provenance: None,
+            created_at_ms: None,
         },
         "turn-1".to_string(),
         replay_kind,
@@ -760,6 +764,7 @@ pub(super) fn replay_agent_message(
             text: text.into(),
             phase: Some(MessagePhase::FinalAnswer),
             memory_citation: None,
+            created_at_ms: None,
         },
         "turn-1".to_string(),
         replay_kind,
@@ -823,6 +828,7 @@ pub(super) fn begin_exec_with_source(
         aggregated_output: None,
         exit_code: None,
         duration_ms: None,
+        created_at_ms: None,
     };
     handle_exec_begin(chat, item.clone());
     item
@@ -847,6 +853,7 @@ pub(super) fn begin_unified_exec_startup(
         aggregated_output: None,
         exit_code: None,
         duration_ms: None,
+        created_at_ms: None,
     };
     handle_exec_begin(chat, item.clone());
     item
@@ -908,6 +915,7 @@ pub(super) fn complete_assistant_message(
                 text: text.to_string(),
                 phase,
                 memory_citation: None,
+                created_at_ms: None,
             },
         }),
         /*replay_kind*/ None,
@@ -950,6 +958,7 @@ pub(super) fn complete_user_message_for_inputs(
                 id: item_id.to_string(),
                 content,
                 model_input_provenance: None,
+                created_at_ms: None,
             },
         }),
         /*replay_kind*/ None,
@@ -1078,6 +1087,7 @@ pub(super) fn end_exec(
             aggregated_output: (!aggregated.is_empty()).then_some(aggregated),
             exit_code: Some(exit_code),
             duration_ms: Some(5),
+            created_at_ms: None,
         },
     );
 }

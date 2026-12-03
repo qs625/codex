@@ -81,6 +81,52 @@ test("legacy tools do not borrow the turn clock or change adjacent item order", 
   assert.equal(buildConversationEntries(thread)[1]!.timestamp, "");
 });
 
+test("message items render their own creation time instead of the turn clock", () => {
+  // An early message in a long turn must keep its own clock on replay; without
+  // a per-item time it would inherit the turn's (much later) end clock.
+  const thread = makeThread(
+    [
+      {
+        type: "userMessage",
+        id: "user-1",
+        content: [{ type: "text", text: "start" }],
+        createdAtMs: 1_010_000,
+      },
+      {
+        type: "agentMessage",
+        id: "agent-1",
+        text: "working",
+        phase: null,
+        memoryCitation: null,
+        createdAtMs: 1_020_000,
+      },
+    ],
+    { startedAt: 1_000, completedAt: 9_600 },
+  );
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [
+      ["user-1", formatClockTime(1_010)],
+      ["agent-1", formatClockTime(1_020)],
+    ],
+  );
+});
+
+test("turn fallback prefers start over completion so replay does not jump", () => {
+  // Items without their own clock (e.g. tool rows or legacy data) fall back to
+  // the turn's start time, not its completion time.
+  const thread = makeThread([]);
+  thread.turns[0] = makeTurn(
+    [{ type: "agentMessage", id: "msg", text: "hi", phase: null, memoryCitation: null }],
+    { startedAt: 1_000, completedAt: 9_600 },
+  );
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [["msg", formatClockTime(1_000)]],
+  );
+});
+
+
 function makeTurn(
   items: Thread["turns"][number]["items"],
   overrides: Partial<Thread["turns"][number]> = {},
@@ -6902,7 +6948,7 @@ test("conversation clock construction is lazy and local to each synchronous buil
     assert.equal(next.entries[0], previous.entries[0]);
     assert.equal(next.cells[0], previous.cells[0]);
     assert.throws(() => buildConversationState({ ...thread, turns: [
-      makeTurn([item], { completedAt: NaN }),
+      makeTurn([item], { startedAt: NaN, completedAt: NaN }),
     ] }), RangeError);
   } finally {
     Intl.DateTimeFormat = original;
@@ -6937,7 +6983,8 @@ test("conversation clocks follow locale and default timezone changes across buil
         for (const invalid of [NaN, Infinity, -Infinity, 8.64e12 + 1]) {
           assert.throws(() => formatClockTime(invalid), RangeError);
           assert.throws(() => buildConversationState({
-            ...makeThread([]), turns: [makeTurn([], { completedAt: invalid })],
+            ...makeThread([]),
+            turns: [makeTurn([], { startedAt: invalid, completedAt: invalid })],
           }), RangeError);
           assert.throws(() => buildConversationState(makeThread([{
             type: "agentMessage", id: "invalid-item-clock", text: "synthetic",

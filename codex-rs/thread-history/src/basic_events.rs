@@ -29,6 +29,7 @@ fn assistant_message_thread_item(
         text,
         phase,
         memory_citation,
+        created_at_ms: None,
     }
 }
 
@@ -41,7 +42,8 @@ fn parse_legacy_subagent_notification(text: &str) -> Option<(String, AgentStatus
         .strip_prefix(START_MARKER)?
         .strip_suffix(END_MARKER)?
         .trim();
-    let mut object = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(body).ok()?;
+    let mut object =
+        serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(body).ok()?;
     let agent_path = object.remove("agent_path")?.as_str()?.to_string();
     let status = serde_json::from_value(object.remove("status")?).ok()?;
     Some((agent_path, status))
@@ -138,6 +140,7 @@ impl ThreadHistoryBuilder {
             id,
             content,
             model_input_provenance: None,
+            created_at_ms: None,
         });
         self.current_turn = Some(turn);
     }
@@ -239,6 +242,7 @@ impl ThreadHistoryBuilder {
             id,
             summary: vec![payload.text.clone()],
             content: Vec::new(),
+            created_at_ms: None,
         });
     }
 
@@ -260,6 +264,7 @@ impl ThreadHistoryBuilder {
             id,
             summary: Vec::new(),
             content: vec![payload.text.clone()],
+            created_at_ms: None,
         });
     }
 
@@ -312,23 +317,31 @@ impl ThreadHistoryBuilder {
                     .current_turn
                     .as_ref()
                     .is_some_and(|turn| turn.saw_compaction)
-                    && let Some(ProjectedEventItem::Completed { item, .. }) =
-                        project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
+                    && let Some(ProjectedEventItem::Completed {
+                        mut item,
+                        completed_at_ms,
+                        ..
+                    }) = project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
                 {
+                    item.set_created_at_ms_if_absent(Some(completed_at_ms));
                     self.upsert_item_in_current_turn(item);
                     return;
                 }
                 self.handle_projected_event_item(&EventMsg::ItemCompleted(payload.clone()));
             }
             protocol::items::TurnItem::AgentMessage(_) => {
-                if let Some(ProjectedEventItem::Completed { item, .. }) =
-                    project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
+                if let Some(ProjectedEventItem::Completed {
+                    mut item,
+                    completed_at_ms,
+                    ..
+                }) = project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
                 {
                     if let ThreadItem::AgentMessage { text, .. } = &item
                         && self.is_legacy_child_completion_alias(&payload.turn_id, text)
                     {
                         return;
                     }
+                    item.set_created_at_ms_if_absent(Some(completed_at_ms));
                     if let ThreadItem::AgentMessage {
                         id, text, phase, ..
                     } = &item
@@ -348,12 +361,16 @@ impl ThreadHistoryBuilder {
             }
             protocol::items::TurnItem::UserMessage(_) => {
                 let had_legacy_alias = self.turn_has_legacy_user_message(&payload.turn_id);
-                if let Some(ProjectedEventItem::Completed { item, .. }) =
-                    project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
+                if let Some(ProjectedEventItem::Completed {
+                    mut item,
+                    completed_at_ms,
+                    ..
+                }) = project_event_msg_item(&EventMsg::ItemCompleted(payload.clone()))
                 {
+                    item.set_created_at_ms_if_absent(Some(completed_at_ms));
                     self.reconcile_typed_user_message(&payload.turn_id, item);
-                    self.pending_typed_user_legacy_alias_turn_id = (!had_legacy_alias)
-                        .then(|| payload.turn_id.clone());
+                    self.pending_typed_user_legacy_alias_turn_id =
+                        (!had_legacy_alias).then(|| payload.turn_id.clone());
                 }
             }
             protocol::items::TurnItem::HookPrompt(_)

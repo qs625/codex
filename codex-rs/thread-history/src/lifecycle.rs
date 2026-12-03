@@ -2,8 +2,8 @@ use super::PendingTurn;
 use super::ThreadHistoryBuilder;
 use super::support::REVIEW_FALLBACK_MESSAGE;
 use super::support::render_review_output_text;
-use app_server_protocol::ThreadItem;
 use app_server_protocol::DynamicToolCallStatus;
+use app_server_protocol::ThreadItem;
 use app_server_protocol::TurnError as V2TurnError;
 use app_server_protocol::TurnStatus;
 use protocol::models::ContentItem;
@@ -67,7 +67,11 @@ impl ThreadHistoryBuilder {
         let id = self.next_item_id();
         self.ensure_turn()
             .items
-            .push(ThreadItem::ContextCompaction { id, summary: None });
+            .push(ThreadItem::ContextCompaction {
+                id,
+                summary: None,
+                created_at_ms: None,
+            });
     }
 
     pub(super) fn handle_context_compacted(&mut self, _payload: &ContextCompactedEvent) {
@@ -360,6 +364,11 @@ impl ThreadHistoryBuilder {
                 committed_compaction_id.as_deref(),
                 starts_new_boundary,
             );
+            stamp_compaction_pair(
+                &mut turn.items,
+                &compaction.id,
+                Some(payload.completed_at_ms),
+            );
             turn.saw_compaction = true;
             turn.saw_context_compacted_event = true;
             self.record_compaction_boundary(
@@ -389,6 +398,11 @@ impl ThreadHistoryBuilder {
                 compaction.summary.clone(),
                 committed_compaction_id.as_deref(),
                 starts_new_boundary,
+            );
+            stamp_compaction_pair(
+                &mut turn.items,
+                &compaction.id,
+                Some(payload.completed_at_ms),
             );
             if can_update_latest_boundary {
                 self.record_compaction_boundary(
@@ -426,6 +440,11 @@ impl ThreadHistoryBuilder {
                 committed_compaction_id.as_deref(),
                 starts_new_boundary,
             );
+            stamp_compaction_pair(
+                &mut turn.items,
+                &compaction.id,
+                Some(payload.completed_at_ms),
+            );
             self.record_compaction_boundary(
                 payload.turn_id.clone(),
                 compaction.id.clone(),
@@ -460,16 +479,16 @@ impl ThreadHistoryBuilder {
             ThreadItem::ContextCompaction {
                 id: compaction.id.clone(),
                 summary: None,
+                created_at_ms: Some(payload.completed_at_ms),
             },
         );
         if !inserted {
             return;
         }
         if let Some(summary) = compaction.summary.clone() {
-            self.upsert_item_in_turn_id_or_create_strict(
-                &target_turn_id,
-                compaction_summary_item(&compaction.id, summary),
-            );
+            let mut summary_item = compaction_summary_item(&compaction.id, summary);
+            summary_item.set_created_at_ms_if_absent(Some(payload.completed_at_ms));
+            self.upsert_item_in_turn_id_or_create_strict(&target_turn_id, summary_item);
         }
         self.record_compaction_boundary(target_turn_id, compaction.id.clone(), std::iter::empty());
     }
@@ -526,8 +545,28 @@ fn append_compaction_display_pair(
     items.push(ThreadItem::ContextCompaction {
         id: compaction_id.clone(),
         summary: None,
+        created_at_ms: None,
     });
     upsert_compaction_display_pair(items, compaction_index, compaction_id, summary);
+}
+
+/// Stamp the compaction marker and its summary message with the compaction's
+/// own completion time so replayed compaction rows keep a stable clock.
+fn stamp_compaction_pair(items: &mut [ThreadItem], compaction_id: &str, at_ms: Option<i64>) {
+    let Some(at_ms) = at_ms else {
+        return;
+    };
+    let summary_id = format!("{compaction_id}:summary");
+    for item in items.iter_mut() {
+        let is_pair_member = match item {
+            ThreadItem::ContextCompaction { id, .. } => id == compaction_id,
+            ThreadItem::AgentMessage { id, .. } => id == &summary_id,
+            _ => false,
+        };
+        if is_pair_member {
+            item.set_created_at_ms_if_absent(Some(at_ms));
+        }
+    }
 }
 
 fn commit_compaction_display_pair(
@@ -596,6 +635,7 @@ fn compaction_summary_item(compaction_id: &str, summary: String) -> ThreadItem {
         text: summary,
         phase: None,
         memory_citation: None,
+        created_at_ms: None,
     }
 }
 
@@ -626,6 +666,7 @@ fn upsert_compaction_display_pair(
     items[compaction_index] = ThreadItem::ContextCompaction {
         id: compaction_id.clone(),
         summary: None,
+        created_at_ms: None,
     };
     items.retain(|item| {
         !matches!(
@@ -654,6 +695,7 @@ fn upsert_compaction_display_pair(
             text: summary,
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         },
     );
 }

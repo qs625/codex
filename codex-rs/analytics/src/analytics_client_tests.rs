@@ -1,21 +1,13 @@
 use crate::client::AnalyticsEventsQueue;
-use crate::events::AppServerRpcTransport;
 use crate::events::AcceptedLineFingerprintsEventParams;
 use crate::events::AcceptedLineFingerprintsEventRequest;
-use crate::events::AppMentionedEventRequest;
 use crate::events::AnalyticsAppServerClientMetadata;
+use crate::events::AppMentionedEventRequest;
+use crate::events::AppServerRpcTransport;
 use crate::events::AppUsedEventRequest;
 use crate::events::CommandExecutionEventParams;
 use crate::events::CommandExecutionEventRequest;
 use crate::events::CompactionEventRequest;
-use crate::events::HookRunEventRequest;
-use crate::events::PluginEventRequest;
-use crate::events::PluginUsedEventRequest;
-use crate::events::ReviewEventParams;
-use crate::events::ReviewEventRequest;
-use crate::events::RuntimeMetadata;
-use crate::events::ToolItemEventBase;
-use crate::events::TurnEventRequest;
 use crate::events::FinalApprovalOutcome;
 use crate::events::GuardianApprovalRequestSource;
 use crate::events::GuardianReviewDecision;
@@ -23,15 +15,23 @@ use crate::events::GuardianReviewEventParams;
 use crate::events::GuardianReviewFailureReason;
 use crate::events::GuardianReviewTerminalStatus;
 use crate::events::GuardianReviewedAction;
+use crate::events::HookRunEventRequest;
+use crate::events::PluginEventRequest;
+use crate::events::PluginUsedEventRequest;
+use crate::events::ReviewEventParams;
+use crate::events::ReviewEventRequest;
 use crate::events::ReviewResolution;
 use crate::events::ReviewStatus;
 use crate::events::ReviewSubjectKind;
 use crate::events::ReviewTrigger;
 use crate::events::Reviewer;
+use crate::events::RuntimeMetadata;
 use crate::events::ThreadInitializedEvent;
 use crate::events::ThreadInitializedEventParams;
+use crate::events::ToolItemEventBase;
 use crate::events::ToolItemTerminalStatus;
 use crate::events::TrackEventRequest;
+use crate::events::TurnEventRequest;
 use crate::events::codex_app_metadata;
 use crate::events::codex_hook_run_metadata;
 use crate::events::codex_plugin_metadata;
@@ -74,7 +74,6 @@ use app_server_protocol::AskForApproval as AppServerAskForApproval;
 use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponsePayload;
-use app_server_protocol::ErrorInfo;
 use app_server_protocol::CollabAgentTool;
 use app_server_protocol::CollabAgentToolCallStatus;
 use app_server_protocol::CommandAction;
@@ -84,6 +83,7 @@ use app_server_protocol::CommandExecutionRequestApprovalResponse;
 use app_server_protocol::CommandExecutionSource;
 use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::DynamicToolCallStatus;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::GuardianApprovalReview;
 use app_server_protocol::GuardianApprovalReviewAction;
 use app_server_protocol::GuardianApprovalReviewStatus;
@@ -109,10 +109,10 @@ use app_server_protocol::Thread;
 use app_server_protocol::ThreadArchiveParams;
 use app_server_protocol::ThreadArchiveResponse;
 use app_server_protocol::ThreadItem;
+use app_server_protocol::ThreadLifecycleStatus as AppServerThreadLifecycleStatus;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadSource as AppServerThreadSource;
 use app_server_protocol::ThreadStartResponse;
-use app_server_protocol::ThreadLifecycleStatus as AppServerThreadLifecycleStatus;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnCompletedNotification;
 use app_server_protocol::TurnDiffUpdatedNotification;
@@ -125,8 +125,6 @@ use app_server_protocol::TurnSteerResponse;
 use app_server_protocol::UserInput;
 use login::default_client::DEFAULT_ORIGINATOR;
 use login::default_client::originator;
-use utils_absolute_path::test_support::PathBufExt;
-use utils_absolute_path::test_support::test_path_buf;
 use plugin_service_api::AppConnectorId;
 use plugin_service_api::PluginCapabilitySummary;
 use plugin_service_api::PluginId;
@@ -154,6 +152,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use tokio::sync::mpsc;
+use utils_absolute_path::test_support::PathBufExt;
+use utils_absolute_path::test_support::test_path_buf;
 
 fn sample_thread_with_metadata(
     thread_id: &str,
@@ -773,6 +773,7 @@ fn sample_command_execution_item_with_id(
         aggregated_output: None,
         exit_code,
         duration_ms,
+        created_at_ms: None,
     }
 }
 
@@ -892,7 +893,6 @@ fn expected_absolute_path(path: &PathBuf) -> String {
         .to_string_lossy()
         .replace('\\', "/")
 }
-
 
 mod lifecycle_and_reviews;
 mod path_and_lines;

@@ -148,7 +148,7 @@ export function buildConversationState(
     if (measurement && !measurement.finished) {
       measurement.turnItemCount! += turn.items.length;
     }
-    const turnTimestampSeconds = turn.completedAt ?? turn.startedAt;
+    const turnTimestampSeconds = turn.startedAt ?? turn.completedAt;
     const fallbackTimestampSeconds = turnTimestampSeconds ?? thread.updatedAt;
     const turnTimestamp = formatClockTime(fallbackTimestampSeconds);
     const turnOrderKeyMs = timestampMsFromSeconds(
@@ -532,7 +532,7 @@ function collectConversationProjectionFacts(
 
   for (let turnIndex = 0; turnIndex < thread.turns.length; turnIndex += 1) {
     const turn = thread.turns[turnIndex]!;
-    const turnTimestampSeconds = turn.completedAt ?? turn.startedAt;
+    const turnTimestampSeconds = turn.startedAt ?? turn.completedAt;
     const turnOrderKeyMs = timestampMsFromSeconds(
       turnTimestampSeconds ?? thread.updatedAt,
     );
@@ -1473,7 +1473,7 @@ function formatItemTimestamp(
     return formatClockTime(item.occurredAtMs / 1000);
   }
 
-  const timestampMs = item.completedAtMs ?? item.startedAtMs;
+  const timestampMs = item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs;
   return timestampMs === null || timestampMs === undefined
     ? null
     : formatClockTime(timestampMs / 1000);
@@ -1513,7 +1513,7 @@ function itemOrderKeyMs(item: ThreadItem) {
     return item.occurredAtMs;
   }
 
-  const timestampMs = item.completedAtMs ?? item.startedAtMs;
+  const timestampMs = item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs;
   return Number.isFinite(timestampMs) ? timestampMs! : null;
 }
 

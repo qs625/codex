@@ -49,6 +49,7 @@ pub(crate) fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent
         aggregated_output: None,
         exit_code: None,
         duration_ms: None,
+        created_at_ms: None,
     }
 }
 
@@ -77,6 +78,7 @@ pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) ->
         aggregated_output,
         exit_code: Some(payload.exit_code),
         duration_ms: Some(duration_ms),
+        created_at_ms: None,
     }
 }
 
@@ -103,6 +105,7 @@ pub fn build_item_from_guardian_event(
                 aggregated_output: None,
                 exit_code: None,
                 duration_ms: None,
+                created_at_ms: None,
             })
         }
         GuardianAssessmentAction::Execve {
@@ -132,6 +135,7 @@ pub fn build_item_from_guardian_event(
                 aggregated_output: None,
                 exit_code: None,
                 duration_ms: None,
+                created_at_ms: None,
             })
         }
         GuardianAssessmentAction::ApplyPatch { .. }
@@ -345,6 +349,7 @@ mod tests {
                         aggregated_output: None,
                         exit_code: None,
                         duration_ms: None,
+                        created_at_ms: None,
                     })
                 ),
                 None => assert_eq!(item, None),

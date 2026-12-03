@@ -20,6 +20,7 @@ pub(crate) fn build_file_change_approval_request_item(
         id: payload.effective_display_item_id().to_string(),
         changes: convert_patch_changes(&payload.changes),
         status: PatchApplyStatus::InProgress,
+        created_at_ms: None,
     }
 }
 
@@ -28,6 +29,7 @@ pub(crate) fn build_file_change_begin_item(payload: &PatchApplyBeginEvent) -> Th
         id: payload.call_id.clone(),
         changes: convert_patch_changes(&payload.changes),
         status: PatchApplyStatus::InProgress,
+        created_at_ms: None,
     }
 }
 
@@ -36,6 +38,7 @@ pub(crate) fn build_file_change_end_item(payload: &PatchApplyEndEvent) -> Thread
         id: payload.call_id.clone(),
         changes: convert_patch_changes(&payload.changes),
         status: (&payload.status).into(),
+        created_at_ms: None,
     }
 }
 
@@ -57,6 +60,7 @@ pub(crate) fn build_command_execution_begin_item(payload: &ExecCommandBeginEvent
         aggregated_output: None,
         exit_code: None,
         duration_ms: None,
+        created_at_ms: None,
     }
 }
 
@@ -85,6 +89,7 @@ pub(crate) fn build_command_execution_end_item(payload: &ExecCommandEndEvent) ->
         aggregated_output,
         exit_code: Some(payload.exit_code),
         duration_ms: Some(duration_ms),
+        created_at_ms: None,
     }
 }
 

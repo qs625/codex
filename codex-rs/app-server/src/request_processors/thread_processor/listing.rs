@@ -1,16 +1,16 @@
 use super::*;
-use app_server_protocol::EffectiveInitContext;
 use app_server_protocol::CommandExecutionStatus;
+use app_server_protocol::EffectiveInitContext;
 use app_server_protocol::GitInfo as ApiGitInfo;
 use app_server_protocol::ThreadLifecycleActiveFlag;
 #[cfg(test)]
 use app_server_protocol::ThreadLifecycleFinalStatus;
 use app_server_protocol::ThreadLifecycleWaitReason;
 use app_server_protocol::ThreadStatusChangedNotification;
+use futures::FutureExt;
+use futures::StreamExt;
 use git_info::collect_git_info;
 use git_info::get_git_repo_root;
-use futures::StreamExt;
-use futures::FutureExt;
 use std::collections::HashSet;
 use std::future::Future;
 
@@ -349,10 +349,7 @@ impl ThreadRequestProcessor {
                         &thread,
                         &self.thread_watch_manager,
                         self.live_thread_inspection.as_ref(),
-                        |thread_id| {
-                            self.thread_store
-                                .restart_recovery_probe(thread_id)
-                        },
+                        |thread_id| self.thread_store.restart_recovery_probe(thread_id),
                         &self.thread_state_manager,
                         |thread_id| {
                             let state_db = self.state_db.clone();
@@ -513,7 +510,8 @@ impl ThreadRequestProcessor {
                     .await?;
             }
             Ok::<(), JSONRPCErrorError>(())
-        }.await;
+        }
+        .await;
         timings.listener = Some(phase_started.elapsed());
         listener_result?;
 
@@ -922,7 +920,10 @@ impl ThreadRequestProcessor {
                     Err(err) => return Err(err),
                 };
                 let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
-                    (build_thread_from_live_snapshot(thread_id, live_snapshot), None)
+                    (
+                        build_thread_from_live_snapshot(thread_id, live_snapshot),
+                        None,
+                    )
                 });
                 ThreadReadView {
                     thread,
@@ -946,7 +947,10 @@ impl ThreadRequestProcessor {
                 .project_runtime_thread_for_read(thread_id, live_snapshot, include_turns, timings)
                 .await?;
             let (thread, effective_init_context) = runtime_view.unwrap_or_else(|| {
-                (build_thread_from_live_snapshot(thread_id, live_snapshot), None)
+                (
+                    build_thread_from_live_snapshot(thread_id, live_snapshot),
+                    None,
+                )
             });
             ThreadReadView {
                 thread,
@@ -971,11 +975,7 @@ impl ThreadRequestProcessor {
             has_live_in_progress_turn,
             ..
         } = self
-            .live_thread_lifecycle_overlay(
-                thread_id,
-                view.thread.lifecycle_status.clone(),
-                timings,
-            )
+            .live_thread_lifecycle_overlay(thread_id, view.thread.lifecycle_status.clone(), timings)
             .await;
         let set_status_started = timings.trace_enabled.then(std::time::Instant::now);
         set_thread_status_and_interrupt_stale_turns(
@@ -1287,8 +1287,11 @@ impl ThreadRequestProcessor {
         if let Some(started) = display_snapshot_started {
             timings.view_live_display_snapshot = Some(started.elapsed());
         }
-        let shared_items: Vec<&RolloutItem> =
-            display_snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
+        let shared_items: Vec<&RolloutItem> = display_snapshot
+            .items
+            .iter()
+            .map(std::convert::AsRef::as_ref)
+            .collect();
         // The compatibility upgrade mutates legacy TurnContext snapshots in
         // place. Recent rollouts never need it, so only materialize when the
         // read-only probe proves an upgrade is required.
@@ -1298,24 +1301,26 @@ impl ThreadRequestProcessor {
         if let Some(started) = legacy_upgrade_probe_started {
             timings.view_legacy_upgrade_probe = Some(started.elapsed());
         }
-        let legacy_init_context_facts =
-            if legacy_upgrade_needed {
-                let materialize_started = timings.trace_enabled.then(std::time::Instant::now);
-                let mut owned = materialize_display_items(display_snapshot.items);
-                if let Some(started) = materialize_started {
-                    timings.view_materialize_items = Some(started.elapsed());
-                }
-                let facts =
-                    thread_service::legacy_init_context::project_legacy_init_context(&mut owned);
-                display_snapshot.items = owned.into_iter().map(std::sync::Arc::new).collect();
-                facts
-            } else {
-                Vec::new()
-            };
+        let legacy_init_context_facts = if legacy_upgrade_needed {
+            let materialize_started = timings.trace_enabled.then(std::time::Instant::now);
+            let mut owned = materialize_display_items(display_snapshot.items);
+            if let Some(started) = materialize_started {
+                timings.view_materialize_items = Some(started.elapsed());
+            }
+            let facts =
+                thread_service::legacy_init_context::project_legacy_init_context(&mut owned);
+            display_snapshot.items = owned.into_iter().map(std::sync::Arc::new).collect();
+            facts
+        } else {
+            Vec::new()
+        };
         let effective_init_context_started = timings.trace_enabled.then(std::time::Instant::now);
         let effective_init_context = {
-            let shared_items: Vec<&RolloutItem> =
-                display_snapshot.items.iter().map(std::convert::AsRef::as_ref).collect();
+            let shared_items: Vec<&RolloutItem> = display_snapshot
+                .items
+                .iter()
+                .map(std::convert::AsRef::as_ref)
+                .collect();
             effective_init_context_from_display_item_refs(&shared_items)
         };
         if let Some(started) = effective_init_context_started {
@@ -1351,7 +1356,7 @@ impl ThreadRequestProcessor {
                     .map(|context| context.id.as_str()),
                 effective_init_context
                     .as_ref()
-                .map(|context| context.effective_from_turn_id.as_str()),
+                    .map(|context| context.effective_from_turn_id.as_str()),
             );
         }
         reconcile_active_command_items_with_live_processes(
@@ -1910,8 +1915,10 @@ pub(crate) fn project_thread_from_runtime_snapshots_at_revision(
     let subscription_events = items
         .get(active_subscription_events_start..)
         .unwrap_or_default();
-    let subscription_events: Vec<&RolloutItem> =
-        subscription_events.iter().map(std::convert::AsRef::as_ref).collect();
+    let subscription_events: Vec<&RolloutItem> = subscription_events
+        .iter()
+        .map(std::convert::AsRef::as_ref)
+        .collect();
     let active_subscription_items =
         active_subscription_items_from_rollout_items(active_subscriptions, &subscription_events);
     let subscriptions_elapsed = subscriptions_started.map(|started| started.elapsed());
@@ -2061,11 +2068,16 @@ async fn restart_recovery_row_verdict<'a>(
     thread: &Thread,
     thread_watch_manager: &ThreadWatchManager,
     live_thread_inspection: &dyn LiveThreadInspectionRuntime,
-    scan_durable_boundary:
-        impl Fn(ThreadId) -> thread_store::ThreadStoreFuture<'a, thread_store::RestartRecoveryProbe>,
+    scan_durable_boundary: impl Fn(
+        ThreadId,
+    ) -> thread_store::ThreadStoreFuture<
+        'a,
+        thread_store::RestartRecoveryProbe,
+    >,
     thread_state_manager: &ThreadStateManager,
-    read_goal_status:
-        impl Fn(ThreadId) -> state_api::StateApiFuture<'a, Option<state::ThreadGoalStatus>>,
+    read_goal_status: impl Fn(
+        ThreadId,
+    ) -> state_api::StateApiFuture<'a, Option<state::ThreadGoalStatus>>,
 ) -> RestartRecoveryVerdict {
     use app_server_protocol::ThreadLifecycleFinalStatus;
     let verdict = |decision, scanned, cache_hit| RestartRecoveryVerdict {
@@ -2455,8 +2467,6 @@ mod tests {
     use app_server_protocol::ThreadSourceKind;
     use chrono::DateTime;
     use chrono::Utc;
-    use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::test_path_buf;
     use protocol::AgentPath;
     use protocol::protocol::AskForApproval;
     use protocol::protocol::SandboxPolicy;
@@ -2467,6 +2477,8 @@ mod tests {
     use std::sync::atomic::Ordering;
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
 
     #[test]
     fn restart_recovery_timings_default_to_unset() {
@@ -2623,7 +2635,8 @@ mod tests {
             &self,
             _thread_id: ThreadId,
             _feature: features::Feature,
-        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::ProtocolResult<bool>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::ProtocolResult<bool>>
+        {
             unimplemented!("restart recovery does not read feature flags")
         }
     }
@@ -2898,7 +2911,10 @@ mod tests {
             ],
             "completed threads without an active goal must not be eligible"
         );
-        assert!(ids.is_empty(), "no completed-without-active-goal row resumes");
+        assert!(
+            ids.is_empty(),
+            "no completed-without-active-goal row resumes"
+        );
         assert_eq!(scanned, 0, "inactive goals are rejected before the probe");
     }
 
@@ -3285,7 +3301,6 @@ mod tests {
 
     #[test]
     fn effective_init_context_reduces_typed_rollout_items_with_rollback() {
-
         fn turn_context(
             turn_id: &str,
             context_id: &str,
@@ -3451,7 +3466,10 @@ mod tests {
         );
 
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
-            items: second_projection.into_iter().map(std::sync::Arc::new).collect(),
+            items: second_projection
+                .into_iter()
+                .map(std::sync::Arc::new)
+                .collect(),
             ..Default::default()
         };
         let mut live_thread = project_thread_from_runtime_snapshots(
@@ -4050,8 +4068,8 @@ mod tests {
             },
         };
         let display_snapshot = thread_service_api::LiveThreadDisplaySnapshot {
-            items: vec![std::sync::Arc::new(RolloutItem::EventMsg(EventMsg::ExecCommandBegin(
-                protocol::protocol::ExecCommandBeginEvent {
+            items: vec![std::sync::Arc::new(RolloutItem::EventMsg(
+                EventMsg::ExecCommandBegin(protocol::protocol::ExecCommandBeginEvent {
                     call_id: "exec-running".to_string(),
                     started_at_ms: 1_000,
                     process_id: Some("process-1".to_string()),
@@ -4064,8 +4082,8 @@ mod tests {
                     source: protocol::protocol::ExecCommandSource::Agent,
                     interaction_input: None,
                     notify_on: Some(protocol::protocol::ExecCommandNotifyOn::Exit),
-                },
-            )))],
+                }),
+            ))],
             presentation: thread_service_api::LiveThreadPresentationSnapshot {
                 preview: "running command".to_string(),
                 name: Some("Thread".to_string()),
@@ -4245,7 +4263,10 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "manual 100-row latency benchmark"]
-    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "test emits bench/diagnostic timing output to stderr"
+    )]
     async fn benchmark_100_row_bounded_collection() {
         const ROWS: usize = 100;
         const ROW_DELAY: std::time::Duration = std::time::Duration::from_millis(2);
@@ -4381,7 +4402,10 @@ mod tests {
         ];
         for status in preserved {
             let settled = settle_list_lifecycle_status(status.clone());
-            assert_eq!(settled, status, "durable lifecycle must pass through unchanged");
+            assert_eq!(
+                settled, status,
+                "durable lifecycle must pass through unchanged"
+            );
             assert!(
                 !matches!(
                     settled,
@@ -4651,8 +4675,6 @@ mod tests {
 #[cfg(test)]
 mod live_restart_history_cache_tests {
     use super::*;
-    use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::test_path_buf;
     use protocol::protocol::RolloutItem;
     use protocol::protocol::RolloutLine;
     use protocol::protocol::SessionMeta;
@@ -4664,13 +4686,18 @@ mod live_restart_history_cache_tests {
     use std::io::Write;
     use thread_store::LocalThreadStore;
     use thread_store::LocalThreadStoreConfig;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
 
     fn line(item: RolloutItem) -> String {
         let line = RolloutLine {
             timestamp: "2025-01-03T12:00:00Z".to_string(),
             item,
         };
-        format!("{}\n", serde_json::to_string(&line).expect("serialize line"))
+        format!(
+            "{}\n",
+            serde_json::to_string(&line).expect("serialize line")
+        )
     }
 
     fn turn_started(turn_id: &str) -> RolloutItem {
@@ -4745,7 +4772,10 @@ mod live_restart_history_cache_tests {
         (dir, store, path)
     }
 
-    async fn uncached(store: &LocalThreadStore, thread_id: ThreadId) -> Vec<app_server_protocol::RuntimeRestartHistoryEvent> {
+    async fn uncached(
+        store: &LocalThreadStore,
+        thread_id: ThreadId,
+    ) -> Vec<app_server_protocol::RuntimeRestartHistoryEvent> {
         let items = read_persisted_history(store, thread_id)
             .await
             .expect("read persisted history");
@@ -4843,7 +4873,10 @@ mod live_restart_history_cache_tests {
         let direct = uncached(&store, thread_id).await;
 
         assert_eq!(first, direct, "cache must match the uncached projection");
-        assert_eq!(second, direct, "a cache hit must match the uncached projection");
+        assert_eq!(
+            second, direct,
+            "a cache hit must match the uncached projection"
+        );
         assert_eq!(first.len(), 2, "one user message and one turn started");
     }
 
@@ -4964,6 +4997,7 @@ mod live_restart_history_cache_tests {
             aggregated_output: None,
             exit_code: None,
             duration_ms: None,
+            created_at_ms: None,
         }
     }
 
@@ -5005,13 +5039,11 @@ mod live_restart_history_cache_tests {
 
     #[test]
     fn retain_running_active_command_items_keeps_only_live_processes() {
-        let running = active_command_item(
-            "running",
-            Some("100"),
-            CommandExecutionStatus::InProgress,
-        );
+        let running =
+            active_command_item("running", Some("100"), CommandExecutionStatus::InProgress);
         let stale = active_command_item("stale", Some("200"), CommandExecutionStatus::InProgress);
-        let no_process = active_command_item("no-process", None, CommandExecutionStatus::InProgress);
+        let no_process =
+            active_command_item("no-process", None, CommandExecutionStatus::InProgress);
         let unparseable = active_command_item(
             "unparseable",
             Some("proc-42"),
@@ -5130,7 +5162,8 @@ mod live_restart_history_cache_tests {
             &self,
             _thread_id: ThreadId,
             _feature: features::Feature,
-        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::ProtocolResult<bool>> {
+        ) -> thread_service_api::ThreadServiceFuture<'_, protocol::error::ProtocolResult<bool>>
+        {
             unimplemented!("not used by display reconciliation")
         }
     }
@@ -5143,12 +5176,8 @@ mod live_restart_history_cache_tests {
         let mut thread = thread_with_active_commands(vec![running.clone(), stale]);
         let runtime = StaticRunningCommands::new(vec![100]);
 
-        reconcile_active_command_items_with_live_processes(
-            &runtime,
-            ThreadId::new(),
-            &mut thread,
-        )
-        .await;
+        reconcile_active_command_items_with_live_processes(&runtime, ThreadId::new(), &mut thread)
+            .await;
 
         assert_eq!(thread.active_command_items, Some(vec![running]));
     }
@@ -5160,18 +5189,12 @@ mod live_restart_history_cache_tests {
         let mut thread = thread_with_active_commands(vec![completed.clone()]);
         let runtime = StaticRunningCommands::new(Vec::new());
 
-        reconcile_active_command_items_with_live_processes(
-            &runtime,
-            ThreadId::new(),
-            &mut thread,
-        )
-        .await;
+        reconcile_active_command_items_with_live_processes(&runtime, ThreadId::new(), &mut thread)
+            .await;
 
         assert_eq!(thread.active_command_items, Some(vec![completed]));
         assert_eq!(
-            runtime
-                .lookups
-                .load(std::sync::atomic::Ordering::Relaxed),
+            runtime.lookups.load(std::sync::atomic::Ordering::Relaxed),
             0,
             "no process-bound in-progress item means no runtime lookup"
         );

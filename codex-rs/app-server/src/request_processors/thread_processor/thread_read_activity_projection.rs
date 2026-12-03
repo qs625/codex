@@ -36,35 +36,40 @@ pub(crate) fn restore_persisted_display_turns_from_rollout_items(
 /// absent ID (the row still clears a pending compact summary echo).
 /// These rows are only for the display builder; runtime receives the originals.
 pub(crate) fn compact_native_turn_resume_display_input(items: &[RolloutItem]) -> Vec<RolloutItem> {
-    items.iter().map(|item| match item {
-        RolloutItem::TurnContext(context) => {
-            use protocol::protocol::{AskForApproval, SandboxPolicy, TurnContextItem};
-            RolloutItem::TurnContext(TurnContextItem {
-                turn_id: context.turn_id.clone(),
-                trace_id: None,
-                cwd: Default::default(),
-                current_date: None,
-                timezone: None,
-                approval_policy: AskForApproval::Never,
-                sandbox_policy: SandboxPolicy::DangerFullAccess,
-                permission_profile: None,
-                network: None,
-                file_system_sandbox_policy: None,
-                model: String::new(),
-                personality: None,
-                collaboration_mode: None,
-                realtime_active: None,
-                effort: None,
-                summary: protocol::config_types::ReasoningSummary::Auto,
-                user_instructions: None,
-                developer_instructions: None,
-                init_context_snapshot: None,
-                final_output_json_schema: None,
-                truncation_policy: None,
-            })
-        }
-        other => other.clone(),
-    }).collect()
+    items
+        .iter()
+        .map(|item| match item {
+            RolloutItem::TurnContext(context) => {
+                use protocol::protocol::AskForApproval;
+                use protocol::protocol::SandboxPolicy;
+                use protocol::protocol::TurnContextItem;
+                RolloutItem::TurnContext(TurnContextItem {
+                    turn_id: context.turn_id.clone(),
+                    trace_id: None,
+                    cwd: Default::default(),
+                    current_date: None,
+                    timezone: None,
+                    approval_policy: AskForApproval::Never,
+                    sandbox_policy: SandboxPolicy::DangerFullAccess,
+                    permission_profile: None,
+                    network: None,
+                    file_system_sandbox_policy: None,
+                    model: String::new(),
+                    personality: None,
+                    collaboration_mode: None,
+                    realtime_active: None,
+                    effort: None,
+                    summary: protocol::config_types::ReasoningSummary::Auto,
+                    user_instructions: None,
+                    developer_instructions: None,
+                    init_context_snapshot: None,
+                    final_output_json_schema: None,
+                    truncation_policy: None,
+                })
+            }
+            other => other.clone(),
+        })
+        .collect()
 }
 
 pub(crate) struct PersistedDisplayProjection {
@@ -76,10 +81,7 @@ pub(crate) fn prepare_persisted_display_projection(
     thread_id: Option<ThreadId>,
     rollout_items: &[RolloutItem],
 ) -> PersistedDisplayProjection {
-    let projection_items = compact_display_projection_rollout_items(
-        rollout_items,
-        thread_id,
-    );
+    let projection_items = compact_display_projection_rollout_items(rollout_items, thread_id);
     prepare_persisted_display_projection_from_items(projection_items)
 }
 
@@ -1163,17 +1165,13 @@ fn collapse_updated_injected_context_facts<'a>(
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = slot.item()
             && matches!(
                 &event.item,
-                protocol::items::TurnItem::InjectedContext(
-                    protocol::items::InjectedContextItem {
-                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
-                        ..
-                    }
-                )
+                protocol::items::TurnItem::InjectedContext(protocol::items::InjectedContextItem {
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    ..
+                })
             )
         {
-            *occurrences_by_id
-                .entry(event.item.id())
-                .or_insert(0) += 1;
+            *occurrences_by_id.entry(event.item.id()).or_insert(0) += 1;
         }
     }
     // Only duplicate ids need a substitute payload: a lone boundary is already
@@ -1185,12 +1183,10 @@ fn collapse_updated_injected_context_facts<'a>(
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = slot.item()
             && matches!(
                 &event.item,
-                protocol::items::TurnItem::InjectedContext(
-                    protocol::items::InjectedContextItem {
-                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
-                        ..
-                    }
-                )
+                protocol::items::TurnItem::InjectedContext(protocol::items::InjectedContextItem {
+                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                    ..
+                })
             )
         {
             let id = event.item.id();
@@ -1407,7 +1403,7 @@ fn remove_unmatched_marker_only_compactions(live_turn: &mut Turn, compact_items:
     let mut index = 0;
     while index < live_turn.items.len() {
         let should_remove = match &live_turn.items[index] {
-            ThreadItem::ContextCompaction { id, summary }
+            ThreadItem::ContextCompaction { id, summary, .. }
                 if !persisted_compaction_ids.contains(id.as_str()) =>
             {
                 let summary_id = format!("{id}:summary");
@@ -1774,7 +1770,6 @@ mod restore_persisted_injected_context_turns_tests {
     use super::*;
     use app_server_protocol::InjectedContextSection;
     use app_server_protocol::SessionSource;
-    use utils_absolute_path::test_support::PathBufExt;
     use protocol::ThreadId;
     use protocol::protocol::CompactedItem;
     use protocol::protocol::ContextCompactedEvent;
@@ -1785,6 +1780,7 @@ mod restore_persisted_injected_context_turns_tests {
     use protocol::protocol::RolloutItem;
     use protocol::protocol::TurnCompleteEvent;
     use protocol::protocol::TurnStartedEvent;
+    use utils_absolute_path::test_support::PathBufExt;
 
     fn thread_with_turns(turns: Vec<Turn>) -> Thread {
         Thread {
@@ -1863,14 +1859,16 @@ mod restore_persisted_injected_context_turns_tests {
             RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
                 thread_id: parent,
                 turn_id: "parent-turn".into(),
-                item: protocol::items::TurnItem::InjectedContext(protocol::items::InjectedContextItem {
-                    id: "parent-boundary".into(),
-                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
-                    injection_reason: Some("compaction".into()),
-                    title: "Compaction Boundary".into(),
-                    preview: String::new(),
-                    sections: Vec::new(),
-                }),
+                item: protocol::items::TurnItem::InjectedContext(
+                    protocol::items::InjectedContextItem {
+                        id: "parent-boundary".into(),
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        injection_reason: Some("compaction".into()),
+                        title: "Compaction Boundary".into(),
+                        preview: String::new(),
+                        sections: Vec::new(),
+                    },
+                ),
                 completed_at_ms: 1,
             })),
             cache_record(empty, false),
@@ -1948,6 +1946,7 @@ mod restore_persisted_injected_context_turns_tests {
             text: text.to_string(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }
     }
 
@@ -1955,6 +1954,7 @@ mod restore_persisted_injected_context_turns_tests {
         ThreadItem::ContextCompaction {
             id: id.to_string(),
             summary: None,
+            created_at_ms: None,
         }
     }
 
@@ -2972,7 +2972,13 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(turns.len(), 1);
         assert_eq!(
             turns[0].items,
-            vec![agent_message_item("old-agent", "old answer")]
+            vec![ThreadItem::AgentMessage {
+                id: "old-agent".to_string(),
+                text: "old answer".to_string(),
+                phase: None,
+                memory_citation: None,
+                created_at_ms: Some(2),
+            }]
         );
         assert!(
             turns[0]
@@ -3051,6 +3057,9 @@ mod restore_persisted_injected_context_turns_tests {
             aggregated_output: None,
             exit_code: None,
             duration_ms: None,
+            // Matches `command_execution_rollout_item`'s begin started_at_ms so
+            // projected live/rollout command items compare equal.
+            created_at_ms: Some(1_000),
         }
     }
 
@@ -4335,8 +4344,7 @@ mod restore_persisted_injected_context_turns_tests {
 
     #[test]
     fn projected_activity_partition_preserves_absent_and_present_empty_fields() {
-        let stale_subscription =
-            subscription_item("active-subscription:stale", "stale", "stale");
+        let stale_subscription = subscription_item("active-subscription:stale", "stale", "stale");
         let stale_command =
             command_execution_item("stale-exec", CommandExecutionStatus::InProgress);
         let mut absent = thread_with_turns(vec![turn(
@@ -4394,6 +4402,7 @@ mod restore_persisted_injected_context_turns_tests {
                 text,
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             }],
         )]);
 
@@ -4541,16 +4550,11 @@ mod restore_persisted_injected_context_turns_tests {
         assert_eq!(thread.active_command_items, Some(Vec::new()));
     }
 
-    fn assert_shared_projection_matches_owned(
-        items: &[RolloutItem],
-        thread_id: ThreadId,
-    ) -> bool {
+    fn assert_shared_projection_matches_owned(items: &[RolloutItem], thread_id: ThreadId) -> bool {
         let refs: Vec<&RolloutItem> = items.iter().collect();
         let requires_rewrite = display_projection_requires_owned_rewrite(&refs, Some(thread_id));
-        let owned = build_display_turns_from_owned_rollout_items_for_thread(
-            items.to_vec(),
-            thread_id,
-        );
+        let owned =
+            build_display_turns_from_owned_rollout_items_for_thread(items.to_vec(), thread_id);
         let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id));
         if requires_rewrite {
             // The probe and the borrowed builder run the same pipeline, so the
@@ -4630,8 +4634,7 @@ mod restore_persisted_injected_context_turns_tests {
     ) {
         // A path: compact_native (raw history) -> owned prepare.
         let compacted = compact_native_turn_resume_display_input(items);
-        let owned =
-            prepare_persisted_display_projection_owned(Some(thread_id), compacted);
+        let owned = prepare_persisted_display_projection_owned(Some(thread_id), compacted);
 
         // B path: owned prepare on the raw history directly (the shape B would
         // feed after deleting compact_native; still owned so it exercises the
@@ -5001,10 +5004,8 @@ mod restore_persisted_injected_context_turns_tests {
             "legacy summary insertion must not force the owned fallback"
         );
 
-        let owned = build_display_turns_from_owned_rollout_items_for_thread(
-            items.clone(),
-            thread_id,
-        );
+        let owned =
+            build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
         let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
             .expect("legacy summary must be inserted on the borrowed path");
         assert_eq!(
@@ -5265,10 +5266,8 @@ mod restore_persisted_injected_context_turns_tests {
         );
         let borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
             .expect("borrowed path must now handle duplicate-boundary collapse");
-        let owned = build_display_turns_from_owned_rollout_items_for_thread(
-            items.clone(),
-            thread_id,
-        );
+        let owned =
+            build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
         assert_eq!(
             turns_json(&borrowed),
             turns_json(&owned),
@@ -5409,12 +5408,15 @@ mod restore_persisted_injected_context_turns_tests {
             }
 
             // Old algorithm (real, not self-referential).
-            let legacy =
-                build_display_turns_from_owned_rollout_items_for_thread_legacy(items.clone(), thread_id);
+            let legacy = build_display_turns_from_owned_rollout_items_for_thread_legacy(
+                items.clone(),
+                thread_id,
+            );
             // New borrowed local-clone algorithm.
             let refs: Vec<&RolloutItem> = items.iter().collect();
-            let new_borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
-                .expect("new borrowed path must handle shared boundary ids");
+            let new_borrowed =
+                build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
+                    .expect("new borrowed path must handle shared boundary ids");
             // New owned path (production) must also agree.
             let new_owned =
                 build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
@@ -5445,7 +5447,10 @@ mod restore_persisted_injected_context_turns_tests {
                     )
                 })
                 .count();
-            assert_eq!(boundaries, 1, "repeats={repeats}: exactly one boundary survives");
+            assert_eq!(
+                boundaries, 1,
+                "repeats={repeats}: exactly one boundary survives"
+            );
             let newest = new_borrowed
                 .iter()
                 .flat_map(|t| t.items.iter())
@@ -5459,7 +5464,9 @@ mod restore_persisted_injected_context_turns_tests {
                 })
                 .expect("surviving boundary must have sections");
             assert!(
-                newest.iter().any(|s| s.text == format!("newest payload after {repeats} repeats")),
+                newest
+                    .iter()
+                    .any(|s| s.text == format!("newest payload after {repeats} repeats")),
                 "repeats={repeats}: surviving boundary must carry the newest payload"
             );
         }
@@ -5509,26 +5516,29 @@ mod restore_persisted_injected_context_turns_tests {
         }
         items.push(boundary);
 
-        let legacy =
-            build_display_turns_from_owned_rollout_items_for_thread_legacy(items.clone(), thread_id);
+        let legacy = build_display_turns_from_owned_rollout_items_for_thread_legacy(
+            items.clone(),
+            thread_id,
+        );
         let refs: Vec<&RolloutItem> = items.iter().collect();
         let new_borrowed = build_display_turns_from_borrowed_rollout_items(&refs, Some(thread_id))
             .expect("single-occurrence boundary must stay on borrowed path");
-        let new_owned =
-            build_display_turns_from_owned_rollout_items_for_thread(items, thread_id);
+        let new_owned = build_display_turns_from_owned_rollout_items_for_thread(items, thread_id);
         assert_eq!(turns_json(&new_borrowed), turns_json(&legacy));
         assert_eq!(turns_json(&new_owned), turns_json(&legacy));
         // Exactly one boundary survives, carrying its own payload.
         let boundaries = new_borrowed
             .iter()
             .flat_map(|t| t.items.iter())
-            .filter(|item| matches!(
-                item,
-                ThreadItem::InjectedContext {
-                    kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
-                    ..
-                }
-            ))
+            .filter(|item| {
+                matches!(
+                    item,
+                    ThreadItem::InjectedContext {
+                        kind: Some(protocol::items::InjectedContextKind::CompactionBoundary),
+                        ..
+                    }
+                )
+            })
             .count();
         assert_eq!(boundaries, 1);
     }
@@ -5844,12 +5854,14 @@ mod restore_persisted_injected_context_turns_tests {
                     ThreadItem::ContextCompaction {
                         id: "compact-1".into(),
                         summary: None,
+                        created_at_ms: None,
                     },
                     ThreadItem::AgentMessage {
                         id: "compact-1:summary".into(),
                         text: "summary one".into(),
                         phase: None,
                         memory_citation: None,
+                        created_at_ms: None,
                     },
                     init("init-b1", "compaction"),
                 ],
@@ -5860,12 +5872,14 @@ mod restore_persisted_injected_context_turns_tests {
                     ThreadItem::ContextCompaction {
                         id: "compact-2".into(),
                         summary: None,
+                        created_at_ms: None,
                     },
                     ThreadItem::AgentMessage {
                         id: "compact-2:summary".into(),
                         text: "summary two".into(),
                         phase: None,
                         memory_citation: None,
+                        created_at_ms: None,
                     },
                 ],
             ),
@@ -5962,7 +5976,6 @@ mod restore_persisted_injected_context_turns_tests {
 #[cfg(test)]
 mod turns_projection_cost_tests {
     use super::*;
-    use utils_absolute_path::test_support::PathBufExt;
     use protocol::ThreadId;
     use protocol::items::AgentMessageContent;
     use protocol::items::AgentMessageItem;
@@ -5977,6 +5990,7 @@ mod turns_projection_cost_tests {
     use protocol::protocol::SandboxPolicy;
     use protocol::protocol::TurnCompleteEvent;
     use protocol::protocol::TurnStartedEvent;
+    use utils_absolute_path::test_support::PathBufExt;
 
     /// Scale mirrors real rollout 01a1e3d3 (163MB, 8055 lines): ~100 turns,
     /// ~4 completed items/turn, ~3 commands/turn, plus per-turn context.
@@ -6010,14 +6024,14 @@ mod turns_projection_cost_tests {
                     _ => ("other", 1_000),
                 };
                 protocol::items::InjectedContextSection {
-                id: Some(format!("{prefix}:{i}")),
-                kind: kind.to_string(),
-                channel: None,
-                placement: None,
-                order: Some(i as u32),
-                label: format!("section-{i}"),
-                text: "x".repeat(text_len),
-                structured: None,
+                    id: Some(format!("{prefix}:{i}")),
+                    kind: kind.to_string(),
+                    channel: None,
+                    placement: None,
+                    order: Some(i as u32),
+                    label: format!("section-{i}"),
+                    text: "x".repeat(text_len),
+                    structured: None,
                 }
             })
             .collect()
@@ -6178,7 +6192,10 @@ mod turns_projection_cost_tests {
     }
 
     #[test]
-    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "test emits bench/diagnostic timing output to stderr"
+    )]
     fn turns_projection_cost_decomposition() {
         const ITERATIONS: u32 = 10;
 
@@ -6213,8 +6230,10 @@ mod turns_projection_cost_tests {
         for _ in 0..ITERATIONS {
             let started = std::time::Instant::now();
             let t0 = std::time::Instant::now();
-            let display_slots: Vec<DisplaySlot<'_>> =
-                refs.iter().map(|item| DisplaySlot::Borrowed(item)).collect();
+            let display_slots: Vec<DisplaySlot<'_>> = refs
+                .iter()
+                .map(|item| DisplaySlot::Borrowed(item))
+                .collect();
             b_slots += t0.elapsed();
             let t1 = std::time::Instant::now();
             let DisplayProjection {
@@ -6343,7 +6362,10 @@ mod turns_projection_cost_tests {
         eprintln!("  populate+apply     : {:.3} ms/iter", per(f_populate));
         eprintln!("  owned fallback     : {f_owned_fallback}/{ITERATIONS} iters");
 
-        assert!(turn_count >= fixture_turns(), "must project at least one turn per input turn");
+        assert!(
+            turn_count >= fixture_turns(),
+            "must project at least one turn per input turn"
+        );
         // The decisive structural fact: on this fixture the borrowed fast path
         // is taken, so a 95ms projection on the real thread cannot be explained
         // by payload clones inside the borrowed path.
@@ -6379,7 +6401,10 @@ mod turns_projection_cost_tests {
     /// borrowed local-clone projection.
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
-    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "test emits bench/diagnostic timing output to stderr"
+    )]
     fn shared_boundary_real_rollout_before_after() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -6465,9 +6490,8 @@ mod turns_projection_cost_tests {
             let t0 = std::time::Instant::now();
             let owned: Vec<RolloutItem> = items.iter().cloned().collect();
             old_clone += t0.elapsed();
-            let mut turns = build_display_turns_from_owned_rollout_items_for_thread_legacy(
-                owned, thread_id,
-            );
+            let mut turns =
+                build_display_turns_from_owned_rollout_items_for_thread_legacy(owned, thread_id);
             merge_associated_compaction_tools(&mut turns);
             old_total += started.elapsed();
         }
@@ -6485,14 +6509,23 @@ mod turns_projection_cost_tests {
             "REAL 01a1f87f shape: {item_count} display items, {:.1} MB, borrowed_taken={borrowed_taken}",
             total_bytes as f64 / 1e6
         );
-        eprintln!("  OLD closure (deep-clone all + owned): {:.3} ms/iter (clone {:.3} ms)",
-            per(old_total), per(old_clone));
-        eprintln!("  NEW closure (borrowed local-clone)  : {:.3} ms/iter", per(new_total));
+        eprintln!(
+            "  OLD closure (deep-clone all + owned): {:.3} ms/iter (clone {:.3} ms)",
+            per(old_total),
+            per(old_clone)
+        );
+        eprintln!(
+            "  NEW closure (borrowed local-clone)  : {:.3} ms/iter",
+            per(new_total)
+        );
     }
 
     #[test]
     #[ignore = "requires TURNS_PROJECTION_REAL_ROLLOUT to point at a rollout.jsonl"]
-    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "test emits bench/diagnostic timing output to stderr"
+    )]
     fn turns_projection_real_rollout_cost() {
         let Ok(path) = std::env::var("TURNS_PROJECTION_REAL_ROLLOUT") else {
             eprintln!("TURNS_PROJECTION_REAL_ROLLOUT not set; skipping");
@@ -6606,8 +6639,10 @@ mod turns_projection_cost_tests {
         for _ in 0..ITERATIONS {
             let mut thread = base_thread.clone();
             let t0 = std::time::Instant::now();
-            let display_slots: Vec<DisplaySlot<'_>> =
-                refs.iter().map(|item| DisplaySlot::Borrowed(item)).collect();
+            let display_slots: Vec<DisplaySlot<'_>> = refs
+                .iter()
+                .map(|item| DisplaySlot::Borrowed(item))
+                .collect();
             let DisplayProjection {
                 slots: projected, ..
             } = project_display_slots(display_slots, Some(thread_id), false);
@@ -6630,8 +6665,14 @@ mod turns_projection_cost_tests {
             total_bytes as f64 / 1e6
         );
         eprintln!("  full cache-miss closure : {:.3} ms/iter", per(f_total));
-        eprintln!("  first iteration (cold)  : {:.3} ms", f_first_iter.as_secs_f64() * 1000.0);
-        eprintln!("  thread.clone()          : {:.4} ms/iter", per(f_clone_thread));
+        eprintln!(
+            "  first iteration (cold)  : {:.3} ms",
+            f_first_iter.as_secs_f64() * 1000.0
+        );
+        eprintln!(
+            "  thread.clone()          : {:.4} ms/iter",
+            per(f_clone_thread)
+        );
         eprintln!("  populate+apply          : {:.3} ms/iter", per(f_populate));
         eprintln!("  owned fallback          : {f_owned_fallback}/{ITERATIONS} iters");
         eprintln!("  -- populate breakdown --");
@@ -6670,7 +6711,10 @@ mod turns_projection_cost_tests {
     /// forced owned copy of the same data), not an absolute wall-clock bound, so
     /// it is stable across machines. Run with --nocapture to see the numbers.
     #[test]
-    #[expect(clippy::print_stderr, reason = "test emits bench/diagnostic timing output to stderr")]
+    #[expect(
+        clippy::print_stderr,
+        reason = "test emits bench/diagnostic timing output to stderr"
+    )]
     fn shared_boundary_id_projection_is_much_cheaper_than_owned_copy() {
         // Real shape (thread 01a1f87f): 20 turn_contexts, each ~2.1MB of
         // init-context sections, all sharing one prepared_display_item.id. Model
@@ -6719,7 +6763,11 @@ mod turns_projection_cost_tests {
                             sections: (0..SECTIONS_PER_TURN)
                                 .map(|s| protocol::items::InjectedContextSection {
                                     id: Some(format!("{shared_id}:{s}")),
-                                    kind: if s == 0 { "tools".to_string() } else { "other".to_string() },
+                                    kind: if s == 0 {
+                                        "tools".to_string()
+                                    } else {
+                                        "other".to_string()
+                                    },
                                     channel: Some("developer".to_string()),
                                     placement: Some("compactionBoundary".to_string()),
                                     order: Some(s as u32),
@@ -6754,7 +6802,8 @@ mod turns_projection_cost_tests {
         let mut owned_total = std::time::Duration::ZERO;
         for _ in 0..ITERATIONS {
             let started = std::time::Instant::now();
-            let _ = build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
+            let _ =
+                build_display_turns_from_owned_rollout_items_for_thread(items.clone(), thread_id);
             owned_total += started.elapsed();
         }
         let borrowed_ms = borrowed_total.as_secs_f64() * 1000.0 / ITERATIONS as f64;
@@ -6781,7 +6830,6 @@ mod turns_projection_cost_tests {
 #[cfg(test)]
 mod cold_display_offload_tests {
     use super::*;
-    use utils_absolute_path::test_support::PathBufExt;
     use protocol::ThreadId;
     use protocol::protocol::CompactedItem;
     use protocol::protocol::ContextCompactedEvent;
@@ -6793,6 +6841,7 @@ mod cold_display_offload_tests {
     use protocol::protocol::TurnCompleteEvent;
     use protocol::protocol::TurnStartedEvent;
     use protocol::subscriptions::PersistedSubscription;
+    use utils_absolute_path::test_support::PathBufExt;
 
     fn thread_id() -> ThreadId {
         ThreadId::from_string("01a1f87f-8fd4-7f33-a593-c3ab66dc2581").expect("thread id")
@@ -7060,29 +7109,31 @@ mod cold_display_offload_tests {
         for t in 0..200 {
             let turn_id = format!("turn-{t}");
             items.push(turn_started(&turn_id));
-            items.push(RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
-                turn_id: Some(turn_id.clone()),
-                trace_id: None,
-                cwd: std::path::PathBuf::from("/tmp"),
-                current_date: None,
-                timezone: None,
-                approval_policy: protocol::protocol::AskForApproval::Never,
-                sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
-                permission_profile: None,
-                network: None,
-                file_system_sandbox_policy: None,
-                model: "mock-model".to_string(),
-                personality: None,
-                collaboration_mode: None,
-                realtime_active: None,
-                effort: None,
-                summary: protocol::config_types::ReasoningSummary::Auto,
-                user_instructions: Some(filler.clone()),
-                developer_instructions: Some(filler.clone()),
-                init_context_snapshot: None,
-                final_output_json_schema: None,
-                truncation_policy: None,
-            }));
+            items.push(RolloutItem::TurnContext(
+                protocol::protocol::TurnContextItem {
+                    turn_id: Some(turn_id.clone()),
+                    trace_id: None,
+                    cwd: std::path::PathBuf::from("/tmp"),
+                    current_date: None,
+                    timezone: None,
+                    approval_policy: protocol::protocol::AskForApproval::Never,
+                    sandbox_policy: protocol::protocol::SandboxPolicy::DangerFullAccess,
+                    permission_profile: None,
+                    network: None,
+                    file_system_sandbox_policy: None,
+                    model: "mock-model".to_string(),
+                    personality: None,
+                    collaboration_mode: None,
+                    realtime_active: None,
+                    effort: None,
+                    summary: protocol::config_types::ReasoningSummary::Auto,
+                    user_instructions: Some(filler.clone()),
+                    developer_instructions: Some(filler.clone()),
+                    init_context_snapshot: None,
+                    final_output_json_schema: None,
+                    truncation_policy: None,
+                },
+            ));
             items.push(agent_message(&format!("msg-{t}"), &turn_id, "hello"));
             items.push(turn_complete(&turn_id));
         }

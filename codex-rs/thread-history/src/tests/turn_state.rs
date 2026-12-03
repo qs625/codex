@@ -1,16 +1,24 @@
 use super::*;
 
 fn compaction_pair(id: &str, summary: &str) -> Vec<ThreadItem> {
+    compaction_pair_at(id, summary, None)
+}
+
+fn compaction_pair_at(id: &str, summary: &str, created_at_ms: Option<i64>) -> Vec<ThreadItem> {
     vec![
         ThreadItem::ContextCompaction {
             id: id.into(),
             summary: None,
+
+            created_at_ms,
         },
         ThreadItem::AgentMessage {
             id: format!("{id}:summary"),
             text: summary.into(),
             phase: None,
             memory_citation: None,
+
+            created_at_ms,
         },
     ]
 }
@@ -67,6 +75,7 @@ fn patch_apply_begin_updates_active_turn_snapshot_with_file_change() {
                     text_elements: Vec::new(),
                 }],
                 model_input_provenance: None,
+                created_at_ms: None,
             },
             ThreadItem::FileChange {
                 id: "patch-call".into(),
@@ -76,6 +85,7 @@ fn patch_apply_begin_updates_active_turn_snapshot_with_file_change() {
                     diff: "hello\n".into(),
                 }],
                 status: PatchApplyStatus::InProgress,
+                created_at_ms: None,
             },
         ]
     );
@@ -136,6 +146,7 @@ fn apply_patch_approval_request_updates_active_turn_snapshot_with_file_change() 
                     text_elements: Vec::new(),
                 }],
                 model_input_provenance: None,
+                created_at_ms: None,
             },
             ThreadItem::FileChange {
                 id: "patch-call-attempt-1".into(),
@@ -145,6 +156,7 @@ fn apply_patch_approval_request_updates_active_turn_snapshot_with_file_change() 
                     diff: "hello\n".into(),
                 }],
                 status: PatchApplyStatus::InProgress,
+                created_at_ms: None,
             },
         ]
     );
@@ -316,6 +328,7 @@ fn preserves_compaction_only_turn() {
             items: vec![ThreadItem::ContextCompaction {
                 id: "item-1".into(),
                 summary: None,
+                created_at_ms: None,
             }],
         }]
     );
@@ -631,12 +644,14 @@ fn checkpoint_compaction_prompt_marks_boundary_without_hiding_summary() {
             ThreadItem::ContextCompaction {
                 id: "item-2".into(),
                 summary: None,
+                created_at_ms: None,
             },
             ThreadItem::AgentMessage {
                 id: "item-3".into(),
                 text: "## Current Goal\n\n- compact summary".into(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
         ]
     );
@@ -676,12 +691,14 @@ fn checkpoint_compaction_prompt_before_turn_start_uses_summary_turn_boundary() {
             ThreadItem::ContextCompaction {
                 id: "item-1".into(),
                 summary: None,
+                created_at_ms: None,
             },
             ThreadItem::AgentMessage {
                 id: "item-2".into(),
                 text: "compact summary".into(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
         ]
     );
@@ -860,7 +877,10 @@ fn compact_tombstone_blocks_late_typed_user_legacy_alias_reconciliation() {
 
     let turns = build_turns_from_rollout_items(&items);
 
-    assert_eq!(turns[0].items, compaction_pair("compact-id", "summary"));
+    assert_eq!(
+        turns[0].items,
+        compaction_pair_at("compact-id", "summary", Some(2))
+    );
 }
 
 #[test]
@@ -937,7 +957,7 @@ fn persisted_completed_compaction_rebinds_generated_marker_to_live_identity() {
 
     assert_eq!(
         turns[0].items,
-        compaction_pair("live-compact-id", "summary")
+        compaction_pair_at("live-compact-id", "summary", Some(1))
     );
 }
 
@@ -1532,7 +1552,10 @@ fn completed_compaction_summary_uses_authority_and_prefix_rules() {
 
         let turns = build_turns_from_rollout_items(&items);
 
-        assert_eq!(turns[0].items, compaction_pair("live-compact-id", expected));
+        assert_eq!(
+            turns[0].items,
+            compaction_pair_at("live-compact-id", expected, Some(1))
+        );
     }
 }
 
@@ -1563,7 +1586,7 @@ fn persisted_completed_compaction_before_checkpoint_stays_single_typed_item() {
 
     assert_eq!(
         turns[0].items,
-        compaction_pair("live-compact-id", "summary")
+        compaction_pair_at("live-compact-id", "summary", Some(1))
     );
 }
 
@@ -1641,7 +1664,7 @@ fn late_old_compaction_completion_does_not_rebind_new_compaction_turn() {
     assert_eq!(turns[0].id, "turn-old-compact");
     assert_eq!(
         turns[0].items,
-        compaction_pair("old-live-compact-id", "old summary")
+        compaction_pair_at("old-live-compact-id", "old summary", Some(1))
     );
     assert_eq!(turns[1].id, "turn-new-compact");
     assert_eq!(
@@ -1772,7 +1795,7 @@ fn stale_compaction_completion_does_not_replace_typed_only_bound_compact_turn() 
     assert_eq!(turns[0].id, "turn-new-compact");
     assert_eq!(
         turns[0].items,
-        compaction_pair("new-live-compact-id", "new summary")
+        compaction_pair_at("new-live-compact-id", "new summary", Some(1))
     );
 }
 
@@ -1832,25 +1855,23 @@ fn rebinds_compact_summary_when_turn_context_precedes_compacted_event() {
                             order: Some(0),
                             label: "Tools".into(),
                             text: "[]".into(),
-                            structured: Some(
-                                protocol::protocol::InitContextStructured::Tools {
-                                    tools: vec![protocol::protocol::InitContextToolFact {
-                                        namespace: Some("functions".into()),
-                                        name: Some("example".into()),
-                                        description: None,
-                                        audit_json: serde_json::json!({
-                                            "type": "function",
-                                            "name": "example",
-                                            "parameters": {"type": "object"}
-                                        }),
-                                        input_schema:
-                                            protocol::protocol::InitContextToolInputSchema::Complete {
-                                                schema: serde_json::json!({"type": "object"}),
-                                                captured_bytes: 17,
-                                            },
-                                    }],
-                                },
-                            ),
+                            structured: Some(protocol::protocol::InitContextStructured::Tools {
+                                tools: vec![protocol::protocol::InitContextToolFact {
+                                    namespace: Some("functions".into()),
+                                    name: Some("example".into()),
+                                    description: None,
+                                    audit_json: serde_json::json!({
+                                        "type": "function",
+                                        "name": "example",
+                                        "parameters": {"type": "object"}
+                                    }),
+                                    input_schema:
+                                        protocol::protocol::InitContextToolInputSchema::Complete {
+                                            schema: serde_json::json!({"type": "object"}),
+                                            captured_bytes: 17,
+                                        },
+                                }],
+                            }),
                         }],
                     },
                 ),
@@ -1869,12 +1890,14 @@ fn rebinds_compact_summary_when_turn_context_precedes_compacted_event() {
             ThreadItem::ContextCompaction {
                 id: "item-1".into(),
                 summary: None,
+                created_at_ms: None,
             },
             ThreadItem::AgentMessage {
                 id: "item-1:summary".into(),
                 text: "summary".into(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             ThreadItem::InjectedContext {
                 id: init_context_id.into(),

@@ -352,6 +352,7 @@ async fn thread_resume_replays_pending_file_change_request_approval() -> Result<
             diff: "new line\n".to_string(),
         }],
         status: PatchApplyStatus::InProgress,
+        created_at_ms: None,
     };
     assert_eq!(original_started, expected_file_change);
 
@@ -839,10 +840,7 @@ async fn thread_read_after_restart_keeps_unified_exec_command_execution_items() 
                 .read_stream_until_notification_message("item/completed")
                 .await?;
             let completed: ItemCompletedNotification = serde_json::from_value(
-                notif
-                    .params
-                    
-                    .expect("item/completed should include params"),
+                notif.params.expect("item/completed should include params"),
             )?;
             if let ThreadItem::CommandExecution { id, .. } = completed.item
                 && id.starts_with("uexec-reload-1-attempt-")
