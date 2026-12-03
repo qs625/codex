@@ -123,9 +123,24 @@ fn parse_markdown_hash_location_point(point: &str) -> Option<(&str, Option<&str>
     }
 }
 
+/// Builds a short display label for a command, trimming surrounding whitespace
+/// and truncating to at most 80 characters (by `char` count) plus an ellipsis.
+pub fn command_label(command: &str) -> String {
+    const MAX_LEN: usize = 80;
+    let trimmed = command.trim();
+    if trimmed.chars().count() <= MAX_LEN {
+        return trimmed.to_string();
+    }
+
+    let mut out = trimmed.chars().take(MAX_LEN).collect::<String>();
+    out.push_str("...");
+    out
+}
+
 #[cfg(test)]
 #[allow(warnings, clippy::all)]
 mod tests {
+    use super::command_label;
     use super::find_uuids;
     use super::normalize_markdown_hash_location_suffix;
     use super::sanitize_metric_tag_value;
@@ -185,5 +200,30 @@ mod tests {
             normalize_markdown_hash_location_suffix("#L74C3-L76C9"),
             Some(":74:3-76:9".to_string())
         );
+    }
+
+    #[test]
+    fn command_label_keeps_short_command() {
+        assert_eq!(command_label("cargo build"), "cargo build");
+    }
+
+    #[test]
+    fn command_label_truncates_long_command_with_ellipsis() {
+        let command = "a".repeat(100);
+        let label = command_label(&command);
+        assert_eq!(label, format!("{}...", "a".repeat(80)));
+    }
+
+    #[test]
+    fn command_label_trims_surrounding_whitespace() {
+        assert_eq!(command_label("   cargo test   "), "cargo test");
+    }
+
+    #[test]
+    fn command_label_counts_multibyte_chars() {
+        let command = "汉".repeat(81);
+        let label = command_label(&command);
+        assert_eq!(label, format!("{}...", "汉".repeat(80)));
+        assert_eq!(label.chars().count(), 83);
     }
 }

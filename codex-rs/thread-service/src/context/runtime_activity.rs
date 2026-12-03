@@ -2,6 +2,7 @@ use context_manager::ContextualUserFragment;
 use command_service_api::CommandNotificationFilter;
 use command_service_api::RunningCommandSnapshot;
 use protocol::subscriptions::PersistedSubscription;
+use utils_string::command_label;
 
 pub(crate) struct RuntimeActivityContext {
     pub(crate) running_commands: Vec<RunningCommandSnapshot>,
@@ -166,18 +167,6 @@ fn xml_escape(value: &str) -> String {
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-}
-
-fn command_label(command: &str) -> String {
-    const MAX_LEN: usize = 80;
-    let trimmed = command.trim();
-    if trimmed.chars().count() <= MAX_LEN {
-        return trimmed.to_string();
-    }
-
-    let mut out = trimmed.chars().take(MAX_LEN).collect::<String>();
-    out.push_str("...");
-    out
 }
 
 #[cfg(test)]
