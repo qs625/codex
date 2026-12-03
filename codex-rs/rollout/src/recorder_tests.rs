@@ -1636,6 +1636,90 @@ async fn subscription_projection_matches_snapshot() -> std::io::Result<()> {
     Ok(())
 }
 
+// Regression: an old rollout whose `session_meta.subscriptions` still contains a
+// `{"type":"schedule", ...}` entry must parse cleanly (0 errors), the line must
+// be accepted (not dropped wholesale), the schedule entry ignored, and the
+// latest EventCommand snapshot semantics preserved. Dropping the whole line
+// would make `latest_subscriptions` fall back to an earlier snapshot and could
+// revive a cancelled EventCommand on resume.
+#[tokio::test]
+async fn legacy_schedule_subscription_line_parses_without_dropping_snapshot()
+-> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let path = home.path().join("legacy-schedule.jsonl");
+    let session_meta = |subscriptions: serde_json::Value| {
+        serde_json::json!({
+            "timestamp": "ts", "type": "session_meta",
+            "payload": {
+                "id": "00000000-0000-4000-8000-000000000321",
+                "timestamp": "ts", "cwd": ".", "originator": "fixture",
+                "cli_version": "fixture", "source": "cli",
+                "subscriptions": subscriptions,
+            }
+        })
+        .to_string()
+    };
+    // Earlier snapshot: an EventCommand that was later cancelled.
+    let earlier = session_meta(serde_json::json!([{
+        "type": "event_command",
+        "subscription_id": "old-cancelled",
+        "command": "tail -f old.log",
+        "cwd": null,
+        "label": "old",
+    }]));
+    // Later snapshot: a legacy schedule entry alongside a live EventCommand.
+    // The schedule must be ignored but the snapshot must still be accepted.
+    let later = session_meta(serde_json::json!([
+        {
+            "type": "schedule",
+            "subscription_id": "legacy-schedule",
+            "schedule": { "kind": "every_interval", "interval_ms": 60_000 },
+            "label": "standup",
+            "message": "Run standup checks",
+        },
+        {
+            "type": "event_command",
+            "subscription_id": "live",
+            "command": "tail -f live.log",
+            "cwd": null,
+            "label": null,
+        },
+    ]));
+    tokio::fs::write(&path, [earlier, later].join("\n")).await?;
+
+    let (items, _thread_id, parse_errors) = RolloutRecorder::load_rollout_items(&path).await?;
+    assert_eq!(parse_errors, 0, "legacy schedule line must not fail to parse");
+    assert_eq!(
+        items
+            .iter()
+            .filter(|item| matches!(item, RolloutItem::SessionMeta(_)))
+            .count(),
+        2,
+        "both session_meta lines must be accepted",
+    );
+    // The later snapshot must win (not fall back to the earlier one). The legacy
+    // schedule entry is retained as a read-only variant at this layer and is
+    // ignored by `restore_thread_subscriptions`; the live EventCommand is
+    // preserved so resume does not revive the earlier cancelled command.
+    assert_eq!(
+        RolloutRecorder::latest_subscriptions(&path).await?,
+        Some(vec![
+            protocol::subscriptions::PersistedSubscription::Schedule {
+                subscription_id: "legacy-schedule".into(),
+                label: Some("standup".into()),
+            },
+            protocol::subscriptions::PersistedSubscription::EventCommand {
+                subscription_id: "live".into(),
+                command: "tail -f live.log".into(),
+                cwd: None,
+                label: None,
+            },
+        ]),
+        "latest snapshot must be the later one, not the earlier cancelled command",
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn subscription_projection_matches_snapshot_under_type_prefilter() -> std::io::Result<()> {
     let home = TempDir::new()?;

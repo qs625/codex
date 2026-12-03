@@ -138,6 +138,9 @@ fn render_subscription(subscription: &PersistedSubscription) -> String {
             xml_escape(label.as_deref().unwrap_or("")),
             xml_escape(path),
         ),
+        // Schedule moved to the client-owned MCP server and is never an active
+        // backend subscription; legacy entries render nothing.
+        PersistedSubscription::Schedule { .. } => String::new(),
         PersistedSubscription::ProcessExit {
             subscription_id,
             session_id,

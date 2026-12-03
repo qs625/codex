@@ -172,7 +172,7 @@ async fn list_subscriptions_for_session(
         .active_subscriptions()
         .await
         .into_iter()
-        .map(ActiveSubscriptionSummary::from)
+        .filter_map(|subscription| ActiveSubscriptionSummary::try_from(subscription).ok())
         .collect();
     ListSubscriptionsOutput { subscriptions }
 }
@@ -244,9 +244,11 @@ enum ActiveSubscriptionSummary {
     },
 }
 
-impl From<PersistedSubscription> for ActiveSubscriptionSummary {
-    fn from(subscription: PersistedSubscription) -> Self {
-        match subscription {
+impl TryFrom<PersistedSubscription> for ActiveSubscriptionSummary {
+    type Error = ();
+
+    fn try_from(subscription: PersistedSubscription) -> Result<Self, ()> {
+        Ok(match subscription {
             PersistedSubscription::Fs {
                 subscription_id,
                 path,
@@ -271,6 +273,9 @@ impl From<PersistedSubscription> for ActiveSubscriptionSummary {
                 command_text: command,
                 cwd,
             },
+            // Schedule moved to the client-owned MCP server and is never an
+            // active backend subscription; legacy entries are skipped.
+            PersistedSubscription::Schedule { .. } => return Err(()),
             PersistedSubscription::ProcessExit {
                 subscription_id,
                 session_id,
@@ -281,7 +286,7 @@ impl From<PersistedSubscription> for ActiveSubscriptionSummary {
                 status: "active",
                 session_id,
             },
-        }
+        })
     }
 }
 
@@ -529,23 +534,23 @@ mod tests {
     fn subscription_summary_serializes_all_active_subscription_kinds() {
         let subscriptions = ListSubscriptionsOutput {
             subscriptions: vec![
-                ActiveSubscriptionSummary::from(PersistedSubscription::Fs {
+                ActiveSubscriptionSummary::try_from(PersistedSubscription::Fs {
                     subscription_id: "fs-1".to_string(),
                     path: "/tmp/out.log".to_string(),
                     recursive: true,
                     label: Some("logs".to_string()),
-                }),
-                ActiveSubscriptionSummary::from(PersistedSubscription::EventCommand {
+                }).expect("fs subscription"),
+                ActiveSubscriptionSummary::try_from(PersistedSubscription::EventCommand {
                     subscription_id: "event-1".to_string(),
                     command: "rtk cargo test".to_string(),
                     cwd: Some("/repo".to_string()),
                     label: None,
-                }),
-                ActiveSubscriptionSummary::from(PersistedSubscription::ProcessExit {
+                }).expect("event command subscription"),
+                ActiveSubscriptionSummary::try_from(PersistedSubscription::ProcessExit {
                     subscription_id: "process-1".to_string(),
                     session_id: 9,
                     label: None,
-                }),
+                }).expect("process exit subscription"),
             ],
         };
 

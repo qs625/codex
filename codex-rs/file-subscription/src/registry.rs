@@ -344,6 +344,7 @@ impl FsSubscriptionRegistry {
             match &entry.persisted {
                 PersistedSubscription::EventCommand { .. } => {}
                 PersistedSubscription::Fs { .. }
+                | PersistedSubscription::Schedule { .. }
                 | PersistedSubscription::ProcessExit { .. } => {
                     return Err(format!(
                         "subscription is not an event command: {subscription_id}"
@@ -421,6 +422,10 @@ impl FsSubscriptionRegistry {
                     )
                     .await;
                 }
+                // Schedule moved to the client-owned MCP server. Old schedule
+                // entries are silently ignored on restore (never re-inserted,
+                // so the next persist drops them); logging would be noise.
+                PersistedSubscription::Schedule { .. } => {}
                 PersistedSubscription::Fs {
                     subscription_id, ..
                 }
@@ -453,6 +458,9 @@ fn subscription_id(subscription: &PersistedSubscription) -> &str {
             subscription_id, ..
         }
         | PersistedSubscription::Fs {
+            subscription_id, ..
+        }
+        | PersistedSubscription::Schedule {
             subscription_id, ..
         }
         | PersistedSubscription::ProcessExit {
@@ -823,7 +831,6 @@ mod tests {
     use super::shell_command;
     #[cfg(unix)]
     use super::spawn_event_command_stdout_task;
-    use super::subscription_id;
     #[cfg(unix)]
     use super::terminate_event_command_process_tree;
     use super::truncate_event_command_chunk;
@@ -834,15 +841,18 @@ mod tests {
     struct RestoringEventCommandRuntime {
         subscriptions: std::sync::Mutex<Vec<PersistedSubscription>>,
         event_tx: mpsc::UnboundedSender<(ThreadId, EventCommandEvent)>,
+        active_counts: std::sync::Mutex<Vec<usize>>,
     }
 
     impl FileSubscriptionThreadRuntime for RestoringEventCommandRuntime {
         fn update_active_subscription_count<'a>(
             &'a self,
             _thread_id: ThreadId,
-            _active_count: usize,
+            active_count: usize,
         ) -> SubscriptionRuntimeFuture<'a, ()> {
-            Box::pin(async {})
+            Box::pin(async move {
+                self.active_counts.lock().unwrap().push(active_count);
+            })
         }
 
         fn append_event_driven_tool<'a>(
@@ -988,6 +998,7 @@ mod tests {
         let runtime = Arc::new(RestoringEventCommandRuntime {
             subscriptions: std::sync::Mutex::new(Vec::new()),
             event_tx,
+            active_counts: std::sync::Mutex::new(Vec::new()),
         });
         runtime
             .persist_subscriptions(thread_id, vec![persisted.clone()])
@@ -1045,6 +1056,72 @@ mod tests {
         })
         .await
         .expect("completed restored command should clear active and persisted state");
+    }
+
+    // Legacy schedule entries in a restored snapshot are ignored, while an old
+    // EventCommand is still restored and reported as active. This is what keeps
+    // the EventSubscription wait state reachable in real data even though no
+    // backend tool can create one anymore.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn restore_ignores_legacy_schedule_and_reports_event_command_active() {
+        let thread_id = ThreadId::new();
+        let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+        let runtime = Arc::new(RestoringEventCommandRuntime {
+            subscriptions: std::sync::Mutex::new(Vec::new()),
+            event_tx,
+            active_counts: std::sync::Mutex::new(Vec::new()),
+        });
+        runtime
+            .persist_subscriptions(
+                thread_id,
+                vec![
+                    PersistedSubscription::Schedule {
+                        subscription_id: "legacy-schedule".to_string(),
+                        label: Some("standup".to_string()),
+                    },
+                    PersistedSubscription::EventCommand {
+                        subscription_id: "restored".to_string(),
+                        command: "printf 'restored\\n'".to_string(),
+                        cwd: None,
+                        label: None,
+                    },
+                ],
+            )
+            .await
+            .expect("persist mixed legacy snapshot");
+
+        let registry =
+            FsSubscriptionRegistry::new(Arc::new(FileWatcher::noop()), runtime.clone(), None);
+        registry.restore_thread_subscriptions(thread_id).await;
+
+        // Only the EventCommand survives; the legacy schedule is ignored.
+        let active = registry.active_subscriptions(thread_id).await;
+        assert_eq!(active.len(), 1, "legacy schedule must not be restored");
+        assert!(matches!(
+            &active[0],
+            PersistedSubscription::EventCommand { subscription_id, .. }
+                if subscription_id == "restored"
+        ));
+
+        // Drain the restored command so it does not outlive the test, and assert
+        // the runtime was told the thread has an active subscription (> 0).
+        timeout(Duration::from_secs(1), async {
+            while let Some((event_thread_id, event)) = event_rx.recv().await {
+                assert_eq!(event_thread_id, thread_id);
+                if event.kind == EventCommandEventKind::Exited {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("restored command should exit");
+        let counts = runtime.active_counts.lock().unwrap().clone();
+        assert!(
+            counts.iter().any(|count| *count > 0),
+            "restoring an EventCommand must report an active subscription count: {counts:?}"
+        );
+        registry.cancel_all_for_thread(thread_id).await;
     }
 
     #[test]
