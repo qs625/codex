@@ -17,7 +17,6 @@ use core_test_support::responses::mount_models_once;
 use model_service_api::ModelCatalogRefresh;
 use pretty_assertions::assert_eq;
 use protocol::AgentPath;
-use protocol::SessionId;
 use protocol::models::ContentItem;
 use protocol::models::ReasoningItemReasoningSummary;
 use protocol::models::ResponseItem;
@@ -27,8 +26,6 @@ use protocol::protocol::InitialHistory;
 use protocol::protocol::InternalSessionSource;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::RolloutItem;
-use protocol::protocol::SessionMeta;
-use protocol::protocol::SessionMetaLine;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadSource;
 use protocol::protocol::TurnAbortReason;
@@ -47,13 +44,7 @@ use rollout_api::truncate_before_nth_user_message;
 use std::time::Duration;
 use std::sync::Weak;
 use tempfile::tempdir;
-use thread_store_api::AppendThreadItemsParams;
 use thread_store_api::ReadThreadParams;
-use protocol::models::BaseInstructions;
-use protocol::protocol::ThreadMemoryMode;
-use thread_store_api::CreateThreadParams;
-use thread_store_api::ThreadEventPersistenceMode;
-use thread_store_api::ThreadPersistenceMetadata;
 use tokio_util::sync::CancellationToken;
 use wiremock::MockServer;
 
@@ -1321,36 +1312,6 @@ fn test_thread_service_manager_with_startup_factory(
     )
 }
 
-fn live_thread_snapshot_for_config(
-    config: &Config,
-    thread_id: ThreadId,
-) -> thread_service_api::LiveThreadSnapshot {
-    thread_service_api::LiveThreadSnapshot {
-        info: thread_service_api::LiveThreadInfo {
-            session_id: SessionId::from(thread_id),
-            rollout_path: None,
-        },
-        config_snapshot: thread_service_api::ThreadConfigSnapshot {
-            model: config.model.clone().unwrap_or_default(),
-            model_provider_id: config.model_provider_id.clone(),
-            service_tier: config.service_tier.clone(),
-            approval_policy: config.permissions.approval_policy.value(),
-            approvals_reviewer: config.approvals_reviewer,
-            permission_profile: config.permissions.effective_permission_profile(),
-            active_permission_profile: config.permissions.active_permission_profile(),
-            cwd: config.cwd.clone(),
-            workspace_roots: config.workspace_roots.clone(),
-            ephemeral: config.ephemeral,
-            reasoning_effort: config.model_reasoning_effort,
-            personality: config.personality,
-            session_source: SessionSource::Exec,
-            root_agent_path: None,
-            root_agent_role: None,
-            thread_source: Some(ThreadSource::User),
-        },
-    }
-}
-
 #[tokio::test]
 #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
 async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Result<()> {
@@ -1389,53 +1350,6 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
     original.thread.shutdown_and_wait().await?;
     replacement.thread.shutdown_and_wait().await?;
     Ok(())
-}
-
-fn external_display_session_meta(
-    thread_id: ThreadId,
-    subscriptions: Option<Vec<protocol::subscriptions::PersistedSubscription>>,
-) -> RolloutItem {
-    RolloutItem::SessionMeta(SessionMetaLine {
-        meta: SessionMeta {
-            id: thread_id,
-            subscriptions,
-            ..Default::default()
-        },
-        git: None,
-    })
-}
-
-fn external_display_turn_started(turn_id: &str) -> RolloutItem {
-    RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
-        turn_id: turn_id.to_string(),
-        started_at: None,
-        model_context_window: None,
-        collaboration_mode_kind: Default::default(),
-    }))
-}
-
-fn external_display_token_checkpoint(epoch_id: &str, input: u64) -> RolloutItem {
-    RolloutItem::EventMsg(EventMsg::TokenCount(
-        protocol::protocol::TokenCountEvent {
-            info: None,
-            rate_limits: None,
-            cache_usage: Some(protocol::protocol::CacheUsageCheckpoint {
-                snapshot: protocol::protocol::CacheUsageSnapshot {
-                    epoch_id: epoch_id.to_string(),
-                    reported_requests: "1".to_string(),
-                    ended_requests: Some("1".to_string()),
-                    reported_usage: None,
-                    generation: None,
-                    result: protocol::protocol::CacheUsageResult::Known {
-                        input_tokens: input.to_string(),
-                        cached_input_tokens: "5".to_string(),
-                    },
-                },
-                turn_id: Some("turn-0".to_string()),
-                settled: true,
-            }),
-        },
-    ))
 }
 
 fn user_msg(text: &str) -> ResponseItem {
@@ -3239,62 +3153,6 @@ async fn rollout_path_resume_and_fork_read_history_through_thread_store() {
         .expect("shutdown forked thread");
 }
 
-async fn seed_provider_facts_thread(
-    thread_store: &dyn ThreadStore,
-    thread_id: ThreadId,
-    model_provider: &str,
-    items: Vec<RolloutItem>,
-    cwd: &AbsolutePathBuf,
-) {
-    thread_store
-        .create_thread(CreateThreadParams {
-            thread_id,
-            forked_from_id: None,
-            source: SessionSource::VSCode,
-            thread_source: Some(ThreadSource::User),
-            base_instructions: BaseInstructions::default(),
-            dynamic_tools: Vec::new(),
-            metadata: provider_facts_metadata(model_provider, cwd),
-            event_persistence_mode: ThreadEventPersistenceMode::default(),
-        })
-        .await
-        .expect("create provider facts thread");
-    thread_store
-        .update_thread_metadata(UpdateThreadMetadataParams {
-            thread_id,
-            patch: ThreadMetadataPatch {
-                model_provider: Some(model_provider.to_string()),
-                source: Some(SessionSource::VSCode),
-                thread_source: Some(Some(ThreadSource::User)),
-                cwd: Some(cwd.to_path_buf()),
-                ..Default::default()
-            },
-            include_archived: true,
-        })
-        .await
-        .expect("update provider facts metadata");
-    if !items.is_empty() {
-        thread_store
-            .append_items(AppendThreadItemsParams { thread_id, items })
-            .await
-            .expect("append provider facts items");
-    }
-}
-
-fn provider_facts_metadata(
-    model_provider: &str,
-    cwd: &AbsolutePathBuf,
-) -> ThreadPersistenceMetadata {
-    ThreadPersistenceMetadata {
-        cwd: Some(cwd.to_path_buf()),
-        model_provider: model_provider.to_string(),
-        memory_mode: ThreadMemoryMode::Disabled,
-        root_agent_role: None,
-        root_agent_path: None,
-        root_thread_mode: None,
-    }
-}
-
 #[tokio::test]
 async fn new_uses_active_provider_for_model_refresh() {
     let server = MockServer::start().await;
@@ -4481,16 +4339,6 @@ async fn deferred_read_restore_is_rescheduled_before_the_first_turn() -> anyhow:
 
     manager.shutdown_all_threads_bounded(Duration::from_secs(10)).await;
     Ok(())
-}
-
-/// Mirrors `state::extract::enum_to_string`: a bare token for unit variants
-/// (`vscode`, `exec`), a JSON object for data variants.
-fn stored_source_string(source: &SessionSource) -> String {
-    match serde_json::to_value(source) {
-        Ok(serde_json::Value::String(token)) => token,
-        Ok(other) => other.to_string(),
-        Err(_) => String::new(),
-    }
 }
 
 /// With the provider-phase gate off, the outer spawn-thread laps must read no

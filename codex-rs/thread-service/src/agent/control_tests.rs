@@ -46,7 +46,6 @@ use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::ThreadGoalStatus as StateThreadGoalStatus;
 use std::future::Future;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::AtomicUsize;
@@ -61,18 +60,10 @@ use thread_service_api::LiveThreadInspectionRuntime;
 use thread_store::LocalThreadStore;
 use thread_store::LocalThreadStoreConfig;
 use thread_store_api::ArchiveThreadParams;
-use thread_store_api::CreateThreadParams;
 use thread_store_api::LiveThreadFactory;
-use thread_store_api::LiveThreadHandle;
 use thread_store_api::ReadThreadParams;
-use thread_store_api::ResumeThreadParams;
-use thread_store_api::SharedLiveThread;
-use thread_store_api::StoredThread;
-use thread_store_api::StoredThreadHistory;
 use thread_store_api::ThreadMetadataPatch;
 use thread_store_api::ThreadStore;
-use thread_store_api::ThreadStoreFuture;
-use thread_store_api::ThreadStoreResult;
 use tokio::time::Duration;
 use tokio::time::sleep;
 use tokio::time::timeout;
@@ -144,131 +135,6 @@ struct AgentControlHarness {
     state_db: Option<StateDbHandle>,
     manager: ThreadService,
     control: AgentControl,
-}
-
-#[derive(Default)]
-struct FailPersistLiveThreadFactory {
-    inner: thread_store::DefaultLiveThreadFactory,
-    discard_calls: Arc<AtomicUsize>,
-    created_thread_ids: Arc<StdMutex<Vec<ThreadId>>>,
-    rollout_path: Arc<StdMutex<Option<PathBuf>>>,
-}
-
-impl LiveThreadFactory for FailPersistLiveThreadFactory {
-    fn create(
-        &self,
-        thread_store: Arc<dyn ThreadStore>,
-        params: CreateThreadParams,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<SharedLiveThread>> {
-        self.created_thread_ids
-            .lock()
-            .expect("created thread ids lock")
-            .push(params.thread_id);
-        let discard_calls = Arc::clone(&self.discard_calls);
-        let rollout_path = Arc::clone(&self.rollout_path);
-        Box::pin(async move {
-            let inner = thread_store::DefaultLiveThreadFactory
-                .create(thread_store, params)
-                .await?;
-            Ok(Arc::new(FailPersistLiveThread {
-                inner,
-                discard_calls,
-                rollout_path,
-            }) as SharedLiveThread)
-        })
-    }
-
-    fn resume(
-        &self,
-        thread_store: Arc<dyn ThreadStore>,
-        params: ResumeThreadParams,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<SharedLiveThread>> {
-        self.inner.resume(thread_store, params)
-    }
-}
-
-struct FailPersistLiveThread {
-    inner: SharedLiveThread,
-    discard_calls: Arc<AtomicUsize>,
-    rollout_path: Arc<StdMutex<Option<PathBuf>>>,
-}
-
-impl LiveThreadHandle for FailPersistLiveThread {
-    fn append_items<'a>(
-        &'a self,
-        items: &'a [RolloutItem],
-    ) -> ThreadStoreFuture<'a, ThreadStoreResult<()>> {
-        self.inner.append_items(items)
-    }
-
-    fn persist(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
-        Box::pin(async move {
-            self.inner.persist().await?;
-            Err(thread_store_api::ThreadStoreError::Internal {
-                message: "injected external root persist failure".to_string(),
-            })
-        })
-    }
-
-    fn flush(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
-        self.inner.flush()
-    }
-
-    fn shutdown(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
-        self.inner.shutdown()
-    }
-
-    fn discard(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
-        self.discard_calls.fetch_add(1, Ordering::SeqCst);
-        self.inner.discard()
-    }
-
-    fn load_history(
-        &self,
-        include_archived: bool,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThreadHistory>> {
-        self.inner.load_history(include_archived)
-    }
-
-    fn read_thread(
-        &self,
-        include_archived: bool,
-        include_history: bool,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
-        self.inner.read_thread(include_archived, include_history)
-    }
-
-    fn update_memory_mode(
-        &self,
-        mode: protocol::protocol::ThreadMemoryMode,
-        include_archived: bool,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<()>> {
-        self.inner.update_memory_mode(mode, include_archived)
-    }
-
-    fn update_metadata(
-        &self,
-        patch: ThreadMetadataPatch,
-        include_archived: bool,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<StoredThread>> {
-        self.inner.update_metadata(patch, include_archived)
-    }
-
-    fn set_title_if_absent(
-        &self,
-        title: String,
-        include_archived: bool,
-    ) -> ThreadStoreFuture<'_, ThreadStoreResult<thread_store_api::ThreadTitleUpdate>> {
-        self.inner.set_title_if_absent(title, include_archived)
-    }
-
-    fn local_rollout_path(&self) -> ThreadStoreFuture<'_, ThreadStoreResult<Option<PathBuf>>> {
-        Box::pin(async {
-            let path = self.inner.local_rollout_path().await?;
-            *self.rollout_path.lock().expect("rollout path lock") = path.clone();
-            Ok(path)
-        })
-    }
 }
 
 impl AgentControlHarness {
