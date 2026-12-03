@@ -474,14 +474,16 @@ impl ThreadHistoryBuilder {
         } else {
             payload.turn_id.clone()
         };
-        let inserted = self.upsert_item_in_turn_id_or_create_strict(
-            &target_turn_id,
-            ThreadItem::ContextCompaction {
-                id: compaction.id.clone(),
-                summary: None,
-                created_at_ms: Some(payload.completed_at_ms),
-            },
-        );
+        let mut compaction_item = ThreadItem::ContextCompaction {
+            id: compaction.id.clone(),
+            summary: None,
+            created_at_ms: None,
+        };
+        // Route through the shared setter so a legacy 0 timestamp stays unknown
+        // (consistent with every other item clock).
+        compaction_item.set_created_at_ms_if_absent(Some(payload.completed_at_ms));
+        let inserted =
+            self.upsert_item_in_turn_id_or_create_strict(&target_turn_id, compaction_item);
         if !inserted {
             return;
         }
