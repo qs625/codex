@@ -5594,9 +5594,11 @@ async fn budget_limited_accounting_steers_active_turn_without_aborting() -> anyh
         .begin_turn_goal_accounting(sess.as_ref(), tc.as_ref(), TokenUsage::default())
         .await
         .map_err(anyhow::Error::msg)?;
-    // This isolated session has no thread manager/restart permit owner. Start
-    // the fixture task directly; spawn_task would return before creating it.
-    sess.start_task(
+    // The shared fixture now owns a live thread manager, so creating the goal
+    // above may already have reserved a goal-continuation turn. Use spawn_task
+    // (which replaces any such turn) to deterministically start this fixture
+    // task before exercising budget-limit steering.
+    sess.spawn_task(
         Arc::clone(&tc),
         Vec::new(),
         NeverEndingTask {
@@ -7913,6 +7915,11 @@ async fn stale_defer_async_input_does_not_override_steered_input() {
 #[tokio::test]
 async fn tool_calls_reopen_async_input_for_current_turn() {
     let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    // Handling a tool-call output persists a model checkpoint, which requires a
+    // persistence backend; seed the initial context too so dispatch writes the
+    // prepared-context audit through the normal path.
+    let (sess, tc) = with_test_persistence(sess, tc).await;
+    Box::pin(sess.record_initial_context_and_set_reference_context_item(&tc)).await;
     let communication = InterAgentCommunication::new(
         AgentPath::try_from("/root/worker").expect("worker path should parse"),
         AgentPath::root(),
@@ -8320,7 +8327,9 @@ async fn session_start_hooks_only_load_from_trusted_project_layers() -> std::io:
     write_project_hooks(&nested_dot_codex)?;
     write_project_trust_config(&codex_home, &[(&nested, TrustLevel::Trusted)]).await?;
 
-    let config = ConfigBuilder::default()
+    // Ignore any machine-level managed hooks so this test only observes the
+    // project layers it wrote itself.
+    let config = ConfigBuilder::without_managed_config_for_tests()
         .codex_home(codex_home)
         .fallback_cwd(Some(nested))
         .build()
@@ -8384,7 +8393,9 @@ async fn session_start_hooks_require_project_trust_without_config_toml() -> std:
         std::fs::create_dir_all(&codex_home)?;
         write_project_trust_config(&codex_home, &trust_entries).await?;
 
-        let config = ConfigBuilder::default()
+        // Ignore any machine-level managed hooks so this test only observes the
+        // project layers it wrote itself.
+        let config = ConfigBuilder::without_managed_config_for_tests()
             .codex_home(codex_home)
             .fallback_cwd(Some(nested.clone()))
             .build()

@@ -47,6 +47,42 @@ use tempfile::tempdir;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+/// Replace the disabled test tool service with a real one so tests that
+/// exercise `dispatch_exec_command_via_tool_service` actually run the
+/// `exec_command` tool instead of hitting the stub's dispatch error.
+fn install_real_tool_service(
+    session: &mut crate::session::session::Session,
+    turn: &TurnContext,
+) {
+    let runtime = std::sync::Weak::<crate::ThreadService>::new();
+    session.services.tool_service = Arc::new(tool_service::ToolService::new(
+        Arc::clone(&session.services.approval_service),
+        Arc::clone(&session.services.command_service_api),
+        Arc::clone(&session.services.goal_service),
+        Arc::clone(&session.services.mcp_service),
+        Arc::new(permissions_service::PermissionsService),
+        Arc::new(workflow::WorkflowService::new(
+            turn.config.codex_home.clone(),
+            runtime.clone(),
+        )),
+        runtime,
+    ));
+}
+
+/// Arc-wrap a fixture session/turn and wire the weak self/session references
+/// that the real tool dispatch path reaches through, mirroring a live session.
+fn arc_session_and_turn(
+    session: crate::session::session::Session,
+    mut turn: TurnContext,
+) -> (Arc<crate::session::session::Session>, Arc<TurnContext>) {
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+    turn.session = Arc::downgrade(&session);
+    let turn = Arc::new(turn);
+    let _ = turn.self_weak.set(Arc::downgrade(&turn));
+    (session, turn)
+}
+
 #[tokio::test]
 async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
     let server = start_mock_server().await;
@@ -97,8 +133,7 @@ async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
         config.model_provider.clone(),
         turn_context_raw.provider.auth_manager(),
     );
-    let session = Arc::new(session);
-    let turn_context = Arc::new(turn_context_raw);
+    let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
 
     let requested_permissions = RequestPermissionProfile {
         network: Some(NetworkPermissions {
@@ -257,6 +292,9 @@ async fn guardian_allows_exec_command_additional_permissions_requests_past_polic
     .await;
 
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
+    install_real_tool_service(&mut session, &turn_context_raw);
+    session.services.sandbox_runtime =
+        Arc::new(crate::test_support::PassthroughSandboxRuntime);
     turn_context_raw.codex_linux_sandbox_exe = codex_linux_sandbox_exe_or_skip!();
     turn_context_raw
         .approval_policy
@@ -288,10 +326,12 @@ async fn guardian_allows_exec_command_additional_permissions_requests_past_polic
         config.model_provider.clone(),
         turn_context_raw.provider.auth_manager(),
     );
-    let session = Arc::new(session);
-    let turn_context = Arc::new(turn_context_raw);
+    let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
+    // The session fixture's cwd is a dropped TempDir; use a live workdir so the
+    // real exec spawn has an existing cwd.
+    let workdir_dir = tempdir().expect("workdir");
     #[allow(deprecated)]
-    let workdir = Some(turn_context.cwd.to_string_lossy().to_string());
+    let workdir = Some(workdir_dir.path().to_string_lossy().to_string());
     let output = super::dispatch_exec_command_via_tool_service(
         Arc::clone(&session),
         Arc::clone(&turn_context),
@@ -337,6 +377,9 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
     .await;
 
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
+    install_real_tool_service(&mut session, &turn_context_raw);
+    session.services.sandbox_runtime =
+        Arc::new(crate::test_support::PassthroughSandboxRuntime);
     let active_turn = crate::state::ActiveTurn::default();
     let originating_turn_state = Arc::clone(&active_turn.turn_state);
     *session.active_turn.lock().await = Some(active_turn);
@@ -379,11 +422,13 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
         config.model_provider.clone(),
         turn_context_raw.provider.auth_manager(),
     );
-    let session = Arc::new(session);
-    let turn_context = Arc::new(turn_context_raw);
+    let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
 
+    // The session fixture's cwd is a dropped TempDir; use a live workdir so the
+    // real exec spawn has an existing cwd.
+    let workdir_dir = tempdir().expect("workdir");
     #[allow(deprecated)]
-    let workdir = Some(turn_context.cwd.to_string_lossy().to_string());
+    let workdir = Some(workdir_dir.path().to_string_lossy().to_string());
     let output = super::dispatch_exec_command_via_tool_service(
         Arc::clone(&session),
         Arc::clone(&turn_context),
@@ -403,6 +448,7 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
 #[tokio::test]
 async fn guardian_allows_unified_exec_additional_permissions_requests_past_policy_validation() {
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
+    install_real_tool_service(&mut session, &turn_context_raw);
     turn_context_raw
         .approval_policy
         .set(AskForApproval::OnRequest)
@@ -415,8 +461,7 @@ async fn guardian_allows_unified_exec_additional_permissions_requests_past_polic
         .features
         .enable(Feature::ExecPermissionApprovals)
         .expect("test setup should allow enabling request permissions");
-    let session = Arc::new(session);
-    let turn_context = Arc::new(turn_context_raw);
+    let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
     let resp = super::dispatch_exec_command_via_tool_service(
         Arc::clone(&session),
         Arc::clone(&turn_context),
@@ -518,6 +563,7 @@ async fn process_compacted_history_preserves_separate_guardian_developer_message
 )]
 async fn exec_command_allows_sticky_turn_permissions_without_inline_request_permissions_feature() {
     let (mut session, turn_context_raw) = make_session_and_context().await;
+    install_real_tool_service(&mut session, &turn_context_raw);
     session
         .features
         .enable(Feature::RequestPermissionsTool)
@@ -535,8 +581,7 @@ async fn exec_command_allows_sticky_turn_permissions_without_inline_request_perm
         });
     }
 
-    let session = Arc::new(session);
-    let turn_context = Arc::new(turn_context_raw);
+    let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
 
     #[allow(deprecated)]
     let workdir = Some(turn_context.cwd.to_string_lossy().to_string());

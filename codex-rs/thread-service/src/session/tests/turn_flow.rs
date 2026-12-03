@@ -5533,6 +5533,9 @@ async fn sampling_request_retracts_and_retries_when_no_item_reached_done() {
 async fn sampling_request_rejects_response_completed_with_an_unfinished_item() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    // Seed the initial context so dispatch persists the prepared-context tool
+    // audit through the normal path rather than the no-identity skip.
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
     let request_count = Arc::new(AtomicUsize::new(0));
     let reset_count = Arc::new(AtomicUsize::new(0));
     let unfinished = ResponseItem::Message {
@@ -5605,10 +5608,91 @@ async fn sampling_request_rejects_response_completed_with_an_unfinished_item() {
     assert!(!format!("{:?}", session.clone_history().await.raw_items()).contains("discard me"));
 }
 
+/// A persisted session resumed from a rollout that predates structured
+/// init-context identity has a live thread but no prepared display item. The
+/// first-turn tool audit must not abort the turn in that case; it should be
+/// skipped without fabricating an identity the model/UI never saw.
+#[tokio::test]
+async fn sampling_request_without_prepared_display_identity_skips_audit() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    // Deliberately do NOT seed the initial context: this models a legacy
+    // resumed thread whose last TurnContext carried no init_context_snapshot.
+    assert!(
+        session
+            .state
+            .lock()
+            .await
+            .reference_context_item()
+            .and_then(|item| item.init_context_snapshot)
+            .is_none(),
+        "fixture must start without a prepared init-context snapshot"
+    );
+
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let mut client = ScriptedTurnClient {
+        responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+        request_count: Arc::clone(&request_count),
+        request_inputs: None,
+        request_base_instructions: None,
+        response_processed_ids: None,
+        provider: None,
+    };
+
+    let result =
+        crate::session::turn::run_sampling_request(crate::session::turn::SamplingRequest {
+            tool_inputs_override: Some(test_tool_inputs(
+                Arc::clone(&session),
+                Arc::clone(&turn_context),
+            )),
+            sess: Arc::clone(&session),
+            turn_context: Arc::clone(&turn_context),
+            turn_store: Arc::clone(&turn_context.extension_data),
+            turn_diff_tracker: Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
+            client_session: &mut client,
+            turn_metadata_header: None,
+            input: Vec::new(),
+            explicitly_enabled_connectors: &std::collections::HashSet::new(),
+            skills_outcome: Some(turn_context.turn_skills.outcome.as_ref()),
+            cancellation_token: CancellationToken::new(),
+            assistant_message_display_id: None,
+        })
+        .await;
+
+    assert!(
+        result.is_ok(),
+        "sampling must not fail when the audit identity is missing: {result:?}"
+    );
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
+    // No fabricated Tools audit section should be persisted for this thread.
+    let history = session
+        .live_thread()
+        .expect("live thread")
+        .load_history(/*include_archived*/ true)
+        .await
+        .expect("load persisted history");
+    let persisted_tools_audit = history.items.iter().any(|item| {
+        matches!(
+            item,
+            RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
+                item: TurnItem::InjectedContext(context),
+                ..
+            })) if context.sections.iter().any(|section| section.kind == "tools")
+        )
+    });
+    assert!(
+        !persisted_tools_audit,
+        "audit must be skipped, not recorded with a fabricated identity"
+    );
+}
+
 #[tokio::test]
 async fn sampling_request_continues_from_done_checkpoint_without_partial_payload() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
     let (session, turn_context) = with_test_persistence(session, turn_context).await;
+    // Seed the initial context so dispatch persists the prepared-context tool
+    // audit through the normal path rather than the no-identity skip.
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
     let request_count = Arc::new(AtomicUsize::new(0));
     let reset_count = Arc::new(AtomicUsize::new(0));
     let request_inputs = Arc::new(StdMutex::new(Vec::new()));
@@ -5765,6 +5849,10 @@ async fn assert_retraction_persistence_failure(
     let store: Arc<dyn thread_store_api::ThreadStore> =
         Arc::new(RetractionFailingThreadStore::new(failure));
     let (session, turn_context) = with_thread_store(session, turn_context, store).await;
+    // Seed the initial context so dispatch persists the prepared-context tool
+    // audit through the normal path (the failing store only fails retraction
+    // writes, so the audit itself still lands).
+    Box::pin(session.record_initial_context_and_set_reference_context_item(&turn_context)).await;
     let request_count = Arc::new(AtomicUsize::new(0));
     let completed = |id: &str, text: &str| ResponseItem::Message {
         id: Some(id.to_string()),

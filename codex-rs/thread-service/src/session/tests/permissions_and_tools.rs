@@ -1278,11 +1278,18 @@ async fn spawn_task_turn_span_inherits_dispatch_trace_context() {
     .instrument(dispatch_span)
     .await;
 
-    let evt = tokio::time::timeout(StdDuration::from_secs(2), rx.recv())
-        .await
-        .expect("timeout waiting for turn completion")
-        .expect("event");
-    assert!(matches!(evt.msg, EventMsg::TurnComplete(_)));
+    // The live-manager fixture now actually runs the task, so the first event
+    // is TurnStarted. Drain until the turn completes.
+    tokio::time::timeout(StdDuration::from_secs(2), async {
+        loop {
+            let evt = rx.recv().await.expect("event");
+            if matches!(evt.msg, EventMsg::TurnComplete(_)) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("timeout waiting for turn completion");
 
     let task_trace = captured_trace
         .lock()
