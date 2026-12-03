@@ -162,59 +162,8 @@ impl From<io::Error> for ProcessCleanupError {
     }
 }
 
-pub fn terminate_identity_and_wait(
-    target: ProcessIdentity,
-    policy: TerminationPolicy,
-) -> Result<(), ProcessCleanupError> {
-    signal_identity(target, libc::SIGTERM)?;
-    if wait_for_identity_exit(target, policy.term_timeout, policy.poll_interval)? {
-        return Ok(());
-    }
-    signal_identity(target, libc::SIGKILL)?;
-    if wait_for_identity_exit(target, policy.kill_timeout, policy.poll_interval)? {
-        return Ok(());
-    }
-    Err(ProcessCleanupError::TimedOut(format!(
-        "payload identity {}/{} is still alive after SIGKILL",
-        target.pid, target.start_identity
-    )))
-}
-
 fn process_record(pid: i32) -> io::Result<Option<ProcessRecord>> {
     platform::process_record(pid)
-}
-
-fn wait_for_identity_exit(
-    target: ProcessIdentity,
-    timeout: Duration,
-    poll_interval: Duration,
-) -> Result<bool, ProcessCleanupError> {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if !target.is_alive()? {
-            return Ok(true);
-        }
-        if Instant::now() >= deadline {
-            return Ok(false);
-        }
-        std::thread::sleep(poll_interval.min(deadline.saturating_duration_since(Instant::now())));
-    }
-}
-
-fn signal_identity(identity: ProcessIdentity, signal: i32) -> io::Result<bool> {
-    if !identity.is_alive()? {
-        return Ok(false);
-    }
-    let result = unsafe { libc::kill(identity.pid, signal) };
-    if result == 0 {
-        return Ok(true);
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(libc::ESRCH) {
-        Ok(false)
-    } else {
-        Err(error)
-    }
 }
 
 #[cfg(target_os = "linux")]

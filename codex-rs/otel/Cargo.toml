@@ -19,7 +19,6 @@ utils-string = { workspace = true }
 auth-types = { workspace = true }
 config-types = { workspace = true }
 metrics-api = { workspace = true }
-model-service-api = { workspace = true }
 protocol = { workspace = true }
 session-telemetry-api = { workspace = true }
 gethostname = { workspace = true }
