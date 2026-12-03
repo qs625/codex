@@ -1,4 +1,6 @@
 use super::*;
+use super::thread_processor::CloseAgentArchiveDeps;
+use super::thread_processor::spawn_close_agent_archive;
 use protocol::SessionId;
 use protocol::protocol::EventMsg;
 use thread_service_api::LiveThreadCommandRuntime;
@@ -43,6 +45,9 @@ pub(super) struct ListenerTaskContext {
     pub(super) pending_thread_unloads: Arc<Mutex<HashSet<ThreadId>>>,
     pub(super) thread_watch_manager: ThreadWatchManager,
     pub(super) thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks,
+    /// Best-effort archive of a closed agent's subtree, spawned from the
+    /// per-thread listener when a successful `CollabCloseEnd` arrives.
+    pub(super) close_agent_archive: Option<CloseAgentArchiveDeps>,
     pub(super) codex_home: PathBuf,
     pub(super) skills_watcher: Arc<SkillsWatcher>,
     /// Idle delay before an unreferenced thread session is unloaded.
@@ -377,6 +382,7 @@ pub(super) async fn ensure_listener_task_running(
         pending_thread_unloads,
         thread_watch_manager,
         thread_lifecycle_locks,
+        close_agent_archive,
         codex_home,
         ..
     } = listener_task_context;
@@ -461,6 +467,18 @@ pub(super) async fn ensure_listener_task_running(
                         thread_lifecycle_locks.clone(),
                     )
                     .await;
+                    if let Some(close_agent_archive) = close_agent_archive.as_ref()
+                        && let EventMsg::CollabCloseEnd(end_event) = &event.msg
+                    {
+                        // `close_agent` already published its ItemCompleted item
+                        // above; archiving the receiver's subtree is a detached
+                        // side effect so a slow or failing archive can never
+                        // delay or fail the close result.
+                        spawn_close_agent_archive(
+                            close_agent_archive.clone(),
+                            end_event.receiver_thread_id,
+                        );
+                    }
                     // Complete terminal state/notification handling before releasing
                     // the listener's session owner. The session itself owns an event
                     // sender, so retaining this handle can prevent receiver EOF.
@@ -1518,6 +1536,7 @@ mod tests {
             pending_thread_unloads: Arc::new(Mutex::new(HashSet::new())),
             thread_watch_manager,
             thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
+            close_agent_archive: None,
             codex_home: PathBuf::from("/tmp"),
             skills_watcher: SkillsWatcher::noop(),
             thread_idle_unload_delay: Duration::from_secs(30 * 60),

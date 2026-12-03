@@ -19,12 +19,17 @@ use thread_service_api::PersistedThreadMetadataRuntime;
 mod listing;
 mod mcp_image_payload;
 mod ops;
+mod close_agent_archive;
 mod restart_history_cache;
 mod runtime;
 mod start;
 mod support;
 mod thread_read_activity_projection;
 mod thread_turns_projection;
+
+pub(super) use close_agent_archive::CloseAgentArchiveDeps;
+pub(super) use close_agent_archive::ThreadArchiveDeps;
+pub(super) use close_agent_archive::spawn_close_agent_archive;
 pub(crate) mod turn_projection_cache;
 
 pub(crate) use self::listing::project_thread_from_runtime_snapshots;
