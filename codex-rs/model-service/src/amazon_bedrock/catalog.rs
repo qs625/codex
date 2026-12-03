@@ -1,4 +1,5 @@
 use crate::model_info::BASE_INSTRUCTIONS;
+use crate::reasoning_preset::reasoning_effort_preset;
 use model_service_api::AMAZON_BEDROCK_GPT_5_4_MODEL_ID;
 use protocol::config_types::ReasoningSummary;
 use protocol::config_types::ServiceTier;
@@ -131,23 +132,6 @@ fn gpt_5_4_cmb_reasoning_levels() -> Vec<ReasoningEffortPreset> {
         reasoning_effort_preset(ReasoningEffort::Medium),
         reasoning_effort_preset(ReasoningEffort::High),
     ]
-}
-
-fn reasoning_effort_preset(effort: ReasoningEffort) -> ReasoningEffortPreset {
-    ReasoningEffortPreset {
-        effort,
-        description: match effort {
-            ReasoningEffort::None => "No reasoning",
-            ReasoningEffort::Minimal => "Minimal reasoning",
-            ReasoningEffort::Low => "Fast responses with lighter reasoning",
-            ReasoningEffort::Medium => "Balances speed and reasoning depth for everyday tasks",
-            ReasoningEffort::High => "Greater reasoning depth for complex problems",
-            ReasoningEffort::XHigh => "Extra high reasoning depth for complex problems",
-            ReasoningEffort::Max => "Maximum reasoning depth for complex problems",
-            ReasoningEffort::Ultra => "Ultra reasoning depth for complex problems",
-        }
-        .to_string(),
-    }
 }
 
 #[cfg(test)]

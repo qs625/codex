@@ -18,6 +18,7 @@ mod provider_models_endpoint;
 mod provider_runtime;
 mod realtime_call_client;
 mod realtime_websocket;
+mod reasoning_preset;
 mod request_headers;
 mod responses_client;
 mod responses_generation;

@@ -31,6 +31,7 @@ use transport_client_types::TransportError;
 use crate::manager::ModelsEndpointClient;
 use crate::provider_auth_support::resolve_provider_auth;
 use crate::provider_runtime::model_provider_info_to_api_provider;
+use crate::reasoning_preset::reasoning_effort_preset;
 use protocol::error::ProtocolErr;
 use protocol::error::ProtocolResult as CoreResult;
 use protocol::openai_models::ModelInfo;
@@ -495,23 +496,6 @@ fn advertised_model_to_info(
     }
 
     Some(model)
-}
-
-fn reasoning_effort_preset(effort: ReasoningEffort) -> ReasoningEffortPreset {
-    ReasoningEffortPreset {
-        effort,
-        description: match effort {
-            ReasoningEffort::None => "No reasoning",
-            ReasoningEffort::Minimal => "Minimal reasoning",
-            ReasoningEffort::Low => "Fast responses with lighter reasoning",
-            ReasoningEffort::Medium => "Balances speed and reasoning depth for everyday tasks",
-            ReasoningEffort::High => "Greater reasoning depth for complex problems",
-            ReasoningEffort::XHigh => "Extra high reasoning depth for complex problems",
-            ReasoningEffort::Max => "Maximum reasoning depth for complex problems",
-            ReasoningEffort::Ultra => "Ultra reasoning depth for complex problems",
-        }
-        .to_string(),
-    }
 }
 
 fn append_client_version_query(request: &mut Request, client_version: &str) {
