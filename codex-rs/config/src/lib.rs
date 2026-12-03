@@ -207,7 +207,7 @@ pub use hook_config::HooksFile;
 pub use hook_config::HooksToml;
 pub use hook_config::ManagedHooksRequirementsToml;
 pub use hook_config::MatcherGroup;
-pub use hook_config::hook_events_into_matcher_groups;
+pub use hooks_api::hook_events_into_matcher_groups;
 pub use mcp_types::AppToolApproval;
 pub use mcp_types::McpServerConfig;
 pub use mcp_types::McpServerDisabledReason;
