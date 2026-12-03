@@ -1,8 +1,4 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
-use std::sync::OnceLock;
-use std::time::Duration;
 
 use crate::planning::REQUEST_USER_INPUT_TOOL_NAME;
 use crate::planning::ResponsesApiNamespace;
@@ -11,7 +7,6 @@ use crate::planning::ToolSpec;
 use crate::planning::ViewImageToolOptions;
 use crate::planning::create_request_permissions_tool;
 use crate::planning::create_request_user_input_tool;
-use crate::planning::create_test_sync_tool;
 use crate::planning::create_view_image_tool;
 use crate::planning::default_namespace_description;
 use crate::planning::dynamic_tool_to_responses_api_tool;
@@ -43,8 +38,6 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::Value as JsonValue;
 use thread_service_api::ThreadTurnCapability;
-use tokio::sync::Barrier;
-use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use tool_service_api::AnyToolResult;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
@@ -58,12 +51,8 @@ use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
 
 const REQUEST_PERMISSIONS_TOOL_NAME: &str = "request_permissions";
-const TEST_SYNC_TOOL_NAME: &str = "test_sync_tool";
 const VIEW_IMAGE_UNSUPPORTED_MESSAGE: &str =
     "view_image is not allowed because you do not support image inputs";
-const DEFAULT_TIMEOUT_MS: u64 = 1_000;
-
-static BARRIERS: OnceLock<tokio::sync::Mutex<HashMap<String, BarrierState>>> = OnceLock::new();
 
 pub(crate) struct DynamicSpecsProjection {
     specs: Vec<ToolSpec>,
@@ -104,7 +93,6 @@ pub(crate) fn specs(
                 crate::planning::ToolEnvironmentMode::Multiple
             ),
         }),
-        create_test_sync_tool(),
     ];
 
     specs.extend(hosted_model_tool_specs(request.config));
@@ -127,7 +115,6 @@ pub(crate) fn owns_tool_name(request: &TypedToolSpecRequest<'_>, tool_name: &Too
             tool_name.name.as_str(),
             REQUEST_PERMISSIONS_TOOL_NAME
                 | REQUEST_USER_INPUT_TOOL_NAME
-                | TEST_SYNC_TOOL_NAME
                 | protocol::models::VIEW_IMAGE_TOOL_NAME
         )
 }
@@ -144,7 +131,6 @@ pub(crate) fn supports_parallel(request: &TypedToolSpecRequest<'_>, call: &ToolC
         call.tool_name.name.as_str(),
         REQUEST_PERMISSIONS_TOOL_NAME
             | REQUEST_USER_INPUT_TOOL_NAME
-            | TEST_SYNC_TOOL_NAME
             | protocol::models::VIEW_IMAGE_TOOL_NAME
     ) || request
         .params
@@ -171,7 +157,6 @@ pub(crate) async fn dispatch(
         protocol::models::VIEW_IMAGE_TOOL_NAME => {
             Box::new(dispatch_view_image(turn.as_ref(), &call).await?)
         }
-        TEST_SYNC_TOOL_NAME => Box::new(dispatch_test_sync(&call).await?),
         _ if tool_name_matches_dynamic_specs(&call.tool_name, &dynamic_tools) => {
             Box::new(dispatch_dynamic_tool(turn.as_ref(), &call).await?)
         }
@@ -383,26 +368,6 @@ async fn dispatch_view_image(
     })
 }
 
-async fn dispatch_test_sync(call: &ToolCall) -> Result<FunctionToolOutput, FunctionCallError> {
-    let args: TestSyncArgs = parse_arguments(call)?;
-
-    if let Some(delay) = args.sleep_before_ms
-        && delay > 0
-    {
-        sleep(Duration::from_millis(delay)).await;
-    }
-    if let Some(barrier) = args.barrier {
-        wait_on_barrier(barrier).await?;
-    }
-    if let Some(delay) = args.sleep_after_ms
-        && delay > 0
-    {
-        sleep(Duration::from_millis(delay)).await;
-    }
-
-    Ok(FunctionToolOutput::from_text("ok".to_string(), Some(true)))
-}
-
 fn tool_name_matches_dynamic_spec(tool_name: &ToolName, spec: &DynamicToolSpec) -> bool {
     tool_name.name == spec.name && tool_name.namespace.as_deref() == spec.namespace.as_deref()
 }
@@ -450,66 +415,6 @@ where
     })
 }
 
-fn barrier_map() -> &'static tokio::sync::Mutex<HashMap<String, BarrierState>> {
-    BARRIERS.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
-}
-
-async fn wait_on_barrier(args: BarrierArgs) -> Result<(), FunctionCallError> {
-    if args.participants == 0 {
-        return Err(FunctionCallError::RespondToModel(
-            "barrier participants must be greater than zero".to_string(),
-        ));
-    }
-    if args.timeout_ms == 0 {
-        return Err(FunctionCallError::RespondToModel(
-            "barrier timeout must be greater than zero".to_string(),
-        ));
-    }
-
-    let barrier_id = args.id.clone();
-    let barrier = {
-        let mut map = barrier_map().lock().await;
-        match map.entry(barrier_id.clone()) {
-            Entry::Occupied(entry) => {
-                let state = entry.get();
-                if state.participants != args.participants {
-                    let existing = state.participants;
-                    return Err(FunctionCallError::RespondToModel(format!(
-                        "barrier {barrier_id} already registered with {existing} participants"
-                    )));
-                }
-                state.barrier.clone()
-            }
-            Entry::Vacant(entry) => {
-                let barrier = Arc::new(Barrier::new(args.participants));
-                entry.insert(BarrierState {
-                    barrier: barrier.clone(),
-                    participants: args.participants,
-                });
-                barrier
-            }
-        }
-    };
-
-    let timeout = Duration::from_millis(args.timeout_ms);
-    let wait_result = tokio::time::timeout(timeout, barrier.wait())
-        .await
-        .map_err(|_| {
-            FunctionCallError::RespondToModel("test_sync_tool barrier wait timed out".to_string())
-        })?;
-
-    if wait_result.is_leader() {
-        let mut map = barrier_map().lock().await;
-        if let Some(state) = map.get(&barrier_id)
-            && Arc::ptr_eq(&state.barrier, &barrier)
-        {
-            map.remove(&barrier_id);
-        }
-    }
-
-    Ok(())
-}
-
 struct ViewImageOutput {
     attachment_id: String,
     image_url: String,
@@ -550,29 +455,6 @@ impl ToolOutput for ViewImageOutput {
     }
 }
 
-struct BarrierState {
-    barrier: Arc<Barrier>,
-    participants: usize,
-}
-
-#[derive(Debug, Deserialize)]
-struct BarrierArgs {
-    id: String,
-    participants: usize,
-    #[serde(default = "default_timeout_ms")]
-    timeout_ms: u64,
-}
-
-#[derive(Debug, Deserialize)]
-struct TestSyncArgs {
-    #[serde(default)]
-    sleep_before_ms: Option<u64>,
-    #[serde(default)]
-    sleep_after_ms: Option<u64>,
-    #[serde(default)]
-    barrier: Option<BarrierArgs>,
-}
-
 #[derive(Debug, Deserialize)]
 struct ViewImageArgs {
     path: String,
@@ -584,10 +466,6 @@ struct ViewImageArgs {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ViewImageDetail {
     Original,
-}
-
-fn default_timeout_ms() -> u64 {
-    DEFAULT_TIMEOUT_MS
 }
 
 #[cfg(test)]
