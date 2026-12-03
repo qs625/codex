@@ -125,6 +125,7 @@ mod tests {
             result: Some(Box::new(result)),
             error: None,
             duration_ms: Some(12),
+            created_at_ms: None,
         }
     }
 
@@ -187,7 +188,10 @@ mod tests {
             after.len()
         );
 
-        let ThreadItem::McpToolCall { result, arguments, .. } = &thread.turns[0].items[0] else {
+        let ThreadItem::McpToolCall {
+            result, arguments, ..
+        } = &thread.turns[0].items[0]
+        else {
             panic!("item must stay an MCP tool call");
         };
         let result = result.as_ref().expect("result is kept");
@@ -197,7 +201,11 @@ mod tests {
             Some(json!({ "url": "https://example.test" })),
             "structuredContent unchanged"
         );
-        assert_eq!(result.meta, Some(json!({ "trace": "abc" })), "meta unchanged");
+        assert_eq!(
+            result.meta,
+            Some(json!({ "trace": "abc" })),
+            "meta unchanged"
+        );
         assert_eq!(
             result.content[0],
             json!({ "type": "text", "text": "captured" }),
@@ -212,7 +220,10 @@ mod tests {
             "mime type is kept so the part still describes itself"
         );
         let data = image.get("data").and_then(Value::as_str).expect("data");
-        assert!(data.starts_with(OMITTED_PREFIX), "data is an explicit marker");
+        assert!(
+            data.starts_with(OMITTED_PREFIX),
+            "data is an explicit marker"
+        );
         assert!(!data.contains("iVBORw0KGgo"), "no base64 payload remains");
     }
 
@@ -293,14 +304,22 @@ mod tests {
         for (turn, original_turn) in restored.turns.iter_mut().zip(original.turns.iter()) {
             for (item, original_item) in turn.items.iter_mut().zip(original_turn.items.iter()) {
                 let (
-                    ThreadItem::McpToolCall { result: Some(result), .. },
-                    ThreadItem::McpToolCall { result: Some(original_result), .. },
+                    ThreadItem::McpToolCall {
+                        result: Some(result),
+                        ..
+                    },
+                    ThreadItem::McpToolCall {
+                        result: Some(original_result),
+                        ..
+                    },
                 ) = (item, original_item)
                 else {
                     continue;
                 };
-                for (part, original_part) in
-                    result.content.iter_mut().zip(original_result.content.iter())
+                for (part, original_part) in result
+                    .content
+                    .iter_mut()
+                    .zip(original_result.content.iter())
                 {
                     let Some(original_data) = original_part.get("data") else {
                         continue;
@@ -323,7 +342,9 @@ mod tests {
     #[test]
     fn bounding_is_idempotent() {
         let mut thread = thread_with(vec![turn_with(vec![mcp_call(McpToolCallResult {
-            content: vec![json!({ "type": "image", "data": "AAAA".repeat(500), "mimeType": "image/png" })],
+            content: vec![
+                json!({ "type": "image", "data": "AAAA".repeat(500), "mimeType": "image/png" }),
+            ],
             structured_content: None,
             meta: None,
         })])]);
@@ -420,7 +441,10 @@ mod tests {
         assert_eq!(bound_mcp_image_payloads(&mut bounded), 1);
         let bounded_data = first_image_data(&bounded).expect("image part stays");
         assert!(bounded_data.starts_with(OMITTED_PREFIX));
-        assert_ne!(bounded_data, base64, "the bounded copy must not carry base64");
+        assert_ne!(
+            bounded_data, base64,
+            "the bounded copy must not carry base64"
+        );
 
         // Bounding a response never touches the rollout on disk. This assertion
         // is a guard against accidentally introducing a write side effect into
@@ -437,7 +461,9 @@ mod tests {
             "the original base64 is still retrievable from the rollout"
         );
         assert!(
-            !serde_json::to_string(&bounded).expect("serialize bounded").contains(&base64),
+            !serde_json::to_string(&bounded)
+                .expect("serialize bounded")
+                .contains(&base64),
             "the bounded response must not contain the base64 anywhere"
         );
     }

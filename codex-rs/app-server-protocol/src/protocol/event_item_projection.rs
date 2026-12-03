@@ -47,19 +47,37 @@ impl ProjectedEventItem {
     /// when reducing an event into a historical tool item.
     pub fn into_history_item(self) -> (String, ThreadItem) {
         let (turn_id, mut item, started, completed) = match self {
-            Self::Started { turn_id, item, started_at_ms } =>
-                (turn_id, item, Some(started_at_ms), None),
-            Self::Completed { turn_id, item, completed_at_ms } =>
-                (turn_id, item, None, Some(completed_at_ms)),
+            Self::Started {
+                turn_id,
+                item,
+                started_at_ms,
+            } => (turn_id, item, Some(started_at_ms), None),
+            Self::Completed {
+                turn_id,
+                item,
+                completed_at_ms,
+            } => (turn_id, item, None, Some(completed_at_ms)),
         };
         match &mut item {
-            ThreadItem::BuiltinToolCall { started_at_ms, completed_at_ms, .. }
-            | ThreadItem::EventDrivenToolCall { started_at_ms, completed_at_ms, .. } => {
+            ThreadItem::BuiltinToolCall {
+                started_at_ms,
+                completed_at_ms,
+                ..
+            }
+            | ThreadItem::EventDrivenToolCall {
+                started_at_ms,
+                completed_at_ms,
+                ..
+            } => {
                 *started_at_ms = started;
                 *completed_at_ms = completed;
             }
             _ => {}
         }
+        // Non-tool display items have no lifecycle pair, so record the moment
+        // the projection first saw them (start time when replaying a start,
+        // otherwise the completion time) as their own clock.
+        item.set_created_at_ms_if_absent(started.or(completed));
         (turn_id, item)
     }
 }
@@ -101,6 +119,7 @@ pub fn thread_item_from_legacy_user_message(
         id: id(),
         content,
         model_input_provenance: None,
+        created_at_ms: None,
     })
 }
 
@@ -192,20 +211,18 @@ fn project_event_msg_item_with_fallback_time(
             },
             completed_at_ms: event.completed_at_ms,
         }),
-        EventMsg::CodeModeCellNotificationCompleted(event) => {
-            Some(ProjectedEventItem::Completed {
-                turn_id: event.turn_id.clone(),
-                item: ThreadItem::CodeModeCellNotification {
-                    id: event.id.clone(),
-                    origin_turn_id: event.origin_turn_id.clone(),
-                    origin_call_id: event.origin_call_id.clone(),
-                    cell_id: event.cell_id.clone(),
-                    status: event.status,
-                    content: event.content.clone(),
-                },
-                completed_at_ms: event.completed_at_ms,
-            })
-        }
+        EventMsg::CodeModeCellNotificationCompleted(event) => Some(ProjectedEventItem::Completed {
+            turn_id: event.turn_id.clone(),
+            item: ThreadItem::CodeModeCellNotification {
+                id: event.id.clone(),
+                origin_turn_id: event.origin_turn_id.clone(),
+                origin_call_id: event.origin_call_id.clone(),
+                cell_id: event.cell_id.clone(),
+                status: event.status,
+                content: event.content.clone(),
+            },
+            completed_at_ms: event.completed_at_ms,
+        }),
         EventMsg::CommandExecutionNotificationCompleted(event) => {
             Some(ProjectedEventItem::Completed {
                 turn_id: event.turn_id.clone(),
@@ -358,6 +375,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
                 id: user.id,
                 content,
                 model_input_provenance: user.model_input_provenance,
+                created_at_ms: None,
             })
         }
         CoreTurnItem::HookPrompt(hook_prompt) => Some(ThreadItem::HookPrompt {
@@ -441,6 +459,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
             id: reasoning.id,
             summary: reasoning.summary_text,
             content: reasoning.raw_content,
+            created_at_ms: None,
         }),
         CoreTurnItem::WebSearch(search) => Some(ThreadItem::WebSearch {
             id: search.id,
@@ -468,6 +487,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
                 .as_ref()
                 .map(PatchApplyStatus::from)
                 .unwrap_or(PatchApplyStatus::InProgress),
+            created_at_ms: None,
         }),
         CoreTurnItem::McpToolCall(mcp) => {
             let duration_ms = mcp
@@ -484,11 +504,13 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
                 result: mcp.result.map(McpToolCallResult::from).map(Box::new),
                 error: mcp.error.map(McpToolCallError::from),
                 duration_ms,
+                created_at_ms: None,
             })
         }
         CoreTurnItem::ContextCompaction(compaction) => Some(ThreadItem::ContextCompaction {
             id: compaction.id,
             summary: compaction.summary,
+            created_at_ms: None,
         }),
     }
 }
@@ -757,6 +779,7 @@ mod tests {
                 ],
 
                 model_input_provenance: None,
+                created_at_ms: None,
             }),
         );
     }
@@ -843,6 +866,7 @@ mod tests {
                 text: String::new(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             }),
         );
     }

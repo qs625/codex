@@ -38,6 +38,7 @@ type SubAgentSource =
 type ThreadItemTimestamps = {
   startedAtMs?: number | null;
   completedAtMs?: number | null;
+  createdAtMs?: number | null;
 };
 
 export type InterAgentDisplayContentPart =

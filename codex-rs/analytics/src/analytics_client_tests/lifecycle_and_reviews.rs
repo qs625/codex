@@ -218,24 +218,22 @@ async fn compaction_event_ingests_custom_fact() {
 
     reducer
         .ingest(
-            AnalyticsFact::Custom(CustomAnalyticsFact::Compaction(Box::new(
-                CompactionEvent {
-                    thread_id: "thread-1".to_string(),
-                    turn_id: "turn-compact".to_string(),
-                    trigger: CompactionTrigger::Manual,
-                    reason: CompactionReason::UserRequested,
-                    implementation: CompactionImplementation::Responses,
-                    phase: CompactionPhase::StandaloneTurn,
-                    strategy: CompactionStrategy::Memento,
-                    status: CompactionStatus::Failed,
-                    error: Some("context limit exceeded".to_string()),
-                    active_context_tokens_before: 131_000,
-                    active_context_tokens_after: 131_000,
-                    started_at: 100,
-                    completed_at: 101,
-                    duration_ms: Some(1200),
-                },
-            ))),
+            AnalyticsFact::Custom(CustomAnalyticsFact::Compaction(Box::new(CompactionEvent {
+                thread_id: "thread-1".to_string(),
+                turn_id: "turn-compact".to_string(),
+                trigger: CompactionTrigger::Manual,
+                reason: CompactionReason::UserRequested,
+                implementation: CompactionImplementation::Responses,
+                phase: CompactionPhase::StandaloneTurn,
+                strategy: CompactionStrategy::Memento,
+                status: CompactionStatus::Failed,
+                error: Some("context limit exceeded".to_string()),
+                active_context_tokens_before: 131_000,
+                active_context_tokens_after: 131_000,
+                started_at: 100,
+                completed_at: 101,
+                duration_ms: Some(1200),
+            }))),
             &mut events,
         )
         .await;

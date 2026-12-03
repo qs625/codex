@@ -22,6 +22,7 @@ async fn turn_event_counts_completed_tool_items() {
             id: "file-change-1".to_string(),
             changes: Vec::new(),
             status: PatchApplyStatus::Completed,
+            created_at_ms: None,
         },
         ThreadItem::McpToolCall {
             id: "mcp-1".to_string(),
@@ -33,6 +34,7 @@ async fn turn_event_counts_completed_tool_items() {
             result: None,
             error: None,
             duration_ms: Some(2),
+            created_at_ms: None,
         },
         ThreadItem::DynamicToolCall {
             id: "dynamic-1".to_string(),
@@ -43,6 +45,7 @@ async fn turn_event_counts_completed_tool_items() {
             content_items: None,
             success: Some(true),
             duration_ms: Some(3),
+            created_at_ms: None,
         },
         ThreadItem::CollabAgentToolCall {
             id: "collab-1".to_string(),

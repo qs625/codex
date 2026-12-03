@@ -334,7 +334,11 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
                     notification.params.clone().expect("item/started params"),
                 )?;
                 match &item.item {
-                    ThreadItem::ContextCompaction { id, summary: None } => {
+                    ThreadItem::ContextCompaction {
+                        id,
+                        summary: None,
+                        created_at_ms: None,
+                    } => {
                         anyhow::ensure!(started.is_none(), "compact marker started more than once");
                         expected_summary_id = Some(format!("{id}:summary"));
                         summary_lifecycle.push("marker_started".to_string());
@@ -1045,7 +1049,6 @@ async fn wait_for_compact_context_usage_updated(
         let updated: ThreadContextUsageUpdatedNotification = serde_json::from_value(
             notification
                 .params
-                
                 .expect("thread/contextUsage/updated params"),
         )?;
         if updated.thread_id == thread_id && updated.context_usage.categories.compact > 0 {
@@ -1063,6 +1066,7 @@ fn assert_context_compaction_lifecycle(
     let ThreadItem::ContextCompaction {
         id: started_id,
         summary: started_summary,
+        created_at_ms: None,
     } = started.item
     else {
         unreachable!("started item should be context compaction");
@@ -1070,6 +1074,7 @@ fn assert_context_compaction_lifecycle(
     let ThreadItem::ContextCompaction {
         id: completed_id,
         summary: completed_summary,
+        created_at_ms: None,
     } = completed.item
     else {
         unreachable!("completed item should be context compaction");

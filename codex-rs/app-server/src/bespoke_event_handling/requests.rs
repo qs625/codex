@@ -404,6 +404,7 @@ pub(super) async fn handle_dynamic_tool_call_request(
         content_items: None,
         success: None,
         duration_ms: None,
+        created_at_ms: None,
     };
     let notification = ItemStartedNotification {
         thread_id: conversation_id.to_string(),

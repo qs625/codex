@@ -121,6 +121,7 @@ pub fn thread_item_from_inter_agent_communication(
             .map(Into::into)
             .collect(),
         trigger_turn: communication.trigger_turn,
+        created_at_ms: None,
     }
 }
 

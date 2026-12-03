@@ -2,10 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch() -> Result<()> {
-    for (tool, arguments) in [
-        ("workflow_list", "{}"),
-        ("unknown_routing_test_tool", "{}"),
-    ] {
+    for (tool, arguments) in [("workflow_list", "{}"), ("unknown_routing_test_tool", "{}")] {
         let unknown = tool == "unknown_routing_test_tool";
         let mut model_responses = vec![responses::sse(vec![
             responses::ev_response_created("routing-response"),
@@ -80,8 +77,7 @@ async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch(
                 .expect("model input")
                 .iter()
                 .find(|item| {
-                    item["call_id"] == "routing-call"
-                        && item["type"] == "function_call_output"
+                    item["call_id"] == "routing-call" && item["type"] == "function_call_output"
                 })
                 .expect("tool response");
             let text = output["output"].as_str().expect("text tool response");
@@ -98,7 +94,9 @@ async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch(
                 .as_array()
                 .expect("model input")
                 .iter()
-                .find(|item| item["call_id"] == "routing-call" && item["type"] == "function_call_output")
+                .find(|item| {
+                    item["call_id"] == "routing-call" && item["type"] == "function_call_output"
+                })
                 .expect("tool response");
             let text = output["output"].as_str().expect("text tool response");
             let registry: serde_json::Value = serde_json::from_str(text)?;
@@ -435,6 +433,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
         ref id,
         status,
         ref changes,
+        created_at_ms: None,
     } = started_file_change
     else {
         unreachable!("loop ensures we break on file change items");
@@ -779,7 +778,6 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
         let delta: FileChangePatchUpdatedNotification = serde_json::from_value(
             delta_notif
                 .params
-                
                 .expect("item/fileChange/patchUpdated params"),
         )?;
         assert_eq!(delta.thread_id, thread.id);
@@ -839,12 +837,8 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
             mcp.read_stream_until_notification_message("item/completed"),
         )
         .await??;
-        let completed: ItemCompletedNotification = serde_json::from_value(
-            completed_notif
-                .params
-                
-                .expect("item/completed params"),
-        )?;
+        let completed: ItemCompletedNotification =
+            serde_json::from_value(completed_notif.params.expect("item/completed params"))?;
         if let ThreadItem::FileChange { id, .. } = completed.item {
             assert_eq!(id, scoped_item_id);
             break;
@@ -1727,6 +1721,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
         ref id,
         status,
         ref changes,
+        created_at_ms: None,
     } = started_file_change
     else {
         unreachable!("loop ensures we break on file change items");
@@ -1771,12 +1766,8 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
             let completed_notif = mcp
                 .read_stream_until_notification_message("item/completed")
                 .await?;
-            let completed: ItemCompletedNotification = serde_json::from_value(
-                completed_notif
-                    .params
-                    
-                    .expect("item/completed params"),
-            )?;
+            let completed: ItemCompletedNotification =
+                serde_json::from_value(completed_notif.params.expect("item/completed params"))?;
             if let ThreadItem::FileChange { .. } = completed.item {
                 return Ok::<ThreadItem, anyhow::Error>(completed.item);
             }
@@ -2033,12 +2024,8 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
             let notif = mcp
                 .read_stream_until_notification_message("item/started")
                 .await?;
-            let started: ItemStartedNotification = serde_json::from_value(
-                notif
-                    .params
-                    
-                    .expect("item/started should include params"),
-            )?;
+            let started: ItemStartedNotification =
+                serde_json::from_value(notif.params.expect("item/started should include params"))?;
             if let ThreadItem::CommandExecution { .. } = started.item {
                 return Ok::<ThreadItem, anyhow::Error>(started.item);
             }
@@ -2065,10 +2052,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
                 .read_stream_until_notification_message("item/completed")
                 .await?;
             let completed: ItemCompletedNotification = serde_json::from_value(
-                notif
-                    .params
-                    
-                    .expect("item/completed should include params"),
+                notif.params.expect("item/completed should include params"),
             )?;
             if let ThreadItem::CommandExecution { .. } = completed.item {
                 return Ok::<ThreadItem, anyhow::Error>(completed.item);

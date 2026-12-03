@@ -5,7 +5,6 @@ use crate::protocol::McpToolCallResult;
 use crate::protocol::ThreadGoal;
 use crate::protocol::ThreadGoalStatus;
 use crate::protocol::UserInput;
-use utils_absolute_path::AbsolutePathBuf;
 use protocol::event_command::EventCommandEventKind as CoreEventCommandEventKind;
 use protocol::items::McpToolCallStatus as CoreMcpToolCallStatus;
 use protocol::memory_citation::MemoryCitation as CoreMemoryCitation;
@@ -34,6 +33,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 #[cfg(feature = "schema-export")]
 use ts_rs::TS;
+use utils_absolute_path::AbsolutePathBuf;
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -240,6 +240,9 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "schema-export", ts(optional))]
         model_input_provenance: Option<protocol::items::ModelInputProvenance>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -270,6 +273,9 @@ pub enum ThreadItem {
         phase: Option<MessagePhase>,
         #[serde(default)]
         memory_citation: Option<MemoryCitation>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -282,6 +288,9 @@ pub enum ThreadItem {
         summary: Vec<String>,
         #[serde(default)]
         content: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -299,6 +308,9 @@ pub enum ThreadItem {
         exit_code: Option<i32>,
         #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
         duration_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -352,6 +364,9 @@ pub enum ThreadItem {
         id: String,
         changes: Vec<FileUpdateChange>,
         status: PatchApplyStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -368,6 +383,9 @@ pub enum ThreadItem {
         error: Option<McpToolCallError>,
         #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
         duration_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -399,6 +417,9 @@ pub enum ThreadItem {
         success: Option<bool>,
         #[cfg_attr(feature = "schema-export", ts(type = "number | null"))]
         duration_ms: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -502,6 +523,9 @@ pub enum ThreadItem {
         #[serde(default)]
         content_parts: Vec<InterAgentDisplayContentPart>,
         trigger_turn: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -570,6 +594,9 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "schema-export", ts(optional))]
         summary: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
 }
 
@@ -743,6 +770,50 @@ impl ThreadItem {
             | ThreadItem::ContextCompaction { id, .. } => id,
         }
     }
+
+    /// The item's own creation timestamp, when the projection knows it.
+    ///
+    /// Only display items that render a per-item clock carry this field; tool
+    /// rows without it fall back to their turn lifecycle time on the client.
+    pub fn created_at_ms(&self) -> Option<i64> {
+        match self {
+            ThreadItem::UserMessage { created_at_ms, .. }
+            | ThreadItem::AgentMessage { created_at_ms, .. }
+            | ThreadItem::Reasoning { created_at_ms, .. }
+            | ThreadItem::CommandExecution { created_at_ms, .. }
+            | ThreadItem::FileChange { created_at_ms, .. }
+            | ThreadItem::McpToolCall { created_at_ms, .. }
+            | ThreadItem::DynamicToolCall { created_at_ms, .. }
+            | ThreadItem::CollabAgentMessage { created_at_ms, .. }
+            | ThreadItem::ContextCompaction { created_at_ms, .. } => *created_at_ms,
+            _ => None,
+        }
+    }
+
+    /// Stamp the item's own creation timestamp unless it is already set.
+    ///
+    /// The first known time wins so a later replay/merge pass cannot shift an
+    /// item's clock.
+    pub fn set_created_at_ms_if_absent(&mut self, value: Option<i64>) {
+        let Some(value) = value else {
+            return;
+        };
+        let slot = match self {
+            ThreadItem::UserMessage { created_at_ms, .. }
+            | ThreadItem::AgentMessage { created_at_ms, .. }
+            | ThreadItem::Reasoning { created_at_ms, .. }
+            | ThreadItem::CommandExecution { created_at_ms, .. }
+            | ThreadItem::FileChange { created_at_ms, .. }
+            | ThreadItem::McpToolCall { created_at_ms, .. }
+            | ThreadItem::DynamicToolCall { created_at_ms, .. }
+            | ThreadItem::CollabAgentMessage { created_at_ms, .. }
+            | ThreadItem::ContextCompaction { created_at_ms, .. } => created_at_ms,
+            _ => return,
+        };
+        if slot.is_none() {
+            *slot = Some(value);
+        }
+    }
 }
 
 pub(crate) fn assistant_message_thread_item(
@@ -756,6 +827,7 @@ pub(crate) fn assistant_message_thread_item(
         text,
         phase,
         memory_citation,
+        created_at_ms: None,
     }
 }
 

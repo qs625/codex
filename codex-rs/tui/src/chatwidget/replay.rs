@@ -80,6 +80,7 @@ impl ChatWidget {
                 text,
                 phase,
                 memory_citation,
+                ..
             } => {
                 self.on_agent_message_item_completed(
                     AgentMessageItem {
@@ -126,7 +127,12 @@ impl ChatWidget {
                 ..
             } => self.on_command_execution_started(item),
             item @ ThreadItem::CommandExecution { .. } => self.on_command_execution_completed(item),
-            ThreadItem::CodeModeCellNotification { cell_id, status, content, .. } => {
+            ThreadItem::CodeModeCellNotification {
+                cell_id,
+                status,
+                content,
+                ..
+            } => {
                 let mut text = format!("Exec cell {cell_id}: {status:?}");
                 for part in content {
                     match part {
@@ -135,7 +141,9 @@ impl ChatWidget {
                             text.push('\n');
                             text.push_str(&part);
                         }
-                        ::protocol::models::ContentItem::InputImage { .. } => text.push_str("\n[image]"),
+                        ::protocol::models::ContentItem::InputImage { .. } => {
+                            text.push_str("\n[image]")
+                        }
                     }
                 }
                 self.add_info_message(text, /*hint*/ None);

@@ -37,9 +37,8 @@ use app_server_protocol::ThreadSortKey;
 use app_server_protocol::ThreadSourceKind;
 use chrono::DateTime;
 use chrono::Utc;
-use config_types::SessionPickerViewMode;
-use utils_path as path_utils;
 use color_eyre::eyre::Result;
+use config_types::SessionPickerViewMode;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -64,6 +63,7 @@ use transcript::RawReasoningVisibility;
 use transcript::TranscriptCells;
 use transcript::load_session_transcript;
 use unicode_width::UnicodeWidthStr;
+use utils_path as path_utils;
 
 const PAGE_SIZE: usize = 25;
 const LOAD_NEAR_THRESHOLD: usize = 5;
@@ -3181,10 +3181,10 @@ fn render_empty_state_line(state: &PickerState) -> Line<'static> {
 mod tests {
     use super::*;
     use chrono::Duration;
-    use utils_absolute_path::test_support::PathBufExt;
-    use utils_absolute_path::test_support::test_path_buf;
     use config_service::CONFIG_TOML_FILE;
     use protocol::ThreadId;
+    use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::test_path_buf;
 
     use crossterm::event::KeyCode;
     use crossterm::event::KeyEvent;
@@ -5816,12 +5816,14 @@ session_picker_view = "dense"
                             text_elements: Vec::new(),
                         }],
                         model_input_provenance: None,
+                        created_at_ms: None,
                     },
                     ThreadItem::AgentMessage {
                         id: String::from("agent-1"),
                         text: String::from("hello from assistant"),
                         phase: None,
                         memory_citation: None,
+                        created_at_ms: None,
                     },
                     ThreadItem::Plan {
                         id: String::from("plan-1"),
@@ -5890,6 +5892,7 @@ session_picker_view = "dense"
                     id: String::from("reasoning-1"),
                     summary: Vec::new(),
                     content: vec![String::from("private raw chain of thought")],
+                    created_at_ms: None,
                 }],
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,
@@ -5957,6 +5960,7 @@ session_picker_view = "dense"
                     id: String::from("reasoning-1"),
                     summary: vec![String::from("public summary")],
                     content: vec![String::from("raw reasoning content")],
+                    created_at_ms: None,
                 }],
                 status: app_server_protocol::TurnStatus::Completed,
                 error: None,

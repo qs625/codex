@@ -160,6 +160,7 @@ impl ThreadHistoryBuilder {
             content_items: None,
             success: None,
             duration_ms: None,
+            created_at_ms: None,
         };
         if payload.turn_id.is_empty() {
             self.upsert_item_in_current_turn(item);
@@ -187,6 +188,7 @@ impl ThreadHistoryBuilder {
             content_items: Some(convert_dynamic_tool_content_items(&payload.content_items)),
             success: Some(payload.success),
             duration_ms,
+            created_at_ms: None,
         };
         if payload.turn_id.is_empty() {
             self.upsert_item_in_current_turn(item);
@@ -210,6 +212,7 @@ impl ThreadHistoryBuilder {
             result: None,
             error: None,
             duration_ms: None,
+            created_at_ms: None,
         };
         self.upsert_item_in_current_turn(item);
     }
@@ -251,6 +254,7 @@ impl ThreadHistoryBuilder {
             result,
             error,
             duration_ms,
+            created_at_ms: None,
         };
         self.upsert_item_in_current_turn(item);
     }

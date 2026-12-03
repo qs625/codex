@@ -209,12 +209,14 @@ fn is_generated_agent_message_duplicate(left: &ThreadItem, right: &ThreadItem) -
             text: left_text,
             phase: left_phase,
             memory_citation: left_memory_citation,
+            created_at_ms: None,
         },
         ThreadItem::AgentMessage {
             id: right_id,
             text: right_text,
             phase: right_phase,
             memory_citation: right_memory_citation,
+            created_at_ms: None,
         },
     ) = (left, right)
     else {

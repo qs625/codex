@@ -1,5 +1,6 @@
 use super::*;
 use crate::thread_state::reconcile_thread_name_projection_serialized;
+use agent_runtime::AgentMetadata;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleActiveFlag;
@@ -15,7 +16,6 @@ use app_server_protocol::item_event_to_server_notification;
 use app_server_protocol::item_event_to_server_notification_at;
 use app_server_protocol::thread_item_from_legacy_agent_message;
 use app_server_protocol::thread_item_from_legacy_user_message;
-use agent_runtime::AgentMetadata;
 use protocol::AgentPath;
 use protocol::protocol::AgentStatus;
 use protocol::protocol::EventMsg;
@@ -136,7 +136,8 @@ fn terminal_status_preserving_restart(
     if matches!(
         watch_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted
+                | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         }
     ) && matches!(
         status,
@@ -213,14 +214,17 @@ fn runtime_teardown_thread_lifecycle_status(
         ) if matches!(
             watch_status,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted
+                    | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
             }
         ) =>
         {
             // These post-turn waits carry no new turn. Keep the confirmed
             // interruption unless the live runtime has reported a real error.
             match live_agent_status {
-                Some(status @ AgentStatus::Errored(_)) => thread_lifecycle_status_from_agent_status(status),
+                Some(status @ AgentStatus::Errored(_)) => {
+                    thread_lifecycle_status_from_agent_status(status)
+                }
                 _ => watch_status,
             }
         }
@@ -269,7 +273,6 @@ impl ThreadRequestProcessor {
             .instruction_sources(LOCAL_FS.as_ref())
             .await
     }
-
 
     pub(super) async fn instruction_sources_for_live_thread(
         &self,
@@ -534,18 +537,19 @@ impl ThreadRequestProcessor {
         request: thread_service_api::RuntimeRestartPrepareRequest,
     ) -> thread_service_api::RuntimeRestartPrepareReport {
         let watch = self.thread_watch_manager.clone();
-        let observer: thread_service_api::RuntimeRestartInterruptionObserver = Arc::new(move |id| {
-            let watch = watch.clone();
-            Box::pin(async move {
-                watch
-                    .note_turn_interrupted(
-                        &id.to_string(),
-                        ThreadLifecycleFinalStatus::Interrupted,
-                    )
-                    .await;
-                Ok(())
-            })
-        });
+        let observer: thread_service_api::RuntimeRestartInterruptionObserver =
+            Arc::new(move |id| {
+                let watch = watch.clone();
+                Box::pin(async move {
+                    watch
+                        .note_turn_interrupted(
+                            &id.to_string(),
+                            ThreadLifecycleFinalStatus::Interrupted,
+                        )
+                        .await;
+                    Ok(())
+                })
+            });
         self.thread_lifecycle_runtime
             .shutdown_for_runtime_restart(request, Some(observer))
             .await
@@ -755,6 +759,7 @@ impl ThreadRequestProcessor {
                         id: uuid::Uuid::new_v4().to_string(),
                         summary: vec![payload.text],
                         content: Vec::new(),
+                        created_at_ms: None,
                     },
                     completed_at_ms: chrono::Utc::now().timestamp_millis(),
                 })
@@ -767,6 +772,7 @@ impl ThreadRequestProcessor {
                         id: uuid::Uuid::new_v4().to_string(),
                         summary: Vec::new(),
                         content: vec![payload.text],
+                        created_at_ms: None,
                     },
                     completed_at_ms: chrono::Utc::now().timestamp_millis(),
                 })
@@ -2247,21 +2253,11 @@ mod tests {
             AgentStatus::NotFound,
         ] {
             assert_eq!(
-                thread_status_changed_lifecycle_status(
-                    Some(&status),
-                    None,
-                    restart.clone(),
-                    false,
-                ),
+                thread_status_changed_lifecycle_status(Some(&status), None, restart.clone(), false,),
                 restart,
             );
             assert_eq!(
-                thread_status_changed_lifecycle_status(
-                    None,
-                    Some(&status),
-                    restart.clone(),
-                    false,
-                ),
+                thread_status_changed_lifecycle_status(None, Some(&status), restart.clone(), false,),
                 restart,
             );
             for runtime_status in [Some(ThreadRuntimeStatus::Complete), None] {
@@ -2288,12 +2284,7 @@ mod tests {
         ] {
             let expected = thread_lifecycle_status_from_agent_status(&status);
             assert_eq!(
-                thread_status_changed_lifecycle_status(
-                    Some(&status),
-                    None,
-                    restart.clone(),
-                    false,
-                ),
+                thread_status_changed_lifecycle_status(Some(&status), None, restart.clone(), false,),
                 expected,
             );
             assert_eq!(
@@ -2330,31 +2321,44 @@ mod tests {
     #[test]
     fn runtime_teardown_preserves_restart_during_passive_waits() {
         for (runtime, reason) in [
-            (ThreadRuntimeStatus::IdleWaitChild, ThreadLifecycleWaitReason::Child),
-            (ThreadRuntimeStatus::IdleWaitCommand, ThreadLifecycleWaitReason::Command),
-            (ThreadRuntimeStatus::IdleWaitEventSubscription, ThreadLifecycleWaitReason::EventSubscription),
+            (
+                ThreadRuntimeStatus::IdleWaitChild,
+                ThreadLifecycleWaitReason::Child,
+            ),
+            (
+                ThreadRuntimeStatus::IdleWaitCommand,
+                ThreadLifecycleWaitReason::Command,
+            ),
+            (
+                ThreadRuntimeStatus::IdleWaitEventSubscription,
+                ThreadLifecycleWaitReason::EventSubscription,
+            ),
         ] {
             for result in [
                 ThreadLifecycleFinalStatus::Interrupted,
                 ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
             ] {
-            let restart = ThreadLifecycleStatus::Final { result };
-            assert_eq!(
-                runtime_teardown_thread_lifecycle_status(
-                    Some(&AgentStatus::Interrupted),
-                    restart.clone(),
-                    Some(runtime),
-                ),
-                restart,
-            );
-            let error = AgentStatus::Errored("real failure".into());
-            assert_eq!(
-                runtime_teardown_thread_lifecycle_status(Some(&error), restart, Some(runtime)),
-                thread_lifecycle_status_from_agent_status(&error),
-            );
+                let restart = ThreadLifecycleStatus::Final { result };
+                assert_eq!(
+                    runtime_teardown_thread_lifecycle_status(
+                        Some(&AgentStatus::Interrupted),
+                        restart.clone(),
+                        Some(runtime),
+                    ),
+                    restart,
+                );
+                let error = AgentStatus::Errored("real failure".into());
+                assert_eq!(
+                    runtime_teardown_thread_lifecycle_status(Some(&error), restart, Some(runtime)),
+                    thread_lifecycle_status_from_agent_status(&error),
+                );
             }
             assert_eq!(
-                runtime_teardown_thread_lifecycle_status(None, ThreadLifecycleStatus::completed(None), Some(runtime)),
+                runtime_teardown_thread_lifecycle_status(
+                    None,
+                    ThreadLifecycleStatus::completed(None),
+                    Some(runtime)
+                ),
                 ThreadLifecycleStatus::Waiting { reason },
             );
         }

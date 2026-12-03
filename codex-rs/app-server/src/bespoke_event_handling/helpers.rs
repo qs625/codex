@@ -91,6 +91,7 @@ pub(super) async fn start_command_execution_item(
                 aggregated_output: None,
                 exit_code: None,
                 duration_ms: None,
+                created_at_ms: None,
             },
         };
         outgoing
@@ -142,6 +143,7 @@ pub(super) async fn complete_command_execution_item(
         aggregated_output: None,
         exit_code: None,
         duration_ms: None,
+        created_at_ms: None,
     };
     let notification = ItemCompletedNotification {
         thread_id: conversation_id.to_string(),
@@ -313,7 +315,11 @@ pub(super) async fn handle_token_count_event(
     token_count_event: TokenCountEvent,
     outgoing: &ThreadScopedOutgoingMessageSender,
 ) {
-    let TokenCountEvent { info, rate_limits, cache_usage } = token_count_event;
+    let TokenCountEvent {
+        info,
+        rate_limits,
+        cache_usage,
+    } = token_count_event;
     if let Some(checkpoint) = cache_usage {
         outgoing
             .send_server_notification(ServerNotification::ThreadCacheUsageUpdated(

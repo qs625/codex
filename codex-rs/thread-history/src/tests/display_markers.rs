@@ -28,6 +28,7 @@ fn keeps_unmarked_event_driven_tool_json_as_agent_message() {
             text: message,
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }]
     );
 }
@@ -83,6 +84,7 @@ fn keeps_unknown_inter_agent_shaped_json_as_agent_message() {
             text: message,
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }]
     );
 }
@@ -116,6 +118,7 @@ fn keeps_ordinary_json_with_operation_as_agent_message() {
             text: message,
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }]
     );
 }
@@ -288,6 +291,7 @@ fn keeps_ordinary_user_json_with_operation_in_history() {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }]
     );
 }
@@ -354,6 +358,7 @@ fn preserves_command_execution_notification_like_json_as_agent_message() {
             text: message,
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }]
     );
 }
@@ -422,6 +427,7 @@ fn preserves_loaded_skills_in_user_message_history() {
                 },
             ],
             model_input_provenance: None,
+            created_at_ms: None,
         }
     );
 }
@@ -486,6 +492,7 @@ fn typed_user_completion_suppresses_later_native_legacy_alias() {
             model_input_provenance: Some(protocol::items::ModelInputProvenance {
                 segments: Vec::new(),
             }),
+            created_at_ms: Some(1),
         }
     );
 }
@@ -535,6 +542,7 @@ fn typed_user_completion_builds_external_user_message_without_legacy_event() {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: Some(1),
         }]
     );
 }
@@ -560,6 +568,7 @@ fn preserves_agent_message_phase_in_history() {
             text: "Final reply".into(),
             phase: Some(MessagePhase::FinalAnswer),
             memory_citation: None,
+            created_at_ms: None,
         }
     );
 }
@@ -602,6 +611,7 @@ fn preserves_user_message_that_mentions_subagent_notification_marker() {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }]
     );
 }
@@ -638,6 +648,7 @@ fn preserves_raw_marker_text_with_skills() {
                 },
             ],
             model_input_provenance: None,
+            created_at_ms: None,
         }
     );
 }
@@ -692,6 +703,7 @@ fn ignores_non_plan_item_lifecycle_events() {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }
     );
 }
@@ -775,6 +787,7 @@ fn typed_app_annotation_is_authoritative_over_lossy_legacy_user_alias() {
             id: typed_id,
             content: vec![annotation.into()],
             model_input_provenance: None,
+            created_at_ms: Some(1),
         }]
     );
 }
@@ -864,6 +877,7 @@ fn legacy_first_user_alias_is_replaced_by_typed_completion() {
             id: typed_id,
             content: vec![annotation.into()],
             model_input_provenance: None,
+            created_at_ms: Some(1),
         }]
     );
 }

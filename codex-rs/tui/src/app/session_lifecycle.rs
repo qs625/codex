@@ -84,19 +84,18 @@ impl App {
     }
 
     pub(super) fn is_terminal_thread_read_error(err: &color_eyre::Report) -> bool {
-        err.chain()
-            .any(|cause| {
-                let message = cause.to_string();
-                // A thread that exists but is not loaded still replays from the
-                // store, so `thread not loaded` is terminal for liveness only.
-                // A thread with no rollout at all (deleted/missing) is the
-                // other terminal case: `thread/read` auto-resumes from the
-                // store first, so a missing thread now surfaces as
-                // `no rollout found for thread id <id>` rather than the older
-                // `thread not loaded` error.
-                message.contains("thread not loaded:")
-                    || message.contains("no rollout found for thread id")
-            })
+        err.chain().any(|cause| {
+            let message = cause.to_string();
+            // A thread that exists but is not loaded still replays from the
+            // store, so `thread not loaded` is terminal for liveness only.
+            // A thread with no rollout at all (deleted/missing) is the
+            // other terminal case: `thread/read` auto-resumes from the
+            // store first, so a missing thread now surfaces as
+            // `no rollout found for thread id <id>` rather than the older
+            // `thread not loaded` error.
+            message.contains("thread not loaded:")
+                || message.contains("no rollout found for thread id")
+        })
     }
 
     pub(super) fn closed_state_for_thread_read_error(
@@ -847,6 +846,7 @@ mod tests {
                 id: "msg-1".to_string(),
                 content: Vec::new(),
                 model_input_provenance: None,
+                created_at_ms: None,
             }],
         );
         assert!(App::turns_have_real_user_turn(&[user_turn]));

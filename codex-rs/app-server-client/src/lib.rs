@@ -42,17 +42,17 @@ use app_server_protocol::RequestId;
 use app_server_protocol::Result as JsonRpcResult;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ServerRequest;
+use arg0::Arg0DispatchPaths;
 #[cfg(test)]
 use base64::Engine as _;
-use arg0::Arg0DispatchPaths;
-pub use exec_server::EnvironmentManager;
-pub use exec_server::ExecServerRuntimePaths;
-use feedback::Feedback;
 use config_service::CloudRequirementsLoader;
 use config_service::LoaderOverrides;
 use config_service::NoopThreadConfigLoader;
 use config_service::RemoteThreadConfigLoader;
 use config_service::ThreadConfigLoader;
+pub use exec_server::EnvironmentManager;
+pub use exec_server::ExecServerRuntimePaths;
+use feedback::Feedback;
 use protocol::protocol::SessionSource;
 use serde::de::DeserializeOwned;
 use thread_service::config::Config;
@@ -72,9 +72,9 @@ pub use crate::remote::RemoteAppServerEndpoint;
 /// module exists so clients can remove a direct legacy runtime dependency
 /// while legacy startup/config paths are migrated to RPCs.
 pub mod legacy_core {
-    pub use sandboxing::grant_read_root_non_elevated;
     pub use permissions_service::check_execpolicy_for_warnings;
     pub use permissions_service::format_exec_policy_error_with_source;
+    pub use sandboxing::grant_read_root_non_elevated;
     pub use thread_service::DEFAULT_AGENTS_MD_FILENAME;
     pub use thread_service::LOCAL_AGENTS_MD_FILENAME;
     pub use thread_service::web_search_detail;
@@ -957,8 +957,6 @@ mod tests {
     use app_server_protocol::ThreadStartResponse;
     use app_server_protocol::ToolRequestUserInputParams;
     use app_server_protocol::ToolRequestUserInputQuestion;
-    use uds::UnixListener;
-    use utils_absolute_path::AbsolutePathBuf;
     use config_service::ThreadConfigLoadErrorCode;
     use futures::SinkExt;
     use futures::StreamExt;
@@ -977,6 +975,8 @@ mod tests {
     use tokio_tungstenite::tungstenite::handshake::server::Request as WebSocketRequest;
     use tokio_tungstenite::tungstenite::handshake::server::Response as WebSocketResponse;
     use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
+    use uds::UnixListener;
+    use utils_absolute_path::AbsolutePathBuf;
 
     async fn build_test_config() -> Config {
         match ConfigBuilder::default().build().await {
@@ -1210,6 +1210,7 @@ mod tests {
                 text: text.to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
         })
     }
@@ -2182,6 +2183,7 @@ mod tests {
                             text: "hello".to_string(),
                             phase: None,
                             memory_citation: None,
+                            created_at_ms: None,
                         },
                     }
                 )

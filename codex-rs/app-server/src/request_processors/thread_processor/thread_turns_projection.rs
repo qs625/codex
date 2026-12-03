@@ -98,6 +98,7 @@ mod tests {
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }
     }
 
@@ -107,6 +108,7 @@ mod tests {
             text: text.to_string(),
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }
     }
 
@@ -134,6 +136,7 @@ mod tests {
         ThreadItem::ContextCompaction {
             id: id.to_string(),
             summary: None,
+            created_at_ms: None,
         }
     }
 
@@ -152,6 +155,7 @@ mod tests {
             aggregated_output: Some("ok".to_string()),
             exit_code: Some(0),
             duration_ms: Some(100),
+            created_at_ms: None,
         }
     }
 

@@ -249,6 +249,7 @@ fn thread_turns_items_list_round_trips() {
             ThreadItem::ContextCompaction {
                 id: "item_2".to_string(),
                 summary: None,
+                created_at_ms: None,
             },
         ],
         next_cursor: None,
@@ -315,6 +316,7 @@ fn context_compaction_serializes_marker_only() {
     let item = ThreadItem::ContextCompaction {
         id: "item_3".to_string(),
         summary: None,
+        created_at_ms: None,
     };
 
     assert_eq!(
@@ -815,6 +817,7 @@ fn live_projection_preserves_ordinary_agent_json_with_operation_field() {
             text: message,
             phase: None,
             memory_citation: None,
+            created_at_ms: None,
         }
     );
 }
@@ -897,6 +900,7 @@ fn live_projection_preserves_user_item_that_mentions_subagent_notification_marke
                 text_elements: Vec::new(),
             }],
             model_input_provenance: None,
+            created_at_ms: None,
         }
     );
 }

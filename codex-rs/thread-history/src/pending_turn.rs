@@ -35,13 +35,33 @@ pub(super) fn upsert_turn_item(items: &mut Vec<ThreadItem>, mut item: ThreadItem
             return;
         }
         match (&*existing_item, &mut item) {
-            (ThreadItem::BuiltinToolCall { started_at_ms: old, .. },
-             ThreadItem::BuiltinToolCall { started_at_ms: next, .. })
-            | (ThreadItem::EventDrivenToolCall { started_at_ms: old, .. },
-               ThreadItem::EventDrivenToolCall { started_at_ms: next, .. }) => {
+            (
+                ThreadItem::BuiltinToolCall {
+                    started_at_ms: old, ..
+                },
+                ThreadItem::BuiltinToolCall {
+                    started_at_ms: next,
+                    ..
+                },
+            )
+            | (
+                ThreadItem::EventDrivenToolCall {
+                    started_at_ms: old, ..
+                },
+                ThreadItem::EventDrivenToolCall {
+                    started_at_ms: next,
+                    ..
+                },
+            ) => {
                 *next = old.or(*next);
             }
             _ => {}
+        }
+        // Keep an item's own clock across re-upserts: a later lifecycle event
+        // without a timestamp must not erase the time recorded on the first
+        // occurrence.
+        if item.created_at_ms().is_none() {
+            item.set_created_at_ms_if_absent(existing_item.created_at_ms());
         }
         *existing_item = item;
         return;

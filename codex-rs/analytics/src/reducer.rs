@@ -2,9 +2,9 @@ use crate::accepted_lines::AcceptedLineFingerprintEventInput;
 use crate::accepted_lines::accepted_line_counts_from_unified_diff;
 use crate::accepted_lines::accepted_line_fingerprint_event_requests;
 use crate::accepted_lines::accepted_line_repo_hash_for_cwd;
-use crate::events::AppServerRpcTransport;
-use crate::events::AppMentionedEventRequest;
 use crate::events::AnalyticsAppServerClientMetadata;
+use crate::events::AppMentionedEventRequest;
+use crate::events::AppServerRpcTransport;
 use crate::events::AppUsedEventRequest;
 use crate::events::CollabAgentToolCallEventParams;
 use crate::events::CollabAgentToolCallEventRequest;
@@ -15,6 +15,10 @@ use crate::events::DynamicToolCallEventParams;
 use crate::events::DynamicToolCallEventRequest;
 use crate::events::FileChangeEventParams;
 use crate::events::FileChangeEventRequest;
+use crate::events::FinalApprovalOutcome;
+use crate::events::GuardianReviewEventParams;
+use crate::events::GuardianReviewEventPayload;
+use crate::events::GuardianReviewEventRequest;
 use crate::events::HookRunEventRequest;
 use crate::events::ImageGenerationEventParams;
 use crate::events::ImageGenerationEventRequest;
@@ -24,31 +28,27 @@ use crate::events::PluginEventRequest;
 use crate::events::PluginUsedEventRequest;
 use crate::events::ReviewEventParams;
 use crate::events::ReviewEventRequest;
-use crate::events::RuntimeMetadata;
-use crate::events::ToolItemEventBase;
-use crate::events::TurnEventParams;
-use crate::events::TurnEventRequest;
-use crate::events::TurnSteerEventParams;
-use crate::events::TurnSteerEventRequest;
-use crate::events::WebSearchEventParams;
-use crate::events::WebSearchEventRequest;
-use crate::events::FinalApprovalOutcome;
-use crate::events::GuardianReviewEventParams;
-use crate::events::GuardianReviewEventPayload;
-use crate::events::GuardianReviewEventRequest;
 use crate::events::ReviewResolution;
 use crate::events::ReviewStatus;
 use crate::events::ReviewSubjectKind;
 use crate::events::ReviewTrigger;
 use crate::events::Reviewer;
+use crate::events::RuntimeMetadata;
 use crate::events::SkillInvocationEventParams;
 use crate::events::SkillInvocationEventRequest;
 use crate::events::ThreadInitializedEvent;
 use crate::events::ThreadInitializedEventParams;
+use crate::events::ToolItemEventBase;
 use crate::events::ToolItemFailureKind;
 use crate::events::ToolItemTerminalStatus;
 use crate::events::TrackEventRequest;
+use crate::events::TurnEventParams;
+use crate::events::TurnEventRequest;
+use crate::events::TurnSteerEventParams;
+use crate::events::TurnSteerEventRequest;
 use crate::events::WebSearchActionKind;
+use crate::events::WebSearchEventParams;
+use crate::events::WebSearchEventRequest;
 use crate::events::codex_app_metadata;
 use crate::events::codex_compaction_event_params;
 use crate::events::codex_hook_run_metadata;
@@ -82,7 +82,6 @@ use crate::serialize_enum_as_string;
 use crate::usize_to_u64;
 use app_server_protocol::ClientRequest;
 use app_server_protocol::ClientResponse;
-use app_server_protocol::ErrorInfo;
 use app_server_protocol::CollabAgentTool;
 use app_server_protocol::CollabAgentToolCallStatus;
 use app_server_protocol::CommandAction;
@@ -91,6 +90,7 @@ use app_server_protocol::CommandExecutionSource;
 use app_server_protocol::CommandExecutionStatus;
 use app_server_protocol::DynamicToolCallOutputContentItem;
 use app_server_protocol::DynamicToolCallStatus;
+use app_server_protocol::ErrorInfo;
 use app_server_protocol::FileChangeApprovalDecision;
 use app_server_protocol::GuardianApprovalReviewAction;
 use app_server_protocol::GuardianApprovalReviewStatus;
@@ -1757,6 +1757,7 @@ fn tool_item_event(input: ToolItemEventInput<'_>) -> Option<TrackEventRequest> {
             id,
             changes,
             status,
+            created_at_ms: None,
         } => {
             let (terminal_status, failure_kind) = patch_apply_outcome(status)?;
             let counts = file_change_counts(changes);
@@ -1818,17 +1819,15 @@ fn tool_item_event(input: ToolItemEventInput<'_>) -> Option<TrackEventRequest> {
                     review_summary,
                 },
             );
-            Some(TrackEventRequest::McpToolCall(
-                McpToolCallEventRequest {
-                    event_type: "codex_mcp_tool_call_event",
-                    event_params: McpToolCallEventParams {
-                        base,
-                        mcp_server_name: server.clone(),
-                        mcp_tool_name: tool.clone(),
-                        mcp_error_present: error.is_some(),
-                    },
+            Some(TrackEventRequest::McpToolCall(McpToolCallEventRequest {
+                event_type: "codex_mcp_tool_call_event",
+                event_params: McpToolCallEventParams {
+                    base,
+                    mcp_server_name: server.clone(),
+                    mcp_tool_name: tool.clone(),
+                    mcp_error_present: error.is_some(),
                 },
-            ))
+            }))
         }
         ThreadItem::DynamicToolCall {
             id,
@@ -2639,7 +2638,8 @@ fn personality_mode(personality: Option<Personality>) -> Option<String> {
 #[cfg(test)]
 mod resolved_config_tests {
     use super::*;
-    use serde_json::{Value, json};
+    use serde_json::Value;
+    use serde_json::json;
 
     fn config_snapshot(c: &TurnResolvedConfigFact) -> Value {
         json!({
@@ -2891,11 +2891,11 @@ mod tests {
     /// covers tolerable reordering).
     #[tokio::test]
     async fn missing_item_started_notification_stays_warn() {
-        use utils_absolute_path::test_support::PathBufExt;
-        use utils_absolute_path::test_support::test_path_buf;
         use tracing::Level;
         use tracing_subscriber::fmt::format::FmtSpan;
         use tracing_test::internal::MockWriter;
+        use utils_absolute_path::test_support::PathBufExt;
+        use utils_absolute_path::test_support::test_path_buf;
 
         let mut reducer = AnalyticsReducer::default();
         // Seed turn state so the code reaches the started-notification check
@@ -2930,6 +2930,7 @@ mod tests {
                     aggregated_output: None,
                     exit_code: Some(0),
                     duration_ms: Some(1),
+                    created_at_ms: None,
                 },
                 thread_id: "thread-warn-test".to_string(),
                 turn_id: "turn-warn-test".to_string(),

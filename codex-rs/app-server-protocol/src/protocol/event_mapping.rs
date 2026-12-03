@@ -105,6 +105,7 @@ pub fn item_event_to_server_notification(
                 ),
                 success: Some(response.success),
                 duration_ms,
+                created_at_ms: None,
             };
             ServerNotification::ItemCompleted(ItemCompletedNotification {
                 thread_id,
@@ -682,9 +683,9 @@ mod tests {
     use protocol::protocol::ExecCommandSource;
     use protocol::protocol::ExecCommandStatus;
     use protocol::protocol::ExecOutputStream;
+    use protocol::protocol::ImageGenerationEndEvent;
     use protocol::protocol::InterAgentCommunication;
     use protocol::protocol::InterAgentOperation;
-    use protocol::protocol::ImageGenerationEndEvent;
     use protocol::protocol::ItemCompletedEvent;
     use protocol::protocol::ItemStartedEvent;
     use protocol::protocol::ResponseItemCompletedEvent;
@@ -1073,6 +1074,7 @@ mod tests {
                     text: "[Process exit subscription] Session 42 exited with code 0".to_string(),
                     phase: None,
                     memory_citation: None,
+                    created_at_ms: None,
                 },
             },
         );
@@ -1261,6 +1263,7 @@ mod tests {
                 item: ThreadItem::ContextCompaction {
                     id: "compact-1".to_string(),
                     summary: Some("LOCAL_SUMMARY".to_string()),
+                    created_at_ms: None,
                 },
             },
         );
@@ -1562,6 +1565,7 @@ mod tests {
                         },
                     ],
                     trigger_turn: false,
+                    created_at_ms: None,
                 },
             },
         );
@@ -1657,6 +1661,7 @@ mod tests {
                     aggregated_output: None,
                     exit_code: None,
                     duration_ms: None,
+                    created_at_ms: None,
                 },
             },
         );
@@ -1707,6 +1712,7 @@ mod tests {
                     aggregated_output: Some("hello\n".to_string()),
                     exit_code: Some(0),
                     duration_ms: Some(250),
+                    created_at_ms: None,
                 },
             },
         );

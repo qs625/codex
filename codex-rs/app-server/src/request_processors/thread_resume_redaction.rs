@@ -88,9 +88,9 @@ mod tests {
     use app_server_protocol::Turn;
     use app_server_protocol::TurnItemsView;
     use app_server_protocol::TurnStatus;
+    use pretty_assertions::assert_eq;
     use utils_absolute_path::test_support::PathBufExt;
     use utils_absolute_path::test_support::test_path_buf;
-    use pretty_assertions::assert_eq;
 
     #[test]
     fn redacts_mcp_success_result_and_removes_image_generation() {
@@ -100,6 +100,7 @@ mod tests {
                 text: "kept".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             },
             ThreadItem::McpToolCall {
                 id: "mcp-1".to_string(),
@@ -118,6 +119,7 @@ mod tests {
                 })),
                 error: None,
                 duration_ms: Some(8),
+                created_at_ms: None,
             },
             ThreadItem::ImageGeneration {
                 id: "ig-1".to_string(),
@@ -140,6 +142,7 @@ mod tests {
                 text: "kept".to_string(),
                 phase: None,
                 memory_citation: None,
+                created_at_ms: None,
             }
         );
         assert_eq!(
@@ -154,6 +157,7 @@ mod tests {
                 result: Some(Box::new(redacted_mcp_tool_call_result())),
                 error: None,
                 duration_ms: Some(8),
+                created_at_ms: None,
             }
         );
     }
@@ -172,6 +176,7 @@ mod tests {
                 message: "secret error".to_string(),
             }),
             duration_ms: Some(8),
+            created_at_ms: None,
         }]);
 
         redact_thread_resume_payloads(&mut thread);
@@ -190,6 +195,7 @@ mod tests {
                     message: REDACTED_PAYLOAD.to_string(),
                 }),
                 duration_ms: Some(8),
+                created_at_ms: None,
             }
         );
     }
