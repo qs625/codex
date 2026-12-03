@@ -18,7 +18,6 @@ config-types = { workspace = true }
 config-state = { workspace = true }
 code-mode-api = { workspace = true }
 apply-patch = { workspace = true }
-agent-roles = { workspace = true }
 auth-types = { workspace = true }
 connectors-api = { workspace = true }
 permissions-service-api = { workspace = true }

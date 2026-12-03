@@ -86,7 +86,6 @@ auth-types = { workspace = true }
 feedback = { workspace = true }
 rmcp-client = { workspace = true }
 rollout = { workspace = true }
-rollout-trace = { workspace = true }
 sandboxing-api = { workspace = true }
 sandboxing = { workspace = true }
 state-api = { workspace = true }

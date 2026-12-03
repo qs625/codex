@@ -403,7 +403,7 @@ mod reload {
         existing_layers: &[ConfigLayerEntry],
         role_layer_toml: &TomlValue,
         active_profile_name: Option<&str>,
-        mut timings: Option<&mut RoleConfigTimings>,
+        timings: Option<&mut RoleConfigTimings>,
     ) -> anyhow::Result<Option<ConfigLayerEntry>> {
         let Some(active_profile_name) = active_profile_name else {
             return Ok(None);

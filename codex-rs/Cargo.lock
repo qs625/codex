@@ -586,7 +586,6 @@ dependencies = [
  "rmcp",
  "rmcp-client",
  "rollout",
- "rollout-trace",
  "sandboxing",
  "sandboxing-api",
  "serde",
@@ -2530,7 +2529,6 @@ dependencies = [
  "features",
  "file-system",
  "futures",
- "hooks",
  "hooks-api",
  "libc",
  "metrics-api",
@@ -2550,7 +2548,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tool-config",
- "tool-service-api",
  "tracing",
  "utils-absolute-path",
  "utils-home-dir",
@@ -4466,7 +4463,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thread-store",
  "tokio",
  "tracing",
  "utils-pty",
@@ -9013,7 +9009,6 @@ dependencies = [
  "gethostname",
  "http 1.4.0",
  "metrics-api",
- "model-service-api",
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry-otlp",
@@ -13010,7 +13005,6 @@ dependencies = [
 name = "thread-service-api"
 version = "0.0.0"
 dependencies = [
- "agent-roles",
  "anyhow",
  "apply-patch",
  "auth-types",
@@ -14403,7 +14397,6 @@ dependencies = [
  "assert_matches",
  "async-trait",
  "thiserror 2.0.18",
- "time",
  "tokio",
 ]
 

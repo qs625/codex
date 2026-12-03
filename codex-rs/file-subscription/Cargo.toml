@@ -17,7 +17,6 @@ chrono = { workspace = true }
 extension-api = { workspace = true }
 file-watcher = { workspace = true }
 protocol = { workspace = true }
-thread-store = { workspace = true }
 utils-pty = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

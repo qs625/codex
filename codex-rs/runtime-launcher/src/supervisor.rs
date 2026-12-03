@@ -96,7 +96,6 @@ struct ExecutorLease {
 enum LaunchAttemptOutcome {
     FailedBeforeRunning(LauncherError),
     RanThenExited(ExitStatus),
-    RanThenWaitFailed(LauncherError),
 }
 
 impl LaunchAttemptOutcome {
@@ -278,16 +277,6 @@ fn supervise_cycle(
                     "payload {} exited unexpectedly: {status}",
                     candidate.release_id
                 )));
-            }
-            LaunchAttemptOutcome::RanThenWaitFailed(error) => {
-                best_effort_clear_direct_child(paths, None);
-                best_effort_diagnostic(
-                    paths,
-                    &candidate.release_id,
-                    "payload_wait_failed",
-                    &error.to_string(),
-                );
-                return Err(error);
             }
         }
     }
@@ -1081,10 +1070,6 @@ mod tests {
     fn only_failures_before_running_allow_candidate_fallback() {
         assert!(
             LaunchAttemptOutcome::FailedBeforeRunning(LauncherError::Launch("failed".into()))
-                .allows_candidate_fallback()
-        );
-        assert!(
-            !LaunchAttemptOutcome::RanThenWaitFailed(LauncherError::Launch("failed".into()))
                 .allows_candidate_fallback()
         );
         for raw_status in [0, 1 << 8, 75 << 8, libc::SIGTERM] {
