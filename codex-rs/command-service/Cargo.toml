@@ -34,7 +34,6 @@ shell-utils = { workspace = true }
 thread-service-api = { workspace = true }
 tool-config = { workspace = true }
 utils-absolute-path = { workspace = true }
-utils-home-dir = { workspace = true }
 utils-output-truncation = { workspace = true }
 utils-path = { workspace = true }
 utils-pty = { workspace = true }
@@ -55,3 +54,4 @@ tempfile = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sandbox = { package = "windows-sandbox", path = "../windows-sandbox-rs", default-features = false }
+utils-home-dir = { workspace = true }

@@ -18,12 +18,14 @@ serde_json = { workspace = true }
 shlex = { workspace = true }
 tree-sitter = { workspace = true }
 tree-sitter-bash = { workspace = true }
-url = { workspace = true }
 which = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
 pretty_assertions = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+url = { workspace = true }
 
 [lib]
 doctest = false
