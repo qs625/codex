@@ -1,7 +1,6 @@
 use super::*;
 use app_server_protocol::CommandExecutionNotificationKind;
 use app_server_protocol::CommandExecutionStatus;
-use app_server_protocol::DynamicToolCallStatus;
 use app_server_protocol::is_legacy_structured_assistant_message_text;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
@@ -1768,6 +1767,7 @@ fn persisted_relative_insert_index(
 #[cfg(test)]
 mod restore_persisted_injected_context_turns_tests {
     use super::*;
+    use app_server_protocol::DynamicToolCallStatus;
     use app_server_protocol::InjectedContextSection;
     use app_server_protocol::SessionSource;
     use protocol::ThreadId;
