@@ -288,7 +288,7 @@ impl AsyncManagedClient {
     /// the first turn whose tools listing has settled the child.
     pub(crate) fn ready_server_instructions(&self) -> Option<String> {
         match self.client.clone().now_or_never() {
-            Some(Ok(client)) => client.server_instructions.clone(),
+            Some(Ok(client)) => client.server_instructions,
             _ => None,
         }
     }
