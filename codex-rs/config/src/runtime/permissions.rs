@@ -24,6 +24,8 @@ use network_proxy_api::NetworkProxyConfig;
 #[cfg(test)]
 use network_proxy_api::NetworkUnixSocketPermission as ProxyNetworkUnixSocketPermission;
 use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::is_windows_drive_absolute_path;
+use utils_absolute_path::normalize_windows_device_path;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;
@@ -699,36 +701,8 @@ fn normalize_absolute_path_for_platform(path: &str, is_windows: bool) -> Cow<'_,
     }
 }
 
-fn normalize_windows_device_path(path: &str) -> Option<String> {
-    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
-        return Some(format!(r"\\{unc}"));
-    }
-    if let Some(unc) = path.strip_prefix(r"\\.\UNC\") {
-        return Some(format!(r"\\{unc}"));
-    }
-    if let Some(path) = path.strip_prefix(r"\\?\")
-        && is_windows_drive_absolute_path(path)
-    {
-        return Some(path.to_string());
-    }
-    if let Some(path) = path.strip_prefix(r"\\.\")
-        && is_windows_drive_absolute_path(path)
-    {
-        return Some(path.to_string());
-    }
-    None
-}
-
 fn is_windows_absolute_path(path: &str) -> bool {
     is_windows_drive_absolute_path(path) || path.starts_with(r"\\")
-}
-
-fn is_windows_drive_absolute_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/')
 }
 
 fn parse_relative_subpath(subpath: &str) -> io::Result<PathBuf> {

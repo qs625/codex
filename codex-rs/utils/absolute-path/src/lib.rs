@@ -150,7 +150,7 @@ fn normalize_path_for_platform(path: &Path) -> Cow<'_, Path> {
     Cow::Borrowed(path)
 }
 
-fn normalize_windows_device_path(path: &str) -> Option<String> {
+pub fn normalize_windows_device_path(path: &str) -> Option<String> {
     if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
         return Some(format!(r"\\{unc}"));
     }
@@ -170,7 +170,7 @@ fn normalize_windows_device_path(path: &str) -> Option<String> {
     None
 }
 
-fn is_windows_drive_absolute_path(path: &str) -> bool {
+pub fn is_windows_drive_absolute_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
