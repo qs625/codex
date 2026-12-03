@@ -91,7 +91,6 @@ pub(crate) use tool_specs::create_request_permissions_tool;
 pub(crate) use tool_specs::create_request_plugin_install_tool;
 pub(crate) use tool_specs::create_request_user_input_tool;
 pub(crate) use tool_specs::create_spawn_agent_tool_v2;
-pub(crate) use tool_specs::create_test_sync_tool;
 pub(crate) use tool_specs::create_tool_search_tool;
 pub(crate) use tool_specs::create_update_goal_tool;
 pub(crate) use tool_specs::create_view_image_tool;

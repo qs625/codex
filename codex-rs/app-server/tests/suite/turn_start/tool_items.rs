@@ -4,7 +4,6 @@ use super::*;
 async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch() -> Result<()> {
     for (tool, arguments) in [
         ("workflow_list", "{}"),
-        ("test_sync_tool", "{}"),
         ("unknown_routing_test_tool", "{}"),
     ] {
         let unknown = tool == "unknown_routing_test_tool";
@@ -102,15 +101,9 @@ async fn single_domain_routing_preserves_workflow_function_and_unknown_dispatch(
                 .find(|item| item["call_id"] == "routing-call" && item["type"] == "function_call_output")
                 .expect("tool response");
             let text = output["output"].as_str().expect("text tool response");
-            if tool == "workflow_list" {
-                let registry: serde_json::Value = serde_json::from_str(text)?;
-                assert!(registry["workflows"].is_array());
-                assert!(registry["diagnostics"].is_array());
-            } else {
-                // `test_sync_tool` reports a plain success marker; the old
-                // "Plan updated" expectation outlived the plan tool removal.
-                assert_eq!(text, "ok");
-            }
+            let registry: serde_json::Value = serde_json::from_str(text)?;
+            assert!(registry["workflows"].is_array());
+            assert!(registry["diagnostics"].is_array());
         }
     }
     Ok(())

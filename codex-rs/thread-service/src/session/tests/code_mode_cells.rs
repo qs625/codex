@@ -451,7 +451,7 @@ async fn cell_execution_fixture_with_failure(
     (session, origin, receiver, manager)
 }
 
-async fn nested_test_sync(
+async fn nested_workflow_dispatch(
     session: Arc<Session>, origin: Arc<TurnContext>, cancellation: CancellationToken,
 ) -> Result<tool_service_api::ToolCallOutcome, FunctionCallError> {
     session.dispatch_code_mode_nested(
@@ -460,15 +460,13 @@ async fn nested_test_sync(
         Arc::new(tokio::sync::Mutex::new(TurnDiffTracker::new())),
         tool_service_api::ToolCall {
             call_id: uuid::Uuid::new_v4().to_string(),
-            tool_name: tool_service_api::ToolName::plain("test_sync_tool"),
-            payload: ToolPayload::Function {
-                arguments: r#"{"sleep_before_ms":120}"#.into(),
-            },
+            tool_name: tool_service_api::ToolName::plain("workflow_list"),
+            payload: ToolPayload::Function { arguments: "{}".into() },
         },
-        "nested-test-sync-display".into(),
+        "nested-workflow-display".into(),
         ToolCallSource::CodeMode {
             cell_id: "execution-cell".into(),
-            runtime_tool_call_id: "nested-test-sync".into(),
+            runtime_tool_call_id: "nested-workflow".into(),
         },
         model_service_api::unavailable_model_attempt_context(),
         cancellation,
@@ -476,13 +474,13 @@ async fn nested_test_sync(
 }
 
 #[tokio::test]
-async fn nested_test_sync_uses_original_active_or_distinct_continuation_owner() {
+async fn nested_workflow_uses_original_active_or_distinct_continuation_owner() {
     for original_active in [true, false] {
         let (session, origin, events, _manager) = cell_execution_fixture().await;
         if original_active { start_poll_event_test_turn(&session, &origin).await; }
         let result = tokio::time::timeout(
             Duration::from_secs(5),
-            nested_test_sync(session.clone(), origin.clone(), CancellationToken::new()),
+            nested_workflow_dispatch(session.clone(), origin.clone(), CancellationToken::new()),
         ).await;
         let result = match result {
             Ok(result) => result.expect("real function tool dispatch"),
@@ -516,7 +514,7 @@ async fn cancelling_queued_nested_call_does_not_wait_for_or_borrow_other_active_
     let other = session.new_default_turn_with_sub_id("other-active".into()).await;
     start_poll_event_test_turn(&session, &other).await;
     let cancel = CancellationToken::new();
-    let invocation = tokio::spawn(nested_test_sync(session.clone(), origin.clone(), cancel.clone()));
+    let invocation = tokio::spawn(nested_workflow_dispatch(session.clone(), origin.clone(), cancel.clone()));
     tokio::time::timeout(Duration::from_secs(2), async {
         while session.code_mode_pending_count_for_test().await != 1 {
             tokio::task::yield_now().await;
@@ -533,7 +531,7 @@ async fn cancelling_queued_nested_call_does_not_wait_for_or_borrow_other_active_
         assert!(!matches!(event.msg, EventMsg::BuiltinToolCallStarted(_)),
             "cancelled call must never dispatch");
     }
-    let next = tokio::spawn(nested_test_sync(session.clone(), origin.clone(), CancellationToken::new()));
+    let next = tokio::spawn(nested_workflow_dispatch(session.clone(), origin.clone(), CancellationToken::new()));
     tokio::time::timeout(Duration::from_secs(2), async {
         while session.code_mode_pending_count_for_test().await != 1 {
             tokio::task::yield_now().await;
