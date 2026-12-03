@@ -381,6 +381,16 @@ impl ServerEntry {
             .and_then(|state| state.client.clone())
     }
 
+    /// `initialize` instructions from an already-settled child, if any.
+    ///
+    /// Never awaits startup: a child that is still initializing (or was served
+    /// from a persisted catalog without being forked) simply reports `None`, so
+    /// this cannot pull MCP startup onto a caller's critical path.
+    fn ready_server_instructions(&self) -> Option<String> {
+        self.live_client()
+            .and_then(|client| client.ready_server_instructions())
+    }
+
     /// How long the current child has existed, or `None` if there is none.
     ///
     /// Diagnostics-only twin of the clamp in [`ServerEntry::release_if_idle`]:
@@ -1495,6 +1505,29 @@ impl McpConnectionManager {
         normalize_tools_for_model(tools)
     }
 
+    /// `initialize` instructions for every configured server whose child has
+    /// already finished starting, sorted by server name.
+    ///
+    /// This is a read-only snapshot: it never starts a child, never awaits
+    /// startup, and never touches the tools cache. Callers use it after a turn
+    /// has already listed tools, so a server that is still initializing is
+    /// simply omitted and picked up on a later turn. Servers without non-empty
+    /// instructions are omitted too.
+    pub fn settled_server_instructions(&self) -> Vec<(String, String)> {
+        let mut servers = self
+            .servers
+            .iter()
+            .filter_map(|(name, entry)| {
+                entry
+                    .ready_server_instructions()
+                    .filter(|instructions| !instructions.trim().is_empty())
+                    .map(|instructions| (name.clone(), instructions))
+            })
+            .collect::<Vec<_>>();
+        servers.sort_by(|left, right| left.0.cmp(&right.0));
+        servers
+    }
+
     fn with_server_metadata(&self, mut tool: ToolInfo) -> ToolInfo {
         let Some(metadata) = self.server_metadata.get(&tool.server_name) else {
             tool.supports_parallel_tool_calls = false;
@@ -1874,6 +1907,10 @@ impl McpConnectionRuntime for McpConnectionManager {
 
     fn list_all_tools<'a>(&'a self) -> McpRuntimeFuture<'a, Vec<ToolInfo>> {
         Box::pin(async move { McpConnectionManager::list_all_tools(self).await })
+    }
+
+    fn ready_server_instructions(&self) -> Vec<(String, String)> {
+        McpConnectionManager::settled_server_instructions(self)
     }
 
     fn list_tools_for_server<'a>(

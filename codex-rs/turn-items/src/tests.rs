@@ -857,6 +857,10 @@ fn injected_context_labels_use_specific_source_categories() {
         ),
         context_message(
             "developer",
+            "<mcp_servers_instructions>\n## MCP Servers\nbody\n</mcp_servers_instructions>",
+        ),
+        context_message(
+            "developer",
             "<permissions instructions>\nSandbox: workspace-write\n</permissions instructions>",
         ),
         context_message(
@@ -900,6 +904,7 @@ fn injected_context_labels_use_specific_source_categories() {
             "Workflows",
             "Agents",
             "Plugins",
+            "MCP Servers",
             "Permissions",
             "Personality",
             "Collaboration Mode",

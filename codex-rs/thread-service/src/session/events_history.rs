@@ -241,6 +241,101 @@ mod init_context_tool_fact_tests {
     use super::*;
     use serde_json::json;
 
+    fn display_item_with_sections(labels: &[&str]) -> InjectedContextItem {
+        let id = "assembly".to_string();
+        InjectedContextItem {
+            id: id.clone(),
+            kind: Some(InjectedContextKind::Initialization),
+            injection_reason: Some("initialization".to_string()),
+            title: "Initialization Context".to_string(),
+            preview: String::new(),
+            sections: labels
+                .iter()
+                .enumerate()
+                .map(|(order, label)| InjectedContextSection {
+                    id: Some(format!("{id}:{order}")),
+                    kind: "other".to_string(),
+                    channel: Some("developer".to_string()),
+                    placement: Some("initialContext".to_string()),
+                    order: Some(order as u32),
+                    label: (*label).to_string(),
+                    text: format!("{label} body"),
+                    structured: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn append_mcp_servers_section_is_idempotent_and_keeps_tools_identity() {
+        let mut item = display_item_with_sections(&["Permissions"]);
+        // Simulate a Tools section that must keep its stable id/order.
+        let tool_order = item.sections.len() as u32;
+        item.sections.push(InjectedContextSection {
+            id: Some(format!("assembly:{tool_order}")),
+            kind: "tools".to_string(),
+            channel: Some("developer".to_string()),
+            placement: Some("initialContext".to_string()),
+            order: Some(tool_order),
+            label: "Tools".to_string(),
+            text: "[]".to_string(),
+            structured: None,
+        });
+        append_mcp_servers_display_section(&mut item, "mcp body".to_string());
+        append_mcp_servers_display_section(&mut item, "mcp body".to_string());
+        assert_eq!(
+            item.sections
+                .iter()
+                .filter(|section| section.kind == "mcpServers")
+                .count(),
+            1
+        );
+        let tools = item
+            .sections
+            .iter()
+            .find(|section| section.kind == "tools")
+            .expect("tools section");
+        assert_eq!(tools.order, Some(tool_order), "Tools order must not shift");
+        assert_eq!(tools.id.as_deref(), Some("assembly:1"));
+        let mcp = item
+            .sections
+            .iter()
+            .find(|section| section.kind == "mcpServers")
+            .expect("mcp section");
+        assert_eq!(mcp.order, Some(2));
+        assert_eq!(mcp.id.as_deref(), Some("assembly:2"));
+        assert_eq!(mcp.text, "mcp body");
+    }
+
+    #[test]
+    fn history_detects_recorded_mcp_servers_section() {
+        let marker = protocol::protocol::MCP_SERVERS_INSTRUCTIONS_OPEN_TAG;
+        let developer = |role: &str, text: String| ResponseItem::Message {
+            id: None,
+            role: role.to_string(),
+            content: vec![protocol::models::ContentItem::InputText { text }],
+            phase: None,
+        };
+        let recorded = format!("{marker}\n## MCP Servers\nbody");
+        assert_eq!(
+            recorded_mcp_servers_text_in_history(&[developer("developer", recorded.clone())]),
+            Some(recorded.clone())
+        );
+        // The same marker from a user message (e.g. pasted text) is not the
+        // recorded section and must not suppress injection.
+        assert_eq!(
+            recorded_mcp_servers_text_in_history(&[developer("user", recorded.clone())]),
+            None
+        );
+        assert_eq!(
+            recorded_mcp_servers_text_in_history(&[developer(
+                "developer",
+                "## MCP Servers".to_string()
+            )]),
+            None
+        );
+    }
+
     #[test]
     fn tool_fact_classifies_provider_types_and_honors_exact_schema_boundary() {
         let function = json!({
@@ -1253,6 +1348,74 @@ fn push_init_context_section(
     });
 }
 
+/// Append the `MCP Servers` section to a prepared init-context display item.
+///
+/// Idempotent: an item that already carries the section is left unchanged.
+/// The section text must be the exact model-visible render so the UI projection
+/// and the developer message cannot drift.
+fn append_mcp_servers_display_section(
+    context: &mut InjectedContextItem,
+    text: String,
+) {
+    if context
+        .sections
+        .iter()
+        .any(|section| section.kind == "mcpServers")
+    {
+        return;
+    }
+    // Append at the end so the existing Tools section keeps its stable
+    // id/order. Inserting before Tools would reindex it and make the durable
+    // Tools audit (which predates this section on legacy threads) disagree with
+    // the in-memory projection.
+    let order = context.sections.len() as u32;
+    context.sections.push(InjectedContextSection {
+        id: Some(format!("{}:{order}", context.id)),
+        kind: "mcpServers".to_string(),
+        channel: Some("developer".to_string()),
+        placement: Some("initialContext".to_string()),
+        order: Some(order),
+        label: "MCP Servers".to_string(),
+        text,
+        structured: None,
+    });
+    let mut preview_labels = Vec::new();
+    for section in &context.sections {
+        if !preview_labels.contains(&section.label) {
+            preview_labels.push(section.label.clone());
+        }
+        if preview_labels.len() == 3 {
+            break;
+        }
+    }
+    context.preview = preview_labels.join(" • ");
+}
+
+/// The exact `MCP Servers` developer-message text already in history, if any.
+///
+/// Matched on a developer message that *starts* with the section marker, so a
+/// user pasting the tag never counts. This is the resume/replay source of
+/// truth: the message is recorded before its display section, and compaction
+/// re-emits it into the fresh context, so history always carries it once it
+/// exists.
+fn recorded_mcp_servers_text_in_history(items: &[ResponseItem]) -> Option<String> {
+    items.iter().find_map(|item| match item {
+        ResponseItem::Message { role, content, .. } if role == "developer" => {
+            content.iter().find_map(|content| match content {
+                protocol::models::ContentItem::InputText { text }
+                    if text
+                        .trim_start()
+                        .starts_with(protocol::protocol::MCP_SERVERS_INSTRUCTIONS_OPEN_TAG) =>
+                {
+                    Some(text.clone())
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    })
+}
+
 /// Record an initialization-context section for display only.
 ///
 /// Agent role instructions live in the top-level `instructions` field, so they
@@ -1808,6 +1971,62 @@ fn compaction_tools_display_item_for_boundary(
 }
 
 impl Session {
+    /// Build the `MCP Servers` section from settled server instructions, or
+    /// `None` when no server has non-empty `initialize` instructions.
+    async fn build_mcp_servers_section(&self) -> Option<McpServersInstructions> {
+        let entries = self
+            .ready_mcp_server_instructions()
+            .await
+            .into_iter()
+            .map(|(name, instructions)| McpServerInstructionsEntry { name, instructions })
+            .collect::<Vec<_>>();
+        McpServersInstructions::from_servers(entries)
+    }
+
+    /// The exact `MCP Servers` developer-message text already recorded for this
+    /// thread, if any. The tools audit reuses it verbatim for the display
+    /// section so the model-visible message and the UI projection are
+    /// byte-identical.
+    async fn recorded_mcp_servers_section_text(&self) -> Option<String> {
+        let state = self.state.lock().await;
+        recorded_mcp_servers_text_in_history(state.history.raw_items())
+    }
+
+    /// Record the `MCP Servers` initialization-context message once per thread.
+    ///
+    /// Runs only after a turn has listed MCP tools, so every server that has
+    /// finished initializing exposes its `initialize` instructions for free.
+    /// This never starts or awaits a child: servers still starting are simply
+    /// absent from this turn's section and get picked up on a later turn.
+    ///
+    /// The model-visible developer message is recorded here; the matching
+    /// display section is appended to the prepared initialization audit by
+    /// [`Self::persist_initial_tools_before_dispatch`] from the same render.
+    pub(crate) async fn inject_mcp_servers_message_before_dispatch(
+        &self,
+        turn_context: &TurnContext,
+    ) {
+        let Some(section) = self.build_mcp_servers_section().await else {
+            return;
+        };
+        // Idempotent across retries, resume, and compact: the message itself is
+        // the marker, and it survives compaction because the compact path
+        // re-emits it. This avoids cloning the (possibly multi-MB) prepared
+        // display payload on every steady-state turn.
+        {
+            let state = self.state.lock().await;
+            if recorded_mcp_servers_text_in_history(state.history.raw_items()).is_some() {
+                return;
+            }
+        }
+
+        self.record_conversation_items(
+            turn_context,
+            &[context_manager::ContextualUserFragment::into(section)],
+        )
+            .await;
+    }
+
     #[cfg(test)]
     fn self_arc_for_initial_context(&self) -> Option<Arc<Self>> {
         self.self_weak.get().and_then(Weak::upgrade)
@@ -4814,6 +5033,16 @@ impl Session {
             );
         }
         let mut initialization_display_item = assembled.display_item;
+        let mut response_items = assembled.response_items;
+        // Compact rebuilds the fresh initial context while servers are already
+        // running, so re-include the `MCP Servers` section that the previous
+        // context carried. It is added to both the model-visible items and the
+        // display projection from one render.
+        if let Some(section) = self.build_mcp_servers_section().await {
+            let rendered = section.render();
+            append_mcp_servers_display_section(&mut initialization_display_item, rendered);
+            response_items.push(context_manager::ContextualUserFragment::into(section));
+        }
         initialization_display_item.injection_reason = Some("compaction".to_string());
         initialization_display_item.preview = format!(
             "{} context sections captured at compaction",
@@ -4831,7 +5060,7 @@ impl Session {
         }
         Ok(FreshCompactInitialContext {
             user_instructions: user_instructions.combined(),
-            response_items: assembled.response_items,
+            response_items,
             initialization_display_item,
             reference_context_item,
         })
@@ -5483,7 +5712,8 @@ impl Session {
                 });
         let mut existing_local_tool_section = None;
         let mut standalone_compaction_tools = None;
-        let item = if let Some(snapshot) = reference_context_item
+        let mut upgrade_tools_to_current = false;
+        let mut item = if let Some(snapshot) = reference_context_item
             .as_mut()
             .and_then(|item| item.init_context_snapshot.as_mut())
         {
@@ -5505,6 +5735,22 @@ impl Session {
                 return Err(ProtocolErr::DurableCheckpointFailed(
                     "prepared compaction boundary has invalid canonical audit metadata".to_string(),
                 ));
+            }
+            // Attach the `MCP Servers` section (if this thread recorded one) to
+            // the prepared initialization audit, so a single durable record
+            // owns both. The section text is the exact model-visible message
+            // recorded this turn, so model and UI share one render. An existing
+            // section is left untouched (idempotent across retries and resume).
+            if matches!(
+                context.kind,
+                Some(InjectedContextKind::Initialization | InjectedContextKind::CompactionBoundary)
+            ) && !context
+                .sections
+                .iter()
+                .any(|section| section.kind == "mcpServers")
+                && let Some(text) = self.recorded_mcp_servers_section_text().await
+            {
+                append_mcp_servers_display_section(&mut context, text);
             }
             let tool_sections = context
                 .sections
@@ -5695,8 +5941,35 @@ impl Session {
                                 .to_string(),
                         ));
                     }
-                    standalone_compaction_tools = None;
-                    false
+                    // A durable record from before the `MCP Servers` section
+                    // existed has the Tools audit but no MCP section. If this
+                    // thread has since recorded one, upgrade instead of
+                    // installing the older fact and dropping the section from
+                    // the display projection.
+                    let expected_has_mcp_section = matches!(
+                        &item,
+                        TurnItem::InjectedContext(context)
+                            if context
+                                .sections
+                                .iter()
+                                .any(|section| section.kind == "mcpServers")
+                    );
+                    let persisted_has_mcp_section = persisted_context
+                        .sections
+                        .iter()
+                        .any(|section| section.kind == "mcpServers");
+                    if expected_has_mcp_section && !persisted_has_mcp_section {
+                        // The durable fact predates the `MCP Servers` section.
+                        // Rewrite its Tools audit from this dispatch's current
+                        // tool set so the upgrade can never persist a stale
+                        // catalog captured by an earlier attempt.
+                        upgrade_tools_to_current = true;
+                        standalone_compaction_tools = None;
+                        true
+                    } else {
+                        standalone_compaction_tools = None;
+                        false
+                    }
                 }
                 [] if standalone_compaction_tools.is_some()
                     || sibling_compaction_boundary.is_some() =>
@@ -5708,9 +5981,15 @@ impl Session {
                         unreachable!("prepared-context audit is always injected context");
                     };
                     let mut expected_baseline = expected_context.clone();
+                    // The `MCP Servers` section is added after the initial
+                    // context is recorded (once the turn's tool listing has
+                    // settled MCP startup), so the durable pre-Tools baseline
+                    // legitimately predates it. Strip it here for the same
+                    // reason the Tools audit itself is stripped: it is not part
+                    // of the baseline being compared.
                     expected_baseline
                         .sections
-                        .retain(|section| section.kind != "tools");
+                        .retain(|section| section.kind != "tools" && section.kind != "mcpServers");
                     let mut preview_labels = Vec::new();
                     for section in &expected_baseline.sections {
                         if !preview_labels.contains(&section.label) {
@@ -5818,13 +6097,40 @@ impl Session {
             let expected_structured = InitContextStructured::Tools {
                 tools: tool_facts(prepared_tools_json),
             };
-            if existing_tool_section.text != tools_json
-                || existing_tool_section.structured.as_ref() != Some(&expected_structured)
-            {
-                return Err(ProtocolErr::DurableCheckpointFailed(
-                    "unpersisted prepared-context Tools section has different audit data"
-                        .to_string(),
-                ));
+            let differs = existing_tool_section.text != tools_json
+                || existing_tool_section.structured.as_ref() != Some(&expected_structured);
+            if differs {
+                // On the `MCP Servers` upgrade path the in-memory Tools audit
+                // may have been captured by an earlier attempt, so a legitimate
+                // tool-catalog change is expected. Rewrite the Tools section
+                // from this dispatch's current tool set instead of rejecting
+                // it. Outside that path a mismatch is still a real conflict.
+                if !upgrade_tools_to_current {
+                    return Err(ProtocolErr::DurableCheckpointFailed(
+                        "unpersisted prepared-context Tools section has different audit data"
+                            .to_string(),
+                    ));
+                }
+                if let TurnItem::InjectedContext(context) = &mut item
+                    && let Some(section) = context
+                        .sections
+                        .iter_mut()
+                        .find(|section| section.kind == "tools")
+                {
+                    section.text = tools_json.clone();
+                    section.structured = Some(expected_structured);
+                    // The durable `TurnContext` and the in-memory reference
+                    // carry their own clone of this prepared display item. Keep
+                    // them in lockstep with the rewritten `ItemCompleted`,
+                    // otherwise the next turn's audit compares the stale Tools
+                    // section and hard-fails.
+                    if let Some(snapshot) = reference_context_item
+                        .as_mut()
+                        .and_then(|item| item.init_context_snapshot.as_mut())
+                    {
+                        snapshot.prepared_display_item = Some(context.clone());
+                    }
+                }
             }
         }
         let completed = EventMsg::ItemCompleted(ItemCompletedEvent {

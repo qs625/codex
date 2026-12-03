@@ -204,6 +204,15 @@ pub trait McpConnectionRuntime: McpToolRuntime {
 
     fn list_all_tools<'a>(&'a self) -> McpRuntimeFuture<'a, Vec<mcp_types::ToolInfo>>;
 
+    /// `initialize` instructions for servers whose startup already settled.
+    ///
+    /// Read-only: must not start or await any MCP child. Servers that are
+    /// still initializing (or expose no instructions) are omitted. Sorted by
+    /// server name.
+    fn ready_server_instructions(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     /// List and normalize one server's tools only.
     ///
     /// Callers that consume a single server's catalog (the apps/connectors

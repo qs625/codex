@@ -987,3 +987,132 @@ fn durable_turn_context_item_matches_legacy_clone_and_clear_byte_for_byte() {
         );
     }
 }
+
+/// A thread that recorded its Tools audit before any MCP server had
+/// instructions, then gained one on a later turn, must be able to upgrade the
+/// prepared audit even if the tool catalog also changed in between. The upgrade
+/// rewrites the Tools section from the current dispatch's tool set, so it must
+/// not reject the legitimate catalog change as stale audit data.
+#[tokio::test]
+async fn mcp_servers_upgrade_rewrites_stale_tools_audit_instead_of_failing() {
+    use crate::session::tests::{attach_thread_persistence, make_session_and_context};
+
+    let (mut session, turn_context) = make_session_and_context().await;
+    let rollout_path = attach_thread_persistence(&mut session).await;
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let cancellation = CancellationToken::new();
+
+    let first_tools = vec![serde_json::json!({
+        "type": "function",
+        "name": "first_tool",
+        "parameters": {"type": "object"}
+    })];
+    session
+        .persist_initial_tools_before_dispatch(&turn_context, &first_tools, &cancellation)
+        .await
+        .expect("first tools audit without mcp section");
+
+    // Simulate a later turn where MCP instructions became available: record the
+    // developer message exactly as the turn path does.
+    let marker = protocol::protocol::MCP_SERVERS_INSTRUCTIONS_OPEN_TAG;
+    let mcp_message = ResponseItem::Message {
+        id: None,
+        role: "developer".to_string(),
+        content: vec![protocol::models::ContentItem::InputText {
+            text: format!("{marker}\n## MCP Servers\n### fixture\nUse the fixture tools.\n</mcp_servers_instructions>"),
+        }],
+        phase: None,
+    };
+    session
+        .record_conversation_items(&turn_context, &[mcp_message])
+        .await;
+
+    // The tool catalog changed between attempts.
+    let second_tools = vec![
+        serde_json::json!({
+            "type": "function",
+            "name": "first_tool",
+            "parameters": {"type": "object"}
+        }),
+        serde_json::json!({
+            "type": "function",
+            "name": "second_tool",
+            "parameters": {"type": "object"}
+        }),
+    ];
+    session
+        .persist_initial_tools_before_dispatch(&turn_context, &second_tools, &cancellation)
+        .await
+        .expect("upgrade must accept the current tool catalog");
+
+    let display = crate::test_support::display_events_for_test(&session).await;
+    let mut initialization_sections = Vec::new();
+    for item in &display {
+        if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item
+            && let TurnItem::InjectedContext(context) = &event.item
+            && context.kind == Some(protocol::items::InjectedContextKind::Initialization)
+        {
+            initialization_sections.push(context.sections.clone());
+        }
+    }
+    let sections = initialization_sections
+        .pop()
+        .expect("initialization display item");
+    assert!(
+        sections.iter().any(|section| section.kind == "mcpServers"),
+        "upgraded audit must carry the MCP Servers section"
+    );
+    let tools = sections
+        .iter()
+        .find(|section| section.kind == "tools")
+        .expect("tools section");
+    let audited: Vec<serde_json::Value> =
+        serde_json::from_str(&tools.text).expect("tools audit json");
+    assert_eq!(
+        audited
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap_or_default())
+            .collect::<Vec<_>>(),
+        vec!["first_tool", "second_tool"],
+        "the upgraded Tools audit must reflect the current catalog"
+    );
+
+    // The durable `TurnContext` written alongside the audit must carry the same
+    // rewritten Tools section as the `ItemCompleted`, so a later resume/audit
+    // compares identical facts.
+    session.flush_rollout().await.expect("flush upgrade");
+    let durable = rollout::RolloutRecorder::load_rollout_items(&rollout_path)
+        .await
+        .expect("load rollout")
+        .0;
+    let mut turn_context_tools = None;
+    for item in &durable {
+        if let RolloutItem::TurnContext(context) = item
+            && let Some(snapshot) = context.init_context_snapshot.as_ref()
+            && let Some(prepared) = snapshot.prepared_display_item.as_ref()
+            && prepared
+                .sections
+                .iter()
+                .any(|section| section.kind == "mcpServers")
+        {
+            turn_context_tools = prepared
+                .sections
+                .iter()
+                .find(|section| section.kind == "tools")
+                .map(|section| section.text.clone());
+        }
+    }
+    assert_eq!(
+        turn_context_tools.as_deref(),
+        Some(tools.text.as_str()),
+        "the durable TurnContext Tools section must match the ItemCompleted"
+    );
+
+    // A subsequent dispatch must not hard-fail comparing the upgraded fact.
+    session
+        .persist_initial_tools_before_dispatch(&turn_context, &second_tools, &cancellation)
+        .await
+        .expect("a later turn must accept the upgraded audit");
+}

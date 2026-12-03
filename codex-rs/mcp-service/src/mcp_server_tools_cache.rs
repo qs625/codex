@@ -20,7 +20,12 @@ use crate::mcp_tools_cache::ServerToolsCache;
 ///
 /// Bump when the on-disk shape changes; older files then read as `Invalid` and
 /// are refetched rather than mis-parsed.
-pub(crate) const MCP_TOOLS_CACHE_SCHEMA_VERSION: u8 = 1;
+///
+/// v2: `ToolInfo::namespace_description` no longer carries MCP `initialize`
+/// instructions (they moved to the `MCP Servers` init-context section), so
+/// caches written by v1 would replay the removed duplication. Reading them as
+/// `Invalid` forces one refetch instead.
+pub(crate) const MCP_TOOLS_CACHE_SCHEMA_VERSION: u8 = 2;
 
 const MCP_TOOLS_CACHE_DIR: &str = "cache/mcp_server_tools";
 

@@ -279,6 +279,20 @@ impl AsyncManagedClient {
         self.client.clone().await
     }
 
+    /// `initialize` instructions from an already-resolved startup, without
+    /// awaiting or triggering startup.
+    ///
+    /// Used to project the `MCP Servers` init-context section after a turn has
+    /// already listed tools. Returning `None` while the child is still
+    /// initializing keeps this off any critical path: the section is filled on
+    /// the first turn whose tools listing has settled the child.
+    pub(crate) fn ready_server_instructions(&self) -> Option<String> {
+        match self.client.clone().now_or_never() {
+            Some(Ok(client)) => client.server_instructions,
+            _ => None,
+        }
+    }
+
     /// The terminal startup error, if startup already finished with `Err`.
     ///
     /// Clones the `Shared` handle and polls the clone once. A completed shared
@@ -462,7 +476,6 @@ pub(crate) async fn list_tools_for_client_uncached(
     server_name: &str,
     client: &Arc<RmcpClient>,
     timeout: Option<Duration>,
-    server_instructions: Option<&str>,
 ) -> Result<Vec<ToolInfo>> {
     let resp = client
         .list_tools_with_connector_ids(/*params*/ None, timeout)
@@ -482,14 +495,10 @@ pub(crate) async fn list_tools_for_client_uncached(
                 );
             let callable_name = tool_def.name.to_string();
             let callable_namespace = format!("mcp__{server_name}__");
-            let has_connector_metadata = connector_id.is_some()
-                || connector_name.is_some()
-                || connector_description.is_some();
-            let namespace_description = if has_connector_metadata {
-                connector_description
-            } else {
-                server_instructions.map(str::to_string)
-            };
+            // MCP `initialize` instructions are surfaced once via the
+            // `MCP Servers` init-context section, not duplicated into tool
+            // namespace descriptions.
+            let namespace_description = connector_description;
             ToolInfo {
                 server_name: server_name.to_owned(),
                 supports_parallel_tool_calls: false,
@@ -717,7 +726,6 @@ async fn start_server_task(
         &server_name,
         &client,
         startup_timeout,
-        initialize_result.instructions.as_deref(),
     )
     .await
     .map_err(StartupOutcomeError::from)?;
@@ -909,6 +917,7 @@ mod tests {
                 capabilities: rmcp::model::ServerCapabilities::builder()
                     .enable_tools()
                     .build(),
+                instructions: Some("local server instructions".to_string()),
                 ..Default::default()
             }
         }
@@ -1301,7 +1310,7 @@ mod tests {
                 cache_dir: "cache/mcp_server_tools",
                 key_material: "wiring-key".to_string(),
             },
-            schema_version: 1,
+            schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
         };
         assert!(
             cache.startup_snapshot().is_none(),
@@ -1337,6 +1346,17 @@ mod tests {
         let fetched = managed.tools.as_ref().clone();
         assert_eq!(fetched.len(), 1, "the fixture publishes one tool");
         assert_eq!(fetched[0].tool.name, "fresh_tool");
+        // `initialize` instructions live in the `MCP Servers` init-context
+        // section now; they must not leak into the tool namespace description.
+        assert_eq!(
+            fetched[0].namespace_description, None,
+            "server instructions must not be duplicated into tool definitions"
+        );
+        assert_eq!(
+            managed.server_instructions.as_deref(),
+            Some("local server instructions"),
+            "the authoritative instructions are still retained for the section"
+        );
         drop(managed);
 
         // The write happened inside `start_server_task`, so a brand-new launch
@@ -1471,7 +1491,7 @@ mod tests {
                 cache_dir: "cache/mcp_server_tools",
                 key_material: "filter-key".to_string(),
             },
-            schema_version: 1,
+            schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
         };
         cache.write(&[
             cached_tool("wiring-read", "kept"),
@@ -1513,7 +1533,7 @@ mod tests {
                 cache_dir: "cache/mcp_server_tools",
                 key_material: "read-path-key".to_string(),
             },
-            schema_version: 1,
+            schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
         };
         let cached = vec![
             cached_tool("wiring-read", "inspect_macho"),

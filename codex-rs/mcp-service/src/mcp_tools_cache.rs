@@ -279,7 +279,7 @@ mod tests {
                 cache_dir: "cache/mcp_server_tools",
                 key_material: key.to_string(),
             },
-            schema_version: 1,
+            schema_version: crate::mcp_server_tools_cache::MCP_TOOLS_CACHE_SCHEMA_VERSION,
         }
     }
 
