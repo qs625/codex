@@ -7915,6 +7915,11 @@ async fn stale_defer_async_input_does_not_override_steered_input() {
 #[tokio::test]
 async fn tool_calls_reopen_async_input_for_current_turn() {
     let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    // Handling a tool-call output persists a model checkpoint, which requires a
+    // persistence backend; seed the initial context too so dispatch writes the
+    // prepared-context audit through the normal path.
+    let (sess, tc) = with_test_persistence(sess, tc).await;
+    Box::pin(sess.record_initial_context_and_set_reference_context_item(&tc)).await;
     let communication = InterAgentCommunication::new(
         AgentPath::try_from("/root/worker").expect("worker path should parse"),
         AgentPath::root(),
