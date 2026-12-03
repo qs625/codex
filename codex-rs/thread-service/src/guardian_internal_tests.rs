@@ -108,7 +108,16 @@ async fn guardian_test_session_and_turn_with_base_url(
     );
     turn.user_instructions = None;
 
-    (Arc::new(session), Arc::new(turn))
+    // The session/turn now run against a live thread manager, so downstream
+    // code can reach back through `TurnContext::session_arc`/`self_arc`.
+    // Wire the weak self references like the other session fixtures do;
+    // otherwise those lookups panic with "must remain alive".
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+    turn.session = Arc::downgrade(&session);
+    let turn = Arc::new(turn);
+    let _ = turn.self_weak.set(Arc::downgrade(&turn));
+    (session, turn)
 }
 
 async fn seed_guardian_parent_history(session: &Arc<Session>, turn: &Arc<TurnContext>) {
