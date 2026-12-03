@@ -391,29 +391,30 @@ Reload developer instructions v2.
         .await;
     let initial_context = session.build_initial_context(&next_turn).await;
     let developer_texts = developer_input_texts(&initial_context);
+    // Agent role text is folded into the top-level `instructions` field, not
+    // the model-visible developer input items. The refreshed turn must carry the
+    // new role body there and drop the stale one.
     assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("Reload role v2")),
-        "expected refreshed agent role description in init context, got {developer_texts:?}"
+        next_turn
+            .developer_instructions
+            .as_deref()
+            .is_some_and(|text| text.contains("Reload developer instructions v2.")),
+        "expected refreshed agent role in top-level instructions, got {:?}",
+        next_turn.developer_instructions
+    );
+    assert!(
+        !next_turn
+            .developer_instructions
+            .as_deref()
+            .is_some_and(|text| text.contains("Reload developer instructions v1.")),
+        "did not expect stale agent role in top-level instructions, got {:?}",
+        next_turn.developer_instructions
     );
     assert!(
         !developer_texts
             .iter()
-            .any(|text| text.contains("Reload role v1")),
-        "did not expect stale agent role description in init context, got {developer_texts:?}"
-    );
-    assert!(
-        developer_texts
-            .iter()
-            .any(|text| text.contains("Reload developer instructions v2.")),
-        "expected refreshed current role instructions in init context, got {developer_texts:?}"
-    );
-    assert!(
-        !developer_texts
-            .iter()
-            .any(|text| text.contains("Reload developer instructions v1.")),
-        "did not expect stale current role instructions in init context, got {developer_texts:?}"
+            .any(|text| text.contains("Reload developer instructions v")),
+        "agent role must stay out of the model-visible developer input items, got {developer_texts:?}"
     );
 }
 
