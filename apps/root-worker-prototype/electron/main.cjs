@@ -24,7 +24,6 @@ const { ScheduleStore } = require("./scheduleStore.cjs");
 const {
   recomputeNextFire,
   scheduleTriggerText,
-  describeSchedule,
 } = require("./scheduleSpec.cjs");
 const { previewWorkspaceResource, readBoundedResourceText } = require("./workspaceResourcePreview.cjs");
 const {
@@ -1310,8 +1309,10 @@ function projectTaskDatabasePath() {
 // store keeps the row pending for a later reconnect (never dropped).
 function deliverScheduleFire(entry) {
   const inputId = `schedule:${entry.subscription_id}:${entry.next_fire_at_ms}`;
-  const summary = summarizeStoredSchedule(entry.spec);
-  const text = scheduleTriggerText(entry.label, summary, entry.message);
+  // Use the summary persisted at creation time. Recomputing it at delivery is
+  // wrong for one-shots: a `once_at` whose time has passed fails validation and
+  // a `once_after` would re-derive a bogus future time.
+  const text = scheduleTriggerText(entry.label, entry.summary, entry.message);
   const content = {
     tool: "schedule_subscribe",
     title: "Schedule triggered",
@@ -1321,16 +1322,6 @@ function deliverScheduleFire(entry) {
     return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content);
   } catch {
     return false;
-  }
-}
-
-// Human-readable summary of a stored schedule spec, matching the backend's
-// wording. Falls back to the kind name if the spec cannot be recompiled.
-function summarizeStoredSchedule(spec) {
-  try {
-    return describeSchedule(spec);
-  } catch {
-    return typeof spec?.kind === "string" ? spec.kind : "schedule";
   }
 }
 
@@ -1358,6 +1349,21 @@ function getScheduleStore() {
 
 function scheduleDatabasePath() {
   return path.join(app.getPath("userData"), "schedules.sqlite");
+}
+
+// Drop every schedule owned by a thread that is being archived or deleted, so a
+// reactivated thread cannot fire a stale reminder. Best-effort: a failure here
+// must never block the archive/delete operation.
+function purgeSchedulesForThread(threadId) {
+  if (typeof threadId !== "string" || !threadId) return;
+  try {
+    getScheduleStore().deleteForThread(threadId);
+  } catch (error) {
+    console.warn(
+      "[prototype] schedule purge skipped",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 // Tell renderers that a project's task board changed. The payload carries the
@@ -1697,6 +1703,7 @@ ipcMain.handle("codex:startSelfCommand", async (_event, payload = {}) => {
 ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
+  purgeSchedulesForThread(threadId);
   return { ok: true };
 });
 
@@ -1704,6 +1711,7 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   const response = await appServerClient.request("agent/delete", { threadId });
   for (const deletedThreadId of response?.deletedThreadIds ?? []) {
     threadRuntimeById.delete(deletedThreadId);
+    purgeSchedulesForThread(deletedThreadId);
   }
   return response;
 });

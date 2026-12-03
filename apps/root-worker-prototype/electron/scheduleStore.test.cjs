@@ -150,3 +150,47 @@ test("unsubscribe only removes the owning thread's schedule", () => {
   assert.equal(store.row("sub-1"), null);
   store.close();
 });
+
+test("startup catch-up of a short interval closed for a long time lands on a future tick", () => {
+  const nowRef = { value: 1_000 };
+  const store = makeStore({ nowRef });
+  create(store, { kind: "every_interval", interval_ms: 1_000 }, nowRef.value);
+  // App closed for ~3 hours; a one-by-one advance would exceed any sane guard.
+  nowRef.value = 1_000 + 3 * 60 * 60 * 1_000 + 500;
+  store.recoverOnStartup(recomputeNextFire);
+  const row = store.row("sub-1");
+  assert.ok(row, "short-interval row must not be dropped");
+  assert.ok(row.next_fire_at_ms > nowRef.value);
+  assert.equal((row.next_fire_at_ms - 1_000) % 1_000, 0);
+  store.close();
+});
+
+test("a one-shot persists its trigger summary for delivery", () => {
+  const nowRef = { value: Date.parse("2026-01-01T00:00:00Z") };
+  const store = makeStore({ nowRef });
+  create(store, { kind: "once_at", run_at: "2026-01-01T00:05:00Z" }, nowRef.value);
+  const row = store.row("sub-1");
+  assert.equal(row.summary, "once at 2026-01-01T00:05:00+00:00");
+  store.close();
+});
+
+test("once_after persists the absolute fire time in its summary", () => {
+  const nowRef = { value: Date.parse("2026-01-01T00:00:00Z") };
+  const store = makeStore({ nowRef });
+  create(store, { kind: "once_after", delay_ms: 60_000 }, nowRef.value);
+  const row = store.row("sub-1");
+  assert.equal(row.summary, "once at 2026-01-01T00:01:00+00:00");
+  assert.equal(row.next_fire_at_ms, Date.parse("2026-01-01T00:01:00Z"));
+  store.close();
+});
+
+test("deleteForThread removes only that thread's schedules", () => {
+  const nowRef = { value: 1_000 };
+  const store = makeStore({ nowRef });
+  create(store, { kind: "every_interval", interval_ms: 5_000 }, nowRef.value, { threadId: "thread-1" });
+  create(store, { kind: "every_interval", interval_ms: 5_000 }, nowRef.value, { threadId: "thread-2" });
+  assert.equal(store.deleteForThread("thread-1"), 1);
+  assert.equal(store.listForThread("thread-1").length, 0);
+  assert.equal(store.listForThread("thread-2").length, 1);
+  store.close();
+});

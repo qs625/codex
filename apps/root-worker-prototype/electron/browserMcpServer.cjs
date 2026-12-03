@@ -46,6 +46,9 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
   function unregisterSseSession(sessionId) {
     if (!sseSessions.has(sessionId)) return;
     sseSessions.delete(sessionId);
+    // The MCP session binding (sessionId -> threadId) intentionally survives a
+    // GET-stream disconnect: rmcp reconnects the SSE stream with the same
+    // session id, so dropping the binding here would strand the thread.
     const threadId = sessionThreads.get(sessionId);
     const set = threadId ? sessionsByThread.get(threadId) : undefined;
     if (set) {
@@ -155,8 +158,27 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
       handleSseGet(req, res);
       return;
     }
+    if (req.method === "DELETE") {
+      // rmcp ends an MCP session with DELETE; drop the binding so
+      // `sessionThreads` cannot grow without bound across reconnects.
+      const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
+      if (typeof sessionId === "string" && sessionId) {
+        sessionThreads.delete(sessionId);
+        const live = sseSessions.get(sessionId);
+        if (live && !live.destroyed && !live.writableEnded) {
+          try {
+            live.end();
+          } catch {
+            // Ignored; the socket is closing anyway.
+          }
+        }
+        unregisterSseSession(sessionId);
+      }
+      res.writeHead(200).end();
+      return;
+    }
     if (req.method !== "POST") {
-      res.writeHead(405, { Allow: "POST, GET" }).end();
+      res.writeHead(405, { Allow: "POST, GET, DELETE" }).end();
       return;
     }
     // Core is a native HTTP client. Browser-origin requests are not part of
@@ -224,15 +246,20 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
       // client's follow-up GET opens an SSE stream under this session id, which
       // is the only liveness signal a server push trusts.
       const initThreadId = body.params?._meta?.threadId;
-      const sessionId = randomUUID();
-      if (typeof initThreadId === "string" && initThreadId.trim()) {
+      const bound =
+        typeof initThreadId === "string" && initThreadId.trim().length > 0;
+      const sessionId = bound ? randomUUID() : null;
+      if (bound) {
         bindSession(sessionId, initThreadId);
       }
       if (!res.destroyed && !res.writableEnded) {
-        res.writeHead(200, {
-          "Content-Type": "application/json",
-          [SESSION_HEADER]: sessionId,
-        });
+        // Only advertise a session id when we bound it to a thread. Otherwise
+        // rmcp would open a GET SSE stream that must 404 (no thread to bind),
+        // logging a spurious "fail to get common stream" error on every
+        // thread-less status probe.
+        const headers = { "Content-Type": "application/json" };
+        if (sessionId) headers[SESSION_HEADER] = sessionId;
+        res.writeHead(200, headers);
         res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: {
           protocolVersion: VERSIONS.includes(body.params?.protocolVersion)
             ? body.params.protocolVersion : VERSIONS[0],

@@ -509,6 +509,24 @@ test("key dispatch releases and detaches after cancellation or a rejected keyDow
   assert.equal(commands, 0);
 });
 
+test("initialize without a thread id does not advertise a session", async () => {
+  const server = createBrowserMcpServer({ tools: [], callTool: async () => ({}) });
+  const endpoint = await server.start();
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }),
+    });
+    assert.equal(res.status, 200);
+    // No bound thread => no session header, so rmcp will not open a GET SSE
+    // stream that would 404 and log a spurious error.
+    assert.equal(res.headers.get("mcp-session-id"), null);
+  } finally {
+    await server.stop();
+  }
+});
+
 test("initialize binds a thread session and GET SSE delivers mcp-input pushes", async () => {
   let connected = null;
   const server = createBrowserMcpServer({

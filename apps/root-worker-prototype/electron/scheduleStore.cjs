@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS schedules (
   message TEXT,
   one_shot INTEGER NOT NULL,
   next_fire_at_ms INTEGER NOT NULL,
+  summary TEXT NOT NULL,
   pending_delivery INTEGER NOT NULL DEFAULT 0,
   created_at_ms INTEGER NOT NULL
 );
@@ -109,8 +110,8 @@ class ScheduleStore {
       .prepare(
         `INSERT INTO schedules
            (subscription_id, thread_id, kind, spec_json, label, message,
-            one_shot, next_fire_at_ms, pending_delivery, created_at_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+            one_shot, next_fire_at_ms, summary, pending_delivery, created_at_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       )
       .run(
         subscriptionId,
@@ -121,6 +122,7 @@ class ScheduleStore {
         message,
         compiled.oneShot ? 1 : 0,
         nextFireAtMs,
+        compiled.summary,
         createdAtMs,
       );
     return {
@@ -150,6 +152,14 @@ class ScheduleStore {
       )
       .all(threadId)
       .map(rowToEntry);
+  }
+
+  /** Remove every schedule owned by a thread (archive/delete). */
+  deleteForThread(threadId) {
+    const result = this.db
+      .prepare("DELETE FROM schedules WHERE thread_id = ?")
+      .run(threadId);
+    return Number(result.changes ?? 0);
   }
 
   row(subscriptionId) {
@@ -202,8 +212,11 @@ class ScheduleStore {
     let nextMs;
     try {
       nextMs = nextFireAt(entry, nowMs);
-    } catch {
+    } catch (error) {
       // Uncompilable stored spec: drop it rather than spin forever.
+      console.warn(
+        `[schedule] dropping recurring schedule ${entry.subscription_id}: ${error?.message ?? error}`,
+      );
       this.db
         .prepare("DELETE FROM schedules WHERE subscription_id = ?")
         .run(entry.subscription_id);
@@ -273,7 +286,10 @@ class ScheduleStore {
       let nextMs;
       try {
         nextMs = nextFutureFire(entry, nextFireAt, nowMs);
-      } catch {
+      } catch (error) {
+        console.warn(
+          `[schedule] dropping unrecoverable schedule ${entry.subscription_id}: ${error?.message ?? error}`,
+        );
         this.db
           .prepare("DELETE FROM schedules WHERE subscription_id = ?")
           .run(entry.subscription_id);
@@ -322,6 +338,7 @@ function rowToEntry(row) {
     message: row.message ?? null,
     one_shot: Number(row.one_shot) === 1,
     next_fire_at_ms: Number(row.next_fire_at_ms),
+    summary: String(row.summary),
     pending_delivery: Number(row.pending_delivery) === 1,
     created_at_ms: Number(row.created_at_ms),
   };
@@ -329,6 +346,18 @@ function rowToEntry(row) {
 
 // Advance a recurring row strictly into the future (skip missed history).
 function nextFutureFire(entry, nextFireAt, nowMs) {
+  // Fast path for fixed intervals: jump straight past `now` instead of
+  // iterating one interval at a time, which could exhaust the guard for a
+  // short interval left closed for a long time (and wrongly drop the row).
+  if (entry.spec?.kind === "every_interval") {
+    const interval = entry.spec.interval_ms;
+    if (Number.isSafeInteger(interval) && interval > 0) {
+      const base = entry.next_fire_at_ms;
+      if (base > nowMs) return base;
+      const missed = Math.floor((nowMs - base) / interval) + 1;
+      return base + missed * interval;
+    }
+  }
   let candidate = nextFireAt(entry, entry.next_fire_at_ms);
   let guard = 0;
   while (candidate <= nowMs) {
@@ -338,7 +367,7 @@ function nextFutureFire(entry, nextFireAt, nowMs) {
       throw new Error("schedule did not advance");
     }
     guard += 1;
-    if (guard > 10_000) {
+    if (guard > 100_000) {
       throw new Error("schedule advance did not converge");
     }
   }

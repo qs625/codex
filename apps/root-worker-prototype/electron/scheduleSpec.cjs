@@ -74,6 +74,14 @@ function formatTime({ hour, minute, second }) {
   return `${pad(hour)}:${pad(minute)}:${pad(second)}`;
 }
 
+// RFC 3339 in the backend's `to_rfc3339()` shape: `...T00:05:00+00:00` (no
+// fractional seconds when they are zero), so model-visible summaries match.
+function toRfc3339(ms) {
+  const iso = new Date(ms).toISOString();
+  // `2026-01-01T00:05:00.000Z` -> `2026-01-01T00:05:00+00:00`
+  return iso.replace(/\.000Z$/, "+00:00").replace(/Z$/, "+00:00");
+}
+
 // Local wall-clock parts for an instant in a timezone.
 function localParts(ms, timezone) {
   const formatter = new Intl.DateTimeFormat("en-US", {
@@ -111,6 +119,12 @@ function timezoneOffsetMs(ms, timezone) {
 
 // Resolve a local wall-clock date/time in `timezone` to a UTC instant. Two
 // passes handle the offset shifting across a DST boundary.
+//
+// Note: for a local time skipped by a DST spring-forward (e.g. 02:30 when the
+// clock jumps 02:00 -> 03:00), this resolves to the instant just after the gap
+// rather than skipping that day. The backend (chrono `LocalResult::None`)
+// skipped it. This only affects the rare day of a spring-forward transition and
+// is documented here rather than reproducing chrono's exact gap handling.
 function resolveLocalToUtc(timezone, year, month, day, hour, minute, second) {
   const guess = Date.UTC(year, month - 1, day, hour, minute, second);
   const firstOffset = timezoneOffsetMs(guess, timezone);
@@ -201,7 +215,7 @@ function compileSchedule(spec, nowMs = Date.now()) {
         kind: "once_after",
         oneShot: true,
         runAtMs: nowMs + delayMs,
-        summary: `once at ${new Date(nowMs + delayMs).toISOString()}`,
+        summary: `once at ${toRfc3339(nowMs + delayMs)}`,
         nextFireAt() {
           return nowMs + delayMs;
         },
@@ -224,7 +238,7 @@ function compileSchedule(spec, nowMs = Date.now()) {
         kind: "once_at",
         oneShot: true,
         runAtMs,
-        summary: `once at ${new Date(runAtMs).toISOString()}`,
+        summary: `once at ${toRfc3339(runAtMs)}`,
         nextFireAt() {
           return runAtMs;
         },
@@ -326,15 +340,9 @@ function recomputeNextFire(entry, afterMs) {
   return compiled.nextFireAt(afterMs);
 }
 
-// Human-readable summary of a stored spec, matching the backend's wording.
-function describeSchedule(spec) {
-  return compileSchedule(spec).summary;
-}
-
 module.exports = {
   compileSchedule,
   recomputeNextFire,
-  describeSchedule,
   normalizeScheduleMessage,
   scheduleTriggerText,
   boundedScheduleMessage,
