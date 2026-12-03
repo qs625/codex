@@ -430,8 +430,6 @@ pub(crate) struct GuardianReviewEventPayload {
 pub(crate) enum FinalApprovalOutcome {
     Unknown,
     NotNeeded,
-    ConfigAllowed,
-    PolicyForbidden,
     GuardianApproved,
     GuardianDenied,
     GuardianAborted,
@@ -441,25 +439,19 @@ pub(crate) enum FinalApprovalOutcome {
     UserAborted,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ToolItemTerminalStatus {
     Completed,
     Failed,
     Rejected,
-    Interrupted,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ToolItemFailureKind {
     ToolError,
     ApprovalDenied,
-    ApprovalAborted,
-    SandboxDenied,
-    PolicyForbidden,
 }
 
 #[derive(Serialize)]
@@ -491,7 +483,6 @@ pub(crate) struct ToolItemEventBase {
     pub(crate) requested_network_access: bool,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReviewSubjectKind {
@@ -502,7 +493,6 @@ pub(crate) enum ReviewSubjectKind {
     NetworkAccess,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Reviewer {
@@ -510,7 +500,6 @@ pub(crate) enum Reviewer {
     User,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReviewTrigger {
@@ -520,7 +509,6 @@ pub(crate) enum ReviewTrigger {
     ExecveIntercept,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReviewStatus {
@@ -530,7 +518,6 @@ pub(crate) enum ReviewStatus {
     TimedOut,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ReviewResolution {
@@ -567,7 +554,6 @@ pub(crate) struct ReviewEventRequest {
     pub(crate) event_type: &'static str,
     pub(crate) event_params: ReviewEventParams,
 }
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum WebSearchActionKind {
