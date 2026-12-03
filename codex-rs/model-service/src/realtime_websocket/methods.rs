@@ -1,3 +1,4 @@
+use crate::request_headers::merge_request_headers;
 use crate::realtime_websocket::methods_common::conversation_function_call_output_message;
 use crate::realtime_websocket::methods_common::conversation_item_create_message;
 use crate::realtime_websocket::methods_common::normalized_session_mode;
@@ -870,21 +871,6 @@ impl RealtimeWebsocketClientRuntime for RealtimeWebsocketClient {
     }
 }
 
-fn merge_request_headers(
-    provider_headers: &HeaderMap,
-    extra_headers: HeaderMap,
-    default_headers: HeaderMap,
-) -> HeaderMap {
-    let mut headers = provider_headers.clone();
-    headers.extend(extra_headers);
-    for (name, value) in &default_headers {
-        if let http::header::Entry::Vacant(entry) = headers.entry(name) {
-            entry.insert(value.clone());
-        }
-    }
-    headers
-}
-
 fn with_default_client_headers(default_headers: HeaderMap) -> HeaderMap {
     let mut headers = default_client_headers();
     headers.extend(default_headers);
@@ -1516,39 +1502,6 @@ mod tests {
             Some(RealtimeEvent::ResponseCreated(RealtimeResponseCreated {
                 response_id: Some("resp_created_1".to_string())
             }))
-        );
-    }
-
-    #[test]
-    fn merge_request_headers_matches_http_precedence() {
-        let mut provider_headers = HeaderMap::new();
-        provider_headers.insert(
-            "originator",
-            HeaderValue::from_static("provider-originator"),
-        );
-        provider_headers.insert("x-priority", HeaderValue::from_static("provider"));
-
-        let mut extra_headers = HeaderMap::new();
-        extra_headers.insert("x-priority", HeaderValue::from_static("extra"));
-
-        let mut default_headers = HeaderMap::new();
-        default_headers.insert("originator", HeaderValue::from_static("default-originator"));
-        default_headers.insert("x-priority", HeaderValue::from_static("default"));
-        default_headers.insert("x-default-only", HeaderValue::from_static("default-only"));
-
-        let merged = merge_request_headers(&provider_headers, extra_headers, default_headers);
-
-        assert_eq!(
-            merged.get("originator"),
-            Some(&HeaderValue::from_static("provider-originator"))
-        );
-        assert_eq!(
-            merged.get("x-priority"),
-            Some(&HeaderValue::from_static("extra"))
-        );
-        assert_eq!(
-            merged.get("x-default-only"),
-            Some(&HeaderValue::from_static("default-only"))
         );
     }
 
