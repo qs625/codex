@@ -163,8 +163,13 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
       // `sessionThreads` cannot grow without bound across reconnects.
       const sessionId = req.headers[SESSION_HEADER.toLowerCase()];
       if (typeof sessionId === "string" && sessionId) {
-        sessionThreads.delete(sessionId);
         const live = sseSessions.get(sessionId);
+        // Unregister FIRST, while the session -> thread binding still exists, so
+        // `unregisterSseSession` can remove the id from `sessionsByThread`. Then
+        // drop the binding. (Deleting the binding first would leave a stale id
+        // in `sessionsByThread` and make `isThreadReachable` wrongly true.)
+        unregisterSseSession(sessionId);
+        sessionThreads.delete(sessionId);
         if (live && !live.destroyed && !live.writableEnded) {
           try {
             live.end();
@@ -172,7 +177,6 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
             // Ignored; the socket is closing anyway.
           }
         }
-        unregisterSseSession(sessionId);
       }
       res.writeHead(200).end();
       return;

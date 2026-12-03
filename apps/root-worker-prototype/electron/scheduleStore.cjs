@@ -77,6 +77,13 @@ class ScheduleStore {
     this.db = new Database(filePath);
     this.db.exec("PRAGMA journal_mode = WAL;");
     this.db.exec(SCHEMA);
+    // Migration: an early build created `schedules` without the `summary`
+    // column. Add it idempotently so an existing client DB keeps working instead
+    // of failing every INSERT.
+    const columns = this.db.prepare("PRAGMA table_info(schedules)").all();
+    if (!columns.some((column) => column.name === "summary")) {
+      this.db.exec("ALTER TABLE schedules ADD COLUMN summary TEXT NOT NULL DEFAULT ''");
+    }
     this.timer = null;
   }
 
