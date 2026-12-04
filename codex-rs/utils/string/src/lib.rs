@@ -50,44 +50,6 @@ pub fn sanitize_metric_tag_value(value: &str) -> String {
     }
 }
 
-/// Find all UUIDs in a string.
-pub fn find_uuids(s: &str) -> Vec<String> {
-    const UUID_LEN: usize = 36;
-
-    let bytes = s.as_bytes();
-    let mut matches = Vec::new();
-    let mut index = 0;
-    while index + UUID_LEN <= bytes.len() {
-        let candidate = &bytes[index..index + UUID_LEN];
-        if is_uuid_bytes(candidate) {
-            matches.push(s[index..index + UUID_LEN].to_string());
-            index += UUID_LEN;
-        } else {
-            index += 1;
-        }
-    }
-    matches
-}
-
-fn is_uuid_bytes(bytes: &[u8]) -> bool {
-    bytes.len() == 36
-        && is_hex_range(bytes, 0..8)
-        && bytes[8] == b'-'
-        && is_hex_range(bytes, 9..13)
-        && bytes[13] == b'-'
-        && is_hex_range(bytes, 14..18)
-        && bytes[18] == b'-'
-        && is_hex_range(bytes, 19..23)
-        && bytes[23] == b'-'
-        && is_hex_range(bytes, 24..36)
-}
-
-fn is_hex_range(bytes: &[u8], range: std::ops::Range<usize>) -> bool {
-    range
-        .map(|index| bytes[index])
-        .all(|byte| byte.is_ascii_hexdigit())
-}
-
 /// Convert a markdown-style `#L..` location suffix into a terminal-friendly
 /// `:line[:column][-line[:column]]` suffix.
 pub fn normalize_markdown_hash_location_suffix(suffix: &str) -> Option<String> {
@@ -141,38 +103,9 @@ pub fn command_label(command: &str) -> String {
 #[allow(warnings, clippy::all)]
 mod tests {
     use super::command_label;
-    use super::find_uuids;
     use super::normalize_markdown_hash_location_suffix;
     use super::sanitize_metric_tag_value;
     use pretty_assertions::assert_eq;
-
-    #[test]
-    fn find_uuids_finds_multiple() {
-        let input =
-            "x 00112233-4455-6677-8899-aabbccddeeff-k y 12345678-90ab-cdef-0123-456789abcdef";
-        assert_eq!(
-            find_uuids(input),
-            vec![
-                "00112233-4455-6677-8899-aabbccddeeff".to_string(),
-                "12345678-90ab-cdef-0123-456789abcdef".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn find_uuids_ignores_invalid() {
-        let input = "not-a-uuid-1234-5678-9abc-def0-123456789abc";
-        assert_eq!(find_uuids(input), Vec::<String>::new());
-    }
-
-    #[test]
-    fn find_uuids_handles_non_ascii_without_overlap() {
-        let input = "🙂 55e5d6f7-8a7f-4d2a-8d88-123456789012abc";
-        assert_eq!(
-            find_uuids(input),
-            vec!["55e5d6f7-8a7f-4d2a-8d88-123456789012".to_string()]
-        );
-    }
 
     #[test]
     fn sanitize_metric_tag_value_trims_and_fills_unspecified() {
