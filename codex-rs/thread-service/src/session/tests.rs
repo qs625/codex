@@ -239,12 +239,21 @@ pub(crate) async fn register_active_turn_for_test(
         }
     }
 
-    // If a fixture already set a different `self_weak`, `self_arc()` would no
-    // longer match the task's `turn_context` and `approval_origin_active` would
-    // silently return false, surfacing only as an opaque 1s timeout.
-    turn.self_weak
-        .set(Arc::downgrade(turn))
-        .expect("active-turn fixture must be the first to initialize turn self_weak");
+    // `self_arc()` must resolve to this exact `turn`, otherwise the task's
+    // `turn_context` would not `ptr_eq` the origin and `approval_origin_active`
+    // would silently return false, surfacing only as an opaque 1s timeout.
+    // Initializing is idempotent; a conflicting prior value is a fixture bug.
+    match turn.self_weak.get() {
+        Some(existing) => assert!(
+            existing.upgrade().is_some_and(|existing| Arc::ptr_eq(&existing, turn)),
+            "active-turn fixture turn self_weak already points at a different TurnContext"
+        ),
+        None => {
+            turn.self_weak
+                .set(Arc::downgrade(turn))
+                .expect("turn self_weak is empty, so this set must succeed");
+        }
+    }
     let (_done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
     let handle = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async {}));
     let running_task = crate::state::RunningTask {
