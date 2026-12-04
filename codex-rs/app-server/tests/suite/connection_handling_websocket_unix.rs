@@ -2,6 +2,7 @@ use super::connection_handling_websocket::DEFAULT_READ_TIMEOUT;
 use super::connection_handling_websocket::WsClient;
 use super::connection_handling_websocket::connect_websocket;
 use super::connection_handling_websocket::create_config_toml;
+use super::connection_handling_websocket::read_jsonrpc_message;
 use super::connection_handling_websocket::read_response_for_id;
 use super::connection_handling_websocket::send_initialize_request;
 use super::connection_handling_websocket::send_request;
@@ -10,11 +11,13 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use app_server_protocol::RequestId;
+use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_server_protocol::TurnStartParams;
 use app_server_protocol::UserInput as V2UserInput;
 use app_test_support::create_final_assistant_message_sse_response;
+use app_test_support::create_shell_command_sse_response;
 use app_test_support::to_response;
 use core_test_support::responses;
 use futures::SinkExt;
@@ -114,28 +117,59 @@ async fn websocket_transport_repeated_sighup_shuts_down_like_one_signal() -> Res
     Ok(())
 }
 
+/// A turn parked on a command-execution approval cannot be settled locally:
+/// the session shutdown waits for the (never-arriving) external response, so a
+/// single shutdown signal cannot finish within the short window below. This
+/// is what makes the two tests below able to tell "second signal forced an
+/// exit" apart from "the first signal's bounded graceful teardown completed".
+///
+/// The first signal must still be graceful (it does not exit within 2s),
+/// while a second forceable signal must escalate to an exit within 5s. If the
+/// forced-break logic regresses, the second signal is ignored and the process
+/// stays parked until the ~10s shutdown timeout, exceeding the 5s window.
+#[tokio::test]
+async fn websocket_transport_single_signal_waits_for_pending_approval() -> Result<()> {
+    let PendingApprovalFixture {
+        _codex_home,
+        _server,
+        mut process,
+        ws: _ws,
+    } = start_pending_approval_fixture().await?;
+
+    send_sigterm(&process)?;
+    assert_process_does_not_exit_within(
+        &mut process,
+        Duration::from_secs(2),
+        "single signal must not force-exit while the turn waits on approval",
+    )
+    .await?;
+
+    process.start_kill().context("failed to kill parked process")?;
+    let _ = process.wait().await;
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn websocket_transport_second_signal_forces_exit_during_teardown() -> Result<()> {
-    let GracefulCtrlCFixture {
+    let PendingApprovalFixture {
         _codex_home,
         _server,
         mut process,
         mut ws,
-        rollout_path: _rollout_path,
-    } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
+    } = start_pending_approval_fixture().await?;
 
-    // The first signal starts the durable graceful teardown. A second
-    // forceable signal during that teardown must escalate to an immediate
-    // exit instead of hanging until the (potentially slow) teardown finishes.
-    // We deliberately do not assert on the rollout here: a forced exit is
-    // best-effort and may not persist a `turn_aborted`.
+    // The first signal starts the durable graceful teardown, which is parked
+    // on the pending approval response. A second forceable signal during that
+    // teardown must escalate to an immediate exit instead of waiting for the
+    // shutdown timeout.
     send_sigterm(&process)?;
-    sleep(Duration::from_millis(20)).await;
+    sleep(Duration::from_millis(50)).await;
     send_sigint(&process)?;
 
     let status = wait_for_process_exit_within(
         &mut process,
-        Duration::from_secs(10),
+        Duration::from_secs(5),
         "timed out waiting for forced exit after a second shutdown signal",
     )
     .await?;
@@ -152,6 +186,66 @@ struct GracefulCtrlCFixture {
     process: Child,
     ws: WsClient,
     rollout_path: std::path::PathBuf,
+}
+
+struct PendingApprovalFixture {
+    _codex_home: TempDir,
+    _server: wiremock::MockServer,
+    process: Child,
+    ws: WsClient,
+}
+
+/// Start an app-server whose only turn is parked on a command-execution
+/// approval. The client never answers that request, so the turn's shutdown
+/// settlement waits on an external response that never arrives.
+async fn start_pending_approval_fixture() -> Result<PendingApprovalFixture> {
+    let server = responses::start_mock_server().await;
+    Mock::given(method("POST"))
+        .and(path_regex(".*/responses$"))
+        .respond_with(responses::sse_response(create_shell_command_sse_response(
+            vec![
+                "python3".to_string(),
+                "-c".to_string(),
+                "print(42)".to_string(),
+            ],
+            /*workdir*/ None,
+            Some(5000),
+            "call-approval",
+        )?))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    let codex_home = TempDir::new()?;
+    // `untrusted` forces the shell command to raise an approval request that
+    // this client never answers, parking the turn on an external response.
+    create_config_toml(codex_home.path(), &server.uri(), "untrusted")?;
+
+    let (process, bind_addr) = spawn_websocket_server(codex_home.path()).await?;
+    let mut ws = connect_websocket(bind_addr).await?;
+
+    send_initialize_request(&mut ws, /*id*/ 1, "ws_pending_approval").await?;
+    let init_response = read_response_for_id(&mut ws, /*id*/ 1).await?;
+    assert_eq!(init_response.id, RequestId::Integer(1));
+
+    send_thread_start_request(&mut ws, /*id*/ 2).await?;
+    let thread_start_response = read_response_for_id(&mut ws, /*id*/ 2).await?;
+    let ThreadStartResponse { thread, .. } = to_response(thread_start_response)?;
+
+    send_turn_start_request(&mut ws, /*id*/ 3, &thread.id).await?;
+    let turn_start_response = read_response_for_id(&mut ws, /*id*/ 3).await?;
+    assert_eq!(turn_start_response.id, RequestId::Integer(3));
+
+    // Block until the turn has actually parked on the approval request, so the
+    // shutdown signal is guaranteed to hit an unsettleable turn.
+    wait_for_command_approval_request(&mut ws).await?;
+
+    Ok(PendingApprovalFixture {
+        _codex_home: codex_home,
+        _server: server,
+        process,
+        ws,
+    })
 }
 
 async fn start_ctrl_c_restart_fixture(turn_delay: Duration) -> Result<GracefulCtrlCFixture> {
@@ -225,6 +319,24 @@ async fn send_turn_start_request(stream: &mut WsClient, id: i64, thread_id: &str
         })?),
     )
     .await
+}
+
+/// Wait until the server sends the command-approval server request, which
+/// proves the turn is parked on an external response.
+async fn wait_for_command_approval_request(stream: &mut WsClient) -> Result<()> {
+    loop {
+        let message = timeout(DEFAULT_READ_TIMEOUT, read_jsonrpc_message(stream))
+            .await
+            .context("timed out waiting for command approval server request")??;
+        match message {
+            JSONRPCMessage::Request(request)
+                if request.method == "item/commandExecution/requestApproval" =>
+            {
+                return Ok(());
+            }
+            _ => continue,
+        }
+    }
 }
 
 async fn wait_for_responses_post(server: &wiremock::MockServer, wait_for: Duration) -> Result<()> {
@@ -303,6 +415,22 @@ async fn wait_for_process_exit_within(
         .await
         .context(timeout_context)?
         .context("failed waiting for websocket app-server process exit")
+}
+
+/// Assert the process is still running after `window`. Returns once the window
+/// elapses without an exit; panics if the process exited early.
+async fn assert_process_does_not_exit_within(
+    process: &mut Child,
+    window: Duration,
+    failure_context: &'static str,
+) -> Result<()> {
+    match timeout(window, process.wait()).await {
+        Err(_) => Ok(()),
+        Ok(status) => bail!(
+            "{failure_context}: process exited early with {:?}",
+            status.context("failed waiting for websocket app-server process exit")
+        ),
+    }
 }
 
 async fn expect_websocket_disconnect(stream: &mut WsClient) -> Result<()> {
