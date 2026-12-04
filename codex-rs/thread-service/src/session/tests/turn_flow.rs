@@ -2685,6 +2685,31 @@ async fn request_mcp_server_elicitation_auto_accepts_when_auto_deny_is_enabled()
 #[tokio::test]
 async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
+    // `spawn_task` acquires a runtime-restart permit from `AgentControl`; the
+    // default fixture is a dead weak handle, so the turn would be silently
+    // dropped. Back it with a live `ThreadService` kept alive in the session's
+    // typed extension data.
+    let mut sess_owned = Arc::try_unwrap(sess).unwrap_or_else(|_| panic!("single session ref"));
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        AuthMethod::from_api_key("Test API Key"),
+        tc.config.model_provider.clone(),
+        crate::test_support::model_provider_factory_for_tests(),
+        tc.config.codex_home.to_path_buf(),
+        Arc::new(exec_server::EnvironmentManager::default_for_tests()),
+    );
+    sess_owned.services.agent_control = manager.agent_control();
+    sess_owned
+        .services
+        .session_extension_data
+        .insert(Arc::new(manager));
+    // Re-wrapping in a fresh `Arc` invalidates the fixture's `self_weak`
+    // OnceLock, which the approval/origin gates resolve through.
+    let _ = std::mem::take(&mut sess_owned.self_weak);
+    let sess = Arc::new(sess_owned);
+    let _ = sess.self_weak.set(Arc::downgrade(&sess));
+    let mut tc_owned = Arc::try_unwrap(tc).unwrap_or_else(|_| panic!("single turn context ref"));
+    tc_owned.session = Arc::downgrade(&sess);
+    let tc = Arc::new(tc_owned);
     let model_client_api = Arc::clone(&sess.services.model_client_api);
     let (_tx, startup_prewarm_rx) = tokio::sync::oneshot::channel::<()>();
     let handle = tokio::spawn(async move {
@@ -2721,10 +2746,18 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
 
     sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
 
-    let second = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
-        .await
-        .expect("expected turn aborted event")
-        .expect("channel open");
+    // Teardown also settles usage, so a TokenCount checkpoint can arrive before
+    // the abort; scan for the TurnAborted event rather than assuming ordering.
+    let second = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let event = rx.recv().await.expect("channel open");
+            if matches!(event.msg, EventMsg::TurnAborted(_)) {
+                return event;
+            }
+        }
+    })
+    .await
+    .expect("expected turn aborted event");
     let EventMsg::TurnAborted(TurnAbortedEvent {
         turn_id,
         reason,
@@ -2732,7 +2765,7 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
         duration_ms,
     }) = second.msg
     else {
-        panic!("expected turn aborted event");
+        unreachable!("filtered for TurnAborted above");
     };
     assert_eq!(turn_id, Some(tc.sub_id.clone()));
     assert_eq!(reason, TurnAbortReason::Interrupted);
@@ -5218,9 +5251,13 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
             cancellation_token: cancellation_for_request,
             assistant_message_display_id: None,
         });
-    let cancel_after_http_failure = async {
+    // Retry backoff now starts at the unified 30s base delay, so the test must
+    // cancel as soon as the first failure parks in backoff rather than waiting
+    // for several retries to elapse in real time. The contract under test is
+    // that cancellation interrupts that wait.
+    let cancel_during_backoff = async {
         loop {
-            if http_request_count.load(AtomicOrdering::SeqCst) > 0 {
+            if request_count.load(AtomicOrdering::SeqCst) > 0 {
                 cancellation_for_observer.cancel();
                 break;
             }
@@ -5229,15 +5266,17 @@ async fn sampling_request_cancellation_interrupts_http_retry_backoff() {
     };
 
     let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        tokio::join!(request, cancel_after_http_failure)
+        tokio::join!(request, cancel_during_backoff)
     })
     .await
     .expect("cancellation should interrupt retry backoff");
 
     assert!(matches!(result, Err(ProtocolErr::TurnAborted)));
-    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 3);
-    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 1);
-    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 1);
+    // The first websocket failure parks before any HTTP fallback, so cancellation
+    // lands while request_count == 1 and no HTTP request has been issued.
+    assert_eq!(request_count.load(AtomicOrdering::SeqCst), 1);
+    assert_eq!(http_request_count.load(AtomicOrdering::SeqCst), 0);
+    assert_eq!(fallback_activations.load(AtomicOrdering::SeqCst), 0);
     let visible_failures = drain_user_visible_failure_events(&rx);
     assert!(visible_failures.errors.is_empty());
     assert!(visible_failures.warnings.is_empty());
@@ -6685,8 +6724,13 @@ async fn user_shell_commands_do_not_inherit_managed_network_proxy() -> anyhow::R
         &permission_profile_for_sandbox_policy(&sandbox_policy),
     )?;
 
+    // The fixture's default cwd is the codex-home TempDir, which
+    // `make_session_with_config_and_rx` drops before the test runs the shell.
+    // Give the command a cwd that outlives the fixture.
+    let cwd_dir = tempfile::tempdir()?;
+    let cwd = cwd_dir.path().abs();
     let (session, rx) = make_session_with_config_and_rx(move |config| {
-        let cwd = config.cwd.clone();
+        config.cwd = cwd.clone();
         config
             .permissions
             .set_legacy_sandbox_policy(sandbox_policy, cwd.as_path())
@@ -8723,6 +8767,24 @@ async fn record_initial_history_seeds_token_info_from_rollout() {
 async fn thread_context_usage_recomputes_after_resume_without_persisted_snapshot() {
     let (session, turn_context) = make_session_and_context().await;
     let (mut rollout_items, _expected) = sample_rollout(&session, &turn_context).await;
+    // `sample_rollout` appends the post-compaction response items directly after
+    // the compact checkpoint. Real rollouts have a turn boundary there, and the
+    // resumed compact-window derivation counts contiguous response items until
+    // the next non-response item; without the boundary every later assistant
+    // message would be classified as compacted history.
+    let last_compact_index = rollout_items
+        .iter()
+        .rposition(|item| matches!(item, RolloutItem::Compacted(_)))
+        .expect("sample rollout should contain a compaction checkpoint");
+    rollout_items.insert(
+        last_compact_index + 1,
+        RolloutItem::EventMsg(EventMsg::TurnStarted(protocol::protocol::TurnStartedEvent {
+            turn_id: "resumed-after-compact-turn".to_string(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        })),
+    );
     rollout_items.push(RolloutItem::EventMsg(EventMsg::TokenCount(
         TokenCountEvent {
             cache_usage: None,

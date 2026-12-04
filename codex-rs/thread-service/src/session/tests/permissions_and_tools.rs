@@ -1349,9 +1349,12 @@ async fn shutdown_complete_does_not_append_to_thread_store_after_shutdown() {
 
     assert!(handlers::shutdown(&session, "sub-1".to_string()).await);
 
+    // Shutdown now flushes the live thread before closing it, so the durable
+    // writer sees one flush in addition to the create/shutdown lifecycle.
     assert_eq!(
         thread_store::InMemoryThreadStoreCalls {
             create_thread: 1,
+            flush_thread: 1,
             shutdown_thread: 1,
             ..Default::default()
         },
@@ -1451,6 +1454,35 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
         Arc::new(exec_server::EnvironmentManager::default_for_tests()),
     );
     session.services.agent_control = manager.agent_control();
+    // Shutdown commits the active turn abort through the live thread writer, so
+    // the fixture needs a persistence backend; otherwise teardown fails before
+    // the lifecycle contributors run.
+    let store = Arc::new(thread_store::InMemoryThreadStore::default());
+    let thread_store: Arc<dyn thread_store_api::ThreadStore> = store.clone();
+    let live_thread = LiveThread::create(
+        Arc::clone(&thread_store),
+        CreateThreadParams {
+            thread_id: session.conversation_id,
+            forked_from_id: None,
+            source: SessionSource::Exec,
+            thread_source: None,
+            base_instructions: BaseInstructions::default(),
+            dynamic_tools: Vec::new(),
+            metadata: ThreadPersistenceMetadata {
+                cwd: Some(turn_context.config.cwd.to_path_buf()),
+                model_provider: turn_context.config.model_provider_id.clone(),
+                memory_mode: ThreadMemoryMode::Disabled,
+                root_agent_role: None,
+                root_agent_path: None,
+                root_thread_mode: None,
+            },
+            event_persistence_mode: ThreadEventPersistenceMode::Limited,
+        },
+    )
+    .await
+    .expect("create thread persistence");
+    session.services.thread_store = thread_store;
+    session.services.live_thread = Some(Arc::new(live_thread));
     let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorder = Arc::new(LifecycleRecorder {
         calls: Arc::clone(&calls),

@@ -8030,13 +8030,15 @@ async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
 
     let history = sess.clone_history().await;
     // The `<turn_aborted>` marker is silent in the event stream, so verify it is still
-    // recorded in history for the model.
+    // recorded in history for the model. The marker role is config-driven:
+    // `agents.interrupt_message` selects a contextual user fragment, while the
+    // default (and MultiAgentV2) shape is a developer message.
     assert!(
         history.raw_items().iter().any(|item| {
             let ResponseItem::Message { role, content, .. } = item else {
                 return false;
             };
-            if role != "user" {
+            if role != "user" && role != "developer" {
                 return false;
             }
             content.iter().any(|content_item| {

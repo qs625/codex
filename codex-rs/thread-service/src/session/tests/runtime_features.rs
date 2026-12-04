@@ -148,6 +148,11 @@ async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<
     let mut fork_config = initial.config.clone();
     fork_config.permissions.approval_policy =
         config_service::Constrained::allow_any(AskForApproval::UnlessTrusted);
+    // A fresh fork with the source cwd would derive the same canonical root
+    // agent path as the still-live source thread, and `62214ff809` now rejects
+    // that as a duplicate path claim. Fork tests give the fork its own cwd.
+    let fork_cwd_dir = tempfile::tempdir()?;
+    fork_config.cwd = fork_cwd_dir.path().abs();
     let forked = initial
         .thread_service
         .fork_thread(
