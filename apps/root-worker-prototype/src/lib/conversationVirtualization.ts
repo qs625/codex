@@ -19,6 +19,28 @@ type ConversationVirtualLayout = {
   heights: number[];
   offsets: number[];
   totalHeight: number;
+  /// Merged-row index for each cell (parallel to the `cells` input).
+  cellRowIndex: number[];
+  /// Pixel offset (top) for each cell, after extra rows are interleaved.
+  cellTop: number[];
+  /// Ordered rows aligned with `offsets`: either a cell (by input index) or an
+  /// injected extra row (by id).
+  rows: ConversationVirtualRow[];
+};
+
+export type ConversationVirtualRow =
+  | { kind: "cell"; cellIndex: number }
+  | { kind: "extra"; id: string };
+
+/// A controlled row injected into the conversation flow between cells, used by
+/// the inline retry status. `index` is the cell index it follows (`-1` inserts
+/// before the first cell); `height` is its fixed pixel height. Extra rows carry
+/// their own stable `id` and are laid out with the same `CONVERSATION_ROW_GAP`
+/// as regular rows so they read as part of the transcript.
+export type ConversationExtraRow = {
+  index: number;
+  id: string;
+  height: number;
 };
 
 export function estimateConversationCellHeight(cell: ConversationCell): number {
@@ -55,11 +77,11 @@ export type ConversationHeightEstimateCache = Map<
   { cell: ConversationCell; height: number }
 >;
 
-export function buildConversationVirtualLayout(
+function computeCellHeights(
   cells: ConversationCell[],
   measuredHeights: ReadonlyMap<string, number>,
   estimateCache?: ConversationHeightEstimateCache,
-): ConversationVirtualLayout {
+): number[] {
   const heights = new Array<number>(cells.length);
   for (let index = 0; index < cells.length; index += 1) {
     const cell = cells[index]!;
@@ -81,22 +103,91 @@ export function buildConversationVirtualLayout(
     }
     heights[index] = estimateConversationCellHeight(cell);
   }
-  const offsets = new Array<number>(cells.length);
-  let cursor = 0;
+  return heights;
+}
 
-  for (let index = 0; index < heights.length; index += 1) {
-    offsets[index] = cursor;
-    cursor += heights[index];
-    if (index < heights.length - 1) {
-      cursor += CONVERSATION_ROW_GAP;
+export function buildConversationVirtualLayout(
+  cells: ConversationCell[],
+  measuredHeights: ReadonlyMap<string, number>,
+  estimateCache?: ConversationHeightEstimateCache,
+  extraRows: readonly ConversationExtraRow[] = [],
+): ConversationVirtualLayout {
+  const cellHeights = computeCellHeights(cells, measuredHeights, estimateCache);
+
+  if (extraRows.length === 0) {
+    const offsets = new Array<number>(cells.length);
+    const cellRowIndex = new Array<number>(cells.length);
+    const cellTop = new Array<number>(cells.length);
+    const rows: ConversationVirtualRow[] = new Array(cells.length);
+    let cursor = 0;
+    for (let index = 0; index < cellHeights.length; index += 1) {
+      offsets[index] = cursor;
+      cellRowIndex[index] = index;
+      cellTop[index] = cursor;
+      rows[index] = { kind: "cell", cellIndex: index };
+      cursor += cellHeights[index]!;
+      if (index < cellHeights.length - 1) {
+        cursor += CONVERSATION_ROW_GAP;
+      }
+    }
+    return {
+      heights: cellHeights,
+      offsets,
+      totalHeight: cursor,
+      cellRowIndex,
+      cellTop,
+      rows,
+    };
+  }
+
+  const extrasByAfter = new Map<number, ConversationExtraRow[]>();
+  for (const row of extraRows) {
+    const existing = extrasByAfter.get(row.index);
+    if (existing) {
+      existing.push(row);
+    } else {
+      extrasByAfter.set(row.index, [row]);
     }
   }
 
-  return {
-    heights,
-    offsets,
-    totalHeight: cursor,
+  const heights: number[] = [];
+  const offsets: number[] = [];
+  const rows: ConversationVirtualRow[] = [];
+  const cellRowIndex = new Array<number>(cells.length);
+  const cellTop = new Array<number>(cells.length);
+  let cursor = 0;
+  let first = true;
+  const pushRow = (height: number, row: ConversationVirtualRow): number => {
+    if (!first) {
+      cursor += CONVERSATION_ROW_GAP;
+    }
+    const rowIndex = heights.length;
+    offsets.push(cursor);
+    heights.push(height);
+    rows.push(row);
+    cursor += height;
+    first = false;
+    return rowIndex;
   };
+  const pushExtrasAfter = (cellIndex: number) => {
+    const list = extrasByAfter.get(cellIndex);
+    if (!list) {
+      return;
+    }
+    for (const row of list) {
+      pushRow(row.height, { kind: "extra", id: row.id });
+    }
+  };
+
+  pushExtrasAfter(-1);
+  for (let index = 0; index < cells.length; index += 1) {
+    const rowIndex = pushRow(cellHeights[index]!, { kind: "cell", cellIndex: index });
+    cellRowIndex[index] = rowIndex;
+    cellTop[index] = offsets[rowIndex]!;
+    pushExtrasAfter(index);
+  }
+
+  return { heights, offsets, totalHeight: cursor, cellRowIndex, cellTop, rows };
 }
 
 export function findConversationWindow(

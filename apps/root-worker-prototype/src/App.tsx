@@ -32,7 +32,7 @@ import {
   TreeContextMenu,
 } from "./components/Panels";
 import { type GitDiffPreviewState } from "./components/RightPanel";
-import type { RetryCardState } from "./components/RetryStatusCard";
+import type { RetryRowState } from "./components/RetryStatusCard";
 import { recordedFileChangePreview } from "./components/useGitDiffPreviewController";
 import type { OpenRecordedPatch } from "./components/FileChangeRow";
 import { canRetainRecordedPatchOrigin, restoreRecordedPatchOrigin } from "./lib/recordedPatchReturn";
@@ -256,6 +256,7 @@ import {
 } from "./lib/workspaceTabs";
 import type {
   BootstrapResponse,
+  ConversationCell,
   AppServerErrorNotification,
   AppServerRetryAttemptNotification,
   AuthFailure,
@@ -510,7 +511,7 @@ function App() {
   } | null>(null);
   const [isStoppingTurn, setIsStoppingTurn] = useState(false);
   const [retryByThread, setRetryByThread] = useState<
-    Record<string, RetryCardState>
+    Record<string, RetryRowState>
   >({});
   const [isLoadingThread, setIsLoadingThread] = useState(false);
   const [isSelectedThreadHydrationStale, setIsSelectedThreadHydrationStale] =
@@ -621,6 +622,9 @@ function App() {
   const conversationStateRef = useRef<ReturnType<
     typeof buildConversationState
   > | null>(null);
+  // Latest displayed cells, read by the stream handler to anchor the inline
+  // retry row to the last cell that existed when the retry began.
+  const conversationCellsRef = useRef<ConversationCell[]>([]);
   const threadsRef = useRef<Thread[]>([]);
   const composerDraftsRef = useRef<ComposerDraftsByThreadId>({});
   const isAppMountedRef = useRef(true);
@@ -1194,6 +1198,7 @@ function App() {
     );
     conversationStateRef.current = nextConversationState;
     const cells = filterConversationCellsForDisplay(nextConversationState.cells);
+    conversationCellsRef.current = cells;
     endClientPhase(measurement, "projectionMs", started);
     if (measurement) {
       measurement.cellCount = cells.length;
@@ -1217,6 +1222,23 @@ function App() {
     toolInspectorTriggerRef.current = null;
     setAnnotationInspectorSelection(null);
     annotationInspectorTriggerRef.current = null;
+  }, [selectedThreadId]);
+  // Settled/exhausted retry rows are session-only history: drop them on thread
+  // switch so they do not reappear when returning to the thread. Active
+  // waiting/stopping rows are live and kept.
+  useEffect(() => {
+    setRetryByThread((current) => {
+      let changed = false;
+      const next: Record<string, RetryRowState> = {};
+      for (const [threadId, row] of Object.entries(current)) {
+        if (row.phase === "settled" || row.phase === "exhausted") {
+          changed = true;
+          continue;
+        }
+        next[threadId] = row;
+      }
+      return changed ? next : current;
+    });
   }, [selectedThreadId]);
   const initContextSnapshots = useMemo(
     () => collectInitContextSnapshots(selectedThread),
@@ -2933,6 +2955,17 @@ function App() {
     }
   }
 
+  // Anchor the inline retry row to the last displayed cell of the selected
+  // thread at retry time, so it lands between the pre-retry item and any
+  // recovered content. Non-selected threads have no visible cells to anchor to.
+  function currentConversationAnchorCellId(threadId: string): string | null {
+    if (threadId !== selectedThreadIdRef.current) {
+      return null;
+    }
+    const cells = conversationCellsRef.current;
+    return cells.length > 0 ? cells[cells.length - 1]!.id : null;
+  }
+
   function handleStreamEvent(payload: NotificationEnvelope) {
     try {
       if (payload.type === "status" && payload.status) {
@@ -3146,13 +3179,47 @@ function App() {
           if (activeTurn && activeTurn.id !== notification.turnId) {
             break;
           }
-          setRetryByThread((current) => ({
-            ...current,
-            [notification.threadId]: {
-              attempt: notification,
-              phase: "waiting",
-            },
-          }));
+          setRetryByThread((current) => {
+            const existing = current[notification.threadId];
+            const sameTurn = existing?.turnId === notification.turnId;
+            // While the user is stopping, a retry fact that arrives late must
+            // not flip the row back to waiting; the Stop outcome owns the phase.
+            if (sameTurn && existing?.phase === "stopping") {
+              return {
+                ...current,
+                [notification.threadId]: {
+                  ...existing,
+                  attempt: notification.attempt,
+                  limit: notification.limit ?? existing.limit ?? null,
+                  source: notification.source,
+                  nextAttemptAtMs: notification.nextAttemptAtMs,
+                },
+              };
+            }
+            // Insert once at the retry site: keep the anchor + startedAt from
+            // the first attempt of this turn so the row stays put and the span
+            // starts at the original failure.
+            const anchorCellId = sameTurn
+              ? (existing?.anchorCellId ?? null)
+              : currentConversationAnchorCellId(notification.threadId);
+            const startedAtMs = sameTurn
+              ? (existing?.startedAtMs ?? null)
+              : notification.nextAttemptAtMs - notification.delayMs;
+            return {
+              ...current,
+              [notification.threadId]: {
+                phase: "waiting",
+                attempt: notification.attempt,
+                turnId: notification.turnId,
+                limit: notification.limit ?? null,
+                source: notification.source,
+                nextAttemptAtMs: notification.nextAttemptAtMs,
+                startedAtMs,
+                endedAtMs: null,
+                anchorCellId,
+              },
+            };
+          });
           break;
         }
         case "turn/started":
@@ -3181,16 +3248,39 @@ function App() {
               if (!card) return current;
               return {
                 ...current,
-                [threadId]: { ...card, phase: "interrupted" },
+                [threadId]: {
+                  ...card,
+                  phase: "interrupted",
+                  endedAtMs:
+                    notification.turn.completedAt != null
+                      ? notification.turn.completedAt * 1000
+                      : Date.now(),
+                },
               };
             });
           } else {
-            // Any other terminal status (completed/failed): the wait is over.
+            // Any other terminal status (completed/failed): collapse the row to
+            // its session-only recovered/exhausted summary instead of deleting
+            // it, so the long gap between the pre-retry item and the outcome is
+            // explained (story 4 / story 8).
             setRetryByThread((current) => {
-              if (!(threadId in current)) return current;
-              const next = { ...current };
-              delete next[threadId];
-              return next;
+              const card = current[threadId];
+              if (!card) return current;
+              const endedAtMs =
+                notification.turn.completedAt != null
+                  ? notification.turn.completedAt * 1000
+                  : Date.now();
+              return {
+                ...current,
+                [threadId]: {
+                  ...card,
+                  phase:
+                    notification.turn.status === "failed"
+                      ? "exhausted"
+                      : "settled",
+                  endedAtMs,
+                },
+              };
             });
           }
           if (
@@ -5009,7 +5099,7 @@ function App() {
                 isApplyingRunConfig={isApplyingSelectedRunConfig}
                 isSending={isSending}
                 isStoppingTurn={isStoppingTurn}
-                retryCardState={
+                retryRow={
                   selectedThreadId ? (retryByThread[selectedThreadId] ?? null) : null
                 }
                 runModels={runModels}

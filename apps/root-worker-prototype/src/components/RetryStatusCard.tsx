@@ -2,19 +2,39 @@ import { useEffect, useState } from "react";
 
 import type { AppServerRetryAttemptNotification } from "../types";
 
-/// Client-side lifecycle layered on top of the backend retry fact.
-/// `waiting` is driven by the typed `retry/attempt` projection; the other
-/// phases reflect the user's Stop request against the in-flight retry.
-export type RetryCardPhase =
+/// Visual phase of the inline retry row. `waiting`/`cancelFailed` still own a
+/// live countdown; once that countdown elapses they collapse into the
+/// `inflight` presentation. The rest are terminal-ish display states.
+export type RetryRowPhase =
   | "waiting"
   | "stopping"
   | "interrupted"
-  | "cancelFailed";
+  | "cancelFailed"
+  | "settled"
+  | "exhausted";
 
-export type RetryCardState = {
-  attempt: AppServerRetryAttemptNotification;
-  phase: RetryCardPhase;
+/// Session-only state for the inline retry row. `attempt`/`limit`/`source`
+/// describe the retry fact; `nextAttemptAtMs` drives the countdown; the span
+/// (`startedAtMs`→`endedAtMs`) is captured when the turn settles so the
+/// recovered/exhausted row can show how long the retry took. `anchorCellId` is
+/// the id of the last conversation cell at retry time — the row is inserted
+/// right after it so it stays between the pre-retry item and any recovered
+/// content.
+export type RetryRowState = {
+  phase: RetryRowPhase;
+  attempt: number;
+  turnId?: string | null;
+  limit?: number | null;
+  source?: "backoff" | "retryAfter";
+  nextAttemptAtMs?: number | null;
+  startedAtMs?: number | null;
+  endedAtMs?: number | null;
+  anchorCellId?: string | null;
 };
+
+/// Fixed height of the single-line retry row (matches the 19px design line
+/// height). Kept in sync with `.conversation-extra-row` in styles.css.
+export const RETRY_ROW_HEIGHT = 19;
 
 /// Format the remaining wait. Contract: `<=60s` seconds (`8s`), `>60s` `m:ss`
 /// (`4:38`), `>=1h` `h:mm:ss` (`1:02:15`). Negative/zero collapses to `0s`.
@@ -32,151 +52,200 @@ export function formatRetryRemaining(remainingMs: number): string {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
-/// Attempt subtitle from the typed fact. Never asserts "unlimited forever":
-/// absent/zero limit is `no retry limit`; a positive limit shows `retry n of N`,
-/// with `· last attempt` on the final retry.
-export function formatRetryAttemptLine(
+/// `3` when there is no positive limit, `3/5` otherwise. Never fabricates a
+/// total when the limit is absent or `0`.
+export function formatRetryCount(
   attempt: number,
   limit: number | null | undefined,
 ): string {
   if (limit == null || limit <= 0) {
-    return "no retry limit";
+    return `${attempt}`;
   }
-  const line = `retry ${attempt} of ${limit}`;
-  return attempt >= limit ? `${line} · last attempt` : line;
+  return `${attempt}/${limit}`;
 }
 
-/// Compact duration for the backoff span (`30s`, `10min`, `2h`).
-function formatSpanDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
-  }
-  const totalMinutes = Math.round(totalSeconds / 60);
-  if (totalMinutes < 60) {
-    return `${totalMinutes}min`;
-  }
-  return `${Math.round(totalMinutes / 60)}h`;
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
 }
 
-/// Human phrasing of the provider-requested wait (`5 min`, `1 hour`).
-function formatRetryAfterAsk(retryAfterMs: number): string {
-  const totalSeconds = Math.max(0, Math.round(retryAfterMs / 1000));
-  if (totalSeconds < 60) {
-    return `${totalSeconds}s`;
-  }
-  const totalMinutes = Math.round(totalSeconds / 60);
-  if (totalMinutes < 60) {
-    return `${totalMinutes} min`;
-  }
-  const hours = Math.round(totalMinutes / 60);
-  return `${hours} hour${hours === 1 ? "" : "s"}`;
+/// 24-hour `HH:MM` local clock, matching the item timestamps in the transcript.
+export function formatRetryClock(epochMs: number): string {
+  const date = new Date(epochMs);
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
-/// Derive the remaining wait from the backend `nextAttemptAtMs` against the
-/// local clock, so it stays accurate across re-renders and tab switches
-/// (including remounts — the absolute `nextAttemptAtMs` is authoritative, so we
-/// never re-anchor to the full delay on remount).
-function useRemainingMs(nextAttemptAtMs: number, active: boolean): number {
+/// Remaining wait derived from the absolute `nextAttemptAtMs` so it stays
+/// accurate across re-renders and tab switches. Re-anchoring to the full delay
+/// on remount is deliberately avoided — the absolute target is authoritative.
+function useRemainingMs(nextAttemptAtMs: number | null | undefined, active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!active) {
+    if (!active || nextAttemptAtMs == null) {
       return;
     }
     setNow(Date.now());
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [active, nextAttemptAtMs]);
+  if (nextAttemptAtMs == null) {
+    return 0;
+  }
   return Math.max(0, nextAttemptAtMs - now);
 }
 
-/// Retry status card. Purely a status projection: it never owns a stop control
-/// (Stop stays in the composer). It renders between the transcript and the
-/// composer, keyed to the active turn.
-export function RetryStatusCard({ state }: { state: RetryCardState }) {
-  const { attempt, phase } = state;
-  const isRetryAfter = attempt.source === "retryAfter";
-  // The countdown keeps running while the backend is still waiting, including
-  // after a failed Stop (the retry continues). It stops once we are Stopping or
-  // have reached the Interrupted terminal state.
-  const countdownActive = phase === "waiting" || phase === "cancelFailed";
-  const remainingMs = useRemainingMs(attempt.nextAttemptAtMs, countdownActive);
-  const waitOver = remainingMs <= 0;
+export type RetryRowModel = {
+  /// Static prefix that is allowed to ellipsize first on narrow panels.
+  prefix: string | null;
+  /// Prefix of the dynamic portion, e.g. `重试 ` or `正在重试 · 第 `.
+  lead: string;
+  /// The emphasized number (`3` / `3/5`), colored per phase.
+  count: string | null;
+  /// Trailing text after the count, e.g. ` 次` or ` · `.
+  tail: string | null;
+  /// Countdown text (aria-hidden), e.g. `1:52 后`. Null when no countdown.
+  countdown: string | null;
+  /// Right-aligned clock/span text (aria-hidden).
+  time: string | null;
+  /// Tone used to color the count.
+  tone: "backoff" | "retryAfter" | "cancelFailed" | "terminal" | "neutral";
+  /// Static, non-ticking accessible text for the polite live region.
+  accessible: string;
+};
 
-  // While waiting, once the planned wait elapses the next attempt is in flight
-  // and the card no longer has anything to count down. Hide it so a successful
-  // attempt leaves no stale card (story 9); a further failure re-emits
-  // `retry/attempt` and the card reappears. Non-waiting phases persist.
-  if (phase === "waiting" && waitOver) {
-    return null;
+export function buildRetryRowModel(
+  state: RetryRowState,
+  remainingMs: number,
+): RetryRowModel {
+  const { phase, attempt, limit } = state;
+  const source = state.source ?? "backoff";
+  const count = formatRetryCount(attempt, limit);
+  const remaining = formatRetryRemaining(remainingMs);
+
+  if (phase === "stopping") {
+    return {
+      prefix: null,
+      lead: "正在停止 · 第 ",
+      count: `${attempt}`,
+      tail: " 次重试",
+      countdown: null,
+      time: null,
+      tone: "neutral",
+      accessible: `正在停止，第 ${attempt} 次重试`,
+    };
   }
 
-  const toneClass =
-    phase === "interrupted"
-      ? "is-stopped"
-      : phase === "cancelFailed"
-        ? "is-cancel-failed"
-        : isRetryAfter
-          ? "is-retry-after"
-          : "is-backoff";
+  if (phase === "interrupted") {
+    return {
+      prefix: null,
+      lead: "已中断 · 第 ",
+      count: `${attempt}`,
+      tail: " 次重试时停止",
+      countdown: null,
+      time: state.endedAtMs != null ? formatRetryClock(state.endedAtMs) : null,
+      tone: "neutral",
+      accessible: `已中断，第 ${attempt} 次重试时停止`,
+    };
+  }
 
-  // The dot carries the *activity* color independently of the card tone:
-  // gray once we are no longer actively waiting (Stopping / Interrupted),
-  // otherwise the wait source color (orange backoff / teal Retry-After). A
-  // failed Stop keeps the orange dot on a red card because the retry continues.
-  const dotMuted = phase === "stopping" || phase === "interrupted";
-  const dotClass = dotMuted
-    ? "is-muted"
-    : isRetryAfter
-      ? "is-retry-after"
-      : "is-backoff";
+  if (phase === "settled" || phase === "exhausted") {
+    const recovered = phase === "settled";
+    const span =
+      state.startedAtMs != null && state.endedAtMs != null
+        ? `${formatRetryClock(state.startedAtMs)} → ${formatRetryClock(state.endedAtMs)}`
+        : null;
+    return {
+      prefix: null,
+      lead: "重试 ",
+      count: `${attempt}`,
+      tail: recovered ? " 次后恢复" : " 次后失败",
+      countdown: null,
+      time: span,
+      tone: "terminal",
+      accessible: recovered
+        ? `重试 ${attempt} 次后恢复`
+        : `重试 ${attempt} 次后失败`,
+    };
+  }
 
-  const title =
-    phase === "interrupted"
-      ? "Interrupted"
-      : phase === "cancelFailed"
-        ? "Couldn't stop the turn"
-        : phase === "stopping"
-          ? "Stopping…"
-          : isRetryAfter
-            ? "Waiting for the provider"
-            : `Retrying · attempt ${attempt.attempt}`;
+  if (phase === "cancelFailed") {
+    return {
+      prefix: "停止失败 ·",
+      lead: "重试 ",
+      count,
+      tail: " · ",
+      countdown: `${remaining} 后`,
+      time: state.nextAttemptAtMs != null ? formatRetryClock(state.nextAttemptAtMs) : null,
+      tone: "cancelFailed",
+      accessible: `停止失败，重试 ${attempt}${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`,
+    };
+  }
 
-  const subtitle =
-    phase === "interrupted"
-      ? `Cancelled during retry attempt ${attempt.attempt}. Draft preserved.`
-      : phase === "cancelFailed"
-        ? `Retry attempt ${attempt.attempt} continues. Stop is available again.`
-        : phase === "stopping"
-          ? `Cancelling retry attempt ${attempt.attempt}.`
-          : isRetryAfter
-            ? `Server asked to wait ${formatRetryAfterAsk(attempt.retryAfterMs ?? attempt.delayMs)} · Retry-After takes priority over the 10min cap`
-            : `Backoff ${formatSpanDuration(attempt.baseDelayMs)} → ${formatSpanDuration(attempt.maxDelayMs)} · ${formatRetryAttemptLine(attempt.attempt, attempt.limit)}`;
+  // phase === "waiting": either the local backoff or the server-requested wait.
+  const retryAfter = source === "retryAfter";
+  if (remainingMs <= 0) {
+    // Countdown elapsed, attempt in flight: no time, no countdown.
+    return {
+      prefix: null,
+      lead: "正在重试 · 第 ",
+      count: `${attempt}`,
+      tail: " 次",
+      countdown: null,
+      time: null,
+      tone: retryAfter ? "retryAfter" : "backoff",
+      accessible: `正在重试，第 ${attempt} 次`,
+    };
+  }
+  return {
+    prefix: retryAfter ? "等待服务端 ·" : null,
+    lead: "重试 ",
+    count,
+    tail: " · ",
+    countdown: `${remaining} 后`,
+    time: state.nextAttemptAtMs != null ? formatRetryClock(state.nextAttemptAtMs) : null,
+    tone: retryAfter ? "retryAfter" : "backoff",
+    accessible: retryAfter
+      ? `等待服务端，第 ${attempt} 次${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`
+      : `重试中，第 ${attempt} 次${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`,
+  };
+}
+
+/// Inline single-line retry status. Rendered inside the conversation flow via
+/// the virtual list's extra-row slot — never in the composer area. Purely a
+/// status projection: it never owns a stop control (Stop stays in the composer).
+export function RetryStatusCard({ state }: { state: RetryRowState }) {
+  const countdownActive = state.phase === "waiting" || state.phase === "cancelFailed";
+  const remainingMs = useRemainingMs(state.nextAttemptAtMs, countdownActive);
+  const model = buildRetryRowModel(state, remainingMs);
 
   return (
     <div
-      className={`retry-status-card ${toneClass}`}
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      data-phase={phase}
-      data-source={attempt.source}
+      className="retry-inline"
+      data-phase={state.phase}
+      data-source={state.source ?? "backoff"}
     >
-      <div className="retry-status-card__head">
-        <span className="retry-status-card__lead">
-          <span
-            className={`retry-status-card__dot ${dotClass}`}
-            aria-hidden="true"
-          />
-          <span className="retry-status-card__title">{title}</span>
-        </span>
-        {countdownActive && !waitOver ? (
-          <span className="retry-status-card__countdown" aria-hidden="true">
-            {`Next attempt in ${formatRetryRemaining(remainingMs)}`}
-          </span>
+      <span className="retry-inline__main" aria-hidden="true">
+        {model.prefix ? (
+          <span className="retry-inline__prefix">{model.prefix}</span>
         ) : null}
-      </div>
-      <div className="retry-status-card__subtitle">{subtitle}</div>
+        <span className="retry-inline__dynamic">
+          <span className="retry-inline__lead">{model.lead}</span>
+          {model.count != null ? (
+            <span className={`retry-inline__count is-${model.tone}`}>{model.count}</span>
+          ) : null}
+          {model.tail ? <span className="retry-inline__tail">{model.tail}</span> : null}
+          {model.countdown ? (
+            <span className="retry-inline__countdown">{model.countdown}</span>
+          ) : null}
+        </span>
+      </span>
+      {model.time ? (
+        <span className="retry-inline__time" aria-hidden="true">
+          {model.time}
+        </span>
+      ) : null}
+      <span className="sr-only" role="status" aria-live="polite">
+        {model.accessible}
+      </span>
     </div>
   );
 }
