@@ -3,7 +3,6 @@ use config_service::Config;
 use config_types::McpToolExposurePolicy;
 use mcp_service_api::McpToolExposure;
 use mcp_types::CODEX_APPS_MCP_SERVER_NAME;
-use mcp_types::COMPUTER_USE_MCP_SERVER_NAME;
 use mcp_types::ToolInfo as McpToolInfo;
 use std::ops::Deref;
 use tool_config::ToolsConfig;
@@ -22,8 +21,6 @@ use tool_config::ToolsConfig;
 ///   server by name. Only the server catalog (name + MCP instructions) is
 ///   advertised up front.
 ///
-/// Image-returning servers (computer-use, browser) are always direct so the
-/// direct MCP path keeps auto-forwarding `content[]` image blocks.
 pub fn build_mcp_tool_exposure(
     all_mcp_tools: &[McpToolInfo],
     _connectors: Option<&[AppInfo]>,
@@ -34,10 +31,6 @@ pub fn build_mcp_tool_exposure(
     let mut direct_tools = Vec::new();
     let mut deferred_tools = Vec::new();
     for tool in all_mcp_tools {
-        if is_always_direct_server(tool.server_name.as_str()) {
-            direct_tools.push(tool.clone());
-            continue;
-        }
         // codex_apps is a synthesized server pending removal (see task
         // 62b5e939); keep it out of direct exposure regardless of config.
         if tool.server_name == CODEX_APPS_MCP_SERVER_NAME {
@@ -60,13 +53,6 @@ pub fn build_mcp_tool_exposure(
         direct_tools,
         deferred_tools: (!deferred_tools.is_empty()).then_some(deferred_tools),
     }
-}
-
-fn is_always_direct_server(server_name: &str) -> bool {
-    matches!(
-        server_name,
-        COMPUTER_USE_MCP_SERVER_NAME | mcp_types::BROWSER_MCP_SERVER_NAME
-    )
 }
 
 #[cfg(test)]
@@ -197,7 +183,7 @@ mod tests {
             construct_model_info_offline_for_tests("gpt-5.4", &config.to_models_manager_config());
         let features = Features::with_defaults();
         let available_models = Vec::new();
-        let mut tools_config = ToolsConfig::new(&ToolsConfigParams {
+        ToolsConfig::new(&ToolsConfigParams {
             model_info: &model_info,
             available_models: &available_models,
             features: &features,
@@ -207,9 +193,7 @@ mod tests {
             session_source: SessionSource::Cli,
             permission_profile: &PermissionProfile::Disabled,
             windows_sandbox_level: WindowsSandboxLevel::Disabled,
-        });
-        tools_config.search_tool = true;
-        tools_config
+        })
     }
 
     #[tokio::test]
@@ -262,13 +246,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn image_servers_are_always_direct_even_when_deferred() {
+    async fn computer_use_and_browser_follow_config_like_any_server() {
+        // No server is force-direct any more: computer-use and browser obey the
+        // configured policy (Deferred by default) just like every other server.
         let config =
             test_config_with_servers(vec![("rmcp", McpToolExposurePolicy::Deferred)]).await;
         let tools_config = tools_config().await;
         let mut mcp_tools = numbered_mcp_tools("rmcp", 4);
         let computer_use = make_mcp_tool(
-            COMPUTER_USE_MCP_SERVER_NAME,
+            mcp_types::COMPUTER_USE_MCP_SERVER_NAME,
             "computer.observe",
             "mcp__computer_use__",
             "computer_observe",
@@ -285,12 +271,10 @@ mod tests {
         let exposure =
             build_mcp_tool_exposure(&mcp_tools, None, &[], &config, &tools_config);
 
-        let direct = tool_names(&exposure.direct_tools);
-        assert!(direct.contains(&computer_use.canonical_tool_name().to_flat_name().into_owned()));
-        assert!(direct.contains(&browser.canonical_tool_name().to_flat_name().into_owned()));
-        // The non-image deferred server stays deferred.
+        assert!(exposure.direct_tools.is_empty());
         let deferred = tool_names(exposure.deferred_tools.as_ref().unwrap());
-        assert!(deferred.is_disjoint(&direct));
+        assert!(deferred.contains(&computer_use.canonical_tool_name().to_flat_name().into_owned()));
+        assert!(deferred.contains(&browser.canonical_tool_name().to_flat_name().into_owned()));
     }
 
     #[tokio::test]

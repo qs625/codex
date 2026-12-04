@@ -612,7 +612,7 @@ mod dispatch_inventory_tests {
     }
 
     #[tokio::test]
-    async fn computer_use_mcp_tools_stay_top_level_while_exec_available() {
+    async fn computer_use_mcp_tools_move_into_exec_like_any_other_server() {
         let computer_use = [mcp_tool_info_for_server(
             mcp_types::COMPUTER_USE_MCP_SERVER_NAME,
             "computer_observe",
@@ -620,20 +620,19 @@ mod dispatch_inventory_tests {
         )];
         let specs = specs_for(/*freeform_exec_tool*/ true, &computer_use, &[]).await;
 
-        assert_eq!(
-            top_level_mcp_namespaces(&specs),
-            vec!["mcp__computer_use__".to_string()],
-            "computer-use tools stay top-level so image blocks auto-forward to the model"
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "computer-use tools no longer stay top-level; they move into exec"
         );
         let description = exec_description(&specs);
         assert!(
-            !description.contains("mcp__computer_use__computer_observe"),
-            "computer-use tools must not also be documented inside exec: {description}"
+            description.contains("mcp__computer_use__computer_observe"),
+            "exec must document computer-use tools: {description}"
         );
     }
 
     #[tokio::test]
-    async fn browser_mcp_tools_stay_top_level_while_exec_available() {
+    async fn browser_mcp_tools_move_into_exec_like_any_other_server() {
         let browser = [mcp_tool_info_for_server(
             mcp_types::BROWSER_MCP_SERVER_NAME,
             "n",
@@ -641,15 +640,14 @@ mod dispatch_inventory_tests {
         )];
         let specs = specs_for(/*freeform_exec_tool*/ true, &browser, &[]).await;
 
-        assert_eq!(
-            top_level_mcp_namespaces(&specs),
-            vec!["mcp__morpheus_browser__".to_string()],
-            "browser screenshots must stay top-level so image blocks auto-forward"
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "browser tools no longer stay top-level; they move into exec"
         );
         let description = exec_description(&specs);
         assert!(
-            !description.contains("mcp__morpheus_browser__n"),
-            "browser tools must not also be documented inside exec: {description}"
+            description.contains("mcp__morpheus_browser__n"),
+            "exec must document browser tools: {description}"
         );
     }
 
@@ -692,6 +690,46 @@ mod dispatch_inventory_tests {
         assert!(
             !description.contains("### `mcp__"),
             "no MCP tool sections are rendered without MCP tools: {description}"
+        );
+    }
+
+    #[tokio::test]
+    async fn deferred_tools_emit_tool_search_even_without_provider_search_support() {
+        // `tool_search` must not depend on the provider's `supports_search_tool`
+        // capability. Deferred tools always advertise a searchable server
+        // catalog so the model can load them.
+        let deferred = [mcp_tool_info("beta", "mcp__example__")];
+        let specs = specs_for(/*freeform_exec_tool*/ true, &[], &deferred).await;
+        let has_tool_search = specs.iter().any(|spec| {
+            matches!(spec, tool_service_api::ToolSpec::ToolSearch { .. })
+        });
+        assert!(
+            has_tool_search,
+            "deferred MCP tools must always emit tool_search: {specs:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_unavailable_keeps_always_exposure_tools_top_level() {
+        // Without code mode (exec unavailable), a direct/Always-exposed MCP tool
+        // stays top-level with its full schema.
+        let direct = [mcp_tool_info_for_server(
+            mcp_types::BROWSER_MCP_SERVER_NAME,
+            "n",
+            "mcp__morpheus_browser__",
+        )];
+        let specs = specs_for(/*freeform_exec_tool*/ false, &direct, &[]).await;
+
+        assert_eq!(
+            top_level_mcp_namespaces(&specs),
+            vec!["mcp__morpheus_browser__".to_string()],
+            "non-code-mode providers keep direct MCP tools top-level"
+        );
+        assert!(
+            !specs
+                .iter()
+                .any(|spec| matches!(spec, tool_service_api::ToolSpec::Freeform(tool) if tool.name == "exec")),
+            "exec must not be exposed when the provider lacks free-form tools"
         );
     }
 

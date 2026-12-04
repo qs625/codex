@@ -184,10 +184,6 @@ fn unavailable_hosted_web_search_does_not_remove_non_hosted_search_tool() {
 
     assert!(hosted_model_tool_specs(&config).is_empty());
     assert_eq!(config.unsupported_hosted_web_search_mode, None);
-    assert!(
-        config.search_tool,
-        "non-hosted tool_search capability must remain enabled"
-    );
 }
 
 #[test]
