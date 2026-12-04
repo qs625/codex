@@ -6,7 +6,6 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde::Serialize;
 
-pub mod accessible;
 mod app_types;
 pub mod directory_cache;
 pub mod filter;

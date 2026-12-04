@@ -8,7 +8,6 @@ pub use connectors_api::AppSummary;
 pub use connectors_api::CONNECTORS_CACHE_TTL;
 pub use connectors_api::ConnectorDirectoryCacheContext;
 pub use connectors_api::ConnectorDirectoryCacheKey;
-pub use connectors_api::accessible;
 pub use connectors_api::cached_directory_connectors;
 use connectors_api::connector_install_url;
 pub use connectors_api::filter;
