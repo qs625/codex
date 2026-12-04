@@ -26,7 +26,7 @@ where
 
     if cfg!(target_os = "windows") {
         // This is a workaround to address the failures we are seeing in the
-        // following tests when run via Bazel on Windows:
+        // following tests when run on Windows:
         //
         // ```
         // suite::shell_command::unicode_output::with_login
@@ -35,7 +35,7 @@ where
         //
         // Currently, we can only reproduce these failures in CI, which makes
         // iteration times long, so we include this quick fix for now to unblock
-        // getting the Windows Bazel build running.
+        // getting the Windows build running.
         if !env_map.keys().any(|k| k.eq_ignore_ascii_case("PATHEXT")) {
             env_map.insert("PATHEXT".to_string(), ".COM;.EXE;.BAT;.CMD".to_string());
         }
