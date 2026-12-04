@@ -44,6 +44,7 @@
 - 全程使用中文进行工作和记录。
 - 普通开发在对应 `dev` checkout 的分支上提交，推分支跑 Bits CI；**CI 两个 job 全绿后 PM 才合并进 main**。owner 不得直接改 canonical main，CI 没绿不算交付完成（2026-12-04）。
 - CI 的 Rust job 已是 8 core / 32G（cgroup 800000 100000），无需再申请 ResourceCombo；`rust-target` 单一固定 key 缓存命中约 4GiB、restore 约 114s（2026-12-04）。
+- CI 只在功能分支跑（`trigger.change.branches: ['!main']`），main 合并后不再触发 CI；合并后由 PM 直接本地构建 Runtime Capsule。分支 run 是唯一自动门禁（2026-12-04）。
 - CI 只挡「会破坏 main 的错误」，不做全量门禁：只跑 `cargo check --all-targets`、前端 `tsc`、前端单测 + renderer build；不跑全量 `cargo test`、clippy/fmt、release 构建、Capsule、macOS 测试。新增 CI 步骤必须能说明「不加会漏掉什么错误」。CI 目标时间 ≤5 分钟，要权衡开发时间，不能要求太全面（2026-12-04）。
 - Runtime Capsule **不在 CI 构建**，由 PM 在本地 macOS 构建、下载安装与验收。原因：Capsule 必须 arm64 macOS（脚本硬编码 `--arch=arm64`、Swift helper 需 swiftc 原生编译），Bits 公共 macOS 池是 Intel，arm64 Tron 环境 `tron.macOS_applesilicon.nvm` 需平台开通且当前无权限（2026-12-04）。
 - 代码已托管到公司仓库 `sia/sia-code-agent`（remote `sia`），并配置 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）。CI 全绿后它是 owner 的默认验证入口：owner 推分支等 CI，不再本地跑 `cargo check`/`cargo test`/`pnpm test`/`tsc`；仅 CI 覆盖不到的场景（macOS computer-use、安装态）才本地补跑。CI 由专职 `owner_ci` 维护，产品 owner 不顺手改 CI。不考虑与上游同步，这是独立产品（2026-12-04）。

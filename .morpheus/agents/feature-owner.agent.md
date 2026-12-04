@@ -43,6 +43,7 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 ### Bits CI 作为验证入口（CI 全绿后生效）
 
 - `sia/sia-code-agent` 的 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）全绿后，它就是 owner 的默认验证入口，替代本地 `cargo check` / `cargo test` / `pnpm test` / `tsc` / 前端 build。
+- **CI 只在功能分支跑（`branches: ['!main']`）**，main 合并后不再触发。所以验证证据必须来自你自己的分支 run，不能指望合并后 main 上再跑一次。
 - 流程：在所属 checkout 提交 → `LEFTHOOK=0 git push sia <branch>` → 触发或用 push 自动触发 `morpheus ci` → 等 CI 结果 → 以 CI 的 job/step 结论作为验证证据回报 PM。
 - 读结果：
   - `bytedcli --json codebase pipeline runs get -R sia/sia-code-agent --pipeline 'morpheus ci' --run-id <id>`
@@ -84,6 +85,7 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - 每个任务在自己的分支上提交，**不要直接改 canonical main**。
 - 提交后把分支推到 `sia`（`LEFTHOOK=0 git push sia <branch>`），让 Bits CI 在该分支上跑 `morpheus ci`。
 - 只有 CI 两个 job 全绿，PM 才会把分支合并进 `main`。
+- 合并 main 后不会再有 CI 验证；PM 会在本地构建 Runtime Capsule 做安装态验收。所以分支 run 是唯一的自动门禁，必须确认它跑的是你自己的 commit。
 - 回报时必须给出：分支名、commit hash、CI run id 与两个 job 的最终状态。CI 没绿就不算交付完成。
 - CI 失败时由你自己修到全绿（可改测试期望、可改 CI 配置），只有需要改产品行为或引入新依赖时才回报 PM。
 
