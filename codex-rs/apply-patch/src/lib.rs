@@ -162,30 +162,6 @@ impl ApplyPatchAction {
     pub fn changes(&self) -> &HashMap<PathBuf, ApplyPatchFileChange> {
         &self.changes
     }
-
-    /// Should be used exclusively for testing. (Not worth the overhead of
-    /// creating a feature flag for this.)
-    pub fn new_add_for_test(path: &AbsolutePathBuf, content: String) -> Self {
-        #[expect(clippy::expect_used)]
-        let filename = path
-            .file_name()
-            .expect("path should not be empty")
-            .to_string_lossy();
-        let patch = format!(
-            r#"*** Begin Patch
-*** Update File: {filename}
-@@
-+ {content}
-*** End Patch"#,
-        );
-        let changes = HashMap::from([(path.to_path_buf(), ApplyPatchFileChange::Add { content })]);
-        #[expect(clippy::expect_used)]
-        Self {
-            changes,
-            cwd: path.parent().expect("path should have parent"),
-            patch,
-        }
-    }
 }
 
 /// Textual file changes that were actually committed while applying a patch.

@@ -493,10 +493,6 @@ impl PermissionProfileSelectionParams {
         &self.id
     }
 
-    pub fn into_id(self) -> String {
-        self.id
-    }
-
     pub fn legacy_additional_writable_roots(&self) -> &[AbsolutePathBuf] {
         &self.legacy_additional_writable_roots
     }
