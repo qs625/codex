@@ -34,3 +34,6 @@ jobs:
           - sw_vers || true
           - echo "xcodebuild=$(xcodebuild -version 2>&1 | tr '\n' ' ' || echo missing)"
           - echo "cpu=$(sysctl -n machdep.cpu.brand_string 2>&1 || echo unknown)"
+          - for t in brew rustup cargo rustc node pnpm corepack git curl file xz tar; do echo "tool $t: $(command -v $t 2>/dev/null || echo missing)"; done
+          - echo "node_ver=$(node --version 2>&1 || echo missing) pnpm_ver=$(pnpm --version 2>&1 || echo missing)"
+          - echo "brew_prefix=$(brew --prefix 2>&1 || echo missing)"
