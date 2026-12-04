@@ -258,7 +258,7 @@ test("thread read snapshots replace the display baseline and discard covered pen
 
   assert.match(
     loadThreadSource,
-    /replaceThreadWithPending\(current, payload\.thread\)/,
+    /replaceThreadWithPending\(current, payload\.thread, measurement\)/,
   );
   assert.doesNotMatch(
     loadThreadSource,
@@ -283,7 +283,7 @@ test("an applied authoritative read establishes a reusable live cache baseline",
   assert.ok(
     loadThreadSource.indexOf("markThreadLoaded(threadId)") <
       loadThreadSource.indexOf(
-        "replaceThreadWithPending(current, payload.thread)",
+        "replaceThreadWithPending(current, payload.thread, measurement)",
       ),
   );
 

@@ -1871,7 +1871,10 @@ test("renders thread analysis title and monitor empty states", () => {
   assert.match(markup, /No scheduled listeners\./);
 });
 
-test("renders the full selected model context window instead of the runtime effective window", () => {
+// 3a64fed58e (11-19) made the server-reported tokenUsage.modelContextWindow
+// take precedence and the picker override a fallback, superseding the earlier
+// 03a6ecff6b "show full model context window" behavior.
+test("server-reported context window takes precedence over the picker override", () => {
   const thread = makeThread([]);
   thread.tokenUsage = {
     total: {
@@ -1895,8 +1898,8 @@ test("renders the full selected model context window instead of the runtime effe
     modelContextWindowOverride: 272_000,
   });
 
-  assert.match(markup, /20K \/ 272K/);
-  assert.doesNotMatch(markup, /258\.4K/);
+  assert.match(markup, /20K \/ 258\.4K/);
+  assert.doesNotMatch(markup, /272K/);
 });
 
 test("right panel keeps file terminal and browser entry points by default", () => {

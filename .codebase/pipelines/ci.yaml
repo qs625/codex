@@ -31,6 +31,11 @@ jobs:
       # proxy ("could not read Username for 'https://github.com'") while the
       # git CLI over the same proxy succeeds, so delegate fetches to git.
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      # The relay proxy occasionally returns a transient 401/timeout for a
+      # single git dependency (observed on `nucleo`) while the rest succeed.
+      # Let cargo retry internally; the step also retries the whole check.
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
     steps:
       - uses: actions/checkout
         inputs:
@@ -80,7 +85,9 @@ jobs:
       - name: Workspace check
         commands:
           - git config --global http.proxy "$http_proxy"
-          - cd codex-rs && cargo check --workspace --all-targets
+          # A transient git-fetch failure for one dependency should not fail the
+          # whole job; retry the check so cached dependencies are reused.
+          - cd codex-rs && for attempt in 1 2 3; do cargo check --workspace --all-targets && exit 0; echo "cargo check failed (attempt $attempt/3), retrying"; sleep 15; done; exit 1
 
   node-test:
     name: Frontend tests and build
