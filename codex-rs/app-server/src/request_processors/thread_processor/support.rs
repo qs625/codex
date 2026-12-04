@@ -42,9 +42,11 @@ pub(super) fn thread_backwards_cursor_for_sort_key(
     sort_key: StoreThreadSortKey,
     sort_direction: SortDirection,
 ) -> Option<String> {
+    // Thread listings are ordered by the rollout head's mtime for both sort
+    // keys (rollout names no longer carry a timestamp), so the reverse cursor
+    // must use the same clock.
     let timestamp = match sort_key {
-        StoreThreadSortKey::CreatedAt => thread.created_at,
-        StoreThreadSortKey::UpdatedAt => thread.updated_at,
+        StoreThreadSortKey::CreatedAt | StoreThreadSortKey::UpdatedAt => thread.updated_at,
     };
     // The state DB stores unique millisecond timestamps. Offset the reverse cursor by one
     // millisecond so the opposite-direction query includes the page anchor.

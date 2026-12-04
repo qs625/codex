@@ -40,7 +40,6 @@ use super::list::HeadSummaryAccumulator;
 use super::list::SortDirection;
 use super::list::ThreadItem;
 use super::list::ThreadListConfig;
-use super::list::ThreadListLayout;
 use super::list::ThreadSortKey;
 use super::list::ThreadsPage;
 use super::list::get_threads;
@@ -719,7 +718,12 @@ impl RolloutRecorder {
                 base_instructions,
                 dynamic_tools,
             } => {
-                let log_file_info = precompute_log_file_info(config, conversation_id)?;
+                let log_file_info = precompute_log_file_info(
+                    config,
+                    conversation_id,
+                    root_agent_role.as_deref(),
+                    root_agent_path.as_deref(),
+                )?;
                 let path = log_file_info.path.clone();
                 let session_id = log_file_info.conversation_id;
                 let started_at = log_file_info.timestamp;
@@ -3019,7 +3023,6 @@ async fn list_threads_from_files_desc_unfiltered(
                 model_providers,
                 cwd_filters,
                 default_provider,
-                layout: ThreadListLayout::Flat,
             },
         )
         .await
@@ -3150,16 +3153,13 @@ async fn filter_thread_items_by_search_term(
 
 fn thread_item_sort_key(
     item: &ThreadItem,
-    sort_key: ThreadSortKey,
+    _sort_key: ThreadSortKey,
 ) -> Option<(OffsetDateTime, uuid::Uuid)> {
-    let (created_at, id) = layout::parse_timestamp_uuid_from_rollout_path(&item.path)?;
-    let timestamp = match sort_key {
-        ThreadSortKey::CreatedAt => created_at,
-        ThreadSortKey::UpdatedAt => {
-            let updated_at = item.updated_at.as_deref().or(item.created_at.as_deref())?;
-            OffsetDateTime::parse(updated_at, &Rfc3339).ok()?
-        }
-    };
+    // Rollout names no longer carry a timestamp, so both creation and update
+    // ordering use the head segment's mtime with the uuid as tie-breaker.
+    let id = layout::parse_uuid_from_rollout_path(&item.path)?;
+    let updated_at = item.updated_at.as_deref().or(item.created_at.as_deref())?;
+    let timestamp = OffsetDateTime::parse(updated_at, &Rfc3339).ok()?;
     Some((timestamp, id))
 }
 
@@ -3534,25 +3534,18 @@ pub(crate) fn last_narrow_metadata_scan_counts() -> (usize, usize) {
 fn precompute_log_file_info(
     config: &impl RolloutConfigView,
     conversation_id: ThreadId,
+    root_agent_role: Option<&str>,
+    root_agent_path: Option<&str>,
 ) -> std::io::Result<LogFileInfo> {
-    // Resolve ~/.morpheus/sessions/YYYY/MM/DD path.
+    // Resolve ~/.morpheus/sessions path. Each thread gets one directory directly
+    // under the sessions root; there is no date hierarchy.
     let timestamp = OffsetDateTime::now_local()
         .map_err(|e| IoError::other(format!("failed to get local time: {e}")))?;
     let mut dir = config.codex_home().to_path_buf();
     dir.push(SESSIONS_SUBDIR);
-    dir.push(timestamp.year().to_string());
-    dir.push(format!("{:02}", u8::from(timestamp.month())));
-    dir.push(format!("{:02}", timestamp.day()));
 
-    // Custom format for YYYY-MM-DDThh-mm-ss. Use `-` instead of `:` for
-    // compatibility with filesystems that do not allow colons in filenames.
-    let format: &[FormatItem] =
-        format_description!("[year]-[month]-[day]T[hour]-[minute]-[second]");
-    let date_str = timestamp
-        .format(format)
-        .map_err(|e| IoError::other(format!("failed to format timestamp: {e}")))?;
-
-    let path = layout::new_session_base_path(&dir, &date_str, conversation_id);
+    let path =
+        layout::new_session_base_path(&dir, conversation_id, root_agent_role, root_agent_path);
 
     Ok(LogFileInfo {
         path,

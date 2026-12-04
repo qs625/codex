@@ -1743,10 +1743,7 @@ pub(super) fn push_thread_filters<'a>(
     }
     if let Some(anchor) = anchor {
         let anchor_ts = datetime_to_epoch_millis(anchor.ts);
-        let column = match sort_key {
-            SortKey::CreatedAt => "threads.created_at_ms",
-            SortKey::UpdatedAt => "threads.updated_at_ms",
-        };
+        let column = thread_sort_column(sort_key);
         let operator = match sort_direction {
             SortDirection::Asc => ">",
             SortDirection::Desc => "<",
@@ -1778,10 +1775,7 @@ pub(super) fn push_thread_order_and_limit(
     sort_direction: SortDirection,
     limit: usize,
 ) {
-    let order_column = match sort_key {
-        SortKey::CreatedAt => "threads.created_at_ms",
-        SortKey::UpdatedAt => "threads.updated_at_ms",
-    };
+    let order_column = thread_sort_column(sort_key);
     let order_direction = match sort_direction {
         SortDirection::Asc => "ASC",
         SortDirection::Desc => "DESC",
@@ -1798,12 +1792,21 @@ pub(super) fn push_thread_order_and_limit(
 
 fn anchor_from_item(item: &crate::ThreadMetadata, sort_key: SortKey) -> Anchor {
     let ts = match sort_key {
-        SortKey::CreatedAt => item.created_at,
+        // Rollout names no longer carry a timestamp: listings order both sort
+        // keys by the rollout head mtime, so `CreatedAt` shares the update clock.
+        SortKey::CreatedAt => item.updated_at,
         SortKey::UpdatedAt => item.updated_at,
     };
     Anchor {
         ts,
         id: Some(item.id),
+    }
+}
+
+fn thread_sort_column(sort_key: SortKey) -> &'static str {
+    match sort_key {
+        // See `anchor_from_item`: both keys order by the rollout head mtime.
+        SortKey::CreatedAt | SortKey::UpdatedAt => "threads.updated_at_ms",
     }
 }
 
@@ -3795,10 +3798,12 @@ END
             .map(|item| item.id)
             .collect::<Vec<_>>();
         assert_eq!(first_page_ids, vec![ids[2], ids[1]]);
+        // `CreatedAt` now orders by the same mtime clock as `UpdatedAt`, so the
+        // page anchor carries the item's `updated_at`, not its `created_at`.
         assert_eq!(
             first_page.next_anchor,
             Some(Anchor {
-                ts: created_at,
+                ts: first_page.items[1].updated_at,
                 id: Some(ids[1]),
             })
         );

@@ -3949,6 +3949,36 @@ mod thread_processor_behavior_tests {
         }
     }
 
+    #[test]
+    fn backwards_cursor_uses_updated_at_for_created_at_sort() {
+        let created_at =
+            DateTime::parse_from_rfc3339("2025-01-02T03:04:05.000Z").expect("valid timestamp");
+        let updated_at =
+            DateTime::parse_from_rfc3339("2025-02-03T04:05:06.000Z").expect("valid timestamp");
+        let thread = stored_thread_fixture(
+            created_at.with_timezone(&Utc),
+            updated_at.with_timezone(&Utc),
+        );
+
+        // Listings order both sort keys by the rollout head mtime, so the
+        // CreatedAt reverse cursor must come from `updated_at`, not `created_at`.
+        let cursor = thread_backwards_cursor_for_sort_key(
+            &thread,
+            StoreThreadSortKey::CreatedAt,
+            SortDirection::Desc,
+        )
+        .expect("cursor");
+        assert_eq!(cursor, "2025-02-03T04:05:05.999Z");
+
+        let updated_cursor = thread_backwards_cursor_for_sort_key(
+            &thread,
+            StoreThreadSortKey::UpdatedAt,
+            SortDirection::Desc,
+        )
+        .expect("cursor");
+        assert_eq!(cursor, updated_cursor);
+    }
+
     fn subagent_stored_thread(
         created_at: DateTime<Utc>,
         parent_thread_id: ThreadId,
