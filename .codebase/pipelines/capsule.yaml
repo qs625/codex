@@ -95,8 +95,10 @@ jobs:
           - git config --global http.proxy "$http_proxy" || true
           # Fail fast (before the ~7min cargo release build) if the electron
           # binary is not reachable through the internal mirror + relay proxy.
-          - echo "checking electron mirror: ${ELECTRON_MIRROR}${ELECTRON_CUSTOM_DIR}/electron-v${ELECTRON_CUSTOM_DIR}-darwin-arm64.zip"
-          - curl -fsSL --retry 3 -o /dev/null "${ELECTRON_MIRROR}${ELECTRON_CUSTOM_DIR}/electron-v${ELECTRON_CUSTOM_DIR}-darwin-arm64.zip"
+          - |
+            url="${ELECTRON_MIRROR}${ELECTRON_CUSTOM_DIR}/electron-v${ELECTRON_CUSTOM_DIR}-darwin-arm64.zip"
+            echo "checking electron mirror: $url"
+            curl -fsSL --retry 3 -o /dev/null "$url"
           - pnpm --dir apps/root-worker-prototype run package:mac:capsule
       - name: Summarize capsule
         commands:
