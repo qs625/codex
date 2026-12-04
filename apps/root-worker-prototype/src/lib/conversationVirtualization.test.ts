@@ -265,6 +265,73 @@ test("finds a stable virtualized window with overscan", () => {
   });
 });
 
+test("extra row is interleaved after its anchor cell and counted in layout", () => {
+  const cells = [
+    makeMessageCell("user", "hello"),
+    makeMessageCell("agent", "world"),
+  ];
+  const cellHeights = new Map([
+    ["user", 100],
+    ["agent", 120],
+  ]);
+  const layout = buildConversationVirtualLayout(cells, cellHeights, undefined, [
+    { index: 0, id: "retry", height: 19 },
+  ]);
+
+  // rows: user(100) gap(18) retry(19) gap(18) agent(120)
+  assert.deepEqual(
+    layout.rows.map((row) => row.kind),
+    ["cell", "extra", "cell"],
+  );
+  assert.equal(layout.offsets[0], 0);
+  assert.equal(layout.offsets[1], 100 + CONVERSATION_ROW_GAP);
+  assert.equal(
+    layout.offsets[2],
+    100 + CONVERSATION_ROW_GAP + 19 + CONVERSATION_ROW_GAP,
+  );
+  assert.equal(layout.totalHeight, 100 + 18 + 19 + 18 + 120);
+  // Cell tops reflect the inserted row, not the raw cell index.
+  assert.equal(layout.cellTop[0], 0);
+  assert.equal(layout.cellTop[1], layout.offsets[2]);
+  // The extra row sits between the two cells, not after the last one.
+  assert.deepEqual(layout.rows[1], { kind: "extra", id: "retry" });
+});
+
+test("extra row at index -1 inserts before the first cell", () => {
+  const cells = [makeMessageCell("only", "x")];
+  const layout = buildConversationVirtualLayout(
+    cells,
+    new Map([["only", 80]]),
+    undefined,
+    [{ index: -1, id: "retry", height: 19 }],
+  );
+  assert.deepEqual(
+    layout.rows.map((row) => row.kind),
+    ["extra", "cell"],
+  );
+  assert.equal(layout.offsets[1], 19 + CONVERSATION_ROW_GAP);
+  assert.equal(layout.cellTop[0], layout.offsets[1]);
+});
+
+test("no extra rows preserves the original offsets shape", () => {
+  const cells = [
+    makeMessageCell("a", "a"),
+    makeMessageCell("b", "b"),
+  ];
+  const layout = buildConversationVirtualLayout(
+    cells,
+    new Map([
+      ["a", 50],
+      ["b", 60],
+    ]),
+  );
+  assert.equal(layout.offsets[1], 50 + CONVERSATION_ROW_GAP);
+  assert.deepEqual(
+    layout.rows.map((row) => row.kind),
+    ["cell", "cell"],
+  );
+});
+
 test("clamps stale recovered scroll offsets to the current compact tail", () => {
   const cells = [
     {

@@ -11203,114 +11203,92 @@ button.input-fact-content {
   justify-content: flex-end;
 }
 
-/* Retry status card: sits between the transcript and the composer, keyed to the
-   active turn. Purely a status projection — no stop control here. */
-.retry-status-card {
-  flex: 0 0 auto;
-  margin: 0 14px 2px;
-  padding: 10px 14px;
-  border: 1px solid rgba(16, 24, 40, 0.08);
-  border-left-width: 3px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.72);
+/* Inline retry row: lives inside the conversation flow (via the virtual
+   list's extra-row slot), between the pre-retry item and any recovered content.
+   Single line, no icon/border/subtitle; only the attempt number is tinted. */
+.conversation-extra-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.retry-status-card__head {
+.retry-inline {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 12px;
-  flex-wrap: wrap;
-}
-
-.retry-status-card__lead {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
+  gap: 12px;
+  /* Align the row's left edge with the message content column: the agent
+     avatar column (42px) plus its 14px gap. */
+  padding-left: 56px;
+  padding-right: 0;
   min-width: 0;
-}
-
-.retry-status-card__dot {
-  flex: 0 0 auto;
-  align-self: center;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: #a8a29e;
-}
-
-.retry-status-card__title {
-  min-width: 0;
-  color: #292524;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.retry-status-card__countdown {
-  flex: 0 0 auto;
-  color: #57534e;
+  max-width: 100%;
+  color: #78716c;
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
+  line-height: 19px;
   white-space: nowrap;
 }
 
-.retry-status-card__subtitle {
-  margin-top: 3px;
+.retry-inline__main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* The static prefix ellipsizes first on narrow panels. */
+.retry-inline__prefix {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dynamic portion (count + countdown) keeps its width; it does not ellipsize
+   before the prefix. */
+.retry-inline__dynamic {
+  display: inline-flex;
+  align-items: baseline;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.retry-inline__countdown {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Right-aligned clock/span always reserved (flex 0 0 auto). */
+.retry-inline__time {
+  flex: 0 0 auto;
+  margin-left: auto;
   color: #78716c;
-  font-size: 12.5px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-/* Tones: card border/background/accent per phase. The dot color is set
-   independently below so a continuing retry keeps its wait-source color even on
-   a red (cancel-failed) card. */
-.retry-status-card.is-backoff {
-  border-color: rgba(217, 119, 6, 0.32);
-  border-left-color: #d97706;
-  background: rgba(255, 247, 237, 0.72);
+/* Emphasis: only the attempt number is colored, per phase. */
+.retry-inline__count.is-backoff {
+  color: #92400e;
 }
 
-.retry-status-card.is-retry-after {
-  border-color: rgba(15, 118, 110, 0.3);
-  border-left-color: #0f766e;
-  background: rgba(240, 253, 250, 0.72);
+.retry-inline__count.is-retryAfter {
+  color: #0f766e;
 }
 
-.retry-status-card.is-stopped {
-  border-color: rgba(16, 24, 40, 0.1);
-  border-left-color: #a8a29e;
-  background: rgba(245, 245, 244, 0.8);
+.retry-inline__count.is-cancelFailed {
+  color: #b42318;
 }
 
-.retry-status-card.is-stopped .retry-status-card__title {
+.retry-inline__count.is-terminal {
   color: #57534e;
 }
 
-.retry-status-card.is-cancel-failed {
-  border-color: rgba(180, 35, 24, 0.32);
-  border-left-color: #b42318;
-  background: rgba(254, 242, 242, 0.72);
-}
-
-.retry-status-card__dot.is-backoff {
-  background: #d97706;
-}
-
-.retry-status-card__dot.is-retry-after {
-  background: #0f766e;
-}
-
-.retry-status-card__dot.is-muted {
-  background: #a8a29e;
-}
-
-@media (max-width: 480px) {
-  .retry-status-card {
-    margin-left: 10px;
-    margin-right: 10px;
-  }
+.retry-inline__count.is-neutral {
+  color: #78716c;
 }

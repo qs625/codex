@@ -26,7 +26,11 @@ import { ConversationVirtualList } from "./ConversationVirtualList";
 import type { OpenRecordedPatch } from "./FileChangeRow";
 import { RunConfigPicker } from "./RunConfigPicker";
 import { ComposerUsageFooter } from "./ComposerUsageFooter";
-import { RetryStatusCard, type RetryCardState } from "./RetryStatusCard";
+import {
+  RETRY_ROW_HEIGHT,
+  RetryStatusCard,
+  type RetryRowState,
+} from "./RetryStatusCard";
 import {
   getRunModelLabel,
   resolveReasoningEffortForModel,
@@ -1447,7 +1451,7 @@ function ConversationPanelImpl({
   isApplyingRunConfig,
   isSending,
   isStoppingTurn,
-  retryCardState,
+  retryRow,
   runModels,
   runModelsError,
   runModelsLoading,
@@ -1506,7 +1510,7 @@ function ConversationPanelImpl({
   isApplyingRunConfig: boolean;
   isSending: boolean;
   isStoppingTurn: boolean;
-  retryCardState?: RetryCardState | null;
+  retryRow?: RetryRowState | null;
   runModels: RunModel[];
   runModelsError: string | null;
   runModelsLoading: boolean;
@@ -1741,6 +1745,28 @@ function ConversationPanelImpl({
     conversationFocusSource === "search" && focusedSearchItem
       ? focusedSearchItem
       : focusedConversationItem;
+  // Inline retry row: insert once at the cell that was last displayed when the
+  // retry began, so it stays between the pre-retry item and any recovered
+  // content. Recomputed from the anchor id each render; falls back to the end
+  // when the anchor cell is no longer present.
+  const conversationExtraRows = useMemo(() => {
+    if (!retryRow || conversationCells.length === 0) {
+      return undefined;
+    }
+    const anchorIndex = retryRow.anchorCellId
+      ? conversationCells.findIndex((cell) => cell.id === retryRow.anchorCellId)
+      : -1;
+    const index =
+      anchorIndex >= 0 ? anchorIndex : conversationCells.length - 1;
+    return [
+      {
+        index,
+        id: `retry:${retryRow.turnId ?? "turn"}`,
+        estimatedHeight: RETRY_ROW_HEIGHT,
+        node: <RetryStatusCard state={retryRow} />,
+      },
+    ];
+  }, [retryRow, conversationCells]);
   const slashMenuVisible =
     composerPopover === null && slashQuery !== null && dismissedSlashQuery !== slashQuery;
   const commandSlashSuggestions = slashSuggestions.filter(
@@ -1998,6 +2024,7 @@ function ConversationPanelImpl({
                 onOpenRecordedPatch={onOpenRecordedPatch}
                 key={selectedThreadId}
                 cells={conversationCells}
+                extraRows={conversationExtraRows}
                 conversationKey={selectedThreadId}
                 containerRef={conversationScrollRef}
                 restoreScroll={conversationRestoreScroll ?? null}
@@ -2030,8 +2057,6 @@ function ConversationPanelImpl({
         )}
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
-
-      {retryCardState ? <RetryStatusCard state={retryCardState} /> : null}
 
       <footer className="composer-shell" ref={composerRef} style={{
         "--composer-max-height": `${Math.min(440, paneHeight * 0.45)}px`,
@@ -2502,6 +2527,7 @@ function ConversationPanelImpl({
                         draftAnnotations.length === 0)
                 }
                 aria-label={activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")}
+                aria-busy={activeTurnId ? isStoppingTurn : undefined}
                 onClick={activeTurnId ? onStopTurn : onSendMessage}
               >
                 {activeTurnId ? <StopIcon /> : <SendIcon />}

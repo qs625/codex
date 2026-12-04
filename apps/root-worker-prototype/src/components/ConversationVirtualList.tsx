@@ -26,6 +26,7 @@ import {
 import {
   buildConversationVirtualLayout,
   clampConversationScrollTopForLayout,
+  type ConversationExtraRow,
   estimateConversationCellHeight,
   findConversationWindow,
 } from "../lib/conversationVirtualization";
@@ -43,6 +44,10 @@ import { FileChangeRow, type OpenRecordedPatch } from "./FileChangeRow";
 type ConversationVirtualListProps = {
   onOpenRecordedPatch?: OpenRecordedPatch;
   cells: ConversationCell[];
+  /// Controlled rows injected into the flow (e.g. the inline retry status).
+  /// `index` is the cell index the row follows (`-1` = before the first cell),
+  /// so the row stays between the pre-retry item and any recovered content.
+  extraRows?: ConversationVirtualExtraRow[];
   conversationKey?: string | null;
   containerRef: RefObject<HTMLDivElement | null>;
   focusedItem: { itemId: string; token: number } | null;
@@ -62,6 +67,13 @@ type ConversationVirtualListProps = {
   ) => void;
   onSelectToolTransaction?: (itemId: string, trigger: HTMLElement) => void;
   onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void;
+};
+
+export type ConversationVirtualExtraRow = {
+  index: number;
+  id: string;
+  node: ReactNode;
+  estimatedHeight: number;
 };
 
 type ViewportState = {
@@ -266,6 +278,7 @@ export function retainLiveSelectedToolEntryIds(
 export const ConversationVirtualList = memo(function ConversationVirtualList({
   onOpenRecordedPatch,
   cells,
+  extraRows,
   conversationKey = null,
   containerRef,
   focusedItem,
@@ -511,8 +524,13 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
         cells,
         measuredHeightsRef.current,
         heightEstimateCacheRef.current,
+        extraRows?.map((row) => ({
+          index: row.index,
+          id: row.id,
+          height: row.estimatedHeight,
+        })),
       ),
-    [cells, heightVersion],
+    [cells, extraRows, heightVersion],
   );
   layoutRef.current = layout;
   const diagnosticConversationKeyRef = useRef(conversationKey);
@@ -780,7 +798,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
 
     const cell = cells[index];
     const container = containerRef.current;
-    const top = layoutRef.current?.offsets[index] ?? 0;
+    const top = layoutRef.current?.cellTop[index] ?? 0;
     if (container) {
       const plan = planFocusedItemScrollAttempt({
         attempts: pendingRequest.attempts,
@@ -866,7 +884,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       measuredHeightsRef.current.set(cell.id, measurementPlan.roundedHeight);
       if (metrics) {
         const scrollPlan = planConversationHeightChangeScroll({
-          cellTop: layoutRef.current?.offsets[index] ?? 0,
+          cellTop: layoutRef.current?.cellTop[index] ?? 0,
           heightDelta: measurementPlan.roundedHeight - previousHeight,
           metrics,
         });
@@ -925,10 +943,30 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
       data-conversation-key={conversationKey ?? undefined}
       style={{ height: `${layout.totalHeight}px` }}
     >
-      {cells
+      {layout.rows
         .slice(visibleWindow.startIndex, visibleWindow.endIndex)
-        .map((cell, relativeIndex) => {
-          const index = visibleWindow.startIndex + relativeIndex;
+        .map((row, relativeIndex) => {
+          const rowIndex = visibleWindow.startIndex + relativeIndex;
+          const top = layout.offsets[rowIndex] ?? 0;
+          if (row.kind === "extra") {
+            const extraRow = extraRows?.find((candidate) => candidate.id === row.id);
+            if (!extraRow) {
+              return null;
+            }
+            return (
+              <div
+                key={`${conversationKey ?? ""}:extra:${extraRow.id}`}
+                className="conversation-extra-row"
+                style={{ transform: `translateY(${top}px)` }}
+              >
+                {extraRow.node}
+              </div>
+            );
+          }
+          const cell = cells[row.cellIndex];
+          if (!cell) {
+            return null;
+          }
           return (
             <MeasuredConversationCell
               key={conversationCellInstanceKey(conversationKey, cell.id)}
@@ -937,7 +975,7 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
               measurementBatcher={measurementBatcher}
               searchCurrent={cell.id === searchCurrentCellId}
               searchMatch={searchMatchCellIds.has(cell.id)}
-              top={layout.offsets[index] ?? 0}
+              top={top}
             >
               <ConversationCellRow
                 cell={cell}
