@@ -120,7 +120,8 @@ jobs:
           - node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log("releaseId="+m.releaseId);console.log("sourceCommit="+(m.metadata&&m.metadata.sourceCommit));console.log("arch="+(m.target&&m.target.arch));console.log("entries="+m.entries.length);' "$incoming_dir/capsule.json"
           - du -sh "$incoming_dir"
           - echo "$incoming_dir" > capsule-dir.txt
-      - name: Archive capsule
+      - id: archive
+        name: Archive capsule
         commands:
           - set -Eeo pipefail
           - incoming_dir="$(cat capsule-dir.txt)"
@@ -129,8 +130,9 @@ jobs:
           - if command -v zstd >/dev/null; then out="capsule-out/$base.tar.zst"; tar --zstd -cf "$out" -C "$(dirname "$incoming_dir")" "$(basename "$incoming_dir")"; else out="capsule-out/$base.tar.gz"; tar -czf "$out" -C "$(dirname "$incoming_dir")" "$(basename "$incoming_dir")"; fi
           - ls -lh "$out"
           - echo "CAPSULE_ARCHIVE=$out"
+          - echo "::set-output name=name::$base"
       - name: Upload capsule artifact
         uses: actions/upload-artifact
         inputs:
-          name: morpheus-capsule-${{ Head.ShortSha }}-arm64
+          name: ${{ Steps.archive.Outputs.name }}
           path: capsule-out/*.tar.*
