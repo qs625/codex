@@ -784,14 +784,7 @@ pub struct ArchiveThreadParams {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use pretty_assertions::assert_eq;
-    use protocol::protocol::SessionMeta;
-    use protocol::protocol::SessionMetaLine;
-    use protocol::protocol::SubAgentSource;
-    use protocol::protocol::TurnAbortReason;
-    use protocol::protocol::TurnAbortedEvent;
-    use protocol::protocol::TurnCompleteEvent;
     use protocol::subscriptions::PersistedSubscription;
     use serde_json::json;
 

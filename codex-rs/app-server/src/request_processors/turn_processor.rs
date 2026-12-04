@@ -2308,11 +2308,8 @@ fn xcode_26_4_mcp_elicitations_auto_deny(
 
 #[cfg(test)]
 mod tests {
-    use super::TurnRequestProcessor;
     use app_server_protocol::UserInput;
     use protocol::error::ProtocolErr;
-    use protocol::user_input::ConversationAnnotationSelection;
-    use protocol::user_input::ConversationAnnotationSource;
 
     /// The outer spawn-thread laps tile `cold_restore_spawn_thread`; a valid
     /// decomposition (sum at or below the parent) must pass.
