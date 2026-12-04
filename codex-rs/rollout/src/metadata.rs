@@ -78,9 +78,22 @@ pub fn builder_from_items(
         return Some(builder);
     }
 
-    let (created_ts, uuid) = layout::parse_timestamp_uuid_from_rollout_path(rollout_path)?;
-    let created_at =
-        DateTime::<Utc>::from_timestamp(created_ts.unix_timestamp(), 0)?.with_nanosecond(0)?;
+    // Rollout names no longer encode a timestamp. When the items carry no
+    // `session_meta`, fall back to the file's mtime for `created_at` and take
+    // the thread id from the rollout name.
+    let uuid = layout::parse_uuid_from_rollout_path(rollout_path)?;
+    // `rollout_path` may be the thread container directory; use the head
+    // segment's mtime so `created_at` shares the listing's clock.
+    let mtime_path = if rollout_path.is_dir() {
+        layout::directory_base_segment_path(rollout_path)
+    } else {
+        rollout_path.to_path_buf()
+    };
+    let created_at = std::fs::metadata(&mtime_path)
+        .and_then(|meta| meta.modified())
+        .map(DateTime::<Utc>::from)
+        .unwrap_or(DateTime::<Utc>::UNIX_EPOCH)
+        .with_nanosecond(0)?;
     let id = ThreadId::from_string(&uuid.to_string()).ok()?;
     Some(ThreadMetadataBuilder::new(
         id,

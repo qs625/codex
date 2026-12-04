@@ -1743,10 +1743,7 @@ pub(super) fn push_thread_filters<'a>(
     }
     if let Some(anchor) = anchor {
         let anchor_ts = datetime_to_epoch_millis(anchor.ts);
-        let column = match sort_key {
-            SortKey::CreatedAt => "threads.created_at_ms",
-            SortKey::UpdatedAt => "threads.updated_at_ms",
-        };
+        let column = thread_sort_column(sort_key);
         let operator = match sort_direction {
             SortDirection::Asc => ">",
             SortDirection::Desc => "<",
@@ -1778,10 +1775,7 @@ pub(super) fn push_thread_order_and_limit(
     sort_direction: SortDirection,
     limit: usize,
 ) {
-    let order_column = match sort_key {
-        SortKey::CreatedAt => "threads.created_at_ms",
-        SortKey::UpdatedAt => "threads.updated_at_ms",
-    };
+    let order_column = thread_sort_column(sort_key);
     let order_direction = match sort_direction {
         SortDirection::Asc => "ASC",
         SortDirection::Desc => "DESC",
@@ -1798,12 +1792,21 @@ pub(super) fn push_thread_order_and_limit(
 
 fn anchor_from_item(item: &crate::ThreadMetadata, sort_key: SortKey) -> Anchor {
     let ts = match sort_key {
-        SortKey::CreatedAt => item.created_at,
+        // Rollout names no longer carry a timestamp: listings order both sort
+        // keys by the rollout head mtime, so `CreatedAt` shares the update clock.
+        SortKey::CreatedAt => item.updated_at,
         SortKey::UpdatedAt => item.updated_at,
     };
     Anchor {
         ts,
         id: Some(item.id),
+    }
+}
+
+fn thread_sort_column(sort_key: SortKey) -> &'static str {
+    match sort_key {
+        // See `anchor_from_item`: both keys order by the rollout head mtime.
+        SortKey::CreatedAt | SortKey::UpdatedAt => "threads.updated_at_ms",
     }
 }
 
@@ -3750,6 +3753,93 @@ END
     }
 
     #[tokio::test]
+    async fn list_threads_created_at_orders_by_updated_at_when_they_differ() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let ids = [
+            ThreadId::from_string("00000000-0000-0000-0000-000000000211").expect("valid thread id"),
+            ThreadId::from_string("00000000-0000-0000-0000-000000000212").expect("valid thread id"),
+            ThreadId::from_string("00000000-0000-0000-0000-000000000213").expect("valid thread id"),
+        ];
+        // Creation order and update order are deliberately reversed, so ordering
+        // by `updated_at` is observably different from ordering by `created_at`.
+        let rows = [
+            (ids[0], 1_700_000_100, 1_700_000_900),
+            (ids[1], 1_700_000_200, 1_700_000_800),
+            (ids[2], 1_700_000_300, 1_700_000_700),
+        ];
+        for (thread_id, created_at, updated_at) in rows {
+            let mut metadata = test_thread_metadata(&codex_home, thread_id, codex_home.clone());
+            metadata.created_at =
+                DateTime::<Utc>::from_timestamp(created_at, 0).expect("created timestamp");
+            metadata.updated_at =
+                DateTime::<Utc>::from_timestamp(updated_at, 0).expect("updated timestamp");
+            runtime
+                .upsert_thread(&metadata)
+                .await
+                .expect("thread insert should succeed");
+        }
+
+        let first_page = runtime
+            .list_threads(
+                /*page_size*/ 2,
+                ThreadFilterOptions {
+                    archived_only: false,
+                    allowed_sources: &[],
+                    model_providers: None,
+                    cwd_filters: None,
+                    anchor: None,
+                    sort_key: SortKey::CreatedAt,
+                    sort_direction: SortDirection::Desc,
+                    search_term: None,
+                },
+            )
+            .await
+            .expect("first page should succeed");
+        let first_page_ids = first_page
+            .items
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>();
+        assert_eq!(first_page_ids, vec![ids[0], ids[1]]);
+        assert_eq!(
+            first_page.next_anchor,
+            Some(Anchor {
+                ts: DateTime::<Utc>::from_timestamp(1_700_000_800, 0).expect("anchor timestamp"),
+                id: Some(ids[1]),
+            })
+        );
+
+        let second_page = runtime
+            .list_threads(
+                /*page_size*/ 2,
+                ThreadFilterOptions {
+                    archived_only: false,
+                    allowed_sources: &[],
+                    model_providers: None,
+                    cwd_filters: None,
+                    anchor: first_page.next_anchor.as_ref(),
+                    sort_key: SortKey::CreatedAt,
+                    sort_direction: SortDirection::Desc,
+                    search_term: None,
+                },
+            )
+            .await
+            .expect("second page should succeed");
+        assert_eq!(
+            second_page
+                .items
+                .iter()
+                .map(|item| item.id)
+                .collect::<Vec<_>>(),
+            vec![ids[2]]
+        );
+        assert_eq!(second_page.next_anchor, None);
+    }
+
+    #[tokio::test]
     async fn list_threads_created_at_paginates_across_same_timestamp() {
         let codex_home = unique_temp_dir();
         let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
@@ -3795,10 +3885,12 @@ END
             .map(|item| item.id)
             .collect::<Vec<_>>();
         assert_eq!(first_page_ids, vec![ids[2], ids[1]]);
+        // `CreatedAt` now orders by the same mtime clock as `UpdatedAt`, so the
+        // page anchor carries the item's `updated_at`, not its `created_at`.
         assert_eq!(
             first_page.next_anchor,
             Some(Anchor {
-                ts: created_at,
+                ts: first_page.items[1].updated_at,
                 id: Some(ids[1]),
             })
         );

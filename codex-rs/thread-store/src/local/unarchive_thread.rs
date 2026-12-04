@@ -1,6 +1,5 @@
 use rollout::find_archived_thread_path_by_id_str;
 use rollout::read_thread_item_from_rollout;
-use rollout::rollout_date_parts;
 
 use super::LocalThreadStore;
 use super::helpers::matching_rollout_file_name;
@@ -40,27 +39,15 @@ pub(super) async fn unarchive_thread(
         archived_path.as_path(),
         "archived",
     )?;
-    let file_name = matching_rollout_file_name(
+    // Validate ownership before moving. Unarchived threads go back to the flat
+    // sessions root, one directory per thread.
+    matching_rollout_file_name(
         canonical_archived_path.as_path(),
         thread_id,
         archived_path.as_path(),
     )?;
-    let Some((year, month, day)) = rollout_date_parts(&file_name) else {
-        return Err(ThreadStoreError::InvalidRequest {
-            message: format!(
-                "rollout path `{}` missing filename timestamp",
-                archived_path.display()
-            ),
-        });
-    };
 
-    let dest_dir = store
-        .config
-        .codex_home
-        .join(rollout_api::SESSIONS_SUBDIR)
-        .join(year)
-        .join(month)
-        .join(day);
+    let dest_dir = store.config.codex_home.join(rollout_api::SESSIONS_SUBDIR);
     std::fs::create_dir_all(&dest_dir).map_err(|err| ThreadStoreError::Internal {
         message: format!("failed to unarchive thread: {err}"),
     })?;
@@ -122,6 +109,7 @@ mod tests {
     use crate::local::test_support::write_archived_session_file;
     use crate::local::test_support::write_directory_session_file;
     use crate::local::test_support::write_flat_segmented_session_file;
+    use crate::local::test_support::write_session_file_with;
 
     #[tokio::test]
     async fn unarchive_thread_restores_rollout_and_returns_updated_thread() {
@@ -140,7 +128,7 @@ mod tests {
         assert!(!archived_path.exists());
         let restored_path = home
             .path()
-            .join("sessions/2025/01/03")
+            .join("sessions")
             .join(archived_path.file_name().expect("file name"));
         assert!(restored_path.exists());
         assert_eq!(thread.thread_id, thread_id);
@@ -177,7 +165,7 @@ mod tests {
         assert!(!archived_container.exists());
         let restored_container = home
             .path()
-            .join("sessions/2025/01/03")
+            .join("sessions")
             .join(archived_container.file_name().expect("container name"));
         assert!(restored_container.join("rollout.jsonl").exists());
         assert!(restored_container.join("compact-000001.jsonl").exists());
@@ -216,11 +204,11 @@ mod tests {
         assert!(!archived_manifest.exists());
         let restored_base = home
             .path()
-            .join("sessions/2025/01/03")
+            .join("sessions")
             .join(archived_base.file_name().expect("base name"));
         let restored_head = home
             .path()
-            .join("sessions/2025/01/03")
+            .join("sessions")
             .join(archived_head.file_name().expect("head name"));
         let restored_manifest = rollout::segment_manifest_path_for_rollout(restored_base.as_path());
         assert!(restored_base.exists());
@@ -229,6 +217,79 @@ mod tests {
         assert_eq!(thread.thread_id, thread_id);
         assert_eq!(thread.rollout_path, Some(restored_head));
         assert_eq!(thread.preview, "Archived legacy segmented user message");
+    }
+
+    #[tokio::test]
+    async fn unarchive_thread_restores_legacy_day_file_to_flat_root() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(307);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        // Legacy archived layout: a day directory holding a single rollout file.
+        let archived_path = write_session_file_with(
+            home.path(),
+            home.path()
+                .join(rollout_api::ARCHIVED_SESSIONS_SUBDIR)
+                .join("2025/01/03"),
+            "2025-01-03T13-00-00",
+            uuid,
+            "Archived legacy day file",
+            Some("test-provider"),
+        )
+        .expect("archived legacy session file");
+
+        let thread = store
+            .unarchive_thread(ArchiveThreadParams { thread_id })
+            .await
+            .expect("unarchive thread");
+
+        assert!(!archived_path.exists());
+        let restored_path = home
+            .path()
+            .join("sessions")
+            .join(archived_path.file_name().expect("file name"));
+        assert!(restored_path.exists());
+        assert_eq!(thread.thread_id, thread_id);
+        assert_eq!(thread.rollout_path, Some(restored_path));
+        assert_eq!(thread.preview, "Archived legacy day file");
+    }
+
+    #[tokio::test]
+    async fn unarchive_thread_restores_role_suffixed_container_to_flat_root() {
+        let home = TempDir::new().expect("temp dir");
+        let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
+        let uuid = Uuid::from_u128(306);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let archived_base = write_directory_session_file(
+            home.path(),
+            home.path().join(rollout_api::ARCHIVED_SESSIONS_SUBDIR),
+            "2025-01-03T13-00-00",
+            uuid,
+            "Archived role container",
+        )
+        .expect("archived directory session");
+        let legacy_container = archived_base.parent().expect("container").to_path_buf();
+        let flat_name = format!("rollout-{uuid}__project-pm__self-owner_dev");
+        let flat_container = legacy_container
+            .parent()
+            .expect("archived root")
+            .join(&flat_name);
+        std::fs::rename(&legacy_container, &flat_container).expect("rename container");
+
+        let thread = store
+            .unarchive_thread(ArchiveThreadParams { thread_id })
+            .await
+            .expect("unarchive thread");
+
+        assert!(!flat_container.exists());
+        let restored_container = home.path().join("sessions").join(&flat_name);
+        assert!(restored_container.join("rollout.jsonl").exists());
+        assert!(restored_container.join("compact-000001.jsonl").exists());
+        assert_eq!(thread.thread_id, thread_id);
+        assert_eq!(
+            thread.rollout_path,
+            Some(restored_container.join("compact-000001.jsonl"))
+        );
     }
 
     #[tokio::test]
@@ -276,7 +337,7 @@ mod tests {
 
         let restored_container = home
             .path()
-            .join("sessions/2025/01/03")
+            .join("sessions")
             .join(archived_container.file_name().expect("container name"));
         let restored_head = restored_container.join("compact-000001.jsonl");
         assert_eq!(thread.rollout_path, Some(restored_head.clone()));
@@ -331,7 +392,7 @@ mod tests {
 
         let restored_path = home
             .path()
-            .join("sessions/2025/01/03")
+            .join("sessions")
             .join(archived_path.file_name().expect("file name"));
         let updated = runtime
             .get_thread(thread_id)

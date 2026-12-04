@@ -6,15 +6,74 @@ use protocol::ThreadId;
 
 pub(crate) const DIRECTORY_BASE_SEGMENT_FILE: &str = "rollout.jsonl";
 pub(crate) const DIRECTORY_MANIFEST_FILE: &str = "segments.json";
+pub(crate) const SESSION_CONTAINER_PREFIX: &str = "rollout-";
 
+const ROLE_SEGMENT_MAX_LEN: usize = 40;
+const PATH_SEGMENT_MAX_LEN: usize = 80;
+
+/// Build the rollout head path for a new thread.
+///
+/// Threads live directly under the sessions root, one directory per thread:
+/// `sessions/rollout-<uuid>__<role>__<path-slug>/rollout.jsonl`.
 pub(crate) fn new_session_base_path(
-    day_dir: &Path,
-    date_str: &str,
+    sessions_root: &Path,
     conversation_id: ThreadId,
+    role: Option<&str>,
+    agent_path: Option<&str>,
 ) -> PathBuf {
-    day_dir
-        .join(format!("rollout-{date_str}-{conversation_id}"))
+    sessions_root
+        .join(session_container_name(conversation_id, role, agent_path))
         .join(DIRECTORY_BASE_SEGMENT_FILE)
+}
+
+/// Container name for a thread's rollout directory.
+///
+/// The role and agent-path suffixes are optional and omitted when they sanitize
+/// to nothing, so the name degrades to `rollout-<uuid>`.
+pub(crate) fn session_container_name(
+    conversation_id: ThreadId,
+    role: Option<&str>,
+    agent_path: Option<&str>,
+) -> String {
+    let mut name = format!("{SESSION_CONTAINER_PREFIX}{conversation_id}");
+    if let Some(role) = role.and_then(|role| sanitize_segment(role, ROLE_SEGMENT_MAX_LEN)) {
+        name.push_str("__");
+        name.push_str(&role);
+    }
+    if let Some(agent_path) =
+        agent_path.and_then(|agent_path| sanitize_segment(agent_path, PATH_SEGMENT_MAX_LEN))
+    {
+        name.push_str("__");
+        name.push_str(&agent_path);
+    }
+    name
+}
+
+/// Reduce an arbitrary label to an ASCII filesystem-safe slug.
+///
+/// Everything outside `[A-Za-z0-9_-]` becomes `-`, runs of `-` collapse, and
+/// leading/trailing separators are dropped. Returns `None` when nothing is
+/// left, so the caller can omit the whole segment.
+fn sanitize_segment(raw: &str, max_len: usize) -> Option<String> {
+    let mut sanitized = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        let ch = if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            ch
+        } else {
+            '-'
+        };
+        if ch == '-' && sanitized.ends_with('-') {
+            continue;
+        }
+        sanitized.push(ch);
+    }
+    let trimmed = sanitized.trim_matches('-');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let truncated: String = trimmed.chars().take(max_len).collect();
+    let truncated = truncated.trim_end_matches('-');
+    (!truncated.is_empty()).then(|| truncated.to_string())
 }
 
 pub(crate) fn directory_base_segment_path(container: &Path) -> PathBuf {
@@ -74,42 +133,49 @@ pub(crate) fn next_segment_path(current_head: &Path, next_index: usize) -> Optio
     Some(parent.join(format!("{base_stem}.compact-{next_index:06}.jsonl")))
 }
 
-pub(crate) fn parse_timestamp_uuid_from_session_name(
-    name: &str,
-) -> Option<(time::OffsetDateTime, uuid::Uuid)> {
-    let mut core = name
-        .strip_suffix(".jsonl")
-        .unwrap_or(name)
-        .strip_prefix("rollout-")?;
-    if let Some((base, _compact_suffix)) = core.split_once(".compact-") {
-        core = base;
+/// Extract the thread id encoded in a rollout file or container name.
+///
+/// New names are `rollout-<uuid>__<role>__<path-slug>`: the uuid follows the
+/// prefix directly and anything after it is ignored. Legacy names are
+/// `rollout-<timestamp>-<uuid>` (plus optional `.compact-*` suffixes); for
+/// those the first parseable uuid anywhere in the name wins.
+pub fn parse_uuid_from_rollout_name(name: &str) -> Option<uuid::Uuid> {
+    let core = name.strip_suffix(".jsonl").unwrap_or(name);
+    let core = core.strip_prefix(SESSION_CONTAINER_PREFIX)?;
+    let core = core
+        .split_once(".compact-")
+        .map_or(core, |(base, _compact_suffix)| base);
+
+    if let Some(uuid) = core
+        .get(..36)
+        .and_then(|candidate| uuid::Uuid::parse_str(candidate).ok())
+    {
+        return Some(uuid);
     }
 
-    let (sep_idx, uuid) = core
-        .match_indices('-')
-        .rev()
-        .find_map(|(i, _)| uuid::Uuid::parse_str(&core[i + 1..]).ok().map(|u| (i, u)))?;
-
-    let ts_str = &core[..sep_idx];
-    let format: &[time::format_description::FormatItem] =
-        time::macros::format_description!("[year]-[month]-[day]T[hour]-[minute]-[second]");
-    let ts = time::PrimitiveDateTime::parse(ts_str, format)
-        .ok()?
-        .assume_utc();
-    Some((ts, uuid))
+    for start in 0..core.len() {
+        let end = start.saturating_add(36);
+        if end > core.len() {
+            break;
+        }
+        if let Some(candidate) = core.get(start..end)
+            && let Ok(uuid) = uuid::Uuid::parse_str(candidate)
+        {
+            return Some(uuid);
+        }
+    }
+    None
 }
 
-pub(crate) fn parse_timestamp_uuid_from_rollout_path(
-    path: &Path,
-) -> Option<(time::OffsetDateTime, uuid::Uuid)> {
+pub(crate) fn parse_uuid_from_rollout_path(path: &Path) -> Option<uuid::Uuid> {
     path.file_name()
         .and_then(|name| name.to_str())
-        .and_then(parse_timestamp_uuid_from_session_name)
+        .and_then(parse_uuid_from_rollout_name)
         .or_else(|| {
             path.parent()
                 .and_then(|parent| parent.file_name())
                 .and_then(|name| name.to_str())
-                .and_then(parse_timestamp_uuid_from_session_name)
+                .and_then(parse_uuid_from_rollout_name)
         })
 }
 
@@ -138,5 +204,9 @@ fn looks_like_directory_container_path(path: &Path) -> bool {
         && path
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("rollout-"))
+            .is_some_and(|name| name.starts_with(SESSION_CONTAINER_PREFIX))
+}
+
+pub(crate) fn is_session_container_path(path: &Path) -> bool {
+    looks_like_directory_container_path(path)
 }

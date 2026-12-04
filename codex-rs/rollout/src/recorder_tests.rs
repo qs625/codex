@@ -2060,7 +2060,16 @@ fn write_session_file(root: &Path, ts: &str, uuid: Uuid) -> std::io::Result<Path
         },
     });
     writeln!(file, "{user_event}")?;
+    set_session_file_mtime(&file, ts)?;
     Ok(path)
+}
+
+/// Listings now order by head mtime, so fixtures pin it to their timestamp.
+fn set_session_file_mtime(file: &File, ts: &str) -> std::io::Result<()> {
+    let naive = chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%dT%H-%M-%S")
+        .map_err(std::io::Error::other)?;
+    let modified: std::time::SystemTime = chrono::Utc.from_utc_datetime(&naive).into();
+    file.set_times(std::fs::FileTimes::new().set_modified(modified))
 }
 
 fn write_session_file_without_preview(
@@ -2692,6 +2701,42 @@ async fn recorder_materializes_on_flush_with_pending_items() -> std::io::Result<
 }
 
 #[tokio::test]
+async fn recorder_creates_flat_thread_dir_with_role_and_path_suffix() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let config = test_config(home.path());
+    let thread_id = ThreadId::new();
+    let recorder = RolloutRecorder::new(
+        &config,
+        RolloutRecorderParams::new(
+            thread_id,
+            /*forked_from_id*/ None,
+            SessionSource::Exec,
+            /*thread_source*/ None,
+            /*root_thread_mode*/ None,
+            /*root_agent_role*/ Some("project pm".to_string()),
+            /*root_agent_path*/ Some("/self/owner_dev_2".to_string()),
+            BaseInstructions::default(),
+            Vec::new(),
+        ),
+    )
+    .await?;
+
+    let rollout_path = recorder.rollout_path();
+    let container = rollout_path.parent().expect("container");
+    assert_eq!(
+        container.parent(),
+        Some(home.path().join("sessions").as_path())
+    );
+    let expected = format!("rollout-{thread_id}__project-pm__self-owner_dev_2");
+    assert_eq!(
+        container.file_name().and_then(|name| name.to_str()),
+        Some(expected.as_str())
+    );
+    recorder.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
@@ -2717,6 +2762,12 @@ async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()>
         Some("rollout.jsonl")
     );
     let session_dir = initial_path.parent().expect("session dir").to_path_buf();
+    let sessions_root = home.path().join("sessions");
+    assert_eq!(
+        session_dir.parent(),
+        Some(sessions_root.as_path()),
+        "thread directories live directly under the sessions root"
+    );
     assert!(
         session_dir
             .file_name()

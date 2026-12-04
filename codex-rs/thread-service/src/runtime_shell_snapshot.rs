@@ -595,13 +595,19 @@ where
         }
     }
 
-    find_rollout_path_by_file_name(codex_home.join(SESSIONS_SUBDIR).to_path_buf(), session_id).await
+    find_rollout_path_by_thread_id(codex_home.join(SESSIONS_SUBDIR).to_path_buf(), session_id).await
 }
 
-async fn find_rollout_path_by_file_name(
+/// Locate a rollout for `session_id` under `root` without the state DB.
+///
+/// The id now lives on the per-thread directory
+/// (`rollout-<uuid>__<role>__<path>/`), while legacy layouts put it on the file
+/// name (`rollout-<ts>-<uuid>.jsonl`), so both names are parsed.
+async fn find_rollout_path_by_thread_id(
     root: PathBuf,
     session_id: &str,
 ) -> Result<Option<PathBuf>> {
+    let target = ThreadId::from_string(session_id).ok();
     let mut pending = vec![root];
     while let Some(dir) = pending.pop() {
         let mut entries = match fs::read_dir(&dir).await {
@@ -613,7 +619,25 @@ async fn find_rollout_path_by_file_name(
         while let Some(entry) = entries.next_entry().await? {
             let file_type = entry.file_type().await?;
             if file_type.is_dir() {
-                pending.push(entry.path());
+                let path = entry.path();
+                if dir_matches_thread(&path, target, session_id) {
+                    if let Ok(head) = rollout::resolve_current_segment_path(&path).await {
+                        // `resolve_current_segment_path` returns the directory
+                        // itself when there is neither a manifest nor a base
+                        // segment. Such a container has no readable rollout, so
+                        // do not let the caller stat the directory mtime and
+                        // treat a live snapshot as stale.
+                        if !head.is_dir() {
+                            return Ok(Some(head));
+                        }
+                    }
+                    let base = path.join("rollout.jsonl");
+                    if fs::try_exists(&base).await.unwrap_or(false) {
+                        return Ok(Some(base));
+                    }
+                    continue;
+                }
+                pending.push(path);
                 continue;
             }
             if !file_type.is_file() {
@@ -621,13 +645,30 @@ async fn find_rollout_path_by_file_name(
             }
 
             let file_name = entry.file_name();
-            if file_name.to_string_lossy().contains(session_id) {
+            if file_name_matches_thread(&file_name.to_string_lossy(), target, session_id) {
                 return Ok(Some(entry.path()));
             }
         }
     }
 
     Ok(None)
+}
+
+fn dir_matches_thread(path: &Path, target: Option<ThreadId>, session_id: &str) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| file_name_matches_thread(name, target, session_id))
+}
+
+fn file_name_matches_thread(name: &str, target: Option<ThreadId>, session_id: &str) -> bool {
+    let Some(uuid) = rollout::parse_uuid_from_rollout_name(name) else {
+        return false;
+    };
+    match target {
+        Some(target) => uuid.to_string() == target.to_string(),
+        // Unparseable ids still get a literal fallback for legacy callers.
+        None => name.contains(session_id),
+    }
 }
 
 async fn remove_snapshot_file(path: &Path) {

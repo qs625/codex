@@ -262,11 +262,15 @@ fn collect_rollout_stats_inner(path: &Path, stats: &mut RolloutStats) {
 }
 
 fn is_rollout_file(path: &Path) -> bool {
-    path.extension() == Some(OsStr::new("jsonl"))
-        && path
-            .file_name()
-            .and_then(OsStr::to_str)
-            .is_some_and(|name| name.starts_with("rollout-"))
+    if path.extension() != Some(OsStr::new("jsonl")) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    // Legacy layout: `rollout-<ts>-<uuid>.jsonl` directly under a day dir.
+    // Flat layout: `rollout-<uuid>__…/rollout.jsonl` and `compact-*.jsonl`.
+    name.starts_with("rollout-") || name == "rollout.jsonl" || name.starts_with("compact-")
 }
 
 async fn websocket_reachability_check(
