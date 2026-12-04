@@ -422,10 +422,7 @@ pub(super) async fn ensure_listener_task_running(
                             break;
                         }
                     };
-                    let session_shutdown = matches!(
-                        &event.msg,
-                        EventMsg::ShutdownComplete | EventMsg::RuntimeRestartShutdownComplete
-                    );
+                    let session_shutdown = matches!(&event.msg, EventMsg::ShutdownComplete);
                     if session_shutdown {
                         // Existing senders must fail admission while terminal
                         // handling awaits. Commands
@@ -1741,10 +1738,7 @@ mod tests {
     #[tokio::test]
     #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn shutdown_releases_listener_owner_with_subscriber_and_open_event_sender() {
-        for terminal in [
-            EventMsg::ShutdownComplete,
-            EventMsg::RuntimeRestartShutdownComplete,
-        ] {
+        for terminal in [EventMsg::ShutdownComplete] {
             let thread_id = ThreadId::new();
             let connection_id = ConnectionId(41);
             let session_id = SessionId::new();

@@ -1646,7 +1646,6 @@ impl ThreadRequestProcessor {
             timings.resume_restore_prepare = restore_timings.resume_prepare;
             timings.resume_restore_agent_path = restore_timings.agent_path_materialization;
             timings.resume_restore_spawn_thread = restore_timings.spawn_thread;
-            timings.resume_restore_spawn_thread_permit = restore_timings.spawn_thread_permit;
             timings.resume_restore_spawn_thread_live = restore_timings.spawn_thread_live;
             timings.resume_restore_spawn_thread_env = restore_timings.spawn_thread_env;
             timings.resume_restore_spawn_thread_codex_spawn =
@@ -1796,8 +1795,7 @@ impl ThreadRequestProcessor {
         if matches!(
             stored_thread.thread_status,
             Some(ThreadLifecycleStatus::Final {
-                result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
-                    | app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
             })
         ) {
             return stored_thread.thread_status.clone();

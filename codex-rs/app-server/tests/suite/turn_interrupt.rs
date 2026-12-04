@@ -10,8 +10,6 @@ use app_server_protocol::JSONRPCError;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
-use app_server_protocol::RuntimeRestartPrepareParams;
-use app_server_protocol::RuntimeRestartPrepareStatus;
 use app_server_protocol::ServerRequest;
 use app_server_protocol::ServerRequestResolvedNotification;
 use app_server_protocol::ThreadLifecycleFinalStatus;
@@ -275,7 +273,6 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
         let shutdown_request = mcp
             .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
                 reason: Some("runtime restart teardown regression".to_string()),
-                runtime_restart: Some(RuntimeRestartPrepareParams {}),
             })
             .await?;
         let shutdown: ClientLifecycleShutdownResponse = to_response(
@@ -286,10 +283,6 @@ async fn runtime_restart_shutdown_survives_transport_cleanup() -> Result<()> {
             .await??,
         )?;
         assert!(shutdown.shutdown);
-        assert_eq!(
-            Some(RuntimeRestartPrepareStatus::Prepared),
-            shutdown.runtime_restart.map(|report| report.status)
-        );
 
         let loaded_request = mcp
             .send_thread_loaded_list_request(ThreadLoadedListParams::default())

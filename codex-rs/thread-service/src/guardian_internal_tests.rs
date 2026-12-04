@@ -1559,14 +1559,6 @@ async fn guardian_review_surfaces_responses_api_errors_in_rejection_reason() -> 
     turn.self_weak
         .set(Arc::downgrade(&turn))
         .expect("turn self reference should be initialized once");
-    let permit = session
-        .services
-        .agent_control
-        .acquire_runtime_restart_permit()
-        .await
-        .expect("guardian fixture must retain a live thread manager");
-    drop(permit);
-
     register_active_turn(&session, &turn).await;
     seed_guardian_parent_history(&session, &turn).await;
 

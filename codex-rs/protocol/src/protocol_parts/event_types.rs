@@ -177,9 +177,6 @@ pub enum EventMsg {
     /// Notification that the agent is shutting down.
     ShutdownComplete,
 
-    /// Notification that the agent is shutting down for a runtime restart.
-    RuntimeRestartShutdownComplete,
-
     /// Entered review mode.
     EnteredReviewMode(ReviewRequest),
 
@@ -641,8 +638,10 @@ pub enum ThreadLifecycleFinalStatus {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
+    /// The user explicitly stopped or cancelled the turn.
+    Cancelled,
+    /// The thread was interrupted by app/runtime shutdown; the client may resume it.
     Interrupted,
-    RuntimeRestartInterrupted,
     Shutdown,
 }
 

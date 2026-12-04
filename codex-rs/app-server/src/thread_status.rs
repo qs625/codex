@@ -283,8 +283,7 @@ impl ThreadWatchManager {
                         Some(ThreadLifecycleStatus::Final {
                             result: ThreadLifecycleFinalStatus::Completed { .. }
                                 | ThreadLifecycleFinalStatus::Errored { .. }
-                                | ThreadLifecycleFinalStatus::Interrupted
-                                | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                                | ThreadLifecycleFinalStatus::Interrupted,
                         })
                     ));
             runtime.running = false;
@@ -760,9 +759,13 @@ fn loaded_thread_status(runtime: &RuntimeFacts) -> ThreadLifecycleStatus {
             reason: ThreadLifecycleWaitReason::Command,
         };
     }
-    if let Some(status @ ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::Interrupted | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-    }) = runtime.final_status.as_ref() {
+    if let Some(
+        status @ ThreadLifecycleStatus::Final {
+            result:
+                ThreadLifecycleFinalStatus::Cancelled | ThreadLifecycleFinalStatus::Interrupted,
+        },
+    ) = runtime.final_status.as_ref()
+    {
         return status.clone();
     }
     if runtime.pending_event_subscription_count > 0 || runtime.post_turn_wait_event_subscription {
@@ -1274,7 +1277,7 @@ mod tests {
         manager
             .note_turn_interrupted(
                 INTERACTIVE_THREAD_ID,
-                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                ThreadLifecycleFinalStatus::Interrupted,
             )
             .await;
         manager
@@ -1286,7 +1289,7 @@ mod tests {
                 .loaded_status_for_thread(INTERACTIVE_THREAD_ID)
                 .await,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
         );
         assert_eq!(manager.running_turn_count().await, 0);
@@ -1387,7 +1390,7 @@ mod tests {
             ThreadLifecycleStatus::system_error(None),
             ThreadLifecycleStatus::completed(Some("done".to_string())),
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
         ];
         let mut cases = Vec::new();
@@ -1404,7 +1407,7 @@ mod tests {
         }
         for result in [
             ThreadLifecycleFinalStatus::Shutdown,
-            ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            ThreadLifecycleFinalStatus::Interrupted,
         ] {
             cases.push((
                 ThreadLifecycleStatus::system_error(Some("stale active error".to_string())),
@@ -1774,20 +1777,20 @@ mod tests {
         manager.note_turn_started(INTERACTIVE_THREAD_ID).await;
         manager.note_turn_interrupted(
             INTERACTIVE_THREAD_ID,
-            ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            ThreadLifecycleFinalStatus::Interrupted,
         ).await;
         manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 1).await;
         assert_eq!(
             manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
         );
         manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 0).await;
         assert_eq!(
             manager.loaded_status_for_thread(INTERACTIVE_THREAD_ID).await,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
         );
         manager.note_active_event_subscriptions(INTERACTIVE_THREAD_ID, 1).await;
@@ -1843,14 +1846,14 @@ mod tests {
         manager
             .note_thread_shutdown(
                 INTERACTIVE_THREAD_ID,
-                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                ThreadLifecycleFinalStatus::Interrupted,
             )
             .await;
         let (_, restart) = recv_persisted_status(&mut persisted_rx).await;
         assert!(matches!(
             restart,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             }
         ));
 

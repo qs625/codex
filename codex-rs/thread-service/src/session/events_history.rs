@@ -2594,39 +2594,7 @@ impl Session {
     pub(crate) async fn send_event_raw(&self, event: Event) {
         // Persist the event into rollout storage (the store filters as needed).
         let rollout_items = vec![RolloutItem::EventMsg(event.msg.clone())];
-        let restart_completion = match &event.msg {
-            EventMsg::TurnAborted(aborted)
-                if aborted.reason == protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted =>
-            {
-                aborted.turn_id.clone()
-            }
-            _ => None,
-        };
-        if let Some(turn_id) = restart_completion {
-            let persisted = if let Some(writer) = self.live_thread() {
-                match writer.append_items(&rollout_items).await {
-                    Ok(()) => writer.flush().await.map_err(|err| err.to_string()),
-                    Err(err) => Err(err.to_string()),
-                }
-            } else {
-                Err("turn completion has no persistence backend".to_string())
-            };
-            self.append_display_rollout_items(&rollout_items).await;
-            self.runtime_restart_interruption.send_replace(Some((
-                turn_id,
-                persisted.map(|()| super::session::RuntimeRestartTurnCompletion::Interrupted),
-            )));
-        } else if let EventMsg::TurnComplete(completed) = &event.msg {
-            // Retain the result of the existing terminal append. Restart preparation
-            // may later flush this exact fact without appending a duplicate terminal.
-            let appended = self.persist_rollout_items_checked(&rollout_items).await;
-            self.runtime_restart_interruption.send_replace(Some((
-                completed.turn_id.clone(),
-                appended.map(|()| super::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush),
-            )));
-        } else {
-            self.persist_rollout_items(&rollout_items).await;
-        }
+        self.persist_rollout_items(&rollout_items).await;
         tool_service_api::tool_display_observation::event_sent(
             self.conversation_id, &event.id, &event.msg,
         );
@@ -2652,9 +2620,7 @@ impl Session {
             EventMsg::Error(error) if error.affects_turn_status() => {
                 *self.last_system_error_message.lock().await = Some(error.message.clone());
             }
-            EventMsg::TurnStarted(_)
-            | EventMsg::ShutdownComplete
-            | EventMsg::RuntimeRestartShutdownComplete => {
+            EventMsg::TurnStarted(_) | EventMsg::ShutdownComplete => {
                 *self.last_system_error_message.lock().await = None;
             }
             _ => {}

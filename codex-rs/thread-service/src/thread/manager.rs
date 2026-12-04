@@ -86,7 +86,6 @@ use protocol::protocol::EventMsg;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::Op;
 use protocol::protocol::ResumedHistory;
-use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::protocol::SubAgentSource;
@@ -127,9 +126,6 @@ use thread_store_api::ThreadMetadataPatch;
 use thread_store_api::ThreadStore;
 use thread_store_api::ThreadStoreError;
 use thread_store_api::UpdateThreadMetadataParams;
-use tokio::sync::Mutex;
-use tokio::sync::OwnedRwLockReadGuard;
-use tokio::sync::OwnedRwLockWriteGuard;
 use tokio::sync::RwLock;
 use tokio::sync::broadcast;
 use tracing::warn;
@@ -278,13 +274,10 @@ pub(crate) struct ResumeThreadWithHistoryOptions {
 /// `Arc` reference that can be downgraded to by `AgentControl` while preventing every single
 /// function to require an `Arc<&Self>`.
 pub(crate) struct ThreadServiceState {
-    restart_prepare_gate: Arc<RestartPrepareGate>,
     threads: Arc<RwLock<HashMap<ThreadId, Arc<SessionThread>>>>,
     resumed_thread_materializations: std::sync::Mutex<HashSet<ThreadId>>,
     #[cfg(test)]
     resume_before_claim_hook: std::sync::Mutex<Option<Arc<ResumeBeforeClaimHook>>>,
-    #[cfg(test)]
-    spawn_permit_hook: std::sync::Mutex<Option<Arc<SpawnPermitHook>>>,
     thread_created_tx: broadcast::Sender<ThreadCreatedEvent>,
     auth_runtime: SharedAuthRuntime,
     provider_auth_manager: Option<SharedModelProviderAuthManager>,
@@ -325,69 +318,6 @@ pub(crate) struct ThreadServiceState {
     ops_log: Option<SharedCapturedOps>,
 }
 
-pub(crate) struct RuntimeRestartPermit {
-    _guard: RuntimeRestartGuard,
-}
-
-// The guards are held purely for their RAII `Drop`; the inner values are never
-// read, so silence the "field is never read" lint for the wrapper variants.
-#[allow(dead_code)]
-enum RuntimeRestartGuard {
-    Shared(OwnedRwLockReadGuard<()>),
-    Exclusive(OwnedRwLockWriteGuard<()>),
-}
-
-struct RestartPrepareGate {
-    closed: AtomicBool,
-    // Admission (spawn, turn admission, agent creation) takes a *read* guard so
-    // independent sessions may be created concurrently; a runtime restart
-    // prepare takes the *write* guard so it still excludes every admission for
-    // the whole drain. The previous plain mutex serialized unrelated resumes
-    // against each other, which is what made concurrent `thread/read` restores
-    // queue behind one another for the full spawn duration.
-    //
-    // Responsibility split: correctness (a spawn arriving during a drain is
-    // rejected, never runs ahead) is enforced by `closed` in `acquire`. The
-    // first `closed` check fails *before* touching this lock, so a spawn that
-    // arrives after a drain started is rejected without ever queuing; the
-    // post-`read` recheck covers the narrower race where a drain starts
-    // mid-admission. The RwLock only adds liveness: an admission that already
-    // passed the first `closed` check and is parked on `read` cannot be starved
-    // by later readers (FIFO/write-preferring ordering), and independent
-    // admissions still run concurrently.
-    lock: Arc<RwLock<()>>,
-    pending_turns: Mutex<HashMap<ThreadId, (Arc<SessionThread>, String)>>,
-    accepted_operations: Mutex<HashMap<ThreadId, (Arc<SessionThread>, String)>>,
-    #[cfg(test)]
-    fail_status_persistence_once: AtomicBool,
-}
-
-impl RestartPrepareGate {
-    fn new() -> Self {
-        Self {
-            closed: AtomicBool::new(false),
-            lock: Arc::new(RwLock::new(())),
-            pending_turns: Mutex::new(HashMap::new()),
-            accepted_operations: Mutex::new(HashMap::new()),
-            #[cfg(test)]
-            fail_status_persistence_once: AtomicBool::new(false),
-        }
-    }
-
-    async fn acquire(&self) -> ProtocolResult<RuntimeRestartPermit> {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(ProtocolErr::RuntimeRestartPreparing);
-        }
-        let guard = Arc::clone(&self.lock).read_owned().await;
-        if self.closed.load(Ordering::Acquire) {
-            return Err(ProtocolErr::RuntimeRestartPreparing);
-        }
-        Ok(RuntimeRestartPermit {
-            _guard: RuntimeRestartGuard::Shared(guard),
-        })
-    }
-}
-
 pub(crate) struct ResumedThreadMaterializationReservation<'a> {
     state: &'a ThreadServiceState,
     thread_id: ThreadId,
@@ -396,7 +326,7 @@ pub(crate) struct ResumedThreadMaterializationReservation<'a> {
 /// Outer-lap timer for `spawn_thread_with_source`.
 ///
 /// The inner `session_spawn_phases` event covers only `Codex::spawn`, so the
-/// wrapper work around it (restart permit, stale-session teardown, env
+/// wrapper work around it (stale-session teardown, env
 /// resolution, finalize, resume lifecycle) was unmeasured. These laps tile that
 /// wrapper in call order, so their sum is bounded by `spawn_thread`. The clock
 /// is read only when `enabled` (performance-timings gate on) is true; otherwise the
@@ -404,7 +334,6 @@ pub(crate) struct ResumedThreadMaterializationReservation<'a> {
 struct RestoreSpawnThreadLaps {
     enabled: bool,
     lap: Option<std::time::Instant>,
-    permit: Option<std::time::Duration>,
     live: Option<std::time::Duration>,
     env: Option<std::time::Duration>,
     codex_spawn: Option<std::time::Duration>,
@@ -417,7 +346,6 @@ impl RestoreSpawnThreadLaps {
         Self {
             enabled,
             lap: enabled.then(std::time::Instant::now),
-            permit: None,
             live: None,
             env: None,
             codex_spawn: None,
@@ -431,10 +359,6 @@ impl RestoreSpawnThreadLaps {
         let elapsed = started.elapsed();
         self.lap = Some(std::time::Instant::now());
         Some(elapsed)
-    }
-
-    fn mark_permit(&mut self) {
-        self.permit = self.take();
     }
 
     fn mark_live(&mut self) {
@@ -465,7 +389,6 @@ impl RestoreSpawnThreadLaps {
         if !self.enabled {
             return;
         }
-        timings.spawn_thread_permit = self.permit;
         timings.spawn_thread_live = self.live;
         timings.spawn_thread_env = self.env;
         timings.spawn_thread_codex_spawn = self.codex_spawn;
@@ -479,17 +402,6 @@ impl RestoreSpawnThreadLaps {
 pub(crate) struct ResumeBeforeClaimHook {
     pub(crate) missed_tx: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub(crate) continue_rx: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
-}
-
-/// Test-only rendezvous placed immediately after `spawn_thread_with_source`
-/// acquires its restart permit. Every spawn that holds the permit waits on the
-/// shared barrier before proceeding. A barrier of `N` therefore only completes
-/// if `N` spawns hold the permit *simultaneously*: a plain mutex deadlocks the
-/// suite (each spawn waits for the next while still holding the lock), whereas
-/// shared read guards let all `N` arrive and the barrier release them together.
-#[cfg(test)]
-pub(crate) struct SpawnPermitHook {
-    pub(crate) barrier: Arc<tokio::sync::Barrier>,
 }
 
 impl Drop for ResumedThreadMaterializationReservation<'_> {
@@ -724,13 +636,10 @@ impl ThreadService {
             ));
         Self {
             state: Arc::new(ThreadServiceState {
-                restart_prepare_gate: Arc::new(RestartPrepareGate::new()),
                 threads: Arc::new(RwLock::new(HashMap::new())),
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
-                #[cfg(test)]
-                spawn_permit_hook: std::sync::Mutex::new(None),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -878,13 +787,10 @@ impl ThreadService {
         let auth_runtime: SharedAuthRuntime = auth_manager;
         Self {
             state: Arc::new(ThreadServiceState {
-                restart_prepare_gate: Arc::new(RestartPrepareGate::new()),
                 threads: Arc::new(RwLock::new(HashMap::new())),
                 resumed_thread_materializations: std::sync::Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 resume_before_claim_hook: std::sync::Mutex::new(None),
-                #[cfg(test)]
-                spawn_permit_hook: std::sync::Mutex::new(None),
                 thread_created_tx,
                 model_service,
                 model_transport_state,
@@ -1835,111 +1741,6 @@ impl ThreadService {
         report
     }
 
-    pub async fn shutdown_for_runtime_restart(
-        &self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
-        self.shutdown_for_runtime_restart_with_timeout(request, Duration::from_secs(10))
-            .await
-    }
-
-    pub async fn shutdown_for_runtime_restart_with_observer(
-        &self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let (report, _restart_shutdown_permit) =
-            self.state.prepare_runtime_restart(request, observer).await;
-        report
-    }
-
-    /// Failure recovery belongs to the live Host request, not to preparation.
-    /// No session was torn down: settle only writes preparation actually started,
-    /// release admission, then submit one new error input to the original thread.
-    pub async fn report_runtime_restart_pending(
-        &self,
-        thread_id: ThreadId,
-        call_id: String,
-        message: String,
-    ) -> ProtocolResult<()> {
-        let origin = self.state.get_thread(thread_id).await?;
-        origin.codex.session.deliver_event_raw(Event {
-            id: call_id,
-            msg: EventMsg::Error(protocol::protocol::ErrorEvent {
-                message,
-                codex_error_info: Some(protocol::protocol::ErrorInfo::Other),
-            }),
-        }).await;
-        Ok(())
-    }
-
-    pub async fn notify_runtime_restart_failure(
-        &self,
-        thread_id: ThreadId,
-        call_id: String,
-        message: String,
-    ) -> ProtocolResult<()> {
-        let origin = self.state.get_thread(thread_id).await?;
-        origin.codex.session.deliver_event_raw(Event {
-            id: call_id.clone(),
-            msg: EventMsg::Error(protocol::protocol::ErrorEvent {
-                message: format!("Runtime restart failed: {message}. Waiting for pending persistence to settle."),
-                codex_error_info: Some(protocol::protocol::ErrorInfo::Other),
-            }),
-        }).await;
-        let guard = Arc::clone(&self.state.restart_prepare_gate.lock)
-            .write_owned()
-            .await;
-        let pending = self.state.restart_prepare_gate.accepted_operations.lock().await
-            .values().cloned().collect::<Vec<_>>();
-        for (thread, operation_id) in pending {
-            let mut completion = thread.codex.session.runtime_restart_operation_settled.subscribe();
-            loop {
-                if completion.borrow().as_ref() == Some(&operation_id) {
-                    break;
-                }
-                tokio::select! {
-                    changed = completion.changed() => {
-                        if changed.is_err() { break; }
-                    }
-                    _ = thread.wait_until_terminated() => break,
-                }
-            }
-        }
-        let threads = self.state.threads.read().await.values().cloned().collect::<Vec<_>>();
-        for thread in threads {
-            // Errors are settled outcomes. Do not retry preparation or require a
-            // successful checkpoint merely to restore the notification route.
-            let _ = thread.codex.session.join_code_mode_output_commit().await;
-            let _ = thread.codex.session.flush_rollout().await;
-        }
-
-        let text = format!("Runtime restart request {call_id} failed: {message}. The original process is still running; this is a new failure notification, not a replay of the previous input.");
-        let items = vec![protocol::user_input::UserInput::Text { text, text_elements: Vec::new() }];
-        let projected = model_input::project_user_input(items.clone());
-        let should_start = origin.codex.session.enqueue_async_input(crate::PendingInputItem::user_message(
-            items, projected.response_input_item.into(), projected.model_input_provenance,
-        )).await;
-        self.state.restart_prepare_gate.pending_turns.lock().await.clear();
-        self.state.restart_prepare_gate.accepted_operations.lock().await.clear();
-        self.state.restart_prepare_gate.closed.store(false, Ordering::Release);
-        drop(guard);
-        if should_start {
-            origin.codex.session.maybe_start_turn_for_pending_work().await;
-        }
-        Ok(())
-    }
-
-    async fn shutdown_for_runtime_restart_with_timeout(
-        &self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-        _timeout: Duration,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let (report, _restart_shutdown_permit) =
-            self.state.prepare_runtime_restart(request, None).await;
-        report
-    }
-
     pub async fn shutdown_all_threads_for_runtime_teardown_bounded(
         &self,
         timeout: Duration,
@@ -2081,339 +1882,6 @@ impl ThreadService {
 }
 
 impl ThreadServiceState {
-    pub(crate) async fn acquire_runtime_restart_permit(&self) -> ProtocolResult<RuntimeRestartPermit> {
-        self.restart_prepare_gate.acquire().await
-    }
-
-    pub(crate) async fn acquire_runtime_restart_completion_permit(&self) -> RuntimeRestartPermit {
-        // Existing tasks may finish while prepare drains in-flight scheduling.
-        // Once prepare owns the write guard they wait, cancellably, for its outcome.
-        RuntimeRestartPermit {
-            _guard: RuntimeRestartGuard::Exclusive(
-                Arc::clone(&self.restart_prepare_gate.lock)
-                    .write_owned()
-                    .await,
-            ),
-        }
-    }
-
-    async fn prepare_runtime_restart(
-        &self,
-        _request: thread_service_api::RuntimeRestartPrepareRequest,
-        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
-    ) -> (
-        thread_service_api::RuntimeRestartPrepareReport,
-        Option<RuntimeRestartPermit>,
-    ) {
-        use thread_service_api::RuntimeRestartPrepareStatus;
-
-        let observed_closed = self
-            .restart_prepare_gate
-            .closed
-            .swap(true, Ordering::AcqRel);
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        let Ok(drained) = tokio::time::timeout_at(
-            deadline,
-            Arc::clone(&self.restart_prepare_gate.lock).write_owned(),
-        )
-        .await
-        else {
-            if !observed_closed {
-                self.restart_prepare_gate
-                    .closed
-                    .store(false, Ordering::Release);
-            }
-            return (
-                thread_service_api::RuntimeRestartPrepareReport {
-                    status: RuntimeRestartPrepareStatus::Blocked,
-                    reason: Some("admission stage: timed out draining in-flight scheduling".into()),
-                },
-                None,
-            );
-        };
-        let restart_shutdown_permit = RuntimeRestartPermit {
-            _guard: RuntimeRestartGuard::Exclusive(drained),
-        };
-        let fresh = if self.restart_prepare_gate.closed.load(Ordering::Acquire) {
-            !observed_closed
-        } else {
-            self.restart_prepare_gate
-                .closed
-                .store(true, Ordering::Release);
-            true
-        };
-        let retrying_persistence = !self
-            .restart_prepare_gate
-            .pending_turns
-            .lock()
-            .await
-            .is_empty();
-
-        if !fresh && !retrying_persistence {
-            let has_live_native = !self.threads.read().await.is_empty();
-            if !has_live_native {
-                return (
-                    thread_service_api::RuntimeRestartPrepareReport {
-                        status: RuntimeRestartPrepareStatus::Blocked,
-                        reason: Some("admission stage: no loaded runtime remains to prepare".into()),
-                    },
-                    Some(restart_shutdown_permit),
-                );
-            }
-        }
-
-        if !retrying_persistence {
-            let threads: Vec<_> = self
-                .threads
-                .read()
-                .await
-                .iter()
-                .map(|(id, thread)| (*id, Arc::clone(thread)))
-                .collect();
-            let mut snapshots = Vec::new();
-            for (thread_id, thread) in &threads {
-                if let Some(turn_id) = thread.codex.session.active_turn_id().await {
-                    snapshots.push((*thread_id, (Arc::clone(thread), turn_id)));
-                }
-            }
-            self.restart_prepare_gate
-                .pending_turns
-                .lock()
-                .await
-                .extend(snapshots);
-        }
-        let pending_turns = self
-            .restart_prepare_gate
-            .pending_turns
-            .lock()
-            .await
-            .iter()
-            .map(|(thread_id, (thread, turn_id))| (*thread_id, Arc::clone(thread), turn_id.clone()))
-            .collect::<Vec<_>>();
-        // Dispatch every snapshot before waiting for any session's persistence or
-        // teardown. One slow teardown must not starve the other interruption ops.
-        let mut submitted = Vec::with_capacity(pending_turns.len());
-        let mut dispatch_failed = false;
-        let mut failures = Vec::new();
-        for (thread_id, thread, turn_id) in pending_turns {
-            let previous = self.restart_prepare_gate.accepted_operations.lock().await
-                .get(&thread_id).map(|(_, id)| id.clone());
-            if let Some(operation_id) = previous {
-                if thread.codex.session.runtime_restart_operation_settled.borrow().as_ref() != Some(&operation_id) {
-                    submitted.push((thread_id, thread, turn_id));
-                    continue;
-                }
-                self.restart_prepare_gate.accepted_operations.lock().await.remove(&thread_id);
-            }
-            let acknowledged = thread.codex.session.runtime_restart_interruption.borrow()
-                .as_ref().is_some_and(|(ack_turn, result)| ack_turn == &turn_id && result.is_ok());
-            if acknowledged && !matches!(
-                thread.codex.session.runtime_restart_interruption.borrow().as_ref(),
-                Some((_, Ok(crate::session::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush)))
-            ) {
-                submitted.push((thread_id, thread, turn_id));
-                continue;
-            }
-            if let Err(err) = {
-                    let op = Op::RuntimeRestartPrepare {
-                        turn_id: turn_id.clone(),
-                    };
-                    if !acknowledged {
-                        thread.codex.session.runtime_restart_interruption.send_replace(None);
-                    }
-                    self.record_submitted_op(thread_id, &op);
-                    // Hold the existing occurrence owner before a non-suspending send.
-                    // No cancellation point separates accepted delivery from registration.
-                    let mut accepted = self.restart_prepare_gate.accepted_operations.lock().await;
-                    let operation_id = uuid::Uuid::now_v7().to_string();
-                    match thread.codex.tx_sub.try_send(crate::session::QueuedSubmission::new(
-                        protocol::protocol::Submission { id: operation_id.clone(), op, trace: None },
-                        &thread.codex.session,
-                    )) {
-                        Ok(()) => {
-                            accepted.insert(thread_id, (Arc::clone(&thread), operation_id));
-                            Ok(())
-                        }
-                        Err(error) => Err(ProtocolErr::InvalidRequest(format!(
-                            "restart prepare submission was not accepted: {error}"
-                        ))),
-                    }
-                }
-            {
-                warn!(%thread_id, "failed to prepare active turn for runtime restart: {err}");
-                if !acknowledged {
-                    dispatch_failed = true;
-                    failures.push(format!("dispatch stage: thread {thread_id}: {err}"));
-                    continue;
-                }
-            }
-            submitted.push((thread_id, thread, turn_id));
-        }
-        for (thread_id, thread, turn_id) in submitted {
-            let operation = self.restart_prepare_gate.accepted_operations.lock().await
-                .get(&thread_id).map(|(_, id)| id.clone());
-            if let Some(operation_id) = operation {
-                let mut settled = thread.codex.session.runtime_restart_operation_settled.subscribe();
-                let wait = async {
-                    loop {
-                        if settled.borrow().as_ref() == Some(&operation_id) { return; }
-                        if settled.changed().await.is_err() { return; }
-                    }
-                };
-                if tokio::time::timeout_at(deadline, wait).await.is_err() {
-                    failures.push(format!("terminal persistence stage: thread {thread_id} operation is still settling"));
-                    continue;
-                }
-            }
-            let mut completion = thread
-                .codex
-                .session
-                .runtime_restart_interruption
-                .subscribe();
-            let persistence = tokio::time::timeout_at(deadline, async {
-                loop {
-                    if let Some((ack_turn, result)) = completion.borrow().as_ref()
-                        && ack_turn == &turn_id
-                        && !matches!(result, Ok(crate::session::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush))
-                    {
-                        return result.clone();
-                    }
-                    if completion.changed().await.is_err() {
-                        return Err("session interruption completion closed".to_string());
-                    }
-                }
-            })
-            .await;
-            let completion = match persistence {
-                Ok(Ok(completion)) => completion,
-                Ok(Err(error)) => {
-                    warn!(%thread_id, %error, "failed to persist runtime restart interruption");
-                    failures.push(format!("terminal persistence stage: thread {thread_id}: {error}"));
-                    continue;
-                }
-                Err(_) => {
-                    warn!(%thread_id, "timed out waiting for runtime restart interruption persistence");
-                    failures.push(format!("terminal persistence stage: thread {thread_id} acknowledgement timed out"));
-                    continue;
-                }
-            };
-            if completion == crate::session::session::RuntimeRestartTurnCompletion::Completed {
-                // The snapshot completed normally before prepare reached its loop.
-                // Keep its real lifecycle rather than manufacturing an interruption.
-                self.restart_prepare_gate.pending_turns.lock().await.remove(&thread_id);
-                continue;
-            }
-            let receipt_found = thread
-                .codex
-                .session
-                .display_rollout_items
-                .lock()
-                .await
-                .stored_items()
-                .any(|item| {
-                    matches!(
-                        item,
-                        RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                            if event.turn_id.as_deref() == Some(turn_id.as_str())
-                                && matches!(
-                                    &event.reason,
-                                    protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted
-                                )
-                    )
-                });
-            if !receipt_found {
-                warn!(%thread_id, %turn_id, "active turn ended without a durable runtime restart interruption");
-                failures.push(format!("terminal persistence stage: thread {thread_id} has no matching interruption"));
-                continue;
-            }
-            if let Some(observer) = &observer {
-                match tokio::time::timeout_at(deadline, observer(thread_id)).await {
-                    Ok(Ok(())) => {}
-                    result => {
-                        failures.push(format!("watch publication stage: thread {thread_id}: {result:?}"));
-                        continue;
-                    }
-                }
-            }
-            let interrupted = protocol::protocol::ThreadLifecycleStatus::Final {
-                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
-            };
-            #[cfg(test)]
-            if self
-                .restart_prepare_gate
-                .fail_status_persistence_once
-                .swap(false, Ordering::AcqRel)
-            {
-                warn!(%thread_id, "simulated runtime restart lifecycle projection failure");
-                self.restart_prepare_gate.pending_turns.lock().await.remove(&thread_id);
-                continue;
-            }
-            match self.state_db.as_ref() {
-                // The canonical interruption is the durable authority. Local
-                // history storage also supports operation without the optional
-                // SQLite metadata projection.
-                None => {}
-                Some(state_db)
-                    if matches!(
-                        state_db
-                            .set_thread_status(thread_id, Some(&interrupted))
-                            .await,
-                        Ok(true)
-                    ) => {}
-                _ => {
-                    warn!(%thread_id, "failed to update optional runtime restart lifecycle projection");
-                }
-            }
-            self.restart_prepare_gate
-                .pending_turns
-                .lock()
-                .await
-                .remove(&thread_id);
-        }
-        // Include idle loaded writers: their necessary writes need the same
-        // final durability barrier even though they had no active turn snapshot.
-        let writers = self.threads.read().await.values().cloned().collect::<Vec<_>>();
-        let mut flushed = true;
-        for thread in writers {
-            // This owner can append canonical tool output after its calling task
-            // is cancelled. Await that write, not the cell/MCP/resource teardown.
-            if !matches!(tokio::time::timeout_at(
-                deadline, thread.codex.session.join_code_mode_output_commit(),
-            ).await, Ok(Ok(()))) {
-                warn!(thread_id = %thread.codex.session.conversation_id,
-                    "failed to settle in-flight runtime restart canonical output");
-                flushed = false;
-                failures.push(format!("canonical output stage: thread {} commit failed or timed out", thread.codex.session.conversation_id));
-                continue;
-            }
-            match tokio::time::timeout_at(deadline, thread.codex.session.flush_rollout()).await {
-                Ok(Ok(())) => {}
-                result => {
-                    warn!(thread_id = %thread.codex.session.conversation_id, ?result, "failed final runtime restart durability barrier");
-                    flushed = false;
-                    failures.push(format!("final flush stage: thread {}: {result:?}", thread.codex.session.conversation_id));
-                }
-            }
-        }
-        let prepared = !dispatch_failed && flushed && self
-            .restart_prepare_gate
-            .pending_turns
-            .lock()
-            .await
-            .is_empty();
-        (
-            thread_service_api::RuntimeRestartPrepareReport {
-                status: if prepared {
-                    RuntimeRestartPrepareStatus::Prepared
-                } else {
-                    RuntimeRestartPrepareStatus::Blocked
-                },
-                reason: (!prepared).then(|| failures.join("; ")),
-            },
-            Some(restart_shutdown_permit),
-        )
-    }
-
     #[cfg(test)]
     #[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
     async fn pause_resume_before_claim_for_test(&self) {
@@ -2436,19 +1904,6 @@ impl ThreadServiceState {
         if let Some(continue_rx) = hook.continue_rx.lock().await.take() {
             let _ = continue_rx.await;
         }
-    }
-
-    #[cfg(test)]
-    async fn pause_spawn_after_permit_for_test(&self) {
-        let hook = self
-            .spawn_permit_hook
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let Some(hook) = hook else {
-            return;
-        };
-        hook.barrier.wait().await;
     }
 
     pub(crate) fn reserve_resumed_thread_id_materialization(
@@ -3143,7 +2598,7 @@ impl ThreadServiceState {
         timings: Option<&mut thread_service_api::RestoreTimings>,
     ) -> ProtocolResult<NewThread> {
         // Outer-lap timing sink. The `session_spawn_phases` event only covers
-        // `Codex::spawn`; everything in this wrapper around it (restart permit,
+        // `Codex::spawn`; everything in this wrapper around it (stale-session teardown,
         // stale-session teardown, env resolution, finalize, resume lifecycle)
         // was previously invisible. Each clock is read only when the
         // performance-timings gate is on, so a normal install reads none. The shared
@@ -3151,10 +2606,6 @@ impl ThreadServiceState {
         let trace = timings.is_some() && model_service::performance_timings_enabled();
         let spawn_id = trace.then(protocol::ThreadId::new);
         let mut laps = RestoreSpawnThreadLaps::start(trace);
-        let _restart_permit = self.acquire_runtime_restart_permit().await?;
-        laps.mark_permit();
-        #[cfg(test)]
-        self.pause_spawn_after_permit_for_test().await;
         let is_resumed_thread = matches!(&initial_history, InitialHistory::Resumed(_));
         if let Some(new_thread) = self.resume_live_thread_if_running(&initial_history).await? {
             return Ok(new_thread);
@@ -3362,18 +2813,6 @@ impl thread_service_api::LiveThreadActivitySource for ThreadServiceState {
 }
 
 impl thread_service_api::ThreadLifecycleRuntime for ThreadServiceState {
-    fn shutdown_for_runtime_restart<'a>(
-        &'a self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
-    ) -> thread_service_api::ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport>
-    {
-        Box::pin(async move {
-            let (report, _permit) = self.prepare_runtime_restart(request, observer).await;
-            report
-        })
-    }
-
     fn shutdown_all_threads_bounded<'a>(
         &'a self,
         timeout: Duration,

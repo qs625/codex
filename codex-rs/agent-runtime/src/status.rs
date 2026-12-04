@@ -8,14 +8,13 @@ pub fn agent_status_from_event(msg: &EventMsg) -> Option<AgentStatus> {
         EventMsg::TurnStarted(_) => Some(AgentStatus::Running),
         EventMsg::TurnComplete(ev) => Some(AgentStatus::Completed(ev.last_agent_message.clone())),
         EventMsg::TurnAborted(ev) => match ev.reason {
-            protocol::protocol::TurnAbortReason::Interrupted
-            | protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted
+            protocol::protocol::TurnAbortReason::Cancelled
+            | protocol::protocol::TurnAbortReason::Interrupted
             | protocol::protocol::TurnAbortReason::BudgetLimited => Some(AgentStatus::Interrupted),
             _ => Some(AgentStatus::Errored(format!("{:?}", ev.reason))),
         },
         EventMsg::Error(ev) => Some(AgentStatus::Errored(ev.message.clone())),
         EventMsg::ShutdownComplete => Some(AgentStatus::Shutdown),
-        EventMsg::RuntimeRestartShutdownComplete => Some(AgentStatus::Interrupted),
         _ => None,
     }
 }
@@ -26,10 +25,10 @@ mod tests {
     use protocol::protocol::{TurnAbortReason, TurnAbortedEvent};
 
     #[test]
-    fn runtime_restart_abort_is_an_interruption_without_shutdown_event() {
+    fn shutdown_abort_is_an_interruption() {
         let event = EventMsg::TurnAborted(TurnAbortedEvent {
-            turn_id: Some("restart-turn".to_string()),
-            reason: TurnAbortReason::RuntimeRestartInterrupted,
+            turn_id: Some("shutdown-turn".to_string()),
+            reason: TurnAbortReason::Interrupted,
             completed_at: None,
             duration_ms: None,
         });

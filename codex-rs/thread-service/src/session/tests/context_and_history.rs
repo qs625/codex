@@ -4059,7 +4059,7 @@ async fn guardian_auto_review_interrupts_after_three_consecutive_denials() {
             "guardian denial circuit breaker should interrupt the turn; observed events: {observed:?}"
         )
     });
-    assert_eq!(aborted.reason, TurnAbortReason::Interrupted);
+    assert_eq!(aborted.reason, TurnAbortReason::Cancelled);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4118,7 +4118,7 @@ async fn guardian_helper_review_interrupts_after_three_consecutive_denials() {
             "helper review circuit breaker should interrupt the turn; observed events: {observed:?}"
         )
     });
-    assert_eq!(aborted.reason, TurnAbortReason::Interrupted);
+    assert_eq!(aborted.reason, TurnAbortReason::Cancelled);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -5302,7 +5302,8 @@ async fn interrupt_accounts_active_goal_before_pausing() -> anyhow::Result<()> {
     .await;
     set_total_token_usage(&sess, post_goal_token_usage()).await;
 
-    sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
+    // A user Stop is `Cancelled`; only that pauses the active goal.
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
 
     let goal = GoalService
         .get_thread_goal(sess.as_ref())

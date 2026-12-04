@@ -329,11 +329,11 @@ fn scan_index_finds_latest_match_among_mixed_entries() -> std::io::Result<()> {
 fn latest_restart_abort_stops_at_the_latest_turn_boundary() -> std::io::Result<()> {
     use std::io::Write;
 
-    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"runtime_restart_interrupted"}}"#;
+    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"interrupted"}}"#;
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(file, "{ABORT}")?;
     writeln!(file, r#"{{"type":"response_item","payload":"{}"}}"#, "x".repeat(super::READ_CHUNK_SIZE * 2))?;
-    assert!(super::latest_turn_was_interrupted_for_runtime_restart(file.path())?);
+    assert!(super::latest_turn_was_interrupted(file.path())?);
     for boundary in [
         r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"new"}}"#,
         r#"{"type":"event_msg","payload":{"type":"task_complete","turn_id":"new"}}"#,
@@ -341,12 +341,12 @@ fn latest_restart_abort_stops_at_the_latest_turn_boundary() -> std::io::Result<(
         r#"{"type":"event_msg","payload":{"type":"turn_complete","turn_id":"new"}}"#,
         r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"new","reason":"interrupted"}}"#,
         r#"{"type":"event_msg","payload":{"type":"thread_rolled_back"}}"#,
-        r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"runtime_restart_interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}"#,
         r#"{"type":"event_msg","payload":{"type":"task_started""#,
     ] {
         let mut file = tempfile::NamedTempFile::new()?;
         writeln!(file, "{ABORT}\n{boundary}")?;
-        assert!(!super::latest_turn_was_interrupted_for_runtime_restart(file.path())?, "{boundary}");
+        assert!(!super::latest_turn_was_interrupted(file.path())?, "{boundary}");
     }
     Ok(())
 }
@@ -357,13 +357,13 @@ fn latest_restart_abort_stops_at_the_latest_turn_boundary() -> std::io::Result<(
 fn latest_restart_abort_found_behind_a_multi_chunk_line() -> std::io::Result<()> {
     use std::io::Write;
 
-    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"runtime_restart_interrupted"}}"#;
+    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"interrupted"}}"#;
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(file, "{ABORT}")?;
     // >1 MiB line: forces the reverse scan to assemble it across chunk reads.
     let big = "y".repeat(super::READ_CHUNK_SIZE + 12345);
     writeln!(file, r#"{{"type":"response_item","payload":"{big}"}}"#)?;
-    assert!(super::latest_turn_was_interrupted_for_runtime_restart(file.path())?);
+    assert!(super::latest_turn_was_interrupted(file.path())?);
     Ok(())
 }
 
@@ -375,13 +375,13 @@ fn latest_restart_abort_rejects_non_restart_reasons() -> std::io::Result<()> {
 
     for boundary in [
         r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t","reason":"interrupted"}}"#,
-        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"","reason":"runtime_restart_interrupted"}}"#,
-        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":null,"reason":"runtime_restart_interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"","reason":"interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":null,"reason":"interrupted"}}"#,
     ] {
         let mut file = tempfile::NamedTempFile::new()?;
         writeln!(file, "{boundary}")?;
         assert!(
-            !super::latest_turn_was_interrupted_for_runtime_restart(file.path())?,
+            !super::latest_turn_was_interrupted(file.path())?,
             "{boundary}"
         );
     }
@@ -394,12 +394,12 @@ fn latest_restart_abort_rejects_non_restart_reasons() -> std::io::Result<()> {
 fn latest_restart_abort_stops_immediately_at_task_started() -> std::io::Result<()> {
     use std::io::Write;
 
-    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"runtime_restart_interrupted"}}"#;
+    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"interrupted"}}"#;
     let boundary = r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"new"}}"#;
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(file, "{ABORT}\n{boundary}")?;
     super::take_chunk_reads();
-    assert!(!super::latest_turn_was_interrupted_for_runtime_restart(file.path())?);
+    assert!(!super::latest_turn_was_interrupted(file.path())?);
     // Small file: the boundary is in the first (and only) chunk, so the scan
     // must not read any additional chunk after it.
     assert_eq!(super::take_chunk_reads(), 1);
@@ -413,23 +413,23 @@ fn latest_restart_abort_handles_degenerate_files() -> std::io::Result<()> {
     use std::io::Write;
 
     let empty = tempfile::NamedTempFile::new()?;
-    assert!(!super::latest_turn_was_interrupted_for_runtime_restart(empty.path())?);
+    assert!(!super::latest_turn_was_interrupted(empty.path())?);
 
     // A single line with no trailing newline that is itself a restart abort.
-    let abort = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t","reason":"runtime_restart_interrupted"}}"#;
+    let abort = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t","reason":"interrupted"}}"#;
     let no_newline = tempfile::NamedTempFile::new()?;
     std::fs::write(no_newline.path(), abort)?;
-    assert!(super::latest_turn_was_interrupted_for_runtime_restart(no_newline.path())?);
+    assert!(super::latest_turn_was_interrupted(no_newline.path())?);
 
     // One giant line with no newline at all: no boundary, so false.
     let giant = tempfile::NamedTempFile::new()?;
     std::fs::write(giant.path(), "z".repeat(super::READ_CHUNK_SIZE * 2 + 7))?;
-    assert!(!super::latest_turn_was_interrupted_for_runtime_restart(giant.path())?);
+    assert!(!super::latest_turn_was_interrupted(giant.path())?);
 
     // A trailing newline must not produce a spurious empty-line match.
     let mut trailing = tempfile::NamedTempFile::new()?;
     writeln!(trailing, "{abort}")?;
-    assert!(super::latest_turn_was_interrupted_for_runtime_restart(trailing.path())?);
+    assert!(super::latest_turn_was_interrupted(trailing.path())?);
     Ok(())
 }
 
@@ -439,7 +439,7 @@ fn latest_restart_abort_handles_degenerate_files() -> std::io::Result<()> {
 fn latest_restart_abort_scan_reads_few_chunks() -> std::io::Result<()> {
     use std::io::Write;
 
-    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"runtime_restart_interrupted"}}"#;
+    const ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"interrupted"}}"#;
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(file, "{ABORT}")?;
     // Fixed ~3 MiB of content before the abort, independent of the chunk size:
@@ -449,7 +449,7 @@ fn latest_restart_abort_scan_reads_few_chunks() -> std::io::Result<()> {
         writeln!(file, r#"{{"type":"response_item","payload":"{big}"}}"#)?;
     }
     super::take_chunk_reads();
-    assert!(super::latest_turn_was_interrupted_for_runtime_restart(file.path())?);
+    assert!(super::latest_turn_was_interrupted(file.path())?);
     let reads = super::take_chunk_reads();
     // ~3 MiB at 1 MiB per read; allow a few extra chunks for line boundaries.
     // The lower bound also proves the counter is wired to the scan.

@@ -89,14 +89,6 @@ impl PendingAppServerRequests {
         request: &ServerRequest,
     ) -> Option<UnsupportedAppServerRequest> {
         match request {
-            ServerRequest::ClientRelaunchRequest { request_id, .. } => {
-                Some(UnsupportedAppServerRequest {
-                    request_id: request_id.clone(),
-                    message:
-                        "Runtime Capsule restart is only available in the registered Electron Host."
-                            .to_string(),
-                })
-            }
             ServerRequest::CommandExecutionRequestApproval { request_id, params } => {
                 let approval_id = params
                     .approval_id
@@ -330,8 +322,7 @@ impl PendingAppServerRequests {
                 .mcp_requests
                 .values()
                 .any(|pending_request_id| pending_request_id == request_id),
-            ServerRequest::ClientRelaunchRequest { .. }
-            | ServerRequest::DynamicToolCall { .. }
+            ServerRequest::DynamicToolCall { .. }
             | ServerRequest::ChatgptAuthTokensRefresh { .. }
             | ServerRequest::AttestationGenerate { .. } => true,
         }

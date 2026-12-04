@@ -806,12 +806,9 @@ pub(crate) enum RetractionPersistenceFailure {
     /// Fail appends that carry a `Tools` injected-context section (the
     /// prepared-tools audit) so a test can prove that failure still surfaces.
     ToolsAuditAppend,
-    RestartAppend,
-    RestartFlush,
     RestartShutdown,
     IdleFlush,
     BlockedCanonicalAppend,
-    BlockedRestartFlush,
 }
 
 pub(crate) async fn hold_settings_update_for_test(
@@ -824,55 +821,10 @@ pub(crate) struct RetractionFailingThreadStore {
     inner: thread_store::InMemoryThreadStore,
     failure: RetractionPersistenceFailure,
     retraction_appended: AtomicBool,
-    restart_appended: AtomicBool,
     restart_failed: AtomicBool,
     pub(crate) fail_idle_flush: AtomicBool,
     pub(crate) append_entered: tokio::sync::Notify,
     pub(crate) append_release: tokio::sync::Notify,
-}
-
-#[tokio::test]
-async fn runtime_restart_abort_ack_requires_append_and_flush_success() {
-    for failure in [
-        RetractionPersistenceFailure::RestartAppend,
-        RetractionPersistenceFailure::RestartFlush,
-    ] {
-        let (session, context, _rx) = make_session_and_context_with_rx().await;
-        let store: Arc<dyn thread_store_api::ThreadStore> =
-            Arc::new(RetractionFailingThreadStore::new(failure));
-        let (session, _context) = with_thread_store(session, context, store).await;
-        let event = protocol::protocol::Event {
-            id: "restart-persistence".into(),
-            msg: EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
-                turn_id: Some("restart-persistence".into()),
-                reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
-                completed_at: None,
-                duration_ms: None,
-            }),
-        };
-        session.send_event_raw(event.clone()).await;
-        assert!(matches!(
-            session.runtime_restart_interruption.borrow().as_ref(),
-            Some((turn, Err(_))) if turn == "restart-persistence"
-        ));
-        // A later unrelated flush cannot turn the failed canonical append into proof.
-        session.flush_rollout().await.expect("unrelated flush");
-        assert!(matches!(
-            session.runtime_restart_interruption.borrow().as_ref(),
-            Some((_, Err(_)))
-        ));
-        session.send_event_raw(event).await;
-        assert!(matches!(
-            session.runtime_restart_interruption.borrow().as_ref(),
-            Some((turn, Ok(crate::session::session::RuntimeRestartTurnCompletion::Interrupted))) if turn == "restart-persistence"
-        ));
-        let history = session.live_thread().unwrap().load_history(true).await.unwrap();
-        assert!(history.items.iter().any(|item| matches!(item,
-            RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                if event.turn_id.as_deref() == Some("restart-persistence")
-                && event.reason == protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted)));
-        session.live_thread().unwrap().shutdown().await.unwrap();
-    }
 }
 
 impl RetractionFailingThreadStore {
@@ -881,7 +833,6 @@ impl RetractionFailingThreadStore {
             inner: thread_store::InMemoryThreadStore::default(),
             failure,
             retraction_appended: AtomicBool::new(false),
-            restart_appended: AtomicBool::new(false),
             restart_failed: AtomicBool::new(false),
             fail_idle_flush: AtomicBool::new(false),
             append_entered: tokio::sync::Notify::new(),
@@ -902,7 +853,7 @@ async fn normal_shutdown_retries_real_writer_shutdown_failure_after_durable_ack(
             id: turn_id.clone(),
             msg: EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
                 turn_id: Some(turn_id.clone()),
-                reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
+                reason: protocol::protocol::TurnAbortReason::Interrupted,
                 completed_at: None,
                 duration_ms: None,
             }),
@@ -930,9 +881,6 @@ async fn normal_shutdown_retries_real_writer_shutdown_failure_after_durable_ack(
             }
         }
         assert!(!handle.is_finished());
-        assert!(matches!(session.runtime_restart_interruption.borrow().as_ref(),
-            Some((turn, Ok(crate::session::session::RuntimeRestartTurnCompletion::Interrupted)))
-                if turn == &turn_id));
         tx.send(QueuedSubmission::new(protocol::protocol::Submission {
             id: "second-shutdown".into(),
             op: Op::Shutdown,
@@ -974,17 +922,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
                 self.append_entered.notify_one();
                 self.append_release.notified().await;
             }
-            let restart_abort = params.items.iter().any(|item| matches!(item,
-                RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                    if event.reason == protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted));
-            if restart_abort
-                && matches!(self.failure, RetractionPersistenceFailure::RestartAppend)
-                && !self.restart_failed.swap(true, AtomicOrdering::SeqCst)
-            {
-                return Err(thread_store_api::ThreadStoreError::Internal {
-                    message: "injected restart append failure".into(),
-                });
-            }
             let contains_retraction = params.items.iter().any(|item| {
                 matches!(
                     item,
@@ -1019,9 +956,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
                 });
             }
             self.inner.append_items(params).await?;
-            if restart_abort {
-                self.restart_appended.store(true, AtomicOrdering::SeqCst);
-            }
             if contains_retraction {
                 self.retraction_appended.store(true, AtomicOrdering::SeqCst);
             }
@@ -1041,26 +975,11 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
         thread_id: ThreadId,
     ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
         Box::pin(async move {
-            if matches!(self.failure, RetractionPersistenceFailure::BlockedRestartFlush)
-                && self.restart_appended.swap(false, AtomicOrdering::SeqCst)
-                && !self.restart_failed.swap(true, AtomicOrdering::SeqCst)
-            {
-                self.append_entered.notify_one();
-                self.append_release.notified().await;
-            }
             if matches!(self.failure, RetractionPersistenceFailure::IdleFlush)
                 && self.fail_idle_flush.swap(false, AtomicOrdering::SeqCst)
             {
                 return Err(thread_store_api::ThreadStoreError::Internal {
                     message: "injected idle loaded writer flush failure".into(),
-                });
-            }
-            if matches!(self.failure, RetractionPersistenceFailure::RestartFlush)
-                && self.restart_appended.swap(false, AtomicOrdering::SeqCst)
-                && !self.restart_failed.swap(true, AtomicOrdering::SeqCst)
-            {
-                return Err(thread_store_api::ThreadStoreError::Internal {
-                    message: "injected restart flush failure".into(),
                 });
             }
             if matches!(self.failure, RetractionPersistenceFailure::Flush)

@@ -757,7 +757,6 @@ pub struct RestoreTimings {
     /// only covers `Codex::spawn`, so without these the region outside it is a
     /// blind spot. All `None` unless the performance-timings gate is on. The laps
     /// are read in `spawn_thread_with_source` and do not change its behavior.
-    pub spawn_thread_permit: Option<Duration>,
     pub spawn_thread_live: Option<Duration>,
     pub spawn_thread_env: Option<Duration>,
     pub spawn_thread_codex_spawn: Option<Duration>,
@@ -774,29 +773,6 @@ pub struct RestoreTimings {
     pub spawn_id: Option<protocol::ThreadId>,
 }
 
-/// Process-local barrier for an already durable, turn-matched interruption.
-/// This is not serialized or retained as recovery state.
-pub type RuntimeRestartInterruptionObserver = Arc<
-    dyn Fn(ThreadId) -> ThreadServiceFuture<'static, Result<(), String>> + Send + Sync,
->;
-
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct RuntimeRestartPrepareRequest {}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RuntimeRestartPrepareStatus {
-    Prepared,
-    Blocked,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct RuntimeRestartPrepareReport {
-    pub status: RuntimeRestartPrepareStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
 /// Provider-neutral lifecycle runtime boundary.
 ///
 /// This surface owns thread-level lifecycle coordination that is independent of
@@ -805,19 +781,6 @@ pub struct RuntimeRestartPrepareReport {
 /// traits until those request DTOs can move here without introducing dependency
 /// cycles.
 pub trait ThreadLifecycleRuntime: Send + Sync + 'static {
-    fn shutdown_for_runtime_restart<'a>(
-        &'a self,
-        _request: RuntimeRestartPrepareRequest,
-        _observer: Option<RuntimeRestartInterruptionObserver>,
-    ) -> ThreadServiceFuture<'a, RuntimeRestartPrepareReport> {
-        Box::pin(async {
-            RuntimeRestartPrepareReport {
-                status: RuntimeRestartPrepareStatus::Blocked,
-                reason: Some("runtime restart preparation is unsupported".into()),
-            }
-        })
-    }
-
     fn shutdown_all_threads_bounded<'a>(
         &'a self,
         timeout: Duration,

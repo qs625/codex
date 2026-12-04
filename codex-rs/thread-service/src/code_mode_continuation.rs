@@ -251,14 +251,9 @@ impl Session {
         let session = Arc::clone(self);
         Box::pin(async move {
             let cancel = session.code_mode_continuations.lock().await.wake_cancel.clone();
-            let _permit = tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return false,
-                permit = session.services.agent_control.acquire_runtime_restart_permit() => {
-                    let Ok(permit) = permit else { return false };
-                    permit
-                }
-            };
+            if cancel.is_cancelled() {
+                return false;
+            }
             let operation = {
                 let _scheduler = session.scheduler.lock().await;
                 if session.code_mode_output_budget.is_closed() { return false; }

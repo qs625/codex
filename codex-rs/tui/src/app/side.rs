@@ -89,8 +89,7 @@ impl SideParentStatus {
             | ServerRequest::PermissionsRequestApproval { .. } => {
                 Some(SideParentStatus::NeedsApproval)
             }
-            ServerRequest::ClientRelaunchRequest { .. }
-            | ServerRequest::DynamicToolCall { .. }
+            ServerRequest::DynamicToolCall { .. }
             | ServerRequest::AttestationGenerate { .. }
             | ServerRequest::ChatgptAuthTokensRefresh { .. } => None,
         }

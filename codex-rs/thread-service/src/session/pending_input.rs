@@ -449,8 +449,10 @@ impl Session {
     pub async fn interrupt_task(self: &Arc<Self>) {
         info!("interrupt received: abort current task, if any");
         let had_active_turn = self.active_turn.lock().await.is_some();
-        // Even without an active task, interrupt handling pauses any active goal.
-        self.abort_all_tasks(TurnAbortReason::Interrupted).await;
+        // A user Stop/cancel is not a shutdown: record it as `Cancelled` so it is
+        // never treated as a restart-recovery candidate. Even without an active
+        // task, interrupt handling pauses any active goal.
+        self.abort_all_tasks(TurnAbortReason::Cancelled).await;
         if !had_active_turn {
             self.services
                 .mcp_service

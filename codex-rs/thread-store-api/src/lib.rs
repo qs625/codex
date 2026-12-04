@@ -16,7 +16,7 @@ pub use live::LiveThreadHandle;
 pub use live::SharedLiveThread;
 pub use live::ThreadStoreFuture;
 pub use store::ThreadStore;
-pub use store::RestartRecoveryProbe;
+pub use store::InterruptedTurnProbe;
 pub use types::AppendThreadItemsParams;
 pub use types::ArchiveThreadParams;
 pub use types::CHAT_THREAD_TITLE_MAX_CHARS;

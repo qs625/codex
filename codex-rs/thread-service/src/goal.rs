@@ -440,7 +440,9 @@ impl Session {
             }
         }
 
-        if reason == TurnAbortReason::Interrupted
+        // Only an explicit user Stop/Cancel pauses the goal. A shutdown
+        // (Interrupted) is resumable, so the goal keeps running for recovery.
+        if reason == TurnAbortReason::Cancelled
             && let Err(err) = self.pause_active_thread_goal_for_interrupt().await
         {
             tracing::warn!("failed to pause active thread goal after interrupt: {err}");
@@ -769,30 +771,6 @@ impl Session {
     }
 
     async fn maybe_start_goal_continuation_turn(self: &Arc<Self>) {
-        let restart_permit = match self
-            .services
-            .agent_control
-            .acquire_runtime_restart_permit()
-            .await
-        {
-            Ok(restart_permit) => Some(restart_permit),
-            Err(_) => {
-                #[cfg(test)]
-                if self
-                    .goal_continuation_before_launch_hook
-                    .lock()
-                    .await
-                    .as_ref()
-                    .is_some_and(|hook| hook.allow_missing_restart_permit)
-                {
-                    None
-                } else {
-                    return;
-                }
-                #[cfg(not(test))]
-                return;
-            }
-        };
         let restart_pending_work = match self.start_goal_continuation_turn().await {
             Ok(restart_pending_work) => restart_pending_work,
             Err(err) => {
@@ -800,7 +778,6 @@ impl Session {
                 true
             }
         };
-        drop(restart_permit);
         if restart_pending_work {
             self.maybe_start_turn_for_pending_work().await;
         }
@@ -894,13 +871,6 @@ impl Session {
         .await
         .context("goal continuation did not publish its turn start")??;
         Ok(false)
-    }
-
-    pub(crate) fn continue_goal_with_restart_permit<'a>(
-        self: &'a Arc<Self>,
-        _permit: &'a crate::thread::RuntimeRestartPermit,
-    ) -> futures::future::BoxFuture<'a, anyhow::Result<bool>> {
-        Box::pin(async move { self.start_goal_continuation_turn().await })
     }
 
     async fn check_goal_continuation_after_reservation(

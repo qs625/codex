@@ -147,11 +147,6 @@ pub(crate) struct BeforeGoalContinuationHook {
 }
 
 #[cfg(test)]
-pub(crate) struct CompletionWaitHook {
-    pub(crate) reached: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-}
-
-#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct CompletionClaimHook {
     pub(crate) entered: tokio::sync::Notify,
@@ -377,6 +372,7 @@ where
 }
 
 impl Session {
+    #[cfg(test)]
     pub(crate) async fn active_turn_id(&self) -> Option<String> {
         self.active_turn
             .lock()
@@ -391,14 +387,6 @@ impl Session {
         input: Vec<UserInput>,
         task: T,
     ) {
-        let Ok(_restart_permit) = self
-            .services
-            .agent_control
-            .acquire_runtime_restart_permit()
-            .await
-        else {
-            return;
-        };
         self.abort_all_tasks(TurnAbortReason::Replaced).await;
         self.clear_connector_selection().await;
         self.start_task(turn_context, input, task).await;
@@ -685,14 +673,6 @@ impl Session {
             if session.code_mode_output_budget.is_closed() {
                 return false;
             }
-            let Ok(_restart_permit) = session
-                .services
-                .agent_control
-                .acquire_runtime_restart_permit()
-                .await
-            else {
-                return false;
-            };
             {
                 let _scheduler = session.scheduler.lock().await;
                 if session.code_mode_output_budget.is_closed() { return false; }
@@ -740,19 +720,11 @@ impl Session {
         sub_id: String,
         cancellation: Option<CancellationToken>,
     ) {
-        let admission = self.services.agent_control.acquire_runtime_restart_permit();
-        let permit = if let Some(cancellation) = cancellation {
-            tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                permit = admission => permit,
-            }
-        } else {
-            admission.await
-        };
-        let Ok(_restart_permit) = permit else {
+        if let Some(cancellation) = cancellation
+            && cancellation.is_cancelled()
+        {
             return;
-        };
+        }
         {
             let _scheduler = self.scheduler.lock().await;
             self.sync_mailbox_pending_buffer().await;
@@ -953,7 +925,7 @@ impl Session {
         if let Some(turn_context) = turn_context.as_deref() {
             self.emit_turn_abort_lifecycle(reason.clone(), turn_context.extension_data.as_ref());
         }
-        if (aborted_turn || reason == TurnAbortReason::Interrupted)
+        if (aborted_turn || reason == TurnAbortReason::Cancelled)
             && let Err(err) = self
                 .services
                 .goal_service
@@ -973,8 +945,9 @@ impl Session {
             // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
             let _ = active_turn.clear_pending().await;
         }
-        // Interrupting a turn may wake queued work; tearing down the session must leave it queued.
-        if resume_pending_work && reason == TurnAbortReason::Interrupted && aborted_turn {
+        // A user Stop may wake queued work; a shutdown (Interrupted) tears the
+        // session down and must leave pending work queued.
+        if resume_pending_work && reason == TurnAbortReason::Cancelled && aborted_turn {
             self.maybe_start_turn_for_pending_work().await;
         }
     }
@@ -1025,7 +998,7 @@ impl Session {
         // in-flight approval wait can surface as a model-visible rejection before TurnAborted.
         let _ = active_turn.clear_pending().await;
 
-        if reason == TurnAbortReason::Interrupted {
+        if reason == TurnAbortReason::Cancelled {
             self.maybe_start_turn_for_pending_work().await;
         }
 
@@ -1063,9 +1036,6 @@ impl Session {
         last_agent_message: Option<String>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            // Finish existing work before prepare's snapshot, or wait cancellably
-            // behind its exclusive permit. A failed prepare releases us to finish;
-            // a real abort cancels this wait and owns the interruption lifecycle.
             let cancellation = {
                 let active = self.active_turn.lock().await;
                 active
@@ -1074,38 +1044,9 @@ impl Session {
                     .map(|task| task.cancellation_token.clone())
             };
             let Some(cancellation) = cancellation else { return };
-            let acquire = self
-                .services
-                .agent_control
-                .acquire_runtime_restart_completion_permit();
-            tokio::pin!(acquire);
-            #[cfg(test)]
-            let acquire = std::future::poll_fn(|cx| {
-                use std::future::Future;
-                let result = acquire.as_mut().poll(cx);
-                if result.is_pending()
-                    && let Some(hook) = turn_context.extension_data.get::<CompletionWaitHook>()
-                    && let Some(reached) = hook.reached.lock().expect("completion wait hook").take()
-                {
-                    let _ = reached.send(());
-                }
-                result
-            });
-            let completion_permit = tokio::select! {
-                biased;
-                _ = cancellation.cancelled() => return,
-                result = acquire => {
-                    match result {
-                        Ok(permit) => Some(permit),
-                        Err(err) => {
-                            // A missing owner cannot be preparing a restart. Preserve
-                            // ordinary local completion rather than invent a handoff.
-                            warn!("thread owner unavailable during turn completion: {err}");
-                            None
-                        }
-                    }
-                }
-            };
+            if cancellation.is_cancelled() {
+                return;
+            }
             turn_context
                 .turn_metadata_state
                 .cancel_git_enrichment_task();
@@ -1348,15 +1289,11 @@ impl Session {
             };
 
             match finished_turn_action {
-                FinishedTurnAction::Noop => {
-                    drop(completion_permit);
-                }
+                FinishedTurnAction::Noop => {}
                 FinishedTurnAction::StartPendingWork => {
-                    drop(completion_permit);
                     spawn_follow_up_turn_start(Arc::clone(self), FollowUpTurnStart::PendingWork);
                 }
                 FinishedTurnAction::StartLeftoverPendingInput => {
-                    drop(completion_permit);
                     spawn_follow_up_turn_start(
                         Arc::clone(self),
                         FollowUpTurnStart::LeftoverPendingInput,
@@ -1376,28 +1313,13 @@ impl Session {
                             let _ = resume.await;
                         }
                     }
-                    let restart_pending = if let Some(permit) = completion_permit.as_ref() {
-                        match self.continue_goal_with_restart_permit(permit).await {
-                            Ok(restart_pending) => restart_pending,
-                            Err(err) => {
-                                warn!("failed to continue active goal while idle: {err}");
-                                true
-                            }
-                        }
-                    } else {
-                        if let Err(err) = self
-                            .services
-                            .goal_service
-                            .maybe_continue_active_goal(self.as_ref())
-                            .await
-                        {
-                            warn!("failed to continue active goal while idle: {err}");
-                        }
-                        false
-                    };
-                    drop(completion_permit);
-                    if restart_pending {
-                        self.maybe_start_turn_for_pending_work().await;
+                    if let Err(err) = self
+                        .services
+                        .goal_service
+                        .maybe_continue_active_goal(self.as_ref())
+                        .await
+                    {
+                        warn!("failed to continue active goal while idle: {err}");
                     }
                     Box::pin(self.maybe_notify_parent_of_final_status(turn_context.as_ref())).await;
                 }
@@ -1449,7 +1371,10 @@ impl Session {
             .abort(session_ctx, Arc::clone(&task.turn_context))
             .await;
 
-        if reason == TurnAbortReason::Interrupted
+        // The interrupted-turn history marker belongs to an explicit user
+        // Stop/Cancel. A shutdown (Interrupted) is resumable and must not get a
+        // "user interrupted" marker.
+        if reason == TurnAbortReason::Cancelled
             && let Some(marker) = interrupted_turn_history_marker(
                 interrupted_turn_history_marker_from_config(task.turn_context.config.as_ref()),
             )

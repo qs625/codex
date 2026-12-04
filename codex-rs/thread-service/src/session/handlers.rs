@@ -797,16 +797,14 @@ fn emit_thread_stop_lifecycle(sess: &Session) {
 }
 
 pub async fn shutdown(sess: &Arc<Session>, sub_id: String) -> bool {
-    shutdown_with_abort_reason(sess, sub_id, TurnAbortReason::Interrupted, false).await
+    shutdown_with_abort_reason(sess, sub_id, TurnAbortReason::Interrupted).await
 }
 
 async fn shutdown_with_abort_reason(
     sess: &Arc<Session>,
     sub_id: String,
     abort_reason: TurnAbortReason,
-    restart_interrupted: bool,
 ) -> bool {
-    let runtime_restart = matches!(abort_reason, TurnAbortReason::RuntimeRestartInterrupted);
     if let Err(error) = shutdown_session_runtime(sess, abort_reason).await {
         sess.send_event_raw(Event {
             id: sub_id,
@@ -830,9 +828,7 @@ async fn shutdown_with_abort_reason(
         &[],
     );
 
-    if !runtime_restart {
-        emit_thread_stop_lifecycle(sess.as_ref());
-    }
+    emit_thread_stop_lifecycle(sess.as_ref());
 
     // Gracefully flush and shutdown thread persistence on session end so tests
     // that inspect durable state do not race with the background writer.
@@ -853,13 +849,7 @@ async fn shutdown_with_abort_reason(
 
     let event = Event {
         id: sub_id,
-        // Runtime teardown also closes idle sessions. Only a turn actually
-        // aborted by prepare may publish an interruption lifecycle fact.
-        msg: if restart_interrupted {
-            EventMsg::RuntimeRestartShutdownComplete
-        } else {
-            EventMsg::ShutdownComplete
-        },
+        msg: EventMsg::ShutdownComplete,
     };
     sess.services
         .rollout_thread_trace
@@ -1133,92 +1123,6 @@ pub(super) async fn submission_loop(
                 Op::Shutdown => {
                     cancel_pending_realtime_start(&mut pending_realtime_start).await;
                     shutdown(&sess, sub.id.clone()).await
-                }
-                Op::RuntimeRestartPrepare { turn_id } => {
-                    let operation_id = sub.id.clone();
-                    let finished = async {
-                    let reason = TurnAbortReason::RuntimeRestartInterrupted;
-                    let interrupted = sess.abort_turn_if_active(&turn_id, reason.clone()).await;
-                    if interrupted {
-                        let persisted = sess.runtime_restart_interruption.borrow().as_ref()
-                            .filter(|(ack_turn, _)| ack_turn == &turn_id)
-                            .map(|(_, result)| result.clone())
-                            .unwrap_or_else(|| Err("restart abort has no persistence completion".into()));
-                        if let Err(err) = persisted {
-                            sess.runtime_restart_interruption.send_replace(Some((
-                                turn_id.clone(),
-                                Err(err.to_string()),
-                            )));
-                            sess.send_event_raw(Event {
-                                id: sub.id,
-                                msg: EventMsg::Error(ErrorEvent {
-                                    message: format!(
-                                        "failed to persist runtime-restart interruption: {err}"
-                                    ),
-                                    codex_error_info: Some(ErrorInfo::Other),
-                                }),
-                            })
-                            .await;
-                            false
-                        } else {
-                            false
-                        }
-                    } else {
-                        // A completed snapshot must not masquerade as a durable interruption.
-                        // Preserve an earlier flush acknowledgement when retrying teardown.
-                        let completed_append = sess.runtime_restart_interruption.borrow().as_ref()
-                            .is_some_and(|(ack_turn, result)| ack_turn == &turn_id
-                                && matches!(result, Ok(super::session::RuntimeRestartTurnCompletion::CompletedAwaitingFlush)));
-                        if completed_append {
-                            let result = sess.flush_rollout().await
-                                .map(|()| super::session::RuntimeRestartTurnCompletion::Completed)
-                                .map_err(|err| err.to_string());
-                            if let Err(error) = &result {
-                                // Preserve the successful append fact for a flush-only retry.
-                                warn!(%error, "failed to flush completed restart snapshot");
-                                return false;
-                            }
-                            sess.runtime_restart_interruption.send_replace(Some((turn_id.clone(), result)));
-                        }
-                        let previously_acknowledged = sess.runtime_restart_interruption.borrow().as_ref().is_some_and(
-                            |(ack_turn, result)| ack_turn == &turn_id && result.is_ok(),
-                        );
-                        if !previously_acknowledged {
-                            let receipt = sess.display_rollout_items.lock().await.stored_items().find(|item| {
-                                matches!(item, protocol::protocol::RolloutItem::EventMsg(EventMsg::TurnAborted(event))
-                                    if event.turn_id.as_deref() == Some(turn_id.as_str())
-                                    && event.reason == TurnAbortReason::RuntimeRestartInterrupted)
-                            }).cloned();
-                            let result = if let Some(receipt) = receipt.as_ref() {
-                                let completion = super::session::RuntimeRestartTurnCompletion::Interrupted;
-                                if let Some(writer) = sess.live_thread() {
-                                    match writer.append_items(std::slice::from_ref(receipt)).await {
-                                        Ok(()) => writer.flush().await
-                                            .map(|()| completion).map_err(|err| err.to_string()),
-                                        Err(err) => Err(err.to_string()),
-                                    }
-                                } else {
-                                    Err("restart abort has no persistence backend".into())
-                                }
-                            } else {
-                                Err("snapshotted turn ended without a persisted interruption".into())
-                            };
-                            let failed = result.is_err();
-                            sess.runtime_restart_interruption.send_replace(Some((
-                                turn_id.clone(),
-                                result,
-                            )));
-                            if failed && receipt.is_some() {
-                                return false;
-                            }
-                        }
-                        // Preparation stabilizes durable state. The Host owns process
-                        // exit; resource teardown and writer close are not preparation.
-                        false
-                    }
-                    }.await;
-                    sess.runtime_restart_operation_settled.send_replace(Some(operation_id));
-                    finished
                 }
                 Op::Review { review_request } => {
                     review(&sess, &config, sub.id.clone(), review_request).await;

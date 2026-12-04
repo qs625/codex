@@ -33,7 +33,7 @@ use crate::UpdateThreadMetadataParams;
 /// it lets the caller report how many probes were served from the process-local
 /// result cache instead of re-reading the rollout tail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RestartRecoveryProbe {
+pub struct InterruptedTurnProbe {
     pub interrupted: bool,
     pub cache_hit: bool,
 }
@@ -225,7 +225,7 @@ pub trait ThreadStore: Any + Send + Sync {
 
     /// Whether the most recent durable turn ended in a runtime restart abort.
     /// Stores without verified local provenance decline eligibility.
-    fn latest_turn_was_interrupted_for_runtime_restart(
+    fn latest_turn_was_interrupted(
         &self,
         _thread_id: ThreadId,
     ) -> ThreadStoreFuture<'_, bool> {
@@ -237,18 +237,18 @@ pub trait ThreadStore: Any + Send + Sync {
     /// result cache. Stores that do not cache return `cache_hit = false`.
     ///
     /// The default forwards to
-    /// [`ThreadStore::latest_turn_was_interrupted_for_runtime_restart`] so
+    /// [`ThreadStore::latest_turn_was_interrupted`] so
     /// implementors that never cache need not override it; the verdict is
     /// identical by construction.
-    fn restart_recovery_probe(
+    fn interrupted_turn_probe(
         &self,
         thread_id: ThreadId,
-    ) -> ThreadStoreFuture<'_, RestartRecoveryProbe> {
+    ) -> ThreadStoreFuture<'_, InterruptedTurnProbe> {
         Box::pin(async move {
             let interrupted = self
-                .latest_turn_was_interrupted_for_runtime_restart(thread_id)
+                .latest_turn_was_interrupted(thread_id)
                 .await;
-            RestartRecoveryProbe {
+            InterruptedTurnProbe {
                 interrupted,
                 cache_hit: false,
             }

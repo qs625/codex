@@ -52,8 +52,6 @@ export type { ClientLifecycleRegisterResponse } from "./ClientLifecycleRegisterR
 export type { ClientLifecycleShutdownParams } from "./ClientLifecycleShutdownParams";
 export type { ClientLifecycleShutdownResponse } from "./ClientLifecycleShutdownResponse";
 export type { ClientNotification } from "./ClientNotification";
-export type { ClientRelaunchRequestParams } from "./ClientRelaunchRequestParams";
-export type { ClientRelaunchRequestResponse } from "./ClientRelaunchRequestResponse";
 export type { ClientRequest } from "./ClientRequest";
 export type { CodeModeCellStatus } from "./CodeModeCellStatus";
 export type { CollabAgentOperation } from "./CollabAgentOperation";
@@ -417,9 +415,6 @@ export type { ReviewStartResponse } from "./ReviewStartResponse";
 export type { ReviewTarget } from "./ReviewTarget";
 export type { RuntimeRestartHistoryEvent } from "./RuntimeRestartHistoryEvent";
 export type { RuntimeRestartHistoryEventType } from "./RuntimeRestartHistoryEventType";
-export type { RuntimeRestartPrepareParams } from "./RuntimeRestartPrepareParams";
-export type { RuntimeRestartPrepareReport } from "./RuntimeRestartPrepareReport";
-export type { RuntimeRestartPrepareStatus } from "./RuntimeRestartPrepareStatus";
 export type { SandboxMode } from "./SandboxMode";
 export type { SandboxPolicy } from "./SandboxPolicy";
 export type { SandboxWorkspaceWrite } from "./SandboxWorkspaceWrite";

@@ -1494,61 +1494,31 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
 }
 
 #[tokio::test]
-async fn runtime_restart_idle_shutdown_emits_normal_shutdown_even_for_stale_turn_id() {
-    // Exercise both the public shutdown owner and the handler race where a
-    // snapshotted task finished before RuntimeRestartPrepare was dispatched.
-    for stale_turn_id in [None, Some("finished-turn"), Some("")] {
-        let (session, turn_context, rx_event) = make_session_and_context_with_rx().await;
-        let (tx_sub, rx_sub) = async_channel::bounded(4);
-        let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::Completed(None));
-        let loop_session = Arc::clone(&session);
-        let loop_handle = tokio::spawn(async move {
-            submission_loop(loop_session, Arc::clone(&turn_context.config), SubmissionReceiver(rx_sub)).await;
-        });
-        let codex = Codex {
-            tx_sub,
-            rx_event,
-            agent_status,
-            session,
-            session_loop_termination: session_loop_termination_from_handle(loop_handle),
-        };
-        if let Some(turn_id) = stale_turn_id {
-            codex
-                .submit(Op::RuntimeRestartPrepare {
-                    turn_id: turn_id.to_string(),
-                })
-                .await
-                .expect("submit stale prepare");
-            let mut completion = codex.session.runtime_restart_interruption.subscribe();
-            tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    if completion.borrow().as_ref().is_some_and(|(turn, _)| turn == stale_turn_id.unwrap()) {
-                        break;
-                    }
-                    completion.changed().await.unwrap();
-                }
-            }).await.expect("idle prepare handled without shutting down writer");
-            assert!(futures::FutureExt::now_or_never(codex.session_loop_termination.clone()).is_none());
-            codex.shutdown_and_wait().await.expect("explicit test cleanup");
-        } else {
-            codex
-                .shutdown_for_runtime_restart_and_wait()
-                .await
-                .expect("idle shutdown");
-        }
-        let mut normal_shutdown = false;
-        while let Ok(event) = codex.rx_event.try_recv() {
-            assert!(!matches!(
-                event.msg,
-                EventMsg::RuntimeRestartShutdownComplete | EventMsg::TurnAborted(_)
-            ));
-            normal_shutdown |= matches!(event.msg, EventMsg::ShutdownComplete);
-        }
-        assert!(
-            normal_shutdown,
-            "idle session must fully shut down normally"
-        );
+async fn idle_shutdown_emits_normal_shutdown_without_turn_abort() {
+    let (session, turn_context, rx_event) = make_session_and_context_with_rx().await;
+    let (tx_sub, rx_sub) = async_channel::bounded(4);
+    let (_agent_status_tx, agent_status) = watch::channel(AgentStatus::Completed(None));
+    let loop_session = Arc::clone(&session);
+    let loop_handle = tokio::spawn(async move {
+        submission_loop(loop_session, Arc::clone(&turn_context.config), SubmissionReceiver(rx_sub)).await;
+    });
+    let codex = Codex {
+        tx_sub,
+        rx_event,
+        agent_status,
+        session,
+        session_loop_termination: session_loop_termination_from_handle(loop_handle),
+    };
+    codex.shutdown_and_wait().await.expect("idle shutdown");
+    let mut normal_shutdown = false;
+    while let Ok(event) = codex.rx_event.try_recv() {
+        assert!(!matches!(event.msg, EventMsg::TurnAborted(_)));
+        normal_shutdown |= matches!(event.msg, EventMsg::ShutdownComplete);
     }
+    assert!(
+        normal_shutdown,
+        "idle session must fully shut down normally"
+    );
 }
 
 async fn shutdown_pending_work_fixture(shutdown_op: bool, interrupt_only: bool) {
@@ -1990,12 +1960,10 @@ where
         auth_manager.clone(),
         config.model_provider.clone(),
     );
-    // `AgentControl` only holds a weak handle to the owning `ThreadService`, and
-    // `spawn_task`/turn admission go through `acquire_runtime_restart_permit`,
-    // which silently drops the task when that handle is dead. The default
-    // control therefore cannot start a turn. When the caller does not provide a
-    // control, build a real service and keep it alive for the whole session by
-    // parking it in the session extension data (typed map, no key collisions).
+    // `AgentControl` only holds a weak handle to the owning `ThreadService`.
+    // When the caller does not provide a control, build a real service and keep
+    // it alive for the whole session by parking it in the session extension data
+    // (typed map, no key collisions).
     let (agent_control, agent_control_owner) = match agent_control {
         Some(agent_control) => (agent_control, None),
         None => {
@@ -2334,8 +2302,6 @@ where
         #[cfg(test)]
         prepared_prefix_fold_count: std::sync::atomic::AtomicUsize::new(0),
         display_presentation: Mutex::new(Default::default()),
-        runtime_restart_interruption: tokio::sync::watch::channel(None).0,
-        runtime_restart_operation_settled: tokio::sync::watch::channel(None).0,
         native_submissions_in_handoff: Arc::default(),
         scheduler: Mutex::new(()),
         code_mode_continuations: Mutex::new(Default::default()),
@@ -2458,7 +2424,6 @@ async fn goal_continuation_reservation_clears_if_goal_stops_before_launch() -> a
         started_tx: Mutex::new(Some(started_tx)),
         continue_rx: Mutex::new(Some(continue_rx)),
         goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-        allow_missing_restart_permit: true,
     });
     *sess.goal_continuation_before_launch_hook.lock().await = Some(Arc::clone(&continuation_hook));
 
@@ -2531,7 +2496,6 @@ async fn goal_continuation_reservation_keeps_new_mailbox_input_out_of_reserved_t
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
             goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-            allow_missing_restart_permit: true,
         },
     ));
 
@@ -2619,7 +2583,6 @@ async fn goal_continuation_reservation_keeps_queued_input_for_follow_up_turn() -
             started_tx: Mutex::new(Some(started_tx)),
             continue_rx: Mutex::new(Some(continue_rx)),
             goal_read_count: std::sync::atomic::AtomicUsize::new(0),
-            allow_missing_restart_permit: true,
         },
     ));
 

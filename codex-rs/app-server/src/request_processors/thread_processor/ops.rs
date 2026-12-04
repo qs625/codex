@@ -136,8 +136,8 @@ fn terminal_status_preserving_restart(
     if matches!(
         watch_status,
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::Interrupted
-                | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result:
+                ThreadLifecycleFinalStatus::Cancelled | ThreadLifecycleFinalStatus::Interrupted,
         }
     ) && matches!(
         status,
@@ -214,8 +214,7 @@ fn runtime_teardown_thread_lifecycle_status(
         ) if matches!(
             watch_status,
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::Interrupted
-                    | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             }
         ) =>
         {
@@ -479,29 +478,6 @@ impl ThreadRequestProcessor {
         for thread_id in report.timed_out {
             warn!("timed out waiting for thread {thread_id} to shut down");
         }
-    }
-
-    pub(crate) async fn shutdown_for_runtime_restart(
-        &self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-    ) -> thread_service_api::RuntimeRestartPrepareReport {
-        let watch = self.thread_watch_manager.clone();
-        let observer: thread_service_api::RuntimeRestartInterruptionObserver =
-            Arc::new(move |id| {
-                let watch = watch.clone();
-                Box::pin(async move {
-                    watch
-                        .note_turn_interrupted(
-                            &id.to_string(),
-                            ThreadLifecycleFinalStatus::Interrupted,
-                        )
-                        .await;
-                    Ok(())
-                })
-            });
-        self.thread_lifecycle_runtime
-            .shutdown_for_runtime_restart(request, Some(observer))
-            .await
     }
 
     async fn persist_runtime_teardown_thread_statuses(&self) {
@@ -2194,7 +2170,7 @@ mod tests {
     #[test]
     fn runtime_restart_outcome_survives_generic_terminal_notifications() {
         let restart = ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         };
         for status in [
             AgentStatus::Interrupted,
@@ -2225,7 +2201,7 @@ mod tests {
     #[test]
     fn runtime_restart_outcome_allows_new_terminal_and_runtime_facts() {
         let restart = ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         };
         for status in [
             AgentStatus::Completed(Some("done".to_string())),
@@ -2283,10 +2259,7 @@ mod tests {
                 ThreadLifecycleWaitReason::EventSubscription,
             ),
         ] {
-            for result in [
-                ThreadLifecycleFinalStatus::Interrupted,
-                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
-            ] {
+            for result in [ThreadLifecycleFinalStatus::Interrupted] {
                 let restart = ThreadLifecycleStatus::Final { result };
                 assert_eq!(
                     runtime_teardown_thread_lifecycle_status(
@@ -2328,7 +2301,7 @@ mod tests {
         let lifecycle_status = runtime_teardown_thread_lifecycle_status(
             Some(&AgentStatus::Running),
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
             Some(ThreadRuntimeStatus::Active),
         );

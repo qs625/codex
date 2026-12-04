@@ -56,6 +56,24 @@
           "type": "object"
         },
         {
+          "description": "The user explicitly stopped or cancelled the turn.",
+          "properties": {
+            "type": {
+              "enum": [
+                "cancelled"
+              ],
+              "title": "CancelledThreadLifecycleFinalStatusType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "title": "CancelledThreadLifecycleFinalStatus",
+          "type": "object"
+        },
+        {
+          "description": "The thread was interrupted by app/runtime shutdown; the client may resume it.",
           "properties": {
             "type": {
               "enum": [
@@ -69,22 +87,6 @@
             "type"
           ],
           "title": "InterruptedThreadLifecycleFinalStatus",
-          "type": "object"
-        },
-        {
-          "properties": {
-            "type": {
-              "enum": [
-                "runtimeRestartInterrupted"
-              ],
-              "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatusType",
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "title": "RuntimeRestartInterruptedThreadLifecycleFinalStatus",
           "type": "object"
         },
         {

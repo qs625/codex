@@ -3298,7 +3298,6 @@ END
         for outcome in [
             ThreadLifecycleStatus::Final { result: ThreadLifecycleFinalStatus::Interrupted },
             ThreadLifecycleStatus::completed(Some("done".to_string())),
-            ThreadLifecycleStatus::Final { result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted },
             ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Command },
             ThreadLifecycleStatus::Waiting { reason: ThreadLifecycleWaitReason::Child },
         ] {

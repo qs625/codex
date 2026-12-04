@@ -880,7 +880,15 @@ pub(crate) async fn apply_bespoke_event_handling(
                 outgoing.abort_pending_server_requests().await;
                 respond_to_pending_interrupts(&thread_state, &outgoing).await;
 
-                let final_result = app_server_protocol::ThreadLifecycleFinalStatus::Interrupted;
+                // A user Stop is `Cancelled` and must not be auto-resumed. Every
+                // other abort (shutdown/restart/replace/review/budget) is a durable
+                // interruption the client may recover.
+                let final_result = match turn_aborted_event.reason {
+                    protocol::protocol::TurnAbortReason::Cancelled => {
+                        app_server_protocol::ThreadLifecycleFinalStatus::Cancelled
+                    }
+                    _ => app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
+                };
                 thread_watch_manager
                     .note_turn_interrupted(&conversation_id.to_string(), final_result)
                     .await;
@@ -1016,14 +1024,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                     .note_thread_shutdown(
                         &conversation_id.to_string(),
                         app_server_protocol::ThreadLifecycleFinalStatus::Shutdown,
-                    )
-                    .await;
-            }
-            EventMsg::RuntimeRestartShutdownComplete => {
-                thread_watch_manager
-                    .note_thread_shutdown(
-                        &conversation_id.to_string(),
-                        app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
                     )
                     .await;
             }
