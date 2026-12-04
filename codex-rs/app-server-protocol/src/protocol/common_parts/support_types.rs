@@ -79,13 +79,6 @@ impl TryFrom<JSONRPCRequest> for ServerRequest {
 }
 
 server_request_definitions! {
-    /// NEW APIs
-    /// Ask the trusted Electron Host to durably own a complete Runtime Capsule restart.
-    ClientRelaunchRequest => "client/relaunch/requested" {
-        params: v2::ClientRelaunchRequestParams,
-        response: v2::ClientRelaunchRequestResponse,
-    },
-
     /// Sent when approval is requested for a specific command execution.
     /// This request is used for Turns started via turn/start.
     CommandExecutionRequestApproval => "item/commandExecution/requestApproval" {

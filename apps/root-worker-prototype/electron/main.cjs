@@ -229,23 +229,12 @@ const {
 const { showSystemNotification } = require("./systemNotification.cjs");
 const {
   createAppRelaunchAdapter,
-  createClientRelaunchNotificationHandler,
-  createClientRelaunchRequestHandler,
-  createInstalledArtifactUpdateLifecycleAdapter,
   createRendererCrashRecoveryController,
   createRendererRecoveryBudget,
   createRendererReloadLifecycleAdapter,
-  createRuntimeRestartRequestController,
-  isClientRelaunchNotification,
-  observeClientRelaunchResult,
   rendererCrashRecoveryHtml,
 } = require("./appLifecycle.cjs");
 const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
-const {
-  removeInstalledArtifactTree,
-  resolveInstalledArtifactUpdatePlanInWorker,
-  updateInstalledArtifactsInWorker,
-} = require("./installedArtifactUpdate.cjs");
 const {
   createThreadAutoResumeCoordinator,
 } = require("./threadAutoResume.cjs");
@@ -438,6 +427,16 @@ const browserMcpTools = createBrowserMcpTools({
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
+  // Client MCP `request_runtime_restart`: gracefully shut the owned app-server
+  // down (active turns are persisted as `interrupted` so they can be resumed),
+  // then exit the payload so the Launcher starts the currently selected
+  // Capsule. No local build or candidate selection.
+  gracefulShutdownAppServer: async (reason) => {
+    runtimeRestartInFlight = true;
+    return appServerClient.gracefulShutdown(reason ?? "Runtime restart");
+  },
+  appExit: (code) =>
+    exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
 });
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
   onSseConnect: (threadId) => {
@@ -533,42 +532,6 @@ const rendererReloadLifecycle = createRendererReloadLifecycleAdapter({
   broadcastStatus: broadcastRuntimeStatus,
   logger: console,
 });
-const installedArtifactUpdateLifecycle =
-  createInstalledArtifactUpdateLifecycleAdapter({
-    appExit: (code) =>
-      exitPayloadAfterOwnedChildrenStopped(code, "Runtime Capsule handoff"),
-    cleanupPreparedArtifact: (preparedRoot) =>
-      removeInstalledArtifactTree(preparedRoot),
-    resolvePlan: () => resolveInstalledArtifactUpdatePlanInWorker(),
-    runtimeLauncher,
-    updateArtifacts: (plan) => updateInstalledArtifactsInWorker(plan),
-    gracefulShutdownAppServer: (reason, restart = null) =>
-      appServerClient.gracefulShutdown(reason ?? "Runtime Capsule switch", {
-        ...(restart
-          ? {
-              runtimeRestart: {},
-              legacyRuntimeRestart: () => ({
-                occurrenceId: restart.occurrenceId,
-                activationId: restart.activationId,
-                releaseId: restart.releaseId,
-                sourceGeneration: runtimeLauncher.activeSourceGeneration(),
-              }),
-            }
-          : {}),
-      }),
-    broadcastStatus: broadcastRuntimeStatus,
-    logger: console,
-  });
-const handleClientRelaunchNotification =
-  createClientRelaunchNotificationHandler({
-    installedArtifactUpdate: installedArtifactUpdateLifecycle,
-  });
-const handleClientRelaunchRequest = createClientRelaunchRequestHandler({
-  getController: getRuntimeRestartController,
-  respond: (id, result) => appServerClient.respondToServerRequest(id, result),
-  reject: (id, message, code) =>
-    appServerClient.rejectServerRequest(id, message, code),
-});
 // Host supervision for the owned app-server child. An unexpected exit is
 // restarted with bounded backoff; exhausting the budget (or a fatal native
 // fault) escalates to a full Host exit so the Launcher rebuilds the tree.
@@ -607,7 +570,7 @@ const appServerSupervisor = createAppServerSupervisor({
     if (quittingAfterAppServerStop) {
       return "application quit in progress";
     }
-    if (runtimeRestartController?.isInFlight?.()) {
+    if (runtimeRestartInFlight) {
       return "controlled runtime restart in progress";
     }
     return null;
@@ -660,7 +623,10 @@ const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
 const bootstrapRecoveryLogger = createBootstrapRecoveryLogger(resolvePrototypeMorpheusHome());
-let runtimeRestartController = null;
+// Set while the client MCP `request_runtime_restart` tool is stopping the
+// app-server and exiting the payload, so the supervisor treats the resulting
+// app-server exit as a controlled restart rather than a crash to recover.
+let runtimeRestartInFlight = false;
 let quittingAfterAppServerStop = false;
 let fatalPayloadExitRequested = false;
 require("./mainEntryGuard.cjs").setMainFatalShutdown(() => {
@@ -1226,10 +1192,6 @@ appServerClient.on("notification", (notification) => {
 });
 
 appServerClient.on("request", (request) => {
-  if (isClientRelaunchNotification(request)) {
-    void handleClientRelaunchRequest(request);
-    return;
-  }
   if (isArtifactToolCall(request)) {
     void handleArtifactToolCall(request);
     return;
@@ -4998,30 +4960,6 @@ function getBootstrapRuntimeRecovery() {
     });
   }
   return bootstrapRuntimeRecovery;
-}
-
-function getRuntimeRestartController() {
-  if (!runtimeRestartController) {
-    runtimeRestartController = createRuntimeRestartRequestController({
-      execute: (notification, handoff) =>
-        observeClientRelaunchResult(
-          handleClientRelaunchNotification({
-            ...notification,
-            params: {
-              ...(notification?.params ?? {}),
-              runtimeRestartHandoff: handoff,
-            },
-          }),
-          {
-            broadcastStatus: broadcastRuntimeStatus,
-            logger: console,
-            reason: notification.params?.reason ?? notification.method ?? null,
-            requestId: notification.params?.requestId ?? null,
-          },
-        ),
-    });
-  }
-  return runtimeRestartController;
 }
 
 async function sendAutoResumeInput(thread, text) {

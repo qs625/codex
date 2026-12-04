@@ -331,7 +331,10 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
     fs.readFileSync(path.join(__dirname, "package-mac-app.cjs"), "utf8"),
     /--extend-info=electron\/PayloadInfo\.plist/,
   );
-  assert.match(
+  // The local Capsule producer (and its `PayloadInfo.plist` staging) was
+  // removed; Capsules are now produced by the canonical CI path, so only the
+  // packager owns the payload Info.plist extension.
+  assert.doesNotMatch(
     fs.readFileSync(
       path.join(__dirname, "../electron/installedArtifactUpdate.cjs"),
       "utf8",
@@ -417,7 +420,6 @@ test("only the packaged Runtime payload owns regular macOS UI lifecycle", () => 
     lifecycleSource,
     /await beforeExit\?\.\(reason\)[\s\S]{0,900}app\.relaunch\(\)[\s\S]{0,320}scheduleExit\(\(\) => app\.exit\(CAPSULE_SWITCH_EXIT_CODE\), exitDelayMs\)/,
   );
-  assert.match(lifecycleSource, /await appExit\(CAPSULE_SWITCH_EXIT_CODE\)/);
   const computerUseNativeSource = fs.readFileSync(
     path.join(__dirname, "../electron/computerUseMacNative.swift"),
     "utf8",

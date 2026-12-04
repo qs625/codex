@@ -28,11 +28,11 @@ test("normalizeThreadLifecycleStatus preserves new waiting and final payloads", 
   assert.deepEqual(
     normalizeThreadLifecycleStatus({
       type: "final",
-      result: { type: "runtimeRestartInterrupted" },
+      result: { type: "cancelled" },
     }),
     {
       type: "final",
-      result: { type: "runtimeRestartInterrupted" },
+      result: { type: "cancelled" },
     },
   );
 });
@@ -75,14 +75,8 @@ test("Done mapping covers every typed thread lifecycle variant", () => {
     [{ type: "futureLifecycle" }, true],
     [{ type: "systemError", message: "runtime failed" }, false],
     [{ type: "final", result: { type: "completed" } }, true],
+    [{ type: "final", result: { type: "cancelled" } }, true],
     [{ type: "final", result: { type: "interrupted" } }, true],
-    [
-      {
-        type: "final",
-        result: { type: "runtimeRestartInterrupted" },
-      },
-      true,
-    ],
     [{ type: "final", result: { type: "shutdown" } }, true],
     [
       {

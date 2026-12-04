@@ -79,10 +79,9 @@ function isRecoveryCandidate(thread) {
 }
 
 function isAutoResumeTargetLifecycleStatus(status) {
-  return (
-    status?.type === "final" &&
-    status.result?.type === "runtimeRestartInterrupted"
-  );
+  // A shutdown (quit/restart) persists the active turn as `interrupted`; only
+  // those are auto-resumed. A user Stop persists `cancelled` and is not.
+  return status?.type === "final" && status.result?.type === "interrupted";
 }
 
 function errorMessage(error) {

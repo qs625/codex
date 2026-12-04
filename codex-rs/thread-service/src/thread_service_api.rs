@@ -200,14 +200,6 @@ fn from_runtime_read_agent_result(
 }
 
 impl ThreadLifecycleRuntime for ThreadService {
-    fn shutdown_for_runtime_restart<'a>(
-        &'a self,
-        request: thread_service_api::RuntimeRestartPrepareRequest,
-        observer: Option<thread_service_api::RuntimeRestartInterruptionObserver>,
-    ) -> ThreadServiceFuture<'a, thread_service_api::RuntimeRestartPrepareReport> {
-        Box::pin(ThreadService::shutdown_for_runtime_restart_with_observer(self, request, observer))
-    }
-
     fn shutdown_all_threads_bounded<'a>(
         &'a self,
         timeout: Duration,

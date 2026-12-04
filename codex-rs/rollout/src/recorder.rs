@@ -2103,7 +2103,7 @@ pub fn is_restart_history_item(item: &RolloutItem) -> bool {
                 | protocol::protocol::EventMsg::UserMessage(_)
                 | protocol::protocol::EventMsg::ThreadRunConfigUpdated(_)
                 | protocol::protocol::EventMsg::TurnAborted(protocol::protocol::TurnAbortedEvent {
-                    reason: protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted,
+                    reason: protocol::protocol::TurnAbortReason::Interrupted,
                     ..
                 })
         )
@@ -2121,7 +2121,6 @@ pub fn is_agent_status_item(item: &RolloutItem) -> bool {
                 | protocol::protocol::EventMsg::TurnAborted(_)
                 | protocol::protocol::EventMsg::Error(_)
                 | protocol::protocol::EventMsg::ShutdownComplete
-                | protocol::protocol::EventMsg::RuntimeRestartShutdownComplete
         )
     )
 }

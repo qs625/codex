@@ -240,7 +240,6 @@ async fn runtime_restart_preserves_idle_goal_without_continuing() -> Result<()> 
         let shutdown_id = first_mcp
             .send_client_lifecycle_shutdown_request(ClientLifecycleShutdownParams {
                 reason: Some("runtime restart goal test".to_string()),
-                runtime_restart: Some(RuntimeRestartPrepareParams {}),
             })
             .await?;
         let shutdown: ClientLifecycleShutdownResponse = to_response(
@@ -251,10 +250,6 @@ async fn runtime_restart_preserves_idle_goal_without_continuing() -> Result<()> 
             .await??,
         )?;
         assert!(shutdown.shutdown);
-        assert_eq!(
-            Some(RuntimeRestartPrepareStatus::Prepared),
-            shutdown.runtime_restart.map(|report| report.status)
-        );
         thread.id
     };
 

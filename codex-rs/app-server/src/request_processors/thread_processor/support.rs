@@ -365,7 +365,7 @@ mod persisted_lifecycle_status_tests {
                 result: ThreadLifecycleFinalStatus::Interrupted,
             },
             ThreadLifecycleStatus::Final {
-                result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                result: ThreadLifecycleFinalStatus::Interrupted,
             },
             ThreadLifecycleStatus::Final {
                 result: ThreadLifecycleFinalStatus::Shutdown,

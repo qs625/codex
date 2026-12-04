@@ -568,8 +568,8 @@ type ThreadLifecycleWaitReason =
 type ThreadLifecycleFinalStatus =
   | { type: "completed"; lastAgentMessage?: string | null }
   | { type: "errored"; message?: string | null }
+  | { type: "cancelled" }
   | { type: "interrupted" }
-  | { type: "runtimeRestartInterrupted" }
   | { type: "shutdown" };
 
 export type ThreadLifecycleStatus =
@@ -812,18 +812,12 @@ export type NotificationEnvelope = {
       reason?: string | null;
     };
     lifecycle?: {
-      type: "rendererReload" | "installedArtifactUpdate" | "clientRelaunch";
+      type: "rendererReload";
       phase:
         | "received"
         | "executing"
-        | "preparing"
-        | "candidateStaged"
-        | "selected"
         | "shuttingDownAppServer"
         | "exiting"
-        | "building"
-        | "updated"
-        | "relaunching"
         | "reloading"
         | "reloaded"
         | "fullRelaunchFallback"

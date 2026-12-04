@@ -12,7 +12,7 @@ const {
 
 const restartInterrupted = {
   type: "final",
-  result: { type: "runtimeRestartInterrupted" },
+  result: { type: "interrupted" },
 };
 
 test("explicit recovery decisions take precedence over display status", () => {
@@ -32,12 +32,16 @@ test("explicit recovery decisions take precedence over display status", () => {
   assert.deepEqual(pickAutoResumeCandidates([veto, confirmed]), []);
 });
 
-test("startup provenance gates ordinary interruptions and supersedes legacy status", () => {
+test("explicit restartRecoveryEligible supersedes display lifecycle", () => {
   const interrupted = { type: "final", result: { type: "interrupted" } };
+  const cancelled = { type: "final", result: { type: "cancelled" } };
   const threads = [
-    { id: "manual", lifecycleStatus: interrupted },
+    // Backend did not confirm a durable boundary: not eligible even though the
+    // display status looks interrupted.
+    { id: "manual", lifecycleStatus: interrupted, restartRecoveryEligible: false },
     { id: "confirmed", lifecycleStatus: interrupted, restartRecoveryEligible: true },
-    { id: "legacy", lifecycleStatus: restartInterrupted },
+    // Backend confirmed even though the display status is stale.
+    { id: "legacy", lifecycleStatus: cancelled, restartRecoveryEligible: true },
     { id: "stale", lifecycleStatus: restartInterrupted, restartRecoveryEligible: false },
     { id: "advanced", updatedAt: 10, lifecycleStatus: interrupted, restartRecoveryEligible: true },
     { id: "advanced", updatedAt: 10, lifecycleStatus: { type: "active" }, restartRecoveryEligible: false },
@@ -46,12 +50,23 @@ test("startup provenance gates ordinary interruptions and supersedes legacy stat
   assert.deepEqual(pickAutoResumeCandidates(threads.toReversed()).map((thread) => thread.id), ["legacy", "confirmed"]);
 });
 
-test("only restart-specific interrupted lifecycle is eligible", () => {
+test("without an explicit decision, interrupted display is eligible and cancelled is not", () => {
+  assert.deepEqual(
+    pickAutoResumeCandidates([
+      { id: "interrupted", lifecycleStatus: { type: "final", result: { type: "interrupted" } } },
+      { id: "cancelled", lifecycleStatus: { type: "final", result: { type: "cancelled" } } },
+      { id: "ephemeral", ephemeral: true, lifecycleStatus: { type: "final", result: { type: "interrupted" } } },
+    ]).map((thread) => thread.id),
+    ["interrupted"],
+  );
+});
+
+test("only shutdown-interrupted lifecycle is eligible; user cancel is not", () => {
   assert.equal(isAutoResumeTargetLifecycleStatus(restartInterrupted), true);
   assert.equal(
     isAutoResumeTargetLifecycleStatus({
       type: "final",
-      result: { type: "interrupted" },
+      result: { type: "cancelled" },
     }),
     false,
   );
@@ -88,9 +103,9 @@ test("restart recovery submits one ordinary input per listed durable thread", as
 
   const result = await coordinator.resumeRestartInterruptedThreads([
     { id: "restart-a", lifecycleStatus: restartInterrupted, updatedAt: 3 },
-    { id: "ordinary", lifecycleStatus: {
+    { id: "cancelled", lifecycleStatus: {
       type: "final",
-      result: { type: "interrupted" },
+      result: { type: "cancelled" },
     }, updatedAt: 2 },
     { id: "restart-a", lifecycleStatus: restartInterrupted, updatedAt: 1 },
     { id: "ephemeral", lifecycleStatus: restartInterrupted, ephemeral: true },

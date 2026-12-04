@@ -274,7 +274,7 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
-test("tools/list publishes browser, manage_project_tasks, and schedule tools", async () => {
+test("tools/list publishes browser, manage_project_tasks, schedule, and runtime restart tools", async () => {
   const { tools, store } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
@@ -286,6 +286,7 @@ test("tools/list publishes browser, manage_project_tasks, and schedule tools", a
       "schedule_subscribe",
       "schedule_unsubscribe",
       "schedule_list",
+      "request_runtime_restart",
     ]);
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
     assert.equal(task.inputSchema.type, "object");

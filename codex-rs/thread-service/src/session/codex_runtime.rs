@@ -1087,18 +1087,6 @@ impl Codex {
         Ok(())
     }
 
-    pub async fn shutdown_for_runtime_restart_and_wait(&self) -> ProtocolResult<()> {
-        let turn_id = self.session.active_turn_id().await.unwrap_or_default();
-        match self.submit(Op::RuntimeRestartPrepare { turn_id }).await {
-            Ok(_) => {}
-            Err(ProtocolErr::InternalAgentDied) => {}
-            Err(err) => return Err(err),
-        }
-        // This explicit shutdown helper is separate from persistence-only
-        // restart preparation. The Host preparation path does not call it.
-        self.shutdown_and_wait().await
-    }
-
     pub async fn next_event(&self) -> ProtocolResult<Event> {
         let event = self
             .rx_event
@@ -1194,17 +1182,10 @@ impl thread_service_api::SessionCommandHandle for Codex {
     ) -> impl std::future::Future<Output = ProtocolResult<String>> + Send + '_ {
         async move {
             let submission_id = uuid::Uuid::new_v4().to_string();
-            let should_start_turn = {
-                let _restart_permit = self
-                    .session
-                    .services
-                    .agent_control
-                    .acquire_runtime_restart_permit()
-                    .await?;
-                self.session
-                    .enqueue_async_input(PendingInputItem::from(item))
-                    .await
-            };
+            let should_start_turn = self
+                .session
+                .enqueue_async_input(PendingInputItem::from(item))
+                .await;
             if should_start_turn {
                 self.session.maybe_start_turn_for_pending_work().await;
             }

@@ -223,21 +223,6 @@ impl AgentControl {
         }
     }
 
-    pub(crate) async fn acquire_runtime_restart_permit(
-        &self,
-    ) -> ProtocolResult<crate::thread::RuntimeRestartPermit> {
-        self.upgrade()?.acquire_runtime_restart_permit().await
-    }
-
-    pub(crate) async fn acquire_runtime_restart_completion_permit(
-        &self,
-    ) -> ProtocolResult<crate::thread::RuntimeRestartPermit> {
-        Ok(self
-            .upgrade()?
-            .acquire_runtime_restart_completion_permit()
-            .await)
-    }
-
     pub(crate) fn with_session_id(mut self, session_id: SessionId) -> Self {
         self.session_id = session_id;
         self

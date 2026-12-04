@@ -339,9 +339,9 @@ fn visit_nonempty_line<T>(
     visit_line(line)
 }
 
-/// Returns whether the most recent turn boundary is a confirmed runtime
-/// restart abort. Reads the rollout backwards to that boundary.
-pub fn latest_turn_was_interrupted_for_runtime_restart(path: &Path) -> std::io::Result<bool> {
+/// Returns whether the most recent turn boundary is a durable interruption
+/// (app/runtime shutdown). Reads the rollout backwards to that boundary.
+pub fn latest_turn_was_interrupted(path: &Path) -> std::io::Result<bool> {
     #[derive(serde::Deserialize)]
     struct Record {
         #[serde(rename = "type")]
@@ -378,10 +378,16 @@ pub fn latest_turn_was_interrupted_for_runtime_restart(path: &Path) -> std::io::
         debug_assert_eq!(kind, "event_msg");
         match event.kind.as_deref() {
             Some("turn_aborted") => Ok(Some(
-                event.reason.as_ref().and_then(serde_json::Value::as_str)
-                    == Some("runtime_restart_interrupted")
-                    && event.turn_id.as_ref().and_then(serde_json::Value::as_str)
-                        .is_some_and(|id| !id.is_empty()),
+                // Accept the pre-rename reason so an upgrade still recognizes a
+                // turn interrupted by a runtime restart and offers recovery.
+                matches!(
+                    event.reason.as_ref().and_then(serde_json::Value::as_str),
+                    Some("interrupted" | "runtime_restart_interrupted")
+                ) && event
+                    .turn_id
+                    .as_ref()
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|id| !id.is_empty()),
             )),
             Some("task_started" | "turn_started" | "task_complete" | "turn_complete" | "thread_rolled_back") | None => Ok(Some(false)),
             Some(_) => Ok(None),

@@ -21,7 +21,6 @@ use app_server_protocol::TurnStartParams;
 use app_server_protocol::TurnStartResponse;
 use app_server_protocol::UserInput;
 use app_test_support::create_mock_responses_server_repeating_assistant;
-use app_test_support::create_final_assistant_message_sse_response;
 use app_test_support::create_fake_rollout_with_text_elements;
 use app_test_support::write_mock_responses_config_toml;
 use analytics::AppServerRpcTransport;
@@ -940,116 +939,6 @@ fn live_caller_flags_survive_read_and_turn_repairs() -> Result<()> {
 }
 
 #[test]
-#[expect(clippy::await_holding_invalid_type, reason = "test deliberately holds the lock across the await to exercise concurrent behaviour")]
-fn restart_prepare_publishes_watch_when_listener_was_cancelled() -> Result<()> {
-    run_current_thread_test_with_stack("restart-cancelled-listener", async {
-    use app_server_protocol::{ThreadLifecycleFinalStatus, ThreadLifecycleStatus};
-    use core_test_support::streaming_sse::{StreamingSseChunk, start_streaming_sse_server};
-
-    let (_release, gate) = tokio::sync::oneshot::channel();
-    let (server, _) = start_streaming_sse_server(vec![vec![StreamingSseChunk {
-        gate: Some(gate),
-        body: create_final_assistant_message_sse_response("not completed")?,
-    }]]).await;
-    let home = TempDir::new()?;
-    let config = Arc::new(build_test_config(home.path(), server.uri()).await?);
-    let db = state::StateRuntime::init(home.path().to_path_buf(), "mock_provider".into()).await?;
-    let (processor, mut outgoing) =
-        build_test_processor_with_state_db(config, Some(db.clone())).await;
-    let session = Arc::new(ConnectionSessionState::new());
-    let requests = [
-        ClientRequest::Initialize {
-            request_id: RequestId::Integer(1),
-            params: InitializeParams {
-                client_info: ClientInfo {
-                    name: "codex-app-server-tests".into(),
-                    title: None,
-                    version: "test".into(),
-                },
-                capabilities: Some(InitializeCapabilities {
-                    experimental_api: true,
-                    ..Default::default()
-                }),
-            },
-        },
-        ClientRequest::ThreadStart {
-            request_id: RequestId::Integer(2),
-            params: ThreadStartParams {
-                ephemeral: Some(false),
-                ..Default::default()
-            },
-        },
-    ];
-    let mut thread = None;
-    for request in requests {
-        let is_initialize = matches!(&request, ClientRequest::Initialize { .. });
-        processor.process_request(
-            TEST_CONNECTION_ID,
-            request_from_client_request(request),
-            &AppServerTransport::Stdio,
-            session.clone(),
-        ).await;
-        if is_initialize {
-            let _: InitializeResponse = read_response(&mut outgoing, 1).await;
-            processor.connection_initialized(TEST_CONNECTION_ID, false, false).await;
-        } else {
-            let started: ThreadStartResponse = read_response(&mut outgoing, 2).await;
-            thread = Some(started.thread.id);
-        }
-    }
-    let id_string = thread.unwrap();
-    let thread_id = protocol::ThreadId::from_string(&id_string)?;
-    let resume_lock = processor.thread_state_manager.startup_resume_lock(thread_id).await;
-    let restore_guard = resume_lock.lock().await;
-    processor.process_request(
-        TEST_CONNECTION_ID,
-        request_from_client_request(ClientRequest::TurnStart {
-            request_id: RequestId::Integer(3),
-            params: TurnStartParams {
-                thread_id: id_string.clone(),
-                input: vec![UserInput::Text {
-                    text: "blocked fake provider turn".into(),
-                    text_elements: Vec::new(),
-                }],
-                ..Default::default()
-            },
-        }),
-        &AppServerTransport::Stdio,
-        session,
-    ).await;
-    tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
-        while Arc::strong_count(&resume_lock) == 1 {
-            tokio::task::yield_now().await;
-        }
-    }).await?;
-    assert!(server.requests().await.is_empty());
-    drop(restore_guard);
-    let _: TurnStartResponse = read_response(&mut outgoing, 3).await;
-    tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, server.wait_for_request_count(1)).await?;
-    assert_eq!(server.requests().await.len(), 1);
-    let watch = processor.thread_processor.watch_manager_for_tests();
-    processor.thread_processor.clear_all_thread_listeners().await;
-    // The listener cannot consume the forthcoming abort. Seed its pre-abort
-    // owner fact explicitly; the real runtime turn above is still active.
-    watch.note_turn_started(&id_string).await;
-    while outgoing.try_recv().is_ok() {}
-    let report = processor.thread_processor.shutdown_for_runtime_restart(
-        thread_service_api::RuntimeRestartPrepareRequest {},
-    ).await;
-    assert_eq!(report.status, thread_service_api::RuntimeRestartPrepareStatus::Prepared);
-    let restart = ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::Interrupted,
-    };
-    assert_eq!(watch.loaded_status_for_thread(&id_string).await, restart);
-    processor.shutdown_runtime().await.expect("runtime shutdown");
-    let id = protocol::ThreadId::from_string(&id_string)?;
-    assert_eq!(db.get_thread(id).await?.unwrap().thread_status, Some(restart));
-    server.shutdown().await;
-    Ok(())
-    })
-}
-
-#[test]
 fn restart_emitter_serializes_old_projection_before_new_turn() -> Result<()> {
     run_current_thread_test_with_stack("restart-emitter-serialization", async {
     use app_server_protocol::{ThreadLifecycleFinalStatus, ThreadLifecycleStatus};
@@ -1080,12 +969,12 @@ fn restart_emitter_serializes_old_projection_before_new_turn() -> Result<()> {
     watch
         .note_turn_interrupted(
             &id.to_string(),
-            ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            ThreadLifecycleFinalStatus::Interrupted,
         )
         .await;
     while outgoing.try_recv().is_ok() {}
     let restart = ThreadLifecycleStatus::Final {
-        result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+        result: ThreadLifecycleFinalStatus::Interrupted,
     };
     let options = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(state::state_db_path(home.path()));
@@ -1623,7 +1512,6 @@ fn thread_read_cold_resume_buckets_are_absent_when_trace_is_off() -> Result<()> 
                 "resume_restore_spawn_thread_ms",
                 // Sub-laps of `resume_restore_spawn_thread_ms`; they share the
                 // same trace gate and must not leak when tracing is off.
-                "resume_restore_spawn_thread_permit_ms",
                 "resume_restore_spawn_thread_live_ms",
                 "resume_restore_spawn_thread_env_ms",
                 "resume_restore_spawn_thread_codex_spawn_ms",
@@ -1766,7 +1654,6 @@ fn thread_read_cold_resume_buckets_are_reported_when_trace_is_on() -> Result<()>
                 // Outer-lap tiling of `resume_restore_spawn_thread_ms` and the
                 // shared spawn id; a cold restore always spawns a session, so
                 // every outer lap and the id are reported.
-                "resume_restore_spawn_thread_permit_ms",
                 "resume_restore_spawn_thread_live_ms",
                 "resume_restore_spawn_thread_env_ms",
                 "resume_restore_spawn_thread_codex_spawn_ms",

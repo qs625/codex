@@ -349,7 +349,7 @@ impl ThreadRequestProcessor {
                         &thread,
                         &self.thread_watch_manager,
                         self.live_thread_inspection.as_ref(),
-                        |thread_id| self.thread_store.restart_recovery_probe(thread_id),
+                        |thread_id| self.thread_store.interrupted_turn_probe(thread_id),
                         &self.thread_state_manager,
                         |thread_id| {
                             let state_db = self.state_db.clone();
@@ -1711,7 +1711,7 @@ pub(crate) fn runtime_restart_history(
             };
             let projected = match event {
                 EventMsg::TurnAborted(event) => {
-                    let protocol::protocol::TurnAbortReason::RuntimeRestartInterrupted =
+                    let protocol::protocol::TurnAbortReason::Interrupted =
                         &event.reason
                     else {
                         return None;
@@ -2072,7 +2072,7 @@ async fn restart_recovery_row_verdict<'a>(
         ThreadId,
     ) -> thread_store::ThreadStoreFuture<
         'a,
-        thread_store::RestartRecoveryProbe,
+        thread_store::InterruptedTurnProbe,
     >,
     thread_state_manager: &ThreadStateManager,
     read_goal_status: impl Fn(
@@ -2101,9 +2101,7 @@ async fn restart_recovery_row_verdict<'a>(
         ThreadLifecycleStatus::Active { .. }
         | ThreadLifecycleStatus::Waiting { .. }
         | ThreadLifecycleStatus::Final {
-            result:
-                ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
-                | ThreadLifecycleFinalStatus::Interrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         } => false,
         ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::Completed { .. },
@@ -2315,8 +2313,7 @@ fn live_thread_lifecycle_overlay_from_facts(
                 && matches!(
                     outcome,
                     ThreadLifecycleStatus::Final {
-                        result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted
-                            | app_server_protocol::ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+                        result: app_server_protocol::ThreadLifecycleFinalStatus::Interrupted,
                     }
                 )
                 && !matches!(live_agent_status, Some(AgentStatus::Errored(_)))
@@ -2745,7 +2742,7 @@ mod tests {
                                         true
                                     }
                                 };
-                                thread_store::RestartRecoveryProbe {
+                                thread_store::InterruptedTurnProbe {
                                     interrupted,
                                     cache_hit: false,
                                 }
@@ -2780,7 +2777,7 @@ mod tests {
 
     fn interrupted() -> ThreadLifecycleStatus {
         ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         }
     }
 
@@ -4676,7 +4673,7 @@ mod live_restart_history_cache_tests {
     fn runtime_restart_abort(turn_id: &str) -> RolloutItem {
         RolloutItem::EventMsg(EventMsg::TurnAborted(TurnAbortedEvent {
             turn_id: Some(turn_id.to_string()),
-            reason: TurnAbortReason::RuntimeRestartInterrupted,
+            reason: TurnAbortReason::Interrupted,
             completed_at: None,
             duration_ms: None,
         }))
@@ -4748,12 +4745,13 @@ mod live_restart_history_cache_tests {
         append(&path, runtime_restart_abort("turn-1"));
         append(&path, turn_started("turn-2"));
         append(&path, user_message("second"));
-        // Ordinary (non-runtime-restart) abort: must be dropped by both paths.
+        // Ordinary (non-restart) abort: must be dropped by both paths. A user
+        // Stop is `Cancelled`, distinct from a resumable `Interrupted`.
         append(
             &path,
             RolloutItem::EventMsg(EventMsg::TurnAborted(TurnAbortedEvent {
                 turn_id: Some("turn-2".to_string()),
-                reason: TurnAbortReason::Interrupted,
+                reason: TurnAbortReason::Cancelled,
                 completed_at: None,
                 duration_ms: None,
             })),

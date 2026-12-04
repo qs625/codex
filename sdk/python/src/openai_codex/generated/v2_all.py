@@ -475,6 +475,24 @@ class ClientLifecycleRegisterResponse(BaseModel):
     registered: bool
 
 
+class ClientLifecycleShutdownParams(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    reason: Annotated[
+        str | None,
+        Field(description="Optional human-readable reason supplied by the trusted Electron Host."),
+    ] = None
+
+
+class ClientLifecycleShutdownResponse(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    reason: str | None = None
+    shutdown: bool
+
+
 class InitializedClientNotification(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -487,61 +505,6 @@ class ClientNotification(RootModel[InitializedClientNotification]):
         populate_by_name=True,
     )
     root: Annotated[InitializedClientNotification, Field(title="ClientNotification")]
-
-
-class ClientRelaunchRequestParams(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    reason: Annotated[
-        str | None,
-        Field(description="Optional human-readable reason supplied by the runtime tool caller."),
-    ] = None
-    request_id: Annotated[
-        str,
-        Field(
-            alias="requestId", description="Correlation identifier for this lifecycle operation."
-        ),
-    ]
-    requested_by_thread_id: Annotated[
-        str | None,
-        Field(
-            alias="requestedByThreadId",
-            description="Thread that requested the client relaunch, when the request originated from a thread turn.",
-        ),
-    ] = None
-    resume_strategy: Annotated[
-        str,
-        Field(
-            alias="resumeStrategy",
-            description="Reminder that post-relaunch continuation is handled by client bootstrap autoresume.",
-        ),
-    ]
-
-
-class ClientRelaunchRequestResponse(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    accepted: Annotated[
-        bool,
-        Field(
-            description="True only after the Host durably records the expected candidate and owns its executor."
-        ),
-    ]
-    message: Annotated[str, Field(description="Human-readable handoff or failure summary.")]
-    restarting: Annotated[
-        bool,
-        Field(
-            description="Whether the accepted executor will complete a supervised Runtime Capsule restart."
-        ),
-    ]
-    unsupported: Annotated[
-        bool,
-        Field(
-            description="Typed unsupported result for Hosts that cannot produce a Runtime Capsule candidate."
-        ),
-    ]
 
 
 class CodeModeCellStatus(Enum):
@@ -2989,6 +2952,13 @@ class McpElicitationUntitledSingleSelectEnumSchema(BaseModel):
     type: McpElicitationStringType
 
 
+class McpInputKind(RootModel[Literal["mcp_server"]]):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    root: Literal["mcp_server"]
+
+
 class McpResourceReadParams(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -4256,6 +4226,37 @@ class ResponsesApiWebSearchAction(
     )
 
 
+class RetryAttemptNotification(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    attempt: Annotated[int, Field(description="1-based ordinal of the upcoming retry.", ge=0)]
+    base_delay_ms: Annotated[int, Field(alias="baseDelayMs", ge=0)]
+    delay_ms: Annotated[
+        int,
+        Field(
+            alias="delayMs",
+            description="Planned wait before the next attempt, in milliseconds.",
+            ge=0,
+        ),
+    ]
+    limit: Annotated[
+        int | None, Field(description="Configured retry limit; absent means no retry limit.", ge=0)
+    ] = None
+    max_delay_ms: Annotated[int, Field(alias="maxDelayMs", ge=0)]
+    next_attempt_at_ms: Annotated[
+        int,
+        Field(
+            alias="nextAttemptAtMs",
+            description="Unix timestamp (milliseconds) at which the next attempt will fire.",
+        ),
+    ]
+    retry_after_ms: Annotated[int | None, Field(alias="retryAfterMs", ge=0)] = None
+    source: Annotated[str, Field(description="`backoff` or `retryAfter`.")]
+    thread_id: Annotated[str, Field(alias="threadId")]
+    turn_id: Annotated[str, Field(alias="turnId")]
+
+
 class ReviewDelivery(Enum):
     inline = "inline"
     detached = "detached"
@@ -4321,18 +4322,6 @@ class RuntimeRestartHistoryEventType(Enum):
     interruption = "interruption"
     turn_started = "turnStarted"
     user_message = "userMessage"
-
-
-class RuntimeRestartPrepareParams(BaseModel):
-    pass
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-
-
-class RuntimeRestartPrepareStatus(Enum):
-    prepared = "prepared"
-    blocked = "blocked"
 
 
 class SandboxMode(Enum):
@@ -4416,6 +4405,14 @@ class SendAddCreditsNudgeEmailResponse(BaseModel):
         populate_by_name=True,
     )
     status: AddCreditsNudgeEmailStatus
+
+
+class RetryAttemptServerNotification(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    method: Annotated[Literal["retry/attempt"], Field(title="Retry/attemptNotificationMethod")]
+    params: RetryAttemptNotification
 
 
 class ItemRetractedServerNotification(BaseModel):
@@ -4666,17 +4663,6 @@ class AccountLoginCompletedServerNotification(BaseModel):
         Literal["account/login/completed"], Field(title="Account/login/completedNotificationMethod")
     ]
     params: AccountLoginCompletedNotification
-
-
-class ClientRelaunchRequestedServerRequest(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    id: RequestId
-    method: Annotated[
-        Literal["client/relaunch/requested"], Field(title="Client/relaunch/requestedRequestMethod")
-    ]
-    params: ClientRelaunchRequestParams
 
 
 class ItemFileChangeRequestApprovalServerRequest(BaseModel):
@@ -5204,6 +5190,7 @@ class ReasoningThreadItem(BaseModel):
         populate_by_name=True,
     )
     content: list[str] | None = []
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     id: str
     summary: list[str] | None = []
     type: Annotated[Literal["reasoning"], Field(title="ReasoningThreadItemType")]
@@ -5216,6 +5203,7 @@ class CommandExecutionThreadItem(BaseModel):
     aggregated_output: Annotated[str | None, Field(alias="aggregatedOutput")] = None
     command: str
     command_actions: Annotated[list[CommandAction], Field(alias="commandActions")]
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     cwd: AbsolutePathBuf
     duration_ms: Annotated[int | None, Field(alias="durationMs")] = None
     exit_code: Annotated[int | None, Field(alias="exitCode")] = None
@@ -5276,6 +5264,7 @@ class McpToolCallThreadItem(BaseModel):
         populate_by_name=True,
     )
     arguments: Any
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     duration_ms: Annotated[int | None, Field(alias="durationMs")] = None
     error: McpToolCallError | None = None
     id: str
@@ -5309,6 +5298,7 @@ class DynamicToolCallThreadItem(BaseModel):
     content_items: Annotated[
         list[DynamicToolCallOutputContentItem] | None, Field(alias="contentItems")
     ] = None
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     duration_ms: Annotated[int | None, Field(alias="durationMs")] = None
     id: str
     namespace: str | None = None
@@ -5413,6 +5403,7 @@ class CollabAgentMessageThreadItem(BaseModel):
     content_parts: Annotated[
         list[InterAgentDisplayContentPart] | None, Field(alias="contentParts")
     ] = []
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     id: str
     operation: CollabAgentOperation
     other_recipient_paths: Annotated[list[str], Field(alias="otherRecipientPaths")]
@@ -5469,6 +5460,7 @@ class ContextCompactionThreadItem(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
     )
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     id: str
     summary: str | None = None
     type: Annotated[Literal["contextCompaction"], Field(title="ContextCompactionThreadItemType")]
@@ -5496,22 +5488,19 @@ class ErroredThreadLifecycleFinalStatus(BaseModel):
     type: Annotated[Literal["errored"], Field(title="ErroredThreadLifecycleFinalStatusType")]
 
 
+class CancelledThreadLifecycleFinalStatus(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    type: Annotated[Literal["cancelled"], Field(title="CancelledThreadLifecycleFinalStatusType")]
+
+
 class InterruptedThreadLifecycleFinalStatus(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
     )
     type: Annotated[
         Literal["interrupted"], Field(title="InterruptedThreadLifecycleFinalStatusType")
-    ]
-
-
-class RuntimeRestartInterruptedThreadLifecycleFinalStatus(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    type: Annotated[
-        Literal["runtimeRestartInterrupted"],
-        Field(title="RuntimeRestartInterruptedThreadLifecycleFinalStatusType"),
     ]
 
 
@@ -5526,8 +5515,8 @@ class ThreadLifecycleFinalStatus(
     RootModel[
         CompletedThreadLifecycleFinalStatus
         | ErroredThreadLifecycleFinalStatus
+        | CancelledThreadLifecycleFinalStatus
         | InterruptedThreadLifecycleFinalStatus
-        | RuntimeRestartInterruptedThreadLifecycleFinalStatus
         | ShutdownThreadLifecycleFinalStatus
     ]
 ):
@@ -5537,8 +5526,8 @@ class ThreadLifecycleFinalStatus(
     root: (
         CompletedThreadLifecycleFinalStatus
         | ErroredThreadLifecycleFinalStatus
+        | CancelledThreadLifecycleFinalStatus
         | InterruptedThreadLifecycleFinalStatus
-        | RuntimeRestartInterruptedThreadLifecycleFinalStatus
         | ShutdownThreadLifecycleFinalStatus
     )
 
@@ -6668,23 +6657,6 @@ class ChatgptAuthTokensRefreshParams(BaseModel):
         ),
     ] = None
     reason: ChatgptAuthTokensRefreshReason
-
-
-class ClientLifecycleShutdownParams(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    reason: Annotated[
-        str | None,
-        Field(description="Optional human-readable reason supplied by the trusted Electron Host."),
-    ] = None
-    runtime_restart: Annotated[
-        RuntimeRestartPrepareParams | None,
-        Field(
-            alias="runtimeRestart",
-            description="Present only for a Runtime Capsule handoff. Ordinary shutdown leaves this unset.",
-        ),
-    ] = None
 
 
 class InitializeRequest(BaseModel):
@@ -8335,6 +8307,18 @@ class McpElicitationStringSchema(BaseModel):
     type: McpElicitationStringType
 
 
+class McpInput(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    content: Annotated[
+        Any, Field(description="Arbitrary server-provided content. Opaque to the client.")
+    ]
+    input_id: Annotated[str, Field(alias="inputId")]
+    kind: McpInputKind
+    server_name: Annotated[str, Field(alias="serverName")]
+
+
 class McpResourceReadResponse(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -8620,6 +8604,15 @@ class EventCommandEventResponseItem(BaseModel):
     ]
 
 
+class McpInputResponseItem(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+    )
+    id: str | None = None
+    input: McpInput
+    type: Annotated[Literal["mcp_input"], Field(title="McpInputResponseItemType")]
+
+
 class ModelContextQuarantineResponseItem(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -8675,13 +8668,6 @@ class RuntimeRestartHistoryEvent(BaseModel):
     message: str | None = None
     turn_id: Annotated[str | None, Field(alias="turnId")] = None
     type: RuntimeRestartHistoryEventType
-
-
-class RuntimeRestartPrepareReport(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    status: RuntimeRestartPrepareStatus
 
 
 class ThreadArchivedServerNotification(BaseModel):
@@ -9153,6 +9139,7 @@ class AgentMessageThreadItem(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
     )
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     id: str
     memory_citation: Annotated[MemoryCitation | None, Field(alias="memoryCitation")] = None
     phase: MessagePhase | None = None
@@ -9180,6 +9167,7 @@ class FileChangeThreadItem(BaseModel):
         populate_by_name=True,
     )
     changes: list[FileUpdateChange]
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     id: str
     status: PatchApplyStatus
     type: Annotated[Literal["fileChange"], Field(title="FileChangeThreadItemType")]
@@ -9750,17 +9738,6 @@ class AppsListResponse(BaseModel):
             description="Opaque cursor to pass to the next call to continue after the last item. If None, there are no more items to return.",
         ),
     ] = None
-
-
-class ClientLifecycleShutdownResponse(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-    )
-    reason: str | None = None
-    runtime_restart: Annotated[
-        RuntimeRestartPrepareReport | None, Field(alias="runtimeRestart")
-    ] = None
-    shutdown: bool
 
 
 class ThreadStartRequest(BaseModel):
@@ -10481,6 +10458,7 @@ class ResponseItem(
         | WorkflowRunProgressResponseItem
         | EventCommandEventResponseItem
         | EventDrivenToolResponseItem
+        | McpInputResponseItem
         | InterAgentCommunicationResponseItem
         | ThreadGoalUpdateResponseItem
         | ModelContextQuarantineResponseItem
@@ -10511,6 +10489,7 @@ class ResponseItem(
         | WorkflowRunProgressResponseItem
         | EventCommandEventResponseItem
         | EventDrivenToolResponseItem
+        | McpInputResponseItem
         | InterAgentCommunicationResponseItem
         | ThreadGoalUpdateResponseItem
         | ModelContextQuarantineResponseItem
@@ -10702,6 +10681,7 @@ class UserMessageThreadItem(BaseModel):
         populate_by_name=True,
     )
     content: list[UserInput]
+    created_at_ms: Annotated[int | None, Field(alias="createdAtMs")] = None
     id: str
     model_input_provenance: Annotated[
         ModelInputProvenance | None, Field(alias="modelInputProvenance")
@@ -11264,8 +11244,7 @@ class ItemPermissionsRequestApprovalServerRequest(BaseModel):
 
 class ServerRequest(
     RootModel[
-        ClientRelaunchRequestedServerRequest
-        | ItemCommandExecutionRequestApprovalServerRequest
+        ItemCommandExecutionRequestApprovalServerRequest
         | ItemFileChangeRequestApprovalServerRequest
         | ItemToolRequestUserInputServerRequest
         | McpServerElicitationRequestServerRequest
@@ -11279,8 +11258,7 @@ class ServerRequest(
         populate_by_name=True,
     )
     root: Annotated[
-        ClientRelaunchRequestedServerRequest
-        | ItemCommandExecutionRequestApprovalServerRequest
+        ItemCommandExecutionRequestApprovalServerRequest
         | ItemFileChangeRequestApprovalServerRequest
         | ItemToolRequestUserInputServerRequest
         | McpServerElicitationRequestServerRequest
@@ -11935,6 +11913,7 @@ class ThreadStartedServerNotification(BaseModel):
 class ServerNotification(
     RootModel[
         ErrorServerNotification
+        | RetryAttemptServerNotification
         | ThreadStartedServerNotification
         | ThreadStatusChangedServerNotification
         | ThreadArchivedServerNotification
@@ -12010,6 +11989,7 @@ class ServerNotification(
     )
     root: Annotated[
         ErrorServerNotification
+        | RetryAttemptServerNotification
         | ThreadStartedServerNotification
         | ThreadStatusChangedServerNotification
         | ThreadArchivedServerNotification

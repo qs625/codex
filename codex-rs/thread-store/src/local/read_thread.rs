@@ -532,23 +532,23 @@ fn resolve_requested_rollout_path(
     })
 }
 
-pub(super) async fn latest_restart_interruption(
+pub(super) async fn latest_turn_interrupted(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
 ) -> bool {
-    restart_recovery_probe(store, thread_id)
+    interrupted_turn_probe(store, thread_id)
         .await
         .interrupted
 }
 
-/// Like [`latest_restart_interruption`], but also reports whether the verdict
+/// Like [`latest_turn_interrupted`], but also reports whether the verdict
 /// was served from the process-local result cache. The verdict itself is
 /// identical either way; `cache_hit` only feeds observability.
-pub(super) async fn restart_recovery_probe(
+pub(super) async fn interrupted_turn_probe(
     store: &LocalThreadStore,
     thread_id: protocol::ThreadId,
-) -> thread_store_api::RestartRecoveryProbe {
-    let not_interrupted = thread_store_api::RestartRecoveryProbe {
+) -> thread_store_api::InterruptedTurnProbe {
+    let not_interrupted = thread_store_api::InterruptedTurnProbe {
         interrupted: false,
         cache_hit: false,
     };
@@ -578,7 +578,7 @@ pub(super) async fn restart_recovery_probe(
         // Without a stable identity we cannot safely cache; fall back to an
         // uncached scan so the verdict stays correct.
         Err(_) => {
-            return thread_store_api::RestartRecoveryProbe {
+            return thread_store_api::InterruptedTurnProbe {
                 interrupted: scan_head_for_restart_interruption(head).await,
                 cache_hit: false,
             };
@@ -595,7 +595,7 @@ pub(super) async fn restart_recovery_probe(
         .await
         .get(&key)
     {
-        return thread_store_api::RestartRecoveryProbe {
+        return thread_store_api::InterruptedTurnProbe {
             interrupted,
             cache_hit: true,
         };
@@ -606,7 +606,7 @@ pub(super) async fn restart_recovery_probe(
         .lock()
         .await
         .insert(key, interrupted);
-    thread_store_api::RestartRecoveryProbe {
+    thread_store_api::InterruptedTurnProbe {
         interrupted,
         cache_hit: false,
     }
@@ -614,7 +614,7 @@ pub(super) async fn restart_recovery_probe(
 
 async fn scan_head_for_restart_interruption(head: PathBuf) -> bool {
     tokio::task::spawn_blocking(move || {
-        rollout::latest_turn_was_interrupted_for_runtime_restart(&head)
+        rollout::latest_turn_was_interrupted(&head)
     })
     .await
     .is_ok_and(|result| result.unwrap_or(false))
@@ -1068,7 +1068,7 @@ mod tests {
         let tail = if interrupted {
             serde_json::json!({
                 "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
-                "payload": {"type": "turn_aborted", "turn_id": "t1", "reason": "runtime_restart_interrupted"}
+                "payload": {"type": "turn_aborted", "turn_id": "t1", "reason": "interrupted"}
             })
         } else {
             serde_json::json!({
@@ -1088,8 +1088,8 @@ mod tests {
             let thread_id = ThreadId::new();
             write_restart_rollout(home.path(), thread_id, interrupted);
 
-            let first = super::restart_recovery_probe(&store, thread_id).await;
-            let second = super::restart_recovery_probe(&store, thread_id).await;
+            let first = super::interrupted_turn_probe(&store, thread_id).await;
+            let second = super::interrupted_turn_probe(&store, thread_id).await;
 
             assert_eq!(first.interrupted, interrupted);
             assert!(!first.cache_hit, "first probe must be a miss");
@@ -1099,7 +1099,7 @@ mod tests {
             );
             assert!(second.cache_hit, "second probe must hit the cache");
             assert_eq!(
-                super::latest_restart_interruption(&store, thread_id).await,
+                super::latest_turn_interrupted(&store, thread_id).await,
                 interrupted
             );
         }
@@ -1112,19 +1112,19 @@ mod tests {
         let thread_id = ThreadId::new();
         let path = write_restart_rollout(home.path(), thread_id, /*interrupted*/ false);
 
-        let first = super::restart_recovery_probe(&store, thread_id).await;
+        let first = super::interrupted_turn_probe(&store, thread_id).await;
         assert!(!first.interrupted);
         assert!(!first.cache_hit);
 
         let abort = serde_json::json!({
             "timestamp": "2025-01-03T12:05:00Z", "type": "event_msg",
-            "payload": {"type": "turn_aborted", "turn_id": "t2", "reason": "runtime_restart_interrupted"}
+            "payload": {"type": "turn_aborted", "turn_id": "t2", "reason": "interrupted"}
         });
         let mut existing = std::fs::read_to_string(&path).unwrap();
         existing.push_str(&format!("{abort}\n"));
         std::fs::write(&path, existing).unwrap();
 
-        let second = super::restart_recovery_probe(&store, thread_id).await;
+        let second = super::interrupted_turn_probe(&store, thread_id).await;
         assert!(
             second.interrupted,
             "a grown rollout must be re-scanned, not served stale from cache"
@@ -1148,17 +1148,17 @@ mod tests {
         });
         let abort = serde_json::json!({
             "timestamp": "2025-01-03T12:01:00Z", "type": "event_msg",
-            "payload": {"type": "turn_aborted", "turn_id": "old", "reason": "runtime_restart_interrupted"}
+            "payload": {"type": "turn_aborted", "turn_id": "old", "reason": "interrupted"}
         });
         std::fs::write(&base, format!("{metadata}\n{abort}\n")).unwrap();
-        assert!(super::latest_restart_interruption(&store, thread_id).await);
+        assert!(super::latest_turn_interrupted(&store, thread_id).await);
         let manifest = serde_json::json!({
             "version": 1, "thread_id": thread_id, "head": "missing.jsonl",
             "segments": [name, "missing.jsonl"], "updated_at": "2025-01-03T12:02:00Z"
         });
         std::fs::write(rollout::segment_manifest_path_for_rollout(&base), manifest.to_string())
             .unwrap();
-        assert!(!super::latest_restart_interruption(&store, thread_id).await);
+        assert!(!super::latest_turn_interrupted(&store, thread_id).await);
     }
 
     #[tokio::test]
@@ -1189,12 +1189,12 @@ mod tests {
             }),
             serde_json::json!({
                 "timestamp": "2025-01-03T12:00:04Z", "type": "event_msg",
-                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "interrupted"}
+                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "cancelled"}
             }),
             serde_json::json!({
                 "timestamp": "2025-01-03T12:00:05Z", "type": "event_msg",
                 "payload": {"type": "turn_aborted", "turn_id": "turn-1",
-                    "reason": "runtime_restart_interrupted"}
+                    "reason": "interrupted"}
             }),
         ];
         let body = lines
@@ -1228,7 +1228,7 @@ mod tests {
             vec![
                 "user_message:hello".to_string(),
                 "turn_started:turn-1".to_string(),
-                "turn_aborted:Some(\"turn-1\"):RuntimeRestartInterrupted".to_string(),
+                "turn_aborted:Some(\"turn-1\"):Interrupted".to_string(),
             ]
         );
     }

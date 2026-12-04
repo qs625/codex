@@ -92,7 +92,6 @@ struct ResumePhases {
     cold_restore_spawn_thread: Option<std::time::Duration>,
     // Sub-laps of `cold_restore_spawn_thread`, filled by the thread service.
     // `None` unless the performance-timings gate is on; together they tile the lap.
-    cold_restore_spawn_thread_permit: Option<std::time::Duration>,
     cold_restore_spawn_thread_live: Option<std::time::Duration>,
     cold_restore_spawn_thread_env: Option<std::time::Duration>,
     cold_restore_spawn_thread_codex_spawn: Option<std::time::Duration>,
@@ -187,7 +186,6 @@ impl ResumePhases {
             return;
         };
         let segments = [
-            self.cold_restore_spawn_thread_permit,
             self.cold_restore_spawn_thread_live,
             self.cold_restore_spawn_thread_env,
             self.cold_restore_spawn_thread_codex_spawn,
@@ -324,8 +322,6 @@ impl TurnStartPhases {
             resume_cold_restore_spawn_thread_ms = ms(self.resume.cold_restore_spawn_thread),
             // Sub-laps of `resume_cold_restore_spawn_thread_ms`, from the thread
             // service; they tile the wrapper around `Codex::spawn`.
-            resume_cold_restore_spawn_thread_permit_ms =
-                ms(self.resume.cold_restore_spawn_thread_permit),
             resume_cold_restore_spawn_thread_live_ms =
                 ms(self.resume.cold_restore_spawn_thread_live),
             resume_cold_restore_spawn_thread_env_ms =
@@ -1498,8 +1494,7 @@ impl TurnRequestProcessor {
             phases.resume.cold_restore_prepare = restore_timings.resume_prepare;
             phases.resume.cold_restore_agent_path = restore_timings.agent_path_materialization;
             phases.resume.cold_restore_spawn_thread = restore_timings.spawn_thread;
-            phases.resume.cold_restore_spawn_thread_permit = restore_timings.spawn_thread_permit;
-            phases.resume.cold_restore_spawn_thread_live = restore_timings.spawn_thread_live;
+                phases.resume.cold_restore_spawn_thread_live = restore_timings.spawn_thread_live;
             phases.resume.cold_restore_spawn_thread_env = restore_timings.spawn_thread_env;
             phases.resume.cold_restore_spawn_thread_codex_spawn =
                 restore_timings.spawn_thread_codex_spawn;
@@ -2316,7 +2311,6 @@ mod tests {
     fn spawn_thread_decomposition_holds_within_parent() {
         let mut phases = super::TurnStartPhases::default();
         phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_millis(400));
-        phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_millis(2));
         phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_millis(1));
         phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_millis(1));
         phases.resume.cold_restore_spawn_thread_codex_spawn =
@@ -2486,7 +2480,6 @@ mod tests {
         phases.resume.cold_restore_spawn_thread = Some(std::time::Duration::from_micros(8));
         // Outer spawn-thread laps and the shared spawn id are emitted under
         // their own `resume_cold_restore_spawn_thread_*` keys on the same line.
-        phases.resume.cold_restore_spawn_thread_permit = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_live = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_env = Some(std::time::Duration::from_micros(1));
         phases.resume.cold_restore_spawn_thread_codex_spawn =
@@ -2523,7 +2516,6 @@ mod tests {
             "resume_cold_restore_prepare_ms",
             "resume_cold_restore_agent_path_ms",
             "resume_cold_restore_spawn_thread_ms",
-            "resume_cold_restore_spawn_thread_permit_ms",
             "resume_cold_restore_spawn_thread_live_ms",
             "resume_cold_restore_spawn_thread_env_ms",
             "resume_cold_restore_spawn_thread_codex_spawn_ms",

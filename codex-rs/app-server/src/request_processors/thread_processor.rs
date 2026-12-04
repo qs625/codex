@@ -200,7 +200,6 @@ struct ThreadReadTimings {
     /// Sub-laps of `resume_restore_spawn_thread`, filled by the thread service.
     /// `None` unless the performance-timings gate is on; they tile the wrapper around
     /// `Codex::spawn`, whose inner event is `session_spawn_phases`.
-    resume_restore_spawn_thread_permit: Option<std::time::Duration>,
     resume_restore_spawn_thread_live: Option<std::time::Duration>,
     resume_restore_spawn_thread_env: Option<std::time::Duration>,
     resume_restore_spawn_thread_codex_spawn: Option<std::time::Duration>,
@@ -292,7 +291,6 @@ impl ThreadReadTimings {
             return;
         };
         let segments = [
-            self.resume_restore_spawn_thread_permit,
             self.resume_restore_spawn_thread_live,
             self.resume_restore_spawn_thread_env,
             self.resume_restore_spawn_thread_codex_spawn,
@@ -679,7 +677,6 @@ mod thread_read_timings_tests {
         let timings = ThreadReadTimings {
             trace_enabled: true,
             resume_restore_spawn_thread: Some(Duration::from_millis(400)),
-            resume_restore_spawn_thread_permit: Some(Duration::from_millis(2)),
             resume_restore_spawn_thread_live: Some(Duration::from_millis(1)),
             resume_restore_spawn_thread_env: Some(Duration::from_millis(1)),
             resume_restore_spawn_thread_codex_spawn: Some(Duration::from_millis(300)),
@@ -2278,9 +2275,6 @@ impl ThreadRequestProcessor {
                         phases.resume_restore_spawn_thread.map(|d| d.as_secs_f64() * 1000.0),
                     // Sub-laps of `resume_restore_spawn_thread_ms`, from the
                     // thread service; they tile the wrapper around `Codex::spawn`.
-                    resume_restore_spawn_thread_permit_ms = phases
-                        .resume_restore_spawn_thread_permit
-                        .map(|d| d.as_secs_f64() * 1000.0),
                     resume_restore_spawn_thread_live_ms = phases
                         .resume_restore_spawn_thread_live
                         .map(|d| d.as_secs_f64() * 1000.0),

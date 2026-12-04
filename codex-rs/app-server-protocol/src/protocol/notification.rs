@@ -44,36 +44,6 @@ pub struct GuardianWarningNotification {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct ClientRelaunchRequestParams {
-    /// Correlation identifier for this lifecycle operation.
-    pub request_id: String,
-    /// Optional human-readable reason supplied by the runtime tool caller.
-    pub reason: Option<String>,
-    /// Thread that requested the client relaunch, when the request originated from a thread turn.
-    pub requested_by_thread_id: Option<String>,
-    /// Reminder that post-relaunch continuation is handled by client bootstrap autoresume.
-    pub resume_strategy: String,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct ClientRelaunchRequestResponse {
-    /// True only after the Host durably records the expected candidate and owns its executor.
-    pub accepted: bool,
-    /// Whether the accepted executor will complete a supervised Runtime Capsule restart.
-    pub restarting: bool,
-    /// Typed unsupported result for Hosts that cannot produce a Runtime Capsule candidate.
-    pub unsupported: bool,
-    /// Human-readable handoff or failure summary.
-    pub message: String,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
 pub struct ClientLifecycleRegisterParams {
     /// Stable identifier for the Electron Host instance owning this connection.
     pub host_id: String,
@@ -96,31 +66,6 @@ pub struct ClientLifecycleRegisterResponse {
 pub struct ClientLifecycleShutdownParams {
     /// Optional human-readable reason supplied by the trusted Electron Host.
     pub reason: Option<String>,
-    /// Present only for a Runtime Capsule handoff. Ordinary shutdown leaves this unset.
-    pub runtime_restart: Option<RuntimeRestartPrepareParams>,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct RuntimeRestartPrepareParams {}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub struct RuntimeRestartPrepareReport {
-    pub status: RuntimeRestartPrepareStatus,
-}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "schema-export", ts(export))]
-pub enum RuntimeRestartPrepareStatus {
-    Prepared,
-    Blocked,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
@@ -130,7 +75,6 @@ pub enum RuntimeRestartPrepareStatus {
 pub struct ClientLifecycleShutdownResponse {
     pub shutdown: bool,
     pub reason: Option<String>,
-    pub runtime_restart: Option<RuntimeRestartPrepareReport>,
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

@@ -239,7 +239,6 @@ async fn restart_waiting_thread_across_processes(
         let request = first.send_client_lifecycle_shutdown_request(
             ClientLifecycleShutdownParams {
                 reason: Some("restart regression".into()),
-                runtime_restart: Some(app_server_protocol::RuntimeRestartPrepareParams {}),
             },
         ).await?;
         let response: ClientLifecycleShutdownResponse = to_response(
@@ -268,7 +267,7 @@ async fn restart_waiting_thread_across_processes(
             };
             record["type"] == "event_msg"
                 && record["payload"]["type"] == "turn_aborted"
-                && record["payload"]["reason"] == "runtime_restart_interrupted"
+                && record["payload"]["reason"] == "interrupted"
         }), "outgoing process must persist the expected abort reason");
         id
     };
@@ -277,7 +276,7 @@ async fn restart_waiting_thread_across_processes(
     assert_eq!(after_exit, (Some(ordinary.clone()), Some(ordinary)));
     let restart = if historical || matches!(exit, RestartExit::LegacyWaiting | RestartExit::StaleActive) {
         let legacy = if historical { ThreadLifecycleStatus::Final {
-            result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
+            result: ThreadLifecycleFinalStatus::Interrupted,
         } } else if matches!(exit, RestartExit::StaleActive) {
             ThreadLifecycleStatus::Active { active_flags: vec![app_server_protocol::ThreadLifecycleActiveFlag::Running] }
         } else { waiting.clone() };
@@ -485,7 +484,7 @@ async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
                             ThreadLifecycleFinalStatus::Completed { .. }
                             | ThreadLifecycleFinalStatus::Errored { .. }
                             | ThreadLifecycleFinalStatus::Interrupted
-                            | ThreadLifecycleFinalStatus::RuntimeRestartInterrupted
+                            | ThreadLifecycleFinalStatus::Cancelled
                             | ThreadLifecycleFinalStatus::Shutdown,
                     } => {
                         if saw_active_running {

@@ -20,6 +20,11 @@ const {
   isScheduleToolName,
   executeScheduleTool,
 } = require("./scheduleTool.cjs");
+const {
+  REQUEST_RUNTIME_RESTART_TOOL_NAME,
+  requestRuntimeRestartTool,
+  executeRequestRuntimeRestartTool,
+} = require("./runtimeRestartTool.cjs");
 const string = { type: "string" };
 const schema = (properties, required) => ({
   type: "object", properties, required, additionalProperties: false,
@@ -409,7 +414,7 @@ function createBrowserMcpTools(adapter) {
     ...(tab.appUi === true ? { type: APP_UI_TAB_TYPE } : {}),
   });
   return {
-    tools: [browserTool, projectTaskTool, ...SCHEDULE_TOOLS],
+    tools: [browserTool, projectTaskTool, ...SCHEDULE_TOOLS, requestRuntimeRestartTool],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
@@ -427,6 +432,12 @@ function createBrowserMcpTools(adapter) {
         // Schedule tools already return a complete CallToolResult; wrap it so
         // browserMcpServer.cjs passes it through untouched.
         return { mcpResult: executeScheduleTool(toolName, input, { store, threadId }) };
+      }
+      if (toolName === REQUEST_RUNTIME_RESTART_TOOL_NAME) {
+        // The tool returns a complete CallToolResult; pass it through as-is.
+        return {
+          mcpResult: await executeRequestRuntimeRestartTool(input, { threadId, adapter }),
+        };
       }
       if (toolName !== "browser") fail("unknown_tool", "Unknown Browser tool.");
       const { action, ...args } = input ?? {};

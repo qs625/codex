@@ -332,10 +332,11 @@ test("terminal routing caches before filtering panels and preserves global deliv
   );
   assert.match(listenerSource, /broadcast\("codex:notification"/);
   assert.doesNotMatch(listenerSource, /isTerminalRelevantNotification/);
-  assert.match(requestSource, /isClientRelaunchNotification\(request\)/);
+  assert.doesNotMatch(requestSource, /isClientRelaunchNotification\(request\)/);
+  assert.match(requestSource, /isArtifactToolCall\(request\)/);
   assert.match(requestSource, /isApprovalServerRequest\(request\)/);
   assert.ok(
-    requestSource.indexOf("isClientRelaunchNotification(request)") <
+    requestSource.indexOf("isArtifactToolCall(request)") <
       requestSource.indexOf("isApprovalServerRequest(request)"),
   );
   assert.ok(

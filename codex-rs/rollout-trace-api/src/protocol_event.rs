@@ -284,7 +284,6 @@ pub(crate) fn tool_runtime_trace_event(event: &EventMsg) -> Option<ToolRuntimeTr
         | EventMsg::RealtimeConversationListVoicesResponse(_)
         | EventMsg::TurnAborted(_)
         | EventMsg::ShutdownComplete
-        | EventMsg::RuntimeRestartShutdownComplete
         | EventMsg::EnteredReviewMode(_)
         | EventMsg::ExitedReviewMode(_)
         | EventMsg::RawResponseItem(_)
@@ -327,9 +326,6 @@ pub(crate) fn wrapped_protocol_event_type(event: &EventMsg) -> Option<&'static s
         EventMsg::Error(_) => Some("error"),
         EventMsg::Warning(_) => Some("warning"),
         EventMsg::ShutdownComplete => Some("shutdown_complete"),
-        EventMsg::RuntimeRestartShutdownComplete => {
-            Some("runtime_restart_shutdown_complete")
-        }
         EventMsg::GuardianWarning(_)
         | EventMsg::RealtimeConversationStarted(_)
         | EventMsg::RealtimeConversationRealtime(_)
@@ -446,8 +442,8 @@ impl TraceExecutionStatus for PatchApplyStatus {
 
 fn execution_status_for_abort_reason(reason: &TurnAbortReason) -> ExecutionStatus {
     match reason {
-        TurnAbortReason::Interrupted
-        | TurnAbortReason::RuntimeRestartInterrupted
+        TurnAbortReason::Cancelled
+        | TurnAbortReason::Interrupted
         | TurnAbortReason::Replaced
         | TurnAbortReason::ReviewEnded
         | TurnAbortReason::BudgetLimited => ExecutionStatus::Cancelled,

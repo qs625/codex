@@ -12,7 +12,6 @@ use crate::error_code::invalid_request;
 use crate::extensions::FileSubscriptionThreadHost;
 use crate::extensions::thread_extensions;
 use crate::fs_watch::FsWatchManager;
-use crate::host_lifecycle::AppServerHostLifecycleToolRuntime;
 use crate::outgoing_message::ConnectionId;
 use crate::outgoing_message::ConnectionRequestId;
 use crate::outgoing_message::OutgoingMessageSender;
@@ -62,8 +61,6 @@ use app_server_protocol::JSONRPCErrorError;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCRequest;
 use app_server_protocol::JSONRPCResponse;
-use app_server_protocol::RuntimeRestartPrepareReport;
-use app_server_protocol::RuntimeRestartPrepareStatus;
 use app_server_protocol::ServerRequestPayload;
 use app_server_protocol::experimental_required_message;
 use async_trait::async_trait;
@@ -555,19 +552,11 @@ impl MessageProcessor {
         ));
         let thread_service_plugin_runtime: plugin_service_api::SharedPluginRuntime =
             plugins_manager.clone();
-        let host_lifecycle_runtime =
-            Arc::new(AppServerHostLifecycleToolRuntime::new(
-                outgoing.clone(),
-                thread_state_manager.clone(),
-            ));
-        let host_lifecycle_tool_runtime: Arc<dyn tool_service::HostLifecycleToolRuntime> =
-            host_lifecycle_runtime.clone();
         let workflow_service_slot = std::sync::OnceLock::new();
         let thread_service: Arc<ThreadService> =
             Arc::new_cyclic(|thread_service: &Weak<ThreadService>| {
                 let agent_tool_runtime: Weak<dyn tool_service::AgentToolRuntime> =
                     thread_service.clone();
-                let host_lifecycle_runtime = Some(Arc::clone(&host_lifecycle_tool_runtime));
                 let workflow_thread_runtime: Weak<dyn workflow::WorkflowThreadRuntime> =
                     thread_service.clone();
                 let workflow_service = Arc::new(workflow::WorkflowService::new(
@@ -579,17 +568,15 @@ impl MessageProcessor {
                     .unwrap_or_else(|_| panic!("workflow service slot should only be set once"));
                 let approval_service = Arc::new(approval_service::ApprovalService);
                 let mcp_service = Arc::new(mcp_service::McpService::new(approval_service.clone()));
-                let tool_service =
-                    Arc::new(tool_service::ToolService::new_with_host_lifecycle(
-                        approval_service,
-                        Arc::new(command_service::CommandService::new()),
-                        Arc::new(goal_service::GoalService),
-                        mcp_service.clone(),
-                        Arc::new(permissions_service::PermissionsService),
-                        workflow_service,
-                        agent_tool_runtime,
-                        host_lifecycle_runtime,
-                    ));
+                let tool_service = Arc::new(tool_service::ToolService::new(
+                    approval_service,
+                    Arc::new(command_service::CommandService::new()),
+                    Arc::new(goal_service::GoalService),
+                    mcp_service.clone(),
+                    Arc::new(permissions_service::PermissionsService),
+                    workflow_service,
+                    agent_tool_runtime,
+                ));
                 let runtime_environment_provider: Arc<dyn ExecEnvironmentProvider> =
                     environment_manager.clone();
                 let auth_runtimes = ThreadAuthRuntimes::from_auth_runtime(
@@ -662,7 +649,6 @@ impl MessageProcessor {
         if let Some(delay) = delay {
             thread_service.start_native_registry_count_diagnostic(delay);
         }
-        host_lifecycle_runtime.attach_thread_service(Arc::downgrade(&thread_service));
         let workflow_service = workflow_service_slot
             .into_inner()
             .unwrap_or_else(|| panic!("workflow service should be initialized"));
@@ -1459,32 +1445,17 @@ impl MessageProcessor {
                         "client/lifecycle/shutdown requires the registered Electron Host connection",
                     ))
                 } else {
-                    let runtime_restart = if params.runtime_restart.is_some() {
-                        let report = self
-                            .thread_processor
-                            .shutdown_for_runtime_restart(
-                                thread_service_api::RuntimeRestartPrepareRequest {},
-                            )
-                            .await;
-                        if report.status == thread_service_api::RuntimeRestartPrepareStatus::Blocked {
-                            return Err(crate::error_code::internal_error(format!(
-                                "Runtime restart preparation failed: {}",
-                                report.reason.as_deref().unwrap_or("persistence was not confirmed"),
-                            )));
-                        }
-                        Some(runtime_restart_prepare_report(report))
-                    } else {
-                        self.shutdown_runtime().await.map_err(crate::error_code::internal_error)?;
-                        None
-                    };
-                    let shutdown = runtime_restart.as_ref().is_none_or(|report| {
-                        report.status == RuntimeRestartPrepareStatus::Prepared
-                    });
+                    // Shutdown aborts any active turn as `Interrupted` (durably, so
+                    // the client can resume it), then tears the runtime down. The
+                    // client decides whether to relaunch; the backend does not
+                    // distinguish restart from ordinary quit.
+                    self.shutdown_runtime()
+                        .await
+                        .map_err(crate::error_code::internal_error)?;
                     Ok(Some(
                         ClientLifecycleShutdownResponse {
-                            shutdown,
+                            shutdown: true,
                             reason: params.reason,
-                            runtime_restart,
                         }
                         .into(),
                     ))
@@ -2054,19 +2025,6 @@ impl MessageProcessor {
         // The business error has already been sent above. Return only its
         // outcome to the diagnostic caller, without sending it a second time.
         Ok(failed)
-    }
-}
-
-fn runtime_restart_prepare_report(
-    report: thread_service_api::RuntimeRestartPrepareReport,
-) -> RuntimeRestartPrepareReport {
-    use thread_service_api::RuntimeRestartPrepareStatus as CoreStatus;
-
-    RuntimeRestartPrepareReport {
-        status: match report.status {
-            CoreStatus::Prepared => RuntimeRestartPrepareStatus::Prepared,
-            CoreStatus::Blocked => RuntimeRestartPrepareStatus::Blocked,
-        },
     }
 }
 

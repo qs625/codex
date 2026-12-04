@@ -180,58 +180,22 @@ class AppServerClient extends EventEmitter {
     });
   }
 
-  async gracefulShutdown(
-    reason = "runtime restart",
-    { legacyRuntimeRestart = null, runtimeRestart = null } = {},
-  ) {
+  async gracefulShutdown(reason = "app-server shutdown") {
     if (!isAppServerChildRunning(this.child)) {
-      if (runtimeRestart) {
-        return {
-          ok: false,
-          skipped: true,
-          reason:
-            "runtime restart requires a running owned app-server child",
-        };
-      }
       return { ok: true, skipped: true, reason: "app-server is not running" };
     }
     const timeoutMs = DEFAULT_GRACEFUL_SHUTDOWN_TIMEOUT_MS;
-    const requestShutdown = (restart) =>
-      this.request("client/lifecycle/shutdown", {
-        reason,
-        ...(restart ? { runtimeRestart: restart } : {}),
-      });
     const response = await withTimeout(
-      requestShutdown(runtimeRestart)
-        .catch((error) => {
-          if (
-            !runtimeRestart ||
-            typeof legacyRuntimeRestart !== "function" ||
-            !isMissingLegacyRuntimeRestartSourceGeneration(error)
-          ) {
-            throw error;
-          }
-          return requestShutdown(legacyRuntimeRestart());
-        })
-        .then((response) => ({
+      this.request("client/lifecycle/shutdown", { reason }).then(
+        (response) => ({
           ok: Boolean(response?.shutdown),
           response,
           reason,
-        })),
+        }),
+      ),
       timeoutMs,
       `Timed out waiting ${timeoutMs} ms for app-server graceful shutdown`,
     );
-    if (
-      runtimeRestart &&
-      response.response?.runtimeRestart?.status !== "prepared"
-    ) {
-      return {
-        ...response,
-        ok: false,
-        reason:
-          "app-server runtime restart preparation did not complete",
-      };
-    }
     if (!response.ok) {
       return response;
     }
@@ -605,14 +569,6 @@ class AppServerClient extends EventEmitter {
       });
     }
   }
-}
-
-function isMissingLegacyRuntimeRestartSourceGeneration(error) {
-  return (
-    error?.rpcCode === -32600 &&
-    error?.rpcMessage ===
-      "Invalid request: missing field `sourceGeneration`"
-  );
 }
 
 module.exports = {

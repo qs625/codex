@@ -795,20 +795,12 @@ declare global {
             reason?: string;
             mobileConnection?: AndroidConnectionInfo;
             lifecycle?: {
-              type:
-                | "rendererReload"
-                | "installedArtifactUpdate"
-                | "clientRelaunch";
+              type: "rendererReload";
               phase:
                 | "received"
                 | "executing"
-                | "preparing"
-                | "selected"
                 | "shuttingDownAppServer"
                 | "exiting"
-                | "building"
-                | "updated"
-                | "relaunching"
                 | "reloading"
                 | "reloaded"
                 | "fullRelaunchFallback"

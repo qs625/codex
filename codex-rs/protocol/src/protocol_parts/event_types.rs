@@ -177,9 +177,6 @@ pub enum EventMsg {
     /// Notification that the agent is shutting down.
     ShutdownComplete,
 
-    /// Notification that the agent is shutting down for a runtime restart.
-    RuntimeRestartShutdownComplete,
-
     /// Entered review mode.
     EnteredReviewMode(ReviewRequest),
 
@@ -317,6 +314,29 @@ impl HookEventName {
             Self::UserPromptSubmit => "UserPromptSubmit",
             Self::Stop => "Stop",
         }
+    }
+}
+
+#[cfg(test)]
+mod thread_lifecycle_final_status_alias_tests {
+    use super::ThreadLifecycleFinalStatus;
+    use super::ThreadLifecycleStatus;
+
+    #[test]
+    fn legacy_runtime_restart_interrupted_deserializes_to_interrupted() {
+        // Old DB/thread-status rows used `runtimeRestartInterrupted`; an
+        // upgrade must still read them back as a recoverable interruption.
+        let status: ThreadLifecycleStatus = serde_json::from_value(serde_json::json!({
+            "type": "final",
+            "result": { "type": "runtimeRestartInterrupted" },
+        }))
+        .expect("legacy final status should deserialize");
+        assert_eq!(
+            status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            }
+        );
     }
 }
 
@@ -641,8 +661,11 @@ pub enum ThreadLifecycleFinalStatus {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<String>,
     },
+    /// The user explicitly stopped or cancelled the turn.
+    Cancelled,
+    /// The thread was interrupted by app/runtime shutdown; the client may resume it.
+    #[serde(alias = "runtimeRestartInterrupted")]
     Interrupted,
-    RuntimeRestartInterrupted,
     Shutdown,
 }
 
