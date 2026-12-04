@@ -264,22 +264,6 @@ impl InitialHistory {
         }
     }
 
-    pub fn get_subscriptions(&self) -> Option<Vec<PersistedSubscription>> {
-        match self {
-            InitialHistory::New | InitialHistory::Cleared => None,
-            InitialHistory::Resumed(resumed) => {
-                resumed.history.iter().rev().find_map(|item| match item {
-                    RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.clone(),
-                    _ => None,
-                })
-            }
-            InitialHistory::Forked(items) => items.iter().rev().find_map(|item| match item {
-                RolloutItem::SessionMeta(meta_line) => meta_line.meta.subscriptions.clone(),
-                _ => None,
-            }),
-        }
-    }
-
     pub fn get_resumed_thread_source(&self) -> Option<ThreadSource> {
         match self {
             InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None,
@@ -581,4 +565,3 @@ pub struct SessionMetaLine {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub git: Option<GitInfo>,
 }
-

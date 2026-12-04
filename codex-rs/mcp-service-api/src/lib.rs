@@ -296,11 +296,6 @@ impl McpIdleReleasePolicy {
             .copied()
             .unwrap_or(self.default_threshold)
     }
-
-    /// Whether release is enabled at all for this server.
-    pub fn enabled_for(&self, server: &str) -> bool {
-        !self.threshold_for(server).is_zero()
-    }
 }
 
 /// Why an MCP child was shut down.
