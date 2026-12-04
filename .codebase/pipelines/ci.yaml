@@ -17,6 +17,12 @@ jobs:
     name: Rust check and tests
     image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
     timeout: 90
+    envs:
+      # Use the toolchain already baked into the image. Otherwise the
+      # `components` list in codex-rs/rust-toolchain.toml makes rustup install a
+      # fresh stable toolchain, which fails on the image's cross-device
+      # /root/.rustup layout (os error 18) before cargo runs.
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout
         inputs:
@@ -59,6 +65,9 @@ jobs:
     timeout: 60
     envs:
       CI: "true"
+      # Internal registry mirror; the public npm registry is slow/unreachable
+      # from Bits runners and makes `pnpm install` take minutes.
+      npm_config_registry: https://bnpm.byted.org/
     steps:
       - uses: actions/checkout
         inputs:
