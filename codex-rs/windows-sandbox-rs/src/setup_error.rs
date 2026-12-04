@@ -128,10 +128,6 @@ impl SetupFailure {
     pub fn from_report(report: SetupErrorReport) -> Self {
         Self::new(report.code, report.message)
     }
-
-    pub fn metric_message(&self) -> String {
-        sanitize_setup_metric_tag_value(&self.message)
-    }
 }
 
 impl std::fmt::Display for SetupFailure {
