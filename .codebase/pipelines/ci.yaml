@@ -64,7 +64,10 @@ jobs:
         name: Compute cache scope
         commands:
           - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}-${CI_HEAD_SHA:-nosha}" )"'
+          # Bits rejects cache keys containing "/" (branch names like ci/foo
+          # would produce "...-ci/foo-<sha>" and fail with "illegal cache key"),
+          # so sanitize the branch segment to "_".
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -161,7 +164,10 @@ jobs:
         name: Compute cache scope
         commands:
           - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}-${CI_HEAD_SHA:-nosha}" )"'
+          # Bits rejects cache keys containing "/" (branch names like ci/foo
+          # would produce "...-ci/foo-<sha>" and fail with "illegal cache key"),
+          # so sanitize the branch segment to "_".
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
       - id: pnpm_checksum
         uses: actions/checksum@v1
         inputs:
