@@ -2480,6 +2480,52 @@ mod tests {
     use utils_absolute_path::test_support::PathBufExt;
     use utils_absolute_path::test_support::test_path_buf;
 
+    fn turn_context(
+        turn_id: &str,
+        context_id: &str,
+        kind: protocol::items::InjectedContextKind,
+    ) -> RolloutItem {
+        RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
+            turn_id: Some(turn_id.to_string()),
+            trace_id: None,
+            cwd: PathBuf::from("/tmp"),
+            current_date: None,
+            timezone: None,
+            approval_policy: AskForApproval::Never,
+            sandbox_policy: SandboxPolicy::DangerFullAccess,
+            permission_profile: None,
+            network: None,
+            file_system_sandbox_policy: None,
+            model: "test-model".to_string(),
+            personality: None,
+            collaboration_mode: None,
+            realtime_active: None,
+            effort: None,
+            summary: protocol::config_types::ReasoningSummary::Auto,
+            user_instructions: None,
+            developer_instructions: None,
+            init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
+                developer_sections: Vec::new(),
+                contextual_user_sections: Vec::new(),
+                prepared_display_item: Some(protocol::items::InjectedContextItem {
+                    id: context_id.to_string(),
+                    kind: Some(kind),
+                    injection_reason: None,
+                    title: "Init Context".to_string(),
+                    preview: String::new(),
+                    sections: Vec::new(),
+                }),
+                assembly: Some(protocol::protocol::InjectedContextEnvelope {
+                    id: context_id.to_string(),
+                    injection_reason: None,
+                    sections: Vec::new(),
+                }),
+            }),
+            final_output_json_schema: None,
+            truncation_policy: None,
+        })
+    }
+
     #[test]
     fn restart_recovery_timings_default_to_unset() {
         // A fresh timings struct has no restart-recovery duration and a zero
@@ -3301,52 +3347,6 @@ mod tests {
 
     #[test]
     fn effective_init_context_reduces_typed_rollout_items_with_rollback() {
-        fn turn_context(
-            turn_id: &str,
-            context_id: &str,
-            kind: protocol::items::InjectedContextKind,
-        ) -> RolloutItem {
-            RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
-                turn_id: Some(turn_id.to_string()),
-                trace_id: None,
-                cwd: PathBuf::from("/tmp"),
-                current_date: None,
-                timezone: None,
-                approval_policy: AskForApproval::Never,
-                sandbox_policy: SandboxPolicy::DangerFullAccess,
-                permission_profile: None,
-                network: None,
-                file_system_sandbox_policy: None,
-                model: "test-model".to_string(),
-                personality: None,
-                collaboration_mode: None,
-                realtime_active: None,
-                effort: None,
-                summary: protocol::config_types::ReasoningSummary::Auto,
-                user_instructions: None,
-                developer_instructions: None,
-                init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
-                    developer_sections: Vec::new(),
-                    contextual_user_sections: Vec::new(),
-                    prepared_display_item: Some(protocol::items::InjectedContextItem {
-                        id: context_id.to_string(),
-                        kind: Some(kind),
-                        injection_reason: None,
-                        title: "Init Context".to_string(),
-                        preview: String::new(),
-                        sections: Vec::new(),
-                    }),
-                    assembly: Some(protocol::protocol::InjectedContextEnvelope {
-                        id: context_id.to_string(),
-                        injection_reason: None,
-                        sections: Vec::new(),
-                    }),
-                }),
-                final_output_json_schema: None,
-                truncation_policy: None,
-            })
-        }
-
         let ordinary_initialization = vec![turn_context(
             "turn-1",
             "context-a",
@@ -3648,52 +3648,6 @@ mod tests {
     /// `thread_read_populates_and_hits_the_turn_projection_cache` test.
     #[test]
     fn cached_projection_matches_cold_projection() {
-        fn turn_context(
-            turn_id: &str,
-            context_id: &str,
-            kind: protocol::items::InjectedContextKind,
-        ) -> RolloutItem {
-            RolloutItem::TurnContext(protocol::protocol::TurnContextItem {
-                turn_id: Some(turn_id.to_string()),
-                trace_id: None,
-                cwd: PathBuf::from("/tmp"),
-                current_date: None,
-                timezone: None,
-                approval_policy: AskForApproval::Never,
-                sandbox_policy: SandboxPolicy::DangerFullAccess,
-                permission_profile: None,
-                network: None,
-                file_system_sandbox_policy: None,
-                model: "test-model".to_string(),
-                personality: None,
-                collaboration_mode: None,
-                realtime_active: None,
-                effort: None,
-                summary: protocol::config_types::ReasoningSummary::Auto,
-                user_instructions: None,
-                developer_instructions: None,
-                init_context_snapshot: Some(protocol::protocol::InitContextSnapshot {
-                    developer_sections: Vec::new(),
-                    contextual_user_sections: Vec::new(),
-                    prepared_display_item: Some(protocol::items::InjectedContextItem {
-                        id: context_id.to_string(),
-                        kind: Some(kind),
-                        injection_reason: None,
-                        title: "Init Context".to_string(),
-                        preview: String::new(),
-                        sections: Vec::new(),
-                    }),
-                    assembly: Some(protocol::protocol::InjectedContextEnvelope {
-                        id: context_id.to_string(),
-                        injection_reason: None,
-                        sections: Vec::new(),
-                    }),
-                }),
-                final_output_json_schema: None,
-                truncation_policy: None,
-            })
-        }
-
         let thread_id = ThreadId::new();
         // Two real turns, each with a boundary, an injected-context item and a
         // completion, so the projection produces multiple turns with items.
