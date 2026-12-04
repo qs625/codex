@@ -31,11 +31,20 @@ jobs:
       # proxy ("could not read Username for 'https://github.com'") while the
       # git CLI over the same proxy succeeds, so delegate fetches to git.
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      # The relay proxy occasionally returns a transient 401/timeout for a
+      # single git dependency (observed on `nucleo`) while the rest succeed.
+      # Let cargo retry internally; the step also retries the whole check.
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
     steps:
       - uses: actions/checkout
         inputs:
           depth: 1
       - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -59,24 +68,34 @@ jobs:
         inputs:
           paths:
             - codex-rs/target
-          # Save key is unique per commit so concurrent runs on the same branch
-          # never race: two overlapping runs would otherwise both miss, both
-          # cold-compile, and then overwrite the same exact key (last writer
-          # wins), leaving an entry whose contents do not match its key.
-          # Entries are therefore immutable once written.
-          key: rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Head.ShortSha }}
-          # Restores use prefix matching: any commit on this branch with the
-          # same Cargo.lock, else any main commit with the same Cargo.lock.
-          # Never fall back to a branch-agnostic key: that mixes compiled
-          # artifacts across unrelated revisions and forces near-full
-          # recompiles.
+          # Single fixed key on purpose: every branch shares ONE target cache.
+          # A lockhash/branch/commit key would force a cold compile whenever a
+          # branch changes Cargo.lock; with a fixed key cargo still increments
+          # correctly by fingerprint and only rebuilds changed crates.
+          # Known trade-offs: the last finished run overwrites the previous
+          # entry; artifacts from different feature combinations accumulate in
+          # one directory (larger size); concurrent runs are last-writer-wins.
+          # The contents are always a valid target dir, so there is no
+          # correctness risk. Do NOT reintroduce lockhash/branch/sha variants.
+          key: rust-target
           restore_keys:
-            - rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}-
-            - rust-target-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+            - rust-target
       - name: Workspace check
         commands:
           - git config --global http.proxy "$http_proxy"
-          - cd codex-rs && cargo check --workspace --all-targets
+          # The relay proxy intermittently 401s a single git dependency (a
+          # different one each attempt). Each retry makes progress on one more
+          # dependency, but a single pass needs ALL of them to succeed, so use
+          # a generous retry budget before compiling offline (which separates
+          # flaky network from real build failures).
+          # NOTE: Bits runs all `commands` entries in one shell with a shared
+          # cwd, so this must be a single line that `cd`s only once.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo check --workspace --all-targets --offline
+      # Observability for the target-cache size decision (see Phase 2). Cheap
+      # and non-failing: if the path is missing we still print something.
+      - name: Report target cache size
+        commands:
+          - du -sh codex-rs/target 2>/dev/null || echo "codex-rs/target not present"
 
   node-test:
     name: Frontend tests and build
@@ -110,12 +129,11 @@ jobs:
             - /root/.local/share/pnpm/store
             - node_modules
           # Same rationale as the rust target cache: the saved entry is
-          # immutable per commit so overlapping runs cannot overwrite each
-          # other's entry, while restores still prefix-match by lockfile.
-          key: pnpm-store-${{ Head.Branch }}-${{ Steps.pnpm_checksum.Outputs.hash }}-${{ Head.ShortSha }}
+          # a single fixed entry shared by every branch (see above). Do NOT add
+          # lockhash/branch/sha variants.
+          key: pnpm-store
           restore_keys:
-            - pnpm-store-${{ Head.Branch }}-${{ Steps.pnpm_checksum.Outputs.hash }}-
-            - pnpm-store-main-${{ Steps.pnpm_checksum.Outputs.hash }}-
+            - pnpm-store
       - name: Install
         commands:
           - corepack enable
@@ -125,7 +143,7 @@ jobs:
           - pnpm --dir apps/root-worker-prototype exec tsc --noEmit
       - name: Unit tests
         commands:
-          - pnpm --dir apps/root-worker-prototype test
+          - pnpm --dir apps/root-worker-prototype test:ci
       - name: Build renderer
         commands:
           - pnpm --dir apps/root-worker-prototype build

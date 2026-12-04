@@ -9823,7 +9823,10 @@ test("compacted threads can still create later turns with timestamps after the c
   );
 });
 
-test("late child completion remains an authoritative old-turn fact after compact", () => {
+// 115ab5f3b2 routes collab completion notifications to the current in-flight
+// turn (`activeTurn`) instead of rejecting them as pre-compact items, so the
+// late child completion now survives into the conversation cells.
+test("late child completion attaches to the active turn after compact", () => {
   const compactedThread = upsertThread(
     [],
     pruneThreadToLatestCommittedCompaction({
@@ -9856,7 +9859,7 @@ test("late child completion remains an authoritative old-turn fact after compact
   );
   assert.deepEqual(
     buildConversationState(lateCompletionThread).cells.map((cell) => cell.id),
-    ["compact-1"],
+    ["compact-1", "old-child-completion"],
   );
 });
 

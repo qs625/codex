@@ -46,8 +46,11 @@ test("Config/account projections follow locale while payload and source IDs stay
     assert.ok(chineseRef.message.includes("raw-provider"));
     assert.notEqual(chineseRef.message, englishRef.message);
     const chineseMarkup = renderToStaticMarkup(<AndroidConnectionSection endpoint="" token="raw-token" onEndpointChange={() => {}} onTokenChange={() => {}} />);
-    assert.match(englishMarkup, /Copy Payload/);
-    assert.match(chineseMarkup, /复制连接信息/);
+    // The payload button became an icon-only action with a descriptive
+    // aria-label/title, so assert on the localized label instead of the old
+    // visible "Copy Payload" text.
+    assert.match(englishMarkup, /Copy Android connection/);
+    assert.match(chineseMarkup, /复制 Android 连接/);
     assert.equal(buildAndroidConnectionPayload({ endpoint, token: "raw-token" }), payload);
     assert.match(chineseMarkup, /raw-token/);
   } finally { localeStore.setPreference("en"); }

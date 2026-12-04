@@ -6,8 +6,10 @@ const test = require("node:test");
 test("main window minimum width matches the base renderer width declaration", () => {
   const mainSource = readFileSync(join(__dirname, "main.cjs"), "utf8");
   const stylesSource = readFileSync(join(__dirname, "../src/styles.css"), "utf8");
+  // createWindow now takes an options object (881952a854), so match that
+  // signature instead of the old zero-argument form.
   const mainWindowOptions = mainSource.match(
-    /async function createWindow\(\) \{[\s\S]*?createApplicationWindow\(\{([\s\S]*?)\n    title:/,
+    /async function createWindow\(\{[^)]*\} = \{\}\) \{[\s\S]*?createApplicationWindow\(\{([\s\S]*?)\n    title:/,
   );
   const baseBodyRule = stylesSource.match(/(?:^|\n)body \{([^}]*)\}/);
   assert.ok(mainWindowOptions, "the main createWindow options must be present");
