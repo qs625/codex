@@ -114,6 +114,38 @@ async fn websocket_transport_repeated_sighup_shuts_down_like_one_signal() -> Res
     Ok(())
 }
 
+#[tokio::test]
+async fn websocket_transport_second_signal_forces_exit_during_teardown() -> Result<()> {
+    let GracefulCtrlCFixture {
+        _codex_home,
+        _server,
+        mut process,
+        mut ws,
+        rollout_path: _rollout_path,
+    } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
+
+    // The first signal starts the durable graceful teardown. A second
+    // forceable signal during that teardown must escalate to an immediate
+    // exit instead of hanging until the (potentially slow) teardown finishes.
+    // We deliberately do not assert on the rollout here: a forced exit is
+    // best-effort and may not persist a `turn_aborted`.
+    send_sigterm(&process)?;
+    sleep(Duration::from_millis(20)).await;
+    send_sigint(&process)?;
+
+    let status = wait_for_process_exit_within(
+        &mut process,
+        Duration::from_secs(10),
+        "timed out waiting for forced exit after a second shutdown signal",
+    )
+    .await?;
+    assert!(status.success(), "expected clean forced exit, got {status}");
+
+    expect_websocket_disconnect(&mut ws).await?;
+
+    Ok(())
+}
+
 struct GracefulCtrlCFixture {
     _codex_home: TempDir,
     _server: wiremock::MockServer,
