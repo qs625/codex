@@ -2,10 +2,9 @@ name: morpheus ci
 trigger:
   change:
     types: [create, push, update]
-    # Only run on feature branches. `main` merges are gated by the branch run
-    # that already passed, so a post-merge run on main adds no signal and just
-    # burns a runner. PM builds the Runtime Capsule locally after merging.
-    branches: ['!main']
+    # Run on every branch including main. main runs are what refresh the
+    # date-scoped shared caches (see cache_scope below); feature branches only
+    # restore from main's latest entry.
     paths:
       - "codex-rs/**"
       - "apps/**"
@@ -52,6 +51,18 @@ jobs:
         commands:
           - apt-get update
           - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      # Shared-cache scoping. Bits actions/cache is first-writer-wins and has
+      # no restore-only mode, so we scope by branch role:
+      # - main writes a per-day key (rust-target-main-<YYYYMMDD>) so each day
+      #   starts a fresh writable entry; same-day reruns hit that day's key.
+      # - every other branch writes a throwaway key nobody reads and restores
+      #   from the newest `rust-target-main-` entry.
+      # `Head.CommitDate` does not exist in Bits, so compute the date here.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}" )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -71,40 +82,34 @@ jobs:
         inputs:
           paths:
             - /root/.cargo/registry
-          # Fully determined by Cargo.lock; concurrent writers store identical
-          # bytes, so the race is benign. `v2` retires the old entry that
-          # packed registry+git together (whose git half failed to restore);
-          # no bare fallback, or we would re-select that broken entry.
-          key: cargo-registry-v2-${{ Steps.cargo_checksum.Outputs.hash }}
+          # main writes a per-day key; branches write a throwaway key and
+          # restore the newest main entry. Bits actions/cache is
+          # first-writer-wins with no restore-only mode.
+          key: cargo-registry-${{ Steps.cache_scope.Outputs.scope }}-v2-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - cargo-registry-v2-${{ Steps.cargo_checksum.Outputs.hash }}
+            - cargo-registry-main-v2-${{ Steps.cargo_checksum.Outputs.hash }}-
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
           paths:
             - /root/.cargo/git
-          # Pinned git revs come from Cargo.lock, so this is deterministic too.
-          key: cargo-git-${{ Steps.cargo_checksum.Outputs.hash }}
+          key: cargo-git-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - cargo-git-${{ Steps.cargo_checksum.Outputs.hash }}
-            - cargo-git
+            - cargo-git-main-${{ Steps.cargo_checksum.Outputs.hash }}-
       - name: Cache rust target
         uses: actions/cache
         inputs:
           paths:
             - codex-rs/target
-          # Single fixed key on purpose: every branch shares ONE target cache.
-          # A lockhash/branch/commit key would force a cold compile whenever a
-          # branch changes Cargo.lock; with a fixed key cargo still increments
-          # correctly by fingerprint and only rebuilds changed crates.
-          # Known trade-offs: the last finished run overwrites the previous
-          # entry; artifacts from different feature combinations accumulate in
-          # one directory (larger size); concurrent runs are last-writer-wins.
-          # The contents are always a valid target dir, so there is no
-          # correctness risk. Do NOT reintroduce lockhash/branch/sha variants.
-          key: rust-target
+          # main refreshes a per-day entry (rust-target-main-<YYYYMMDD>);
+          # branches restore the newest main entry and write a throwaway
+          # branch key. Bits actions/cache is first-writer-wins: once a key is
+          # written it is frozen for its TTL, so a fixed key would stop
+          # updating after the first writer. Do NOT collapse back to a single
+          # fixed key.
+          key: rust-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - rust-target
+            - rust-target-main-
       # Surface the actual CPU the job got. `nproc` reports the host, while the
       # cgroup quota is what cargo actually gets; print both so we can decide
       # whether a larger spec is needed. Also print the toolchain versions so
@@ -148,6 +153,13 @@ jobs:
         inputs:
           depth: 1
       - uses: actions/setup-proxy
+      # Same cache scoping as rust-check: main writes a per-day key, other
+      # branches restore the newest main entry and write a throwaway key.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}" )"'
       - id: pnpm_checksum
         uses: actions/checksum@v1
         inputs:
@@ -162,12 +174,12 @@ jobs:
           paths:
             - /root/.local/share/pnpm/store
             - node_modules
-          # Same rationale as the rust target cache: the saved entry is
-          # a single fixed entry shared by every branch (see above). Do NOT add
-          # lockhash/branch/sha variants.
-          key: pnpm-store
+          # Same rationale as the rust target cache: main refreshes a per-day
+          # entry, branches restore the newest main entry and write a throwaway
+          # branch key (Bits actions/cache is first-writer-wins).
+          key: pnpm-store-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
           restore_keys:
-            - pnpm-store
+            - pnpm-store-main-
       - name: Install
         commands:
           - corepack enable
