@@ -22,7 +22,7 @@ jobs:
         inputs:
           depth: 1
       - uses: actions/setup-proxy
-      - id: cargo-checksum
+      - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
           paths:
@@ -34,18 +34,18 @@ jobs:
           paths:
             - /root/.cargo/registry
             - /root/.cargo/git
-          key: cargo-registry-${{ Steps.cargo-checksum.Outputs.hash }}
+          key: cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
           restore_keys:
-            - cargo-registry-${{ Steps.cargo-checksum.Outputs.hash }}
+            - cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
             - cargo-registry
       - name: Cache rust target
         uses: actions/cache
         inputs:
           paths:
             - codex-rs/target
-          key: rust-target-${{ Head.Branch }}-${{ Steps.cargo-checksum.Outputs.hash }}
+          key: rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}
           restore_keys:
-            - rust-target-${{ Head.Branch }}-${{ Steps.cargo-checksum.Outputs.hash }}
+            - rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}
             - rust-target-${{ Head.Branch }}
             - rust-target-main
             - rust-target
@@ -64,7 +64,7 @@ jobs:
         inputs:
           depth: 1
       - uses: actions/setup-proxy
-      - id: pnpm-checksum
+      - id: pnpm_checksum
         uses: actions/checksum@v1
         inputs:
           paths:
@@ -78,9 +78,9 @@ jobs:
           paths:
             - /root/.local/share/pnpm/store
             - node_modules
-          key: pnpm-store-${{ Steps.pnpm-checksum.Outputs.hash }}
+          key: pnpm-store-${{ Steps.pnpm_checksum.Outputs.hash }}
           restore_keys:
-            - pnpm-store-${{ Steps.pnpm-checksum.Outputs.hash }}
+            - pnpm-store-${{ Steps.pnpm_checksum.Outputs.hash }}
             - pnpm-store
       - name: Install
         commands:
