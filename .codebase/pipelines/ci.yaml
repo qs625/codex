@@ -56,13 +56,15 @@ jobs:
       # - main writes a per-day key (rust-target-main-<YYYYMMDD>) so each day
       #   starts a fresh writable entry; same-day reruns hit that day's key.
       # - every other branch writes a throwaway key nobody reads and restores
-      #   from the newest `rust-target-main-` entry.
+      #   from the newest `rust-target-main-` entry. The branch key must be
+      #   unique per commit (branch+sha): a stable branch key would exact-match
+      #   the branch's own previous throwaway entry and shadow main's cache.
       # `Head.CommitDate` does not exist in Bits, so compute the date here.
       - id: cache_scope
         name: Compute cache scope
         commands:
           - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}" )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}-${CI_HEAD_SHA:-nosha}" )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -159,7 +161,7 @@ jobs:
         name: Compute cache scope
         commands:
           - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}" )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "${CI_HEAD_BRANCH:-unknown}-${CI_HEAD_SHA:-nosha}" )"'
       - id: pnpm_checksum
         uses: actions/checksum@v1
         inputs:
