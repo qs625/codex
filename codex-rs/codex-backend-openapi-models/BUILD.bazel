@@ -1,6 +1,0 @@
-load("//:defs.bzl", "codex_rust_crate")
-
-codex_rust_crate(
-    name = "backend-openapi-models",
-    crate_name = "backend_openapi_models",
-)
