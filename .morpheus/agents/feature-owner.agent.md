@@ -49,6 +49,7 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
   - `bytedcli --json codebase checks log <jobRunId> <stepUid>`（stepUid 形如 `rust-check-step_6`）
 - 不要为了"本地先确认一下"重复跑全量编译/测试；只有 CI 无法覆盖的特定场景（例如需要 macOS 的 computer-use 测试、安装态行为）才在本地补跑，并在回报中说明原因。
 - CI 自身的问题（红、超时、缓存异常、镜像缺依赖）不要在本任务里顺手修，交回 PM 派给专职 CI owner（`owner_ci`）；可以附上失败 run id 和日志定位。
+- **以 CI 镜像的工具链为准写代码**：CI 镜像的 stable 可能落后于本地 `rustc`。不要使用只有更新 stable 才稳定的 API（例如 `Atomic::try_update`）；本地编译通过不代表 CI 通过。遇到"本地绿、CI 报 E0658"时，改成两边都能编译的写法（如 `compare_exchange` 循环），不要升级镜像来迁就代码。
 
 ## 四、实现约束
 
