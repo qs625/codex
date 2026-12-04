@@ -85,6 +85,23 @@ Electron main 起本地 HTTP listener（`browserMcpServer.cjs`，路径 `/mcp`�
 
 **选型结论**：需要随版本演进的客户端能力走 MCP；不需要的才用 dynamic tool。
 
+### 4.3 init context 的 section 模型
+
+init context 的 `sections` **不是独立数据**，它是实际发送内容的投影：
+`push_init_context_section` 一次同时写 `developer_sections`（真发给模型）与
+`display_section_drafts`（UI 审计），两者同源。因此「加一个 section」与「加一段 developer 文本」是同一件事，
+不存在「只改展示」的变体。唯一例外是 `push_display_only_init_context_section`（agentRole 用），
+它只进 UI 审计、模型看不到，不能用于让模型获得新能力。
+
+- 段由 `build_initial_context_with_overrides`（`thread-service/src/session/events_history.rs`）按固定顺序组装；
+  该函数执行时 MCP 子进程**尚未启动**，任何在这里读取 MCP 信息的改动都会把子进程启动塞进 thread 创建，
+  属性能回归。
+- `kind: "tools"` 段由 `persist_initial_tools_before_dispatch` 在首轮 dispatch 前追加，记录 provider 面向的
+  完整工具定义（审计用途）；它出现时 MCP 已启动。
+- MCP server 的 initialize instructions 权威来源是 `ManagedClient.server_instructions`。历史实现把它塞进
+  每个 `ToolInfo.namespace_description`，因而在 `namespace mcp__X__` 描述、`tool_search` 的 server 列表、
+  code-mode exec 的 `## mcp__X__` 三处重复出现；正在改为独立的 `MCP Servers` 段（任务 `10c39fe0`）。
+
 ## 5. 项目任务面板（专题）
 
 ### 5.1 形态
