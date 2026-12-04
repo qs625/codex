@@ -218,7 +218,6 @@ pub(crate) enum AppEvent {
     Logout,
 
     /// Request to exit the application due to a fatal error.
-    #[allow(dead_code)]
     FatalExitRequest(String),
 
     /// Forward a command to the Agent. Using an `AppEvent` for this avoids
@@ -741,9 +740,6 @@ pub(crate) enum AppEvent {
         preset: ApprovalPreset,
         mode: WindowsSandboxEnableMode,
     },
-
-    /// Update the Windows sandbox feature mode without changing approval presets.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
     /// Update the current approval policy in the running app and widget.
     UpdateAskForApprovalPolicy(AskForApproval),
