@@ -261,7 +261,7 @@ function makeThreadWithTurns(turns: Thread["turns"]): Thread {
   };
 }
 
-test("cell notifications render as command input facts and preserve ordered content on live and replay", () => {
+test("cell notifications render as command input facts without inline ordered content on live and replay", () => {
   const previousLocale = localeStore.getSnapshot().preference;
   localeStore.setPreference("en");
   try {
@@ -292,11 +292,11 @@ test("cell notifications render as command input facts and preserve ordered cont
       inspectItemId: "call",
     });
     assert.equal(live[0].inputFact?.inspectItemId, item.originCallId);
-    assert.deepEqual(live[0].orderedContent, [
-      { type: "text", text: "before λ" },
-      { type: "image_ref", attachmentId: `${item.id}:1`, imageUrl: "data:image/png;base64,AA==" },
-      { type: "text", text: "error after" },
-    ]);
+    assert.equal(
+      (live[0] as { orderedContent?: unknown }).orderedContent,
+      undefined,
+      "output must not be carried inline on the entry; the inspector reads it from the tool call",
+    );
   } finally {
     localeStore.setPreference(previousLocale);
   }
@@ -346,6 +346,28 @@ test("completed cell notification without content produces no entry", () => {
   };
   const entries = buildConversationEntries(makeThread([item]));
   assert.equal(entries.length, 0);
+});
+
+test("image-only cell notification still keeps a command input-fact status line", () => {
+  // Output is no longer inlined, so an image-only result must not be dropped:
+  // the status line remains and the image is viewed via the inspector drawer.
+  const item: Thread["turns"][number]["items"][number] = {
+    type: "codeModeCellNotification",
+    id: "origin:call:cell:image",
+    originTurnId: "origin",
+    originCallId: "call-image",
+    cellId: "cell-image",
+    status: "completed",
+    content: [{ type: "input_image", image_url: "data:image/png;base64,AA==" }],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].inputFact?.kind, "command");
+  assert.equal(entries[0].inputFact?.inspectItemId, "call-image");
+  assert.equal(
+    (entries[0] as { orderedContent?: unknown }).orderedContent,
+    undefined,
+  );
 });
 
 function makeInitContext(

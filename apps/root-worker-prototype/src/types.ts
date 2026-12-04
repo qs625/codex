@@ -1069,7 +1069,6 @@ export type ConversationEntry = {
     status: "completed" | "failed" | "received";
     inspectItemId?: string | null;
   };
-  orderedContent?: InterAgentDisplayContentPart[];
   interAgent?: {
     kind: "followup" | "spawn" | "incoming" | "status" | "completion";
     direction: "outgoing" | "incoming" | "event";

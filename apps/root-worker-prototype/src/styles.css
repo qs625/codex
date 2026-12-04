@@ -3441,12 +3441,6 @@ body.macos-window-chrome
   max-width: 76%;
 }
 
-.input-fact-output {
-  min-width: 0;
-  padding: 0 10px;
-  color: #44403c;
-}
-
 .input-fact-content {
   display: flex;
   flex: 1 1 auto;
