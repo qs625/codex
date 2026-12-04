@@ -30,7 +30,7 @@ jobs:
       # fresh stable toolchain, which fails on the image's cross-device
       # /root/.rustup layout (os error 18) before cargo runs.
       RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
-      # `Cargo.lock` pulls `runfiles` from github.com; Bits runners have no
+      # A few `Cargo.lock` deps come from github.com; Bits runners have no
       # direct egress, so route git/https over the internal relay proxy.
       http_proxy: http://sys-proxy-rd-relay.byted.org:8118
       https_proxy: http://sys-proxy-rd-relay.byted.org:8118
@@ -107,10 +107,13 @@ jobs:
             - rust-target
       # Surface the actual CPU the job got. `nproc` reports the host, while the
       # cgroup quota is what cargo actually gets; print both so we can decide
-      # whether a larger spec is needed.
+      # whether a larger spec is needed. Also print the toolchain versions so
+      # "local green / CI red" diffs can be attributed to a specific rustc.
       - name: Report runner resources
         commands:
           - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+          - echo "toolchain=$(rustup show active-toolchain 2>&1 || echo unknown) sccache=$(sccache --version 2>&1 || echo not-installed)"
       - name: Workspace check
         commands:
           - git config --global http.proxy "$http_proxy"
