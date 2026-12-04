@@ -68,22 +68,27 @@ jobs:
         inputs:
           paths:
             - codex-rs/target
-          # One shared entry per Cargo.lock across all branches, so any branch
-          # can restore main's compiled target instead of cold-compiling per
-          # branch/commit. Exact-hit restores must skip the save for this to
-          # hold; if Bits actions/cache re-saves on exact hit we will gate the
-          # save to main via a step `if`.
-          key: rust-target-${{ Steps.cargo_checksum.Outputs.hash }}
+          # Single fixed key on purpose: every branch shares ONE target cache.
+          # A lockhash/branch/commit key would force a cold compile whenever a
+          # branch changes Cargo.lock; with a fixed key cargo still increments
+          # correctly by fingerprint and only rebuilds changed crates.
+          # Known trade-offs: the last finished run overwrites the previous
+          # entry; artifacts from different feature combinations accumulate in
+          # one directory (larger size); concurrent runs are last-writer-wins.
+          # The contents are always a valid target dir, so there is no
+          # correctness risk. Do NOT reintroduce lockhash/branch/sha variants.
+          key: rust-target
           restore_keys:
-            - rust-target-${{ Steps.cargo_checksum.Outputs.hash }}
+            - rust-target
       - name: Workspace check
         commands:
           - git config --global http.proxy "$http_proxy"
           # The relay proxy intermittently 401s a single git dependency (a
-          # different one each run), so fetch everything first with retries,
-          # then compile offline. This separates flaky network from build
-          # failures and avoids re-running a long compile on a transient blip.
-          - cd codex-rs && for attempt in 1 2 3 4 5 6; do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/6), retrying"; sleep $((attempt * 10)); [ "$attempt" = 6 ] && exit 1; done
+          # different one each attempt). Each retry makes progress on one more
+          # dependency, but a single pass needs ALL of them to succeed, so use
+          # a generous retry budget before compiling offline (which separates
+          # flaky network from real build failures).
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done
           - cd codex-rs && cargo check --workspace --all-targets --offline
       # Observability for the target-cache size decision (see Phase 2). Cheap
       # and non-failing: if the path is missing we still print something.
@@ -123,10 +128,11 @@ jobs:
             - /root/.local/share/pnpm/store
             - node_modules
           # Same rationale as the rust target cache: the saved entry is
-          # shared per lockfile across branches; exact hits skip the save.
-          key: pnpm-store-${{ Steps.pnpm_checksum.Outputs.hash }}
+          # a single fixed entry shared by every branch (see above). Do NOT add
+          # lockhash/branch/sha variants.
+          key: pnpm-store
           restore_keys:
-            - pnpm-store-${{ Steps.pnpm_checksum.Outputs.hash }}
+            - pnpm-store
       - name: Install
         commands:
           - corepack enable
