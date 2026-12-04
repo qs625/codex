@@ -1,0 +1,63 @@
+name: morpheus capsule
+
+# Manual-only: macOS runners are scarce and a cold Capsule build is slow, so
+# this pipeline is never triggered by push. Run it on demand for the branch or
+# commit that needs an installable Capsule artifact.
+trigger:
+  manual: {}
+
+jobs:
+  capsule:
+    name: macOS Runtime Capsule
+    # Public macOS executor (onesite-mac). `image: none` + `macos: {}` selects
+    # the shared pool; auto-cache off because the target dir is large and the
+    # pool does not benefit from the per-run cache plumbing.
+    image: none
+    runs-on:
+      macos: {}
+    auto-cache: false
+    timeout: 120
+    envs:
+      CI: "true"
+      FROM_GITLAB_CI: "1"
+      Force_Bash_As_Shell: "1"
+      npm_config_registry: https://bnpm.byted.org/
+      ELECTRON_MIRROR: https://bnpm.bytedance.net/mirrors/electron/
+    steps:
+      - uses: actions/checkout
+      # Minimal verification first: identify the host CPU and toolchain, and
+      # build the two crates the Capsule actually needs (app-server +
+      # runtime-launcher), reporting the produced binary architectures. This
+      # tells us whether the shared pool host can produce arm64 directly or
+      # whether cross-compilation is required.
+      - name: Probe host and toolchain
+        commands:
+          - set -Eeuo pipefail
+          - . /etc/profile || true
+          - echo "uname_m=$(uname -m) arch=$(uname -s)"
+          - sw_vers || true
+          - echo "xcodebuild=$(xcodebuild -version 2>&1 | tr '\n' ' ' || echo missing)"
+          - echo "swiftc=$(swiftc --version 2>&1 | head -2 | tr '\n' ' ' || echo missing)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+          - echo "rustup_targets=$(rustup target list --installed 2>&1 | tr '\n' ' ' || echo missing)"
+          - echo "node=$(node --version 2>&1 || echo missing) pnpm=$(pnpm --version 2>&1 || echo missing) corepack=$(corepack --version 2>&1 || echo missing)"
+          - df -h . | tail -1
+      - name: Build app-server (release)
+        commands:
+          - set -Eeuo pipefail
+          - . /etc/profile || true
+          - cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server --release
+          - echo "app_server_arch=$(file codex-rs/target/release/app-server 2>&1 || echo missing)"
+      - name: Build runtime-launcher (release)
+        commands:
+          - set -Eeuo pipefail
+          - . /etc/profile || true
+          - cargo build --manifest-path codex-rs/Cargo.toml -p runtime-launcher --bin runtime-launcher --release
+          - echo "launcher_arch=$(file codex-rs/target/release/runtime-launcher 2>&1 || echo missing)"
+      - name: Probe swift helper arch
+        commands:
+          - set -Eeuo pipefail
+          - . /etc/profile || true
+          - mkdir -p .morpheus/bin
+          - swiftc apps/root-worker-prototype/electron/computerUseMacNative.swift -O -framework AppKit -framework ApplicationServices -framework ScreenCaptureKit -framework Security -framework Network -o .morpheus/bin/root-worker-computer-use.probe
+          - echo "swift_helper_arch=$(file .morpheus/bin/root-worker-computer-use.probe 2>&1 || echo missing)"
