@@ -637,7 +637,6 @@ pub(crate) fn bound_error(mut error: String) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
     use std::time::Duration;
 
     use pretty_assertions::assert_eq;

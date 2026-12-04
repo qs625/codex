@@ -994,7 +994,6 @@ fn normalize_realtime_path(url: &mut Url) {
 mod tests {
     use super::*;
     use crate::realtime_websocket::protocol::RealtimeTranscriptEntry;
-    use http::HeaderValue;
     use model_service_api::RetryConfig;
     use pretty_assertions::assert_eq;
     use protocol::protocol::RealtimeHandoffRequested;

@@ -391,7 +391,6 @@ fn code_mode_image_detail_into_protocol(
 mod tests {
     use super::*;
     use code_mode_api::*;
-    use std::collections::HashMap;
     use std::sync::Mutex;
 
     struct RecordingRuntime {
