@@ -233,12 +233,10 @@ async fn start_pending_approval_fixture() -> Result<PendingApprovalFixture> {
     let ThreadStartResponse { thread, .. } = to_response(thread_start_response)?;
 
     send_turn_start_request(&mut ws, /*id*/ 3, &thread.id).await?;
-    let turn_start_response = read_response_for_id(&mut ws, /*id*/ 3).await?;
-    assert_eq!(turn_start_response.id, RequestId::Integer(3));
-
-    // Block until the turn has actually parked on the approval request, so the
-    // shutdown signal is guaranteed to hit an unsettleable turn.
-    wait_for_command_approval_request(&mut ws).await?;
+    // Read until both the turn/start response and the approval request have
+    // arrived. Consuming them in one loop avoids a setup-order race where the
+    // approval request could arrive before the response and be dropped.
+    wait_for_turn_start_and_command_approval(&mut ws, /*turn_start_id*/ 3).await?;
 
     Ok(PendingApprovalFixture {
         _codex_home: codex_home,
@@ -321,20 +319,33 @@ async fn send_turn_start_request(stream: &mut WsClient, id: i64, thread_id: &str
     .await
 }
 
-/// Wait until the server sends the command-approval server request, which
-/// proves the turn is parked on an external response.
-async fn wait_for_command_approval_request(stream: &mut WsClient) -> Result<()> {
+/// Wait until the turn/start response and the command-approval server request
+/// have both arrived, in either order. The approval proves the turn is parked
+/// on an external response that the client never answers.
+async fn wait_for_turn_start_and_command_approval(
+    stream: &mut WsClient,
+    turn_start_id: i64,
+) -> Result<()> {
+    let target_id = RequestId::Integer(turn_start_id);
+    let mut saw_turn_start = false;
+    let mut saw_approval = false;
     loop {
         let message = timeout(DEFAULT_READ_TIMEOUT, read_jsonrpc_message(stream))
             .await
             .context("timed out waiting for command approval server request")??;
         match message {
+            JSONRPCMessage::Response(response) if response.id == target_id => {
+                saw_turn_start = true;
+            }
             JSONRPCMessage::Request(request)
                 if request.method == "item/commandExecution/requestApproval" =>
             {
-                return Ok(());
+                saw_approval = true;
             }
             _ => continue,
+        }
+        if saw_turn_start && saw_approval {
+            return Ok(());
         }
     }
 }
