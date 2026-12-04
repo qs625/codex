@@ -2,6 +2,10 @@ name: morpheus ci
 trigger:
   change:
     types: [create, push, update]
+    # Only run on feature branches. `main` merges are gated by the branch run
+    # that already passed, so a post-merge run on main adds no signal and just
+    # burns a runner. PM builds the Runtime Capsule locally after merging.
+    branches: ['!main']
     paths:
       - "codex-rs/**"
       - "apps/**"
