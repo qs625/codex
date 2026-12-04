@@ -249,16 +249,24 @@ async fn handle_request_permissions_uses_tool_call_id_for_round_trip() {
         }
     });
 
+    let last_seen = Arc::new(std::sync::Mutex::new(None::<String>));
     let request_event = timeout(Duration::from_secs(1), async {
         loop {
-            let event = rx_events.recv().await.expect("request_permissions event missing");
+            let event = rx_events
+                .recv()
+                .await
+                .expect("request_permissions event missing");
             if matches!(event.msg, EventMsg::RequestPermissions(_)) {
                 return event;
             }
+            *last_seen.lock().unwrap() = Some(format!("{:?}", event.msg));
         }
     })
-        .await
-        .expect("request_permissions event timed out");
+    .await
+    .unwrap_or_else(|_| {
+        let last_seen = last_seen.lock().unwrap().clone();
+        panic!("request_permissions event timed out; last seen: {last_seen:?}");
+    });
     let EventMsg::RequestPermissions(request) = request_event.msg else {
         panic!("expected RequestPermissions event");
     };
