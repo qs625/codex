@@ -96,6 +96,7 @@ pub(crate) enum AppCommand {
     SetThreadName {
         name: String,
     },
+    #[allow(dead_code)]
     Shutdown,
     ThreadRollback {
         num_turns: u32,
