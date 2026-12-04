@@ -23,6 +23,10 @@ jobs:
       # fresh stable toolchain, which fails on the image's cross-device
       # /root/.rustup layout (os error 18) before cargo runs.
       RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      # `Cargo.lock` pulls `runfiles` from github.com; Bits runners have no
+      # direct egress, so route git/https over the internal relay proxy.
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
     steps:
       - uses: actions/checkout
         inputs:
@@ -50,13 +54,17 @@ jobs:
           paths:
             - codex-rs/target
           key: rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}
+          # Only restore an exact match for this branch, or main's exact
+          # lockfile. Never fall back to an arbitrary older/branch-agnostic
+          # cache: that mixes compiled artifacts across unrelated revisions,
+          # forces near-full recompiles, and makes one global entry get
+          # rewritten by every branch.
           restore_keys:
             - rust-target-${{ Head.Branch }}-${{ Steps.cargo_checksum.Outputs.hash }}
-            - rust-target-${{ Head.Branch }}
-            - rust-target-main
-            - rust-target
+            - rust-target-main-${{ Steps.cargo_checksum.Outputs.hash }}
       - name: Workspace check
         commands:
+          - git config --global http.proxy "$http_proxy"
           - cd codex-rs && cargo check --workspace --all-targets
 
   node-test:
