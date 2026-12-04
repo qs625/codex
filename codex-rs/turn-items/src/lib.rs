@@ -56,8 +56,6 @@ pub use assistant_stream::realtime_text_for_event;
 pub use assistant_stream::strip_hidden_assistant_markup;
 pub use plan_mode_stream::PlanModeStreamAction;
 pub use plan_mode_stream::PlanModeStreamState;
-pub use remote_compaction::CompactRequestLogData;
-pub use remote_compaction::build_compact_request_log_data;
 pub use remote_compaction::build_remote_v2_compacted_history;
 pub use remote_compaction::process_remote_compacted_history;
 pub use remote_compaction::should_keep_remote_compacted_history_item;

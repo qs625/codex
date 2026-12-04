@@ -1,34 +1,10 @@
 use context_manager::content_items_to_text;
-use context_manager::estimate_response_item_model_visible_bytes;
 use context_manager::insert_initial_context_before_last_real_user_or_summary;
 use context_manager::is_legacy_compaction_warning_message;
 use protocol::items::TurnItem;
 use protocol::models::ResponseItem;
 
 use crate::parse_turn_item;
-
-/// Metrics derived from a failed remote-compaction request.
-#[derive(Debug)]
-pub struct CompactRequestLogData {
-    pub failing_compaction_request_model_visible_bytes: i64,
-}
-
-pub fn build_compact_request_log_data(
-    input: &[ResponseItem],
-    instructions: &str,
-) -> CompactRequestLogData {
-    let failing_compaction_request_model_visible_bytes = input
-        .iter()
-        .map(estimate_response_item_model_visible_bytes)
-        .fold(
-            i64::try_from(instructions.len()).unwrap_or(i64::MAX),
-            i64::saturating_add,
-        );
-
-    CompactRequestLogData {
-        failing_compaction_request_model_visible_bytes,
-    }
-}
 
 pub fn process_remote_compacted_history(
     mut compacted_history: Vec<ResponseItem>,
