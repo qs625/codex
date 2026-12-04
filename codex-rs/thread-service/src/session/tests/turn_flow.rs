@@ -17,6 +17,22 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
+fn take_remaining(counter: &std::sync::atomic::AtomicUsize) -> bool {
+    let mut current = counter.load(AtomicOrdering::SeqCst);
+    while current > 0 {
+        match counter.compare_exchange(
+            current,
+            current - 1,
+            AtomicOrdering::SeqCst,
+            AtomicOrdering::SeqCst,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+    false
+}
+
 const OLD_CONTEXT_WINDOW_FATAL_PREFIX: &str = "Codex ran out of room in the model's context window";
 const OLD_CONTEXT_WINDOW_FATAL_ACTION: &str =
     "Start a new thread or clear earlier history before retrying";
@@ -4924,20 +4940,7 @@ impl model_service_api::ModelTurnClientApi for RequestLocalFallbackTurnClient {
                 ));
             }
             http_request_count.fetch_add(1, AtomicOrdering::SeqCst);
-            if http_failures_remaining
-                .try_update(
-                    AtomicOrdering::SeqCst,
-                    AtomicOrdering::SeqCst,
-                    |remaining| {
-                        if remaining > 0 {
-                            Some(remaining - 1)
-                        } else {
-                            None
-                        }
-                    },
-                )
-                .is_ok()
-            {
+            if take_remaining(&http_failures_remaining) {
                 return Err(model_service_api::ModelRequestError::new(
                     "http disconnected",
                 ));

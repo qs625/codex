@@ -128,6 +128,22 @@ fn compact_summary_stream_guard_holds_bytewise_ascii_tool_tokens() {
 
 use std::borrow::Borrow;
 
+fn take_remaining(counter: &std::sync::atomic::AtomicUsize) -> bool {
+    let mut current = counter.load(Ordering::SeqCst);
+    while current > 0 {
+        match counter.compare_exchange(
+            current,
+            current - 1,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        ) {
+            Ok(_) => return true,
+            Err(actual) => current = actual,
+        }
+    }
+    false
+}
+
 fn assert_no_contaminated_agent_message<T: Borrow<RolloutItem>>(items: &[T]) {
     for item in items {
         if let RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) = item.borrow()
@@ -311,11 +327,7 @@ impl model_service_api::ModelTurnClientApi for CompactFallbackTurnClient {
                 ));
             }
             http_request_count.fetch_add(1, Ordering::SeqCst);
-            if http_failures_remaining
-                .try_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
-                    (remaining > 0).then(|| remaining - 1)
-                })
-                .is_ok()
+            if take_remaining(&http_failures_remaining)
             {
                 return Err(model_service_api::ModelRequestError::new(
                     "http disconnected",
