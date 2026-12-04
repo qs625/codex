@@ -1,11 +1,14 @@
 ---
-source: core/src/session/tests.rs
+source: thread-service/src/session/tests/runtime_features.rs
+assertion_line: 222
 expression: snapshot
 ---
 Scenario: First request after fork when startup preserves the parent baseline, the fork changes approval policy, and the first forked turn enters plan mode.
 
 ## First Forked Turn Request
-00:message/developer:<PERMISSIONS_INSTRUCTIONS>
+00:message/developer[2]:
+    [01] <PERMISSIONS_INSTRUCTIONS>
+    [02] <workflows_instructions>\nWorkflows are scripted, resumable multi-agent procedures. Use `workflo...
 01:message/user[2]:
     [01] <ENVIRONMENT_CONTEXT:cwd=<CWD>>
     [02] <MULTIAGENT_CONTEXT:direct_subagents=0>
@@ -13,4 +16,5 @@ Scenario: First request after fork when startup preserves the parent baseline, t
 03:message/developer[2]:
     [01] <PERMISSIONS_INSTRUCTIONS>
     [02] <collaboration_mode>Fork turn collaboration instructions.</collaboration_mode>
-04:message/user:after fork
+04:message/user:<ENVIRONMENT_CONTEXT:cwd=<CWD>>
+05:message/user:after fork

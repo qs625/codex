@@ -4081,7 +4081,7 @@ async fn runtime_restart_preserves_idle_active_goal_and_usage() -> anyhow::Resul
 }
 
 #[tokio::test]
-async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
+async fn normal_shutdown_preserves_idle_active_goal() -> anyhow::Result<()> {
     let temp_dir = tempdir().expect("tempdir");
     let mut config = test_config().await;
     config.codex_home = temp_dir.path().join("codex-home").abs();
@@ -4113,7 +4113,7 @@ async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
     state_db
         .replace_thread_goal(
             source.thread_id,
-            "Pause on ordinary shutdown",
+            "Preserve active goal across ordinary shutdown",
             state_api::ThreadGoalStatus::Active,
             /*token_budget*/ None,
         )
@@ -4125,8 +4125,13 @@ async fn normal_shutdown_pauses_idle_active_goal() -> anyhow::Result<()> {
     assert_eq!(report.completed, vec![source.thread_id]);
     assert!(report.submit_failed.is_empty());
     assert!(report.timed_out.is_empty());
+    // `shutdown_native_threads_bounded` only shuts the session down and drops
+    // the map entry; it never touches goal state. Since `55f6bbc667` ("goals:
+    // keep pause transitions explicit"), pausing a goal is always an explicit
+    // client action and is never an implicit side effect of generic interrupt
+    // or shutdown handling, so an idle active goal must stay `Active`.
     assert_eq!(
-        state_api::ThreadGoalStatus::Paused,
+        state_api::ThreadGoalStatus::Active,
         state_db
             .get_thread_goal(source.thread_id)
             .await?

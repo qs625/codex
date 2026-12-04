@@ -8,6 +8,8 @@ use config_types::ConfigLayerSource;
 use exec_server::EnvironmentManager;
 use features::Feature;
 use login::AuthManager;
+use login::AuthMethod;
+use model_service_api::ModelProviderInfo;
 use config_service::ConfigLayerEntry;
 use config_service::ConfigRequirements;
 use config_service::ConfigRequirementsToml;
@@ -83,6 +85,31 @@ fn arc_session_and_turn(
     (session, turn)
 }
 
+/// Give `session` a live `ThreadService`-backed `AgentControl`.
+///
+/// The default fixtures use `AgentControl::default()`, a dead weak handle, so
+/// spawning a guardian review subagent is silently dropped and the review times
+/// out. The manager is parked in the session's typed extension data so it stays
+/// alive for the test.
+fn attach_live_agent_control(
+    session: &mut crate::session::session::Session,
+    config: &crate::config::Config,
+    base_url: &str,
+) {
+    let manager = crate::ThreadService::with_models_provider_and_home_for_tests(
+        AuthMethod::from_api_key("Test API Key"),
+        ModelProviderInfo::create_openai_provider(Some(format!("{base_url}/v1"))),
+        crate::test_support::model_provider_factory_for_tests(),
+        config.codex_home.to_path_buf(),
+        Arc::new(EnvironmentManager::default_for_tests()),
+    );
+    session.services.agent_control = manager.agent_control();
+    session
+        .services
+        .session_extension_data
+        .insert(Arc::new(manager));
+}
+
 #[tokio::test]
 async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
     let server = start_mock_server().await;
@@ -106,7 +133,7 @@ async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
     .await;
 
     let (mut session, mut turn_context_raw) = make_session_and_context().await;
-    *session.active_turn.lock().await = Some(ActiveTurn::default());
+    attach_live_agent_control(&mut session, &turn_context_raw.config, &server.uri());
     turn_context_raw
         .approval_policy
         .set(AskForApproval::OnRequest)
@@ -118,6 +145,7 @@ async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
     let mut config = (*turn_context_raw.config).clone();
     config.approvals_reviewer = ApprovalsReviewer::AutoReview;
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_provider.supports_websockets = false;
     config.model_providers.insert(
         config.model_provider_id.clone(),
         config.model_provider.clone(),
@@ -134,6 +162,7 @@ async fn request_permissions_routes_to_guardian_when_reviewer_is_enabled() {
         turn_context_raw.provider.auth_manager(),
     );
     let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
 
     let requested_permissions = RequestPermissionProfile {
         network: Some(NetworkPermissions {
@@ -185,9 +214,14 @@ async fn request_permissions_guardian_review_stops_when_cancelled() {
     )
     .await;
 
-    let (mut session, mut turn_context, rx_event) = make_session_and_context_with_rx().await;
-    *session.active_turn.lock().await = Some(ActiveTurn::default());
-    let turn_context_raw = Arc::get_mut(&mut turn_context).expect("single turn context ref");
+    let (session, turn_context, rx_event) = make_session_and_context_with_rx().await;
+    let mut session = Arc::try_unwrap(session).unwrap_or_else(|_| panic!("single session ref"));
+    // Re-wrapping below in `arc_session_and_turn` creates a new `Arc`, so clear
+    // the fixture's now-stale weak self-reference to let it be re-established.
+    let _ = std::mem::take(&mut session.self_weak);
+    let mut turn_context_raw =
+        Arc::try_unwrap(turn_context).unwrap_or_else(|_| panic!("single turn context ref"));
+    attach_live_agent_control(&mut session, &turn_context_raw.config, &server.uri());
     turn_context_raw
         .approval_policy
         .set(AskForApproval::OnRequest)
@@ -199,15 +233,13 @@ async fn request_permissions_guardian_review_stops_when_cancelled() {
     let mut config = (*turn_context_raw.config).clone();
     config.approvals_reviewer = ApprovalsReviewer::AutoReview;
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    config.model_provider.supports_websockets = false;
     config.model_providers.insert(
         config.model_provider_id.clone(),
         config.model_provider.clone(),
     );
     let config = Arc::new(config);
-    Arc::get_mut(&mut session)
-        .expect("single session ref")
-        .services
-        .model_service = super::build_test_model_service_for_config(
+    session.services.model_service = super::build_test_model_service_for_config(
         config.as_ref(),
         turn_context_raw.provider.auth_manager(),
         Arc::clone(&session.services.model_provider_factory),
@@ -217,6 +249,8 @@ async fn request_permissions_guardian_review_stops_when_cancelled() {
         config.model_provider.clone(),
         turn_context_raw.provider.auth_manager(),
     );
+    let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
 
     let requested_permissions = RequestPermissionProfile {
         network: Some(NetworkPermissions {
