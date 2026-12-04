@@ -5302,7 +5302,7 @@ async fn restart_history_items_keep_only_needed_events_in_order() -> std::io::Re
         r#"{"timestamp":"2025-01-03T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}"#,
         r#"{"timestamp":"2025-01-03T12:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[]}}"#,
         r#"{"timestamp":"2025-01-03T12:00:04Z","type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}"#,
-        r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-2","reason":"interrupted"}}"#,
+        r#"{"timestamp":"2025-01-03T12:00:05Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-2","reason":"cancelled"}}"#,
         r#"{"timestamp":"2025-01-03T12:00:06Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"turn-1","reason":"interrupted"}}"#,
         r#"{"timestamp":"2025-01-03T12:00:07Z","type":"event_msg","payload":{"type":"thread_run_config_updated","runConfig":{"model":"latest","modelProvider":"openai","reasoningEffort":null,"serviceTier":null}}}"#,
     ];

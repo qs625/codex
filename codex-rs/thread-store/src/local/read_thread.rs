@@ -1189,7 +1189,7 @@ mod tests {
             }),
             serde_json::json!({
                 "timestamp": "2025-01-03T12:00:04Z", "type": "event_msg",
-                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "interrupted"}
+                "payload": {"type": "turn_aborted", "turn_id": "turn-2", "reason": "cancelled"}
             }),
             serde_json::json!({
                 "timestamp": "2025-01-03T12:00:05Z", "type": "event_msg",

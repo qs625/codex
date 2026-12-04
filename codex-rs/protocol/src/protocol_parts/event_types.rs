@@ -641,6 +641,7 @@ pub enum ThreadLifecycleFinalStatus {
     /// The user explicitly stopped or cancelled the turn.
     Cancelled,
     /// The thread was interrupted by app/runtime shutdown; the client may resume it.
+    #[serde(alias = "runtimeRestartInterrupted")]
     Interrupted,
     Shutdown,
 }

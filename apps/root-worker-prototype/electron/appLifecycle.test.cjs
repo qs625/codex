@@ -468,10 +468,3 @@ function readComputerUseHelperExecutable(appPath) {
     "utf8",
   );
 }
-
-function preparedRuntimeRestartShutdown() {
-  return {
-    ok: true,
-    response: { runtimeRestart: { status: "prepared" } },
-  };
-}

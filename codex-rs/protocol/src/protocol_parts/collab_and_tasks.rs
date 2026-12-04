@@ -544,6 +544,7 @@ pub enum TurnAbortReason {
     Cancelled,
     /// The turn was aborted by app/runtime shutdown (quit, SIGTERM, restart).
     /// The client may later resume it with a recovery message.
+    #[serde(alias = "runtime_restart_interrupted")]
     Interrupted,
     Replaced,
     ReviewEnded,

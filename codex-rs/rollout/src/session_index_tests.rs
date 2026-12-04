@@ -326,6 +326,19 @@ fn scan_index_finds_latest_match_among_mixed_entries() -> std::io::Result<()> {
     Ok(())
 }
 #[test]
+fn latest_turn_was_interrupted_accepts_legacy_runtime_restart_reason() -> std::io::Result<()> {
+    use std::io::Write;
+
+    // Older builds persisted `runtime_restart_interrupted`; an upgrade must
+    // still treat that boundary as a recoverable interruption.
+    const LEGACY_ABORT: &str = r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"old","reason":"runtime_restart_interrupted"}}"#;
+    let mut file = tempfile::NamedTempFile::new()?;
+    writeln!(file, "{LEGACY_ABORT}")?;
+    assert!(super::latest_turn_was_interrupted(file.path())?);
+    Ok(())
+}
+
+#[test]
 fn latest_restart_abort_stops_at_the_latest_turn_boundary() -> std::io::Result<()> {
     use std::io::Write;
 
@@ -339,7 +352,7 @@ fn latest_restart_abort_stops_at_the_latest_turn_boundary() -> std::io::Result<(
         r#"{"type":"event_msg","payload":{"type":"task_complete","turn_id":"new"}}"#,
         r#"{"type":"event_msg","payload":{"type":"turn_started","turn_id":"new"}}"#,
         r#"{"type":"event_msg","payload":{"type":"turn_complete","turn_id":"new"}}"#,
-        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"new","reason":"interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"new","reason":"cancelled"}}"#,
         r#"{"type":"event_msg","payload":{"type":"thread_rolled_back"}}"#,
         r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}"#,
         r#"{"type":"event_msg","payload":{"type":"task_started""#,
@@ -374,7 +387,7 @@ fn latest_restart_abort_rejects_non_restart_reasons() -> std::io::Result<()> {
     use std::io::Write;
 
     for boundary in [
-        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t","reason":"interrupted"}}"#,
+        r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t","reason":"cancelled"}}"#,
         r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"","reason":"interrupted"}}"#,
         r#"{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":null,"reason":"interrupted"}}"#,
     ] {

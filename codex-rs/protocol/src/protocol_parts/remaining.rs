@@ -1567,6 +1567,24 @@ mod tests {
     }
 
     #[test]
+    fn turn_aborted_event_accepts_legacy_runtime_restart_reason() -> Result<()> {
+        let event: EventMsg = serde_json::from_value(json!({
+            "type": "turn_aborted",
+            "reason": "runtime_restart_interrupted",
+            "turn_id": "old",
+        }))?;
+
+        match event {
+            EventMsg::TurnAborted(TurnAbortedEvent { reason, .. }) => {
+                assert_eq!(reason, TurnAbortReason::Interrupted);
+            }
+            _ => panic!("expected turn_aborted event"),
+        }
+
+        Ok(())
+    }
+
+    #[test]
     fn turn_context_item_deserializes_without_network() -> Result<()> {
         let item: TurnContextItem = serde_json::from_value(json!({
             "cwd": test_path_buf("/tmp"),

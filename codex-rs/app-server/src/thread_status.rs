@@ -1264,7 +1264,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shutdown_cleanup_preserves_runtime_restart_interruption() {
+    async fn shutdown_cleanup_preserves_interruption() {
         let manager = ThreadWatchManager::new();
         manager
             .upsert_thread(test_thread(
