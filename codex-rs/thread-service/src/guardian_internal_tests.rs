@@ -127,6 +127,10 @@ async fn guardian_test_session_and_turn_with_base_url(
 /// Registers `turn` as the session's active turn so capability gates such as
 /// `approval_origin_active` (which require the turn to be a live active task)
 /// pass, mirroring how a real in-progress turn is admitted before review.
+///
+/// Unlike `crate::session::tests::register_active_turn_for_test`, this goes
+/// through `Session::start_task`, so it consumes a runtime-restart permit and
+/// emits turn lifecycle events.
 async fn register_active_turn(session: &Arc<Session>, turn: &Arc<TurnContext>) {
     struct HoldActiveTurn;
     impl SessionTask for HoldActiveTurn {

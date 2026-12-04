@@ -3943,7 +3943,6 @@ async fn enable_strict_auto_review_for_turn_uses_originating_turn() {
 #[tokio::test]
 async fn request_permissions_emits_event_when_granular_policy_allows_requests() {
     let (session, mut turn_context, rx) = make_session_and_context_with_rx().await;
-    *session.active_turn.lock().await = Some(ActiveTurn::default());
     Arc::get_mut(&mut turn_context)
         .expect("single turn context ref")
         .approval_policy
@@ -3958,6 +3957,7 @@ async fn request_permissions_emits_event_when_granular_policy_allows_requests() 
 
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
     let call_id = "call-1".to_string();
     let expected_response = protocol::request_permissions::RequestPermissionsResponse {
         permissions: RequestPermissionProfile {
@@ -4021,7 +4021,6 @@ async fn request_permissions_emits_event_when_granular_policy_allows_requests() 
 #[tokio::test]
 async fn request_permissions_response_materializes_session_cwd_grants_before_recording() {
     let (session, mut turn_context, rx) = make_session_and_context_with_rx().await;
-    *session.active_turn.lock().await = Some(ActiveTurn::default());
     Arc::get_mut(&mut turn_context)
         .expect("single turn context ref")
         .approval_policy
@@ -4036,6 +4035,7 @@ async fn request_permissions_response_materializes_session_cwd_grants_before_rec
 
     let session = Arc::new(session);
     let turn_context = Arc::new(turn_context);
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
     let call_id = "call-1".to_string();
     let requested_permissions = RequestPermissionProfile {
         file_system: Some(FileSystemPermissions {
