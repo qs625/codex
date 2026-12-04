@@ -64,13 +64,18 @@ jobs:
           - set -Eeo pipefail
           - . /etc/profile || true
           - . "$HOME/.cargo/env"
-          # `corepack enable` cannot symlink into the read-only
-          # /opt/homebrew/bin. Install pnpm into a user-writable npm prefix
-          # and put it on PATH; persist PATH for later steps via an env file.
+          # The host node is v18, but electron-packager's yargs-parser needs
+          # Node >= 20. Install a user-local Node 20 (official arm64 build) and
+          # put it first on PATH; then install pnpm into a user prefix (corepack
+          # cannot symlink into the read-only /opt/homebrew/bin).
+          - NODE_VERSION=v20.18.1
+          - NODE_DIR="$HOME/.local/node-$NODE_VERSION"
+          - if [ ! -x "$NODE_DIR/bin/node" ]; then curl -fsSL --retry 3 "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz || curl -fsSL --retry 3 "https://cdn.npmmirror.com/binaries/node/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz; mkdir -p "$NODE_DIR" && tar -xzf /tmp/node.tar.gz -C "$NODE_DIR" --strip-components=1; fi
           - export npm_config_prefix="$HOME/.local"
-          - npm install -g pnpm@10.33.0
-          - printf 'export PATH="%s/.local/bin:%s/.cargo/bin:$PATH"\n' "$HOME" "$HOME" > "$HOME/.capsule_env"
+          - printf 'export PATH="%s/bin:%s/.local/bin:%s/.cargo/bin:$PATH"\n' "$NODE_DIR" "$HOME" "$HOME" > "$HOME/.capsule_env"
           - . "$HOME/.capsule_env"
+          - echo "node=$(node --version)"
+          - npm install -g pnpm@10.33.0
           - echo "pnpm=$(pnpm --version)"
       - name: Install dependencies
         commands:
