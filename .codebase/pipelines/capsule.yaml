@@ -32,6 +32,9 @@ jobs:
       # Internal mirrors; public npm/GitHub are slow or blocked from Bits.
       npm_config_registry: https://bnpm.byted.org/
       ELECTRON_MIRROR: https://bnpm.bytedance.net/mirrors/electron/
+      # @electron/get builds "<mirror><customDir>/<file>"; our mirror lays out
+      # versions without the leading "v", so override the default "v<version>".
+      ELECTRON_CUSTOM_DIR: "37.10.3"
       # Route cargo git/https deps over the internal relay proxy (the pinned
       # git deps live on github.com).
       http_proxy: http://sys-proxy-rd-relay.byted.org:8118
@@ -90,6 +93,10 @@ jobs:
           - . /etc/profile || true
           - . "$HOME/.capsule_env"
           - git config --global http.proxy "$http_proxy" || true
+          # Fail fast (before the ~7min cargo release build) if the electron
+          # binary is not reachable through the internal mirror + relay proxy.
+          - echo "checking electron mirror: ${ELECTRON_MIRROR}${ELECTRON_CUSTOM_DIR}/electron-v${ELECTRON_CUSTOM_DIR}-darwin-arm64.zip"
+          - curl -fsSL --retry 3 -o /dev/null "${ELECTRON_MIRROR}${ELECTRON_CUSTOM_DIR}/electron-v${ELECTRON_CUSTOM_DIR}-darwin-arm64.zip"
           - pnpm --dir apps/root-worker-prototype run package:mac:capsule
       - name: Summarize capsule
         commands:
