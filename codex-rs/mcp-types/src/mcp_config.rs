@@ -268,33 +268,6 @@ mod tests {
         }
     }
 
-    fn stdio_mcp_server(command: &str, args: Vec<&str>, env_vars: Vec<&str>) -> McpServerConfig {
-        McpServerConfig {
-            transport: McpServerTransportConfig::Stdio {
-                command: command.to_string(),
-                args: args.into_iter().map(str::to_string).collect(),
-                env: None,
-                env_vars: env_vars.into_iter().map(Into::into).collect(),
-                cwd: None,
-            },
-            experimental_environment: None,
-            enabled: true,
-            required: false,
-            supports_parallel_tool_calls: false,
-            tool_exposure: Default::default(),
-            disabled_reason: None,
-            startup_timeout_sec: None,
-            tool_timeout_sec: None,
-            default_tools_approval_mode: None,
-            enabled_tools: None,
-            disabled_tools: None,
-            scopes: None,
-            oauth: None,
-            oauth_resource: None,
-            tools: HashMap::new(),
-        }
-    }
-
     #[test]
     fn tool_plugin_provenance_collects_app_and_mcp_sources() {
         let provenance = tool_plugin_provenance_from_capability_summaries(&[

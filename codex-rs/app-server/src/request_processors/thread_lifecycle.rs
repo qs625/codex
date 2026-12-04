@@ -1216,11 +1216,6 @@ mod tests {
                 lifecycle: FakeThreadLifecycleRuntime::new(AgentStatus::Running),
             }
         }
-
-        fn with_no_listener_handle(mut self) -> Self {
-            self.listener_handle = None;
-            self
-        }
     }
 
     impl LiveThreadInspectionRuntime for FakeListenerRuntime {
@@ -2004,25 +1999,6 @@ mod tests {
                     thread_service_api::ActiveEventSubscriptionTracker::default(),
                 ),
             }
-        }
-
-        fn with_blocked_status_read(
-            status: AgentStatus,
-            status_read_started: oneshot::Sender<()>,
-            status_read_release: oneshot::Receiver<()>,
-        ) -> Self {
-            Self {
-                status: std::sync::Mutex::new(status),
-                status_read_started: tokio::sync::Mutex::new(Some(status_read_started)),
-                status_read_release: tokio::sync::Mutex::new(Some(status_read_release)),
-                active_event_subscriptions: Arc::new(
-                    thread_service_api::ActiveEventSubscriptionTracker::default(),
-                ),
-            }
-        }
-
-        fn set_status(&self, status: AgentStatus) {
-            *self.status.lock().expect("status lock") = status;
         }
     }
 

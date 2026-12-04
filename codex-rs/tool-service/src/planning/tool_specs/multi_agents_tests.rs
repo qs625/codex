@@ -4,8 +4,6 @@ use protocol::openai_models::ModelServiceTier;
 use protocol::openai_models::ReasoningEffort;
 use protocol::openai_models::ReasoningEffortPreset;
 use serde_json::json;
-use std::collections::BTreeMap;
-use tool_service_api::JsonSchema;
 use tool_service_api::JsonSchemaPrimitiveType;
 use tool_service_api::JsonSchemaType;
 
@@ -15,35 +13,6 @@ fn function_tool(tool: ToolSpec, expected_name: &str) -> ResponsesApiTool {
     };
     assert_eq!(tool.name, expected_name);
     tool
-}
-
-fn property_shapes(tool: &ResponsesApiTool) -> BTreeMap<String, JsonSchema> {
-    tool.parameters
-        .properties
-        .as_ref()
-        .expect("function tool should use object params")
-        .iter()
-        .map(|(name, schema)| (name.clone(), schema_shape(schema)))
-        .collect()
-}
-
-fn schema_shape(schema: &JsonSchema) -> JsonSchema {
-    let mut shape = schema.clone();
-    shape.description = None;
-    shape.items = shape.items.map(|item| Box::new(schema_shape(&item)));
-    shape.properties = shape.properties.map(|properties| {
-        properties
-            .into_iter()
-            .map(|(name, schema)| (name, schema_shape(&schema)))
-            .collect()
-    });
-    shape.any_of = shape.any_of.map(|variants| {
-        variants
-            .into_iter()
-            .map(|schema| schema_shape(&schema))
-            .collect()
-    });
-    shape
 }
 
 fn required_params(tool: &ResponsesApiTool) -> Vec<String> {

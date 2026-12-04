@@ -47,7 +47,6 @@ use tokio::time::sleep;
 use tokio::time::timeout;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-const TEST_THREAD_UNLOADING_DELAY_MS_ENV: &str = "CODEX_APP_SERVER_THREAD_UNLOADING_DELAY_MS";
 
 #[tokio::test]
 async fn thread_unsubscribe_keeps_thread_loaded_until_idle_timeout() -> Result<()> {

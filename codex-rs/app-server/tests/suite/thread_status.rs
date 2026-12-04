@@ -94,7 +94,6 @@ async fn restart_prepare_then_teardown_preserves_child_wait_candidate() -> Resul
 
 enum RestartExit {
     Eof,
-    ManualStop,
     LegacyWaiting,
     StaleActive,
     #[cfg(unix)]
@@ -235,22 +234,11 @@ async fn restart_waiting_thread_across_processes(
             }],
             ..Default::default()
         }).await?;
-        let active: TurnStartResponse = to_response(
+        let _: TurnStartResponse = to_response(
             first.read_stream_until_response_message(RequestId::Integer(request)).await?,
         )?;
         // Observe actual model dispatch before preparing, without a paid provider.
         timeout(DEFAULT_READ_TIMEOUT, server.wait_for_request_count(if child_wait { 4 } else { 3 })).await?;
-        if matches!(exit, RestartExit::ManualStop) {
-            let request = first.send_turn_interrupt_request(app_server_protocol::TurnInterruptParams {
-                thread_id: id.clone(),
-                turn_id: active.turn.id,
-            }).await?;
-            let _: app_server_protocol::TurnInterruptResponse = to_response(
-                timeout(DEFAULT_READ_TIMEOUT,
-                    first.read_stream_until_response_message(RequestId::Integer(request)),
-                ).await??,
-            )?;
-        } else {
         let request = first.send_client_lifecycle_shutdown_request(
             ClientLifecycleShutdownParams {
                 reason: Some("restart regression".into()),
@@ -264,9 +252,8 @@ async fn restart_waiting_thread_across_processes(
         )?;
         assert!(response.shutdown);
         eprintln!("after prepare response: {:?}", restart_status_slots(home.path(), &id).await?);
-        }
         match exit {
-            RestartExit::Eof | RestartExit::ManualStop | RestartExit::LegacyWaiting | RestartExit::StaleActive => {
+            RestartExit::Eof | RestartExit::LegacyWaiting | RestartExit::StaleActive => {
                 assert!(timeout(DEFAULT_READ_TIMEOUT, first.close_stdin_and_wait_for_exit()).await??.success());
             }
             #[cfg(unix)]
@@ -284,18 +271,14 @@ async fn restart_waiting_thread_across_processes(
             };
             record["type"] == "event_msg"
                 && record["payload"]["type"] == "turn_aborted"
-                && record["payload"]["reason"] == if matches!(exit, RestartExit::ManualStop) {
-                    "interrupted"
-                } else {
-                    "runtime_restart_interrupted"
-                }
+                && record["payload"]["reason"] == "runtime_restart_interrupted"
         }), "outgoing process must persist the expected abort reason");
         id
     };
     let after_exit = restart_status_slots(home.path(), &thread_id).await?;
     let ordinary = serde_json::to_string(&restart)?;
     assert_eq!(after_exit, (Some(ordinary.clone()), Some(ordinary)));
-    let restart = if historical || matches!(exit, RestartExit::LegacyWaiting | RestartExit::ManualStop | RestartExit::StaleActive) {
+    let restart = if historical || matches!(exit, RestartExit::LegacyWaiting | RestartExit::StaleActive) {
         let legacy = if historical { ThreadLifecycleStatus::Final {
             result: ThreadLifecycleFinalStatus::RuntimeRestartInterrupted,
         } } else if matches!(exit, RestartExit::StaleActive) {
@@ -332,11 +315,7 @@ async fn restart_waiting_thread_across_processes(
         ).await??,
     )?;
     let after_list = restart_status_slots(home.path(), &thread_id).await?;
-    let expected_ids = if matches!(exit, RestartExit::ManualStop) {
-        &[][..]
-    } else {
-        std::slice::from_ref(&thread_id)
-    };
+    let expected_ids = std::slice::from_ref(&thread_id);
     assert_eq!(listed.restart_recovery_thread_ids.as_deref(), Some(expected_ids));
     eprintln!("after first list: {after_list:?}");
     if subscription_wait {

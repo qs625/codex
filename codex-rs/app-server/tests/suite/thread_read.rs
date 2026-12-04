@@ -8,7 +8,6 @@ use app_server_protocol::InitializeParams;
 use app_server_protocol::ItemCompletedNotification;
 use app_server_protocol::ItemStartedNotification;
 use app_server_protocol::JSONRPCError;
-use app_server_protocol::JSONRPCMessage;
 use app_server_protocol::JSONRPCNotification;
 use app_server_protocol::JSONRPCResponse;
 use app_server_protocol::RequestId;
@@ -129,7 +128,6 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
-const INVALID_REQUEST_ERROR_CODE: i64 = -32600;
 
 async fn read_thread(
     mcp: &mut McpProcess,
@@ -206,10 +204,6 @@ fn append_rollout_items(
     Ok(())
 }
 
-async fn list_threads(mcp: &mut McpProcess) -> Result<Vec<app_server_protocol::Thread>> {
-    list_threads_with_state_db_only(mcp, false).await
-}
-
 async fn list_threads_with_state_db_only(
     mcp: &mut McpProcess,
     use_state_db_only: bool,
@@ -249,42 +243,6 @@ async fn list_loaded_threads(mcp: &mut McpProcess) -> Result<Vec<String>> {
     .await??;
     let ThreadLoadedListResponse { data, .. } = to_response::<ThreadLoadedListResponse>(list_resp)?;
     Ok(data)
-}
-
-async fn try_read_thread(
-    mcp: &mut McpProcess,
-    thread_id: &str,
-    include_turns: bool,
-) -> Result<Option<app_server_protocol::Thread>> {
-    let read_id = mcp
-        .send_thread_read_request(ThreadReadParams {
-            thread_id: thread_id.to_string(),
-            include_turns,
-        })
-        .await?;
-    let message = timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_response_or_error_message(RequestId::Integer(read_id)),
-    )
-    .await??;
-    match message {
-        JSONRPCMessage::Response(response) => {
-            let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(response)?;
-            Ok(Some(thread))
-        }
-        JSONRPCMessage::Error(error)
-            if error
-                .error
-                .message
-                .contains("includeTurns is unavailable before first user message") =>
-        {
-            Ok(None)
-        }
-        JSONRPCMessage::Error(error) => anyhow::bail!("thread/read failed: {:?}", error.error),
-        JSONRPCMessage::Notification(_) | JSONRPCMessage::Request(_) => {
-            unreachable!("read_stream_until_response_or_error_message filters these variants")
-        }
-    }
 }
 
 #[tokio::test]
@@ -3208,27 +3166,6 @@ fn append_schedule_subscription_snapshot(
         "payload": serde_json::to_value(SessionMetaLine { meta, git: None })?,
     })
     .to_string();
-    let mut file = std::fs::OpenOptions::new().append(true).open(file_path)?;
-    writeln!(file, "{line}")?;
-    Ok(())
-}
-
-fn append_compacted_item(
-    codex_home: &Path,
-    filename_ts: &str,
-    meta_rfc3339: &str,
-    thread_id: &str,
-) -> Result<()> {
-    let thread_id = protocol::ThreadId::from_string(thread_id)?;
-    let file_path = rollout_path(codex_home, filename_ts, &thread_id.to_string());
-    let line = serde_json::to_string(&RolloutLine {
-        timestamp: meta_rfc3339.to_string(),
-        item: RolloutItem::Compacted(CompactedItem {
-            message: "old display history compacted".to_string(),
-            replacement_history: Some(Vec::new()),
-            visible_replacement_history_len: None,
-        }),
-    })?;
     let mut file = std::fs::OpenOptions::new().append(true).open(file_path)?;
     writeln!(file, "{line}")?;
     Ok(())

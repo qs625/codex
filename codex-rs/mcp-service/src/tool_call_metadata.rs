@@ -214,11 +214,6 @@ mod tests {
             }
         }
 
-        fn with_cached_connectors(mut self, connectors: Vec<AppInfo>) -> Self {
-            self.cached_connectors = Some(connectors);
-            self
-        }
-
         fn with_fetched_connectors(mut self, connectors: Vec<AppInfo>) -> Self {
             self.fetched_connectors = connectors;
             self

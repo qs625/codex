@@ -11,7 +11,6 @@ use app_server_protocol::RequestId;
 use app_server_protocol::SandboxMode;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::SystemThreadKind;
-use app_server_protocol::Thread;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadListParams;
@@ -403,26 +402,6 @@ fn is_injected_context_item_completed_for_thread(
             == Some("injectedContext")
 }
 
-async fn assert_startup_injected_context_replayed_if_present(
-    mcp: &mut McpProcess,
-    thread: &Thread,
-) -> Result<()> {
-    if thread
-        .turns
-        .iter()
-        .flat_map(|turn| &turn.items)
-        .any(|item| matches!(item, ThreadItem::InjectedContext { .. }))
-    {
-        let completed = wait_for_startup_injected_context_completed(mcp, &thread.id).await?;
-        assert_completed_init_context_item(
-            completed,
-            &thread.id,
-            "startup item/completed notification",
-        );
-    }
-    Ok(())
-}
-
 /// The fresh `thread/start` response and `thread/started` notification do not
 /// carry the Init Context in `thread.turns`: the display projection drops
 /// `Initialization` items, which are instead delivered as a live
@@ -461,16 +440,6 @@ fn assert_completed_init_context_item(
             "{context} must not include removed external-agent tool spec text {unexpected}, got {init_context_text}"
         );
     }
-}
-
-async fn assert_startup_init_context_notification(
-    mcp: &mut McpProcess,
-    thread: &Thread,
-    context: &str,
-) -> Result<()> {
-    let completed = wait_for_startup_injected_context_completed(mcp, &thread.id).await?;
-    assert_completed_init_context_item(completed, &thread.id, context);
-    Ok(())
 }
 
 #[tokio::test]
