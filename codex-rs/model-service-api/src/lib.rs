@@ -156,17 +156,6 @@ impl ModelVisibleImageIndex {
     pub fn images(&self) -> &[ModelVisibleImage] {
         &self.images
     }
-
-    /// Returns an image only when the attachment id identifies exactly one
-    /// entry. Legacy duplicate ids are deliberately treated as ambiguous.
-    pub fn unique_by_attachment_id(&self, attachment_id: &str) -> Option<&ModelVisibleImage> {
-        let mut matches = self
-            .images
-            .iter()
-            .filter(|image| image.attachment_id.as_deref() == Some(attachment_id));
-        let image = matches.next()?;
-        matches.next().is_none().then_some(image)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
