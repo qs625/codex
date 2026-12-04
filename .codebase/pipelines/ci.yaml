@@ -88,8 +88,9 @@ jobs:
           # dependency, but a single pass needs ALL of them to succeed, so use
           # a generous retry budget before compiling offline (which separates
           # flaky network from real build failures).
-          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done
-          - cd codex-rs && cargo check --workspace --all-targets --offline
+          # NOTE: Bits runs all `commands` entries in one shell with a shared
+          # cwd, so this must be a single line that `cd`s only once.
+          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo check --workspace --all-targets --offline
       # Observability for the target-cache size decision (see Phase 2). Cheap
       # and non-failing: if the path is missing we still print something.
       - name: Report target cache size
