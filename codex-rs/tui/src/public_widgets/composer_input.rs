@@ -84,11 +84,6 @@ impl ComposerInput {
         self.inner.set_footer_hint_override(Some(mapped));
     }
 
-    /// Clear any previously set custom hint items and restore the default hints.
-    pub fn clear_hint_items(&mut self) {
-        self.inner.set_footer_hint_override(/*items*/ None);
-    }
-
     /// Desired height (in rows) for a given width.
     pub fn desired_height(&self, width: u16) -> u16 {
         self.inner.desired_height(width)
