@@ -80,6 +80,12 @@ jobs:
           key: rust-target
           restore_keys:
             - rust-target
+      # Surface the actual CPU the job got. `nproc` reports the host, while the
+      # cgroup quota is what cargo actually gets; print both so we can decide
+      # whether a larger spec is needed.
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
       - name: Workspace check
         commands:
           - git config --global http.proxy "$http_proxy"
