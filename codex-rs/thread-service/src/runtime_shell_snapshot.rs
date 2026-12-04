@@ -622,9 +622,20 @@ async fn find_rollout_path_by_thread_id(
                 let path = entry.path();
                 if dir_matches_thread(&path, target, session_id) {
                     if let Ok(head) = rollout::resolve_current_segment_path(&path).await {
-                        return Ok(Some(head));
+                        // `resolve_current_segment_path` returns the directory
+                        // itself when there is neither a manifest nor a base
+                        // segment. Such a container has no readable rollout, so
+                        // do not let the caller stat the directory mtime and
+                        // treat a live snapshot as stale.
+                        if !head.is_dir() {
+                            return Ok(Some(head));
+                        }
                     }
-                    return Ok(Some(path.join("rollout.jsonl")));
+                    let base = path.join("rollout.jsonl");
+                    if fs::try_exists(&base).await.unwrap_or(false) {
+                        return Ok(Some(base));
+                    }
+                    continue;
                 }
                 pending.push(path);
                 continue;
