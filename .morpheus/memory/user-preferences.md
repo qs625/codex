@@ -42,7 +42,8 @@
 - Runtime restart 恢复应保持直接：退出前把当时 active turns durable 标记为 typed `interrupted` 并完成写盘，启动时利用已有的单次 `thread/list` 为每个 interrupted thread 发送一条普通恢复 user input；客户端不清状态、不确认成功、不重试，后端正常 turn lifecycle 自然负责 `interrupted -> active` 和继续推进。不要把 Launcher PID、start identity、generation 或重复 participant 名单接入 thread 恢复协议。
 - 普通进程退出和重启退出调用同一个实际退出实现。退出打断的 turn 使用普通 `Interrupted` 生命周期状态。启动恢复沿用已有的持久退出来源，区分用户主动停止。准备阶段限于退出前必要的状态稳定和落盘（2026-11-19）。
 - 全程使用中文进行工作和记录。
-- 普通开发应先在对应 `dev` checkout 提交，再 merge 回主分支。
+- 普通开发在对应 `dev` checkout 的分支上提交，推分支跑 Bits CI；**CI 两个 job 全绿后 PM 才合并进 main**。owner 不得直接改 canonical main，CI 没绿不算交付完成（2026-12-04）。
+- CI 的 Rust job 已是 8 core / 32G（cgroup 800000 100000），无需再申请 ResourceCombo；`rust-target` 单一固定 key 缓存命中约 4GiB、restore 约 114s（2026-12-04）。
 - 代码已托管到公司仓库 `sia/sia-code-agent`（remote `sia`），并配置 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）。CI 全绿后它是 owner 的默认验证入口：owner 推分支等 CI，不再本地跑 `cargo check`/`cargo test`/`pnpm test`/`tsc`；仅 CI 覆盖不到的场景（macOS computer-use、安装态）才本地补跑。CI 由专职 `owner_ci` 维护，产品 owner 不顺手改 CI。不考虑与上游同步，这是独立产品（2026-12-04）。
 - CI 不跑 computer-use 相关测试（`apps/root-worker-prototype/electron/computerUse*.test.cjs`），仅在 CI 执行侧排除，测试文件本身保留（2026-12-04）。
 - 多个 CI run 并发时缓存不得互相覆盖：`actions/cache` 的 save key 必须 per-commit 不可变（如 `rust-target-<branch>-<lockhash>-<shortsha>`），恢复靠前缀 `restore_keys`；不要用全局兜底 key（2026-12-04）。

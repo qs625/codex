@@ -72,6 +72,14 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 7. 在所属 checkout 提交当前任务改动。**阶段边界必须提交**：调研/归因完成、实现完成、review 修复完成、验证完成，各自形成提交或至少落盘补丁，不要把多阶段成果攒成一次未提交的工作区状态。
 8. 按交付格式汇总结果，并回报 commit hash。
 
+### 交付到 main 的唯一路径（CI 门禁）
+
+- 每个任务在自己的分支上提交，**不要直接改 canonical main**。
+- 提交后把分支推到 `sia`（`LEFTHOOK=0 git push sia <branch>`），让 Bits CI 在该分支上跑 `morpheus ci`。
+- 只有 CI 两个 job 全绿，PM 才会把分支合并进 `main`。
+- 回报时必须给出：分支名、commit hash、CI run id 与两个 job 的最终状态。CI 没绿就不算交付完成。
+- CI 失败时由你自己修到全绿（可改测试期望、可改 CI 配置），只有需要改产品行为或引入新依赖时才回报 PM。
+
 **任务面板由 owner 自己记账。** 归属取自调用线程的 agent path，PM 代写只会记成 PM 自己，所以 owner 必须亲自写入：
 
 - 工具是嵌套 MCP：`mcp__morpheus_browser__manage_project_tasks`，通常需经 `exec` 调用；参数里的 `author` 是 Ignored，不要试图伪造归属。
