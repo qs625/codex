@@ -318,6 +318,29 @@ impl HookEventName {
 }
 
 #[cfg(test)]
+mod thread_lifecycle_final_status_alias_tests {
+    use super::ThreadLifecycleFinalStatus;
+    use super::ThreadLifecycleStatus;
+
+    #[test]
+    fn legacy_runtime_restart_interrupted_deserializes_to_interrupted() {
+        // Old DB/thread-status rows used `runtimeRestartInterrupted`; an
+        // upgrade must still read them back as a recoverable interruption.
+        let status: ThreadLifecycleStatus = serde_json::from_value(serde_json::json!({
+            "type": "final",
+            "result": { "type": "runtimeRestartInterrupted" },
+        }))
+        .expect("legacy final status should deserialize");
+        assert_eq!(
+            status,
+            ThreadLifecycleStatus::Final {
+                result: ThreadLifecycleFinalStatus::Interrupted,
+            }
+        );
+    }
+}
+
+#[cfg(test)]
 mod hook_event_name_label_tests {
     use super::HookEventName;
 

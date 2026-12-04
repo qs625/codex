@@ -325,6 +325,7 @@ fn scan_index_finds_latest_match_among_mixed_entries() -> std::io::Result<()> {
     assert_eq!(found_other_by_id, Some(expected_other));
     Ok(())
 }
+
 #[test]
 fn latest_turn_was_interrupted_accepts_legacy_runtime_restart_reason() -> std::io::Result<()> {
     use std::io::Write;
