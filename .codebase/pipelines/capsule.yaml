@@ -1,0 +1,138 @@
+name: morpheus capsule
+
+# Manual-only: macOS runners are scarce and a cold Capsule build is slow, so
+# this pipeline is never triggered by push. Run it on demand for the branch or
+# commit that needs an installable Capsule artifact.
+trigger:
+  manual: {}
+
+jobs:
+  capsule:
+    name: macOS Runtime Capsule
+    # bitscloud-onesite-mac is an Apple Silicon (M2 Ultra, arm64, macOS 15.x,
+    # Xcode 26) macOS VM cluster. It requires an `image:` tag (unlike the tron
+    # pool, which rejects image:none with "only support container, linux vm and
+    # macos vm"), so reuse a generic tag that other repos build macOS arm64
+    # artifacts with on this same cluster. Because the host is natively arm64,
+    # the capsule's hard-coded --arch=arm64 and swiftc (no -target) are correct
+    # with no cross-compilation.
+    image: python3.11.3:1.2
+    runs-on:
+      cluster: bitscloud-onesite-mac
+      selectors:
+        - key: cloudbuild/xcodeVersion
+          operator: in
+          values: ["26.0"]
+    auto-cache: false
+    timeout: 120
+    envs:
+      CI: "true"
+      FROM_GITLAB_CI: "1"
+      Force_Bash_As_Shell: "1"
+      # Internal mirrors; public npm/GitHub are slow or blocked from Bits.
+      npm_config_registry: https://bnpm.byted.org/
+      ELECTRON_MIRROR: https://bnpm.bytedance.net/mirrors/electron/
+      # @electron/get builds "<mirror><customDir>/<file>"; our mirror lays out
+      # versions without the leading "v", so override the default "v<version>".
+      ELECTRON_CUSTOM_DIR: "37.10.3"
+      # Route cargo git/https deps over the internal relay proxy (the pinned
+      # git deps live on github.com).
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout@feat/mac
+      - name: Report host and toolchain
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - echo "uname_m=$(uname -m) cpu=$(sysctl -n machdep.cpu.brand_string 2>&1 || echo unknown)"
+          - echo "xcodebuild=$(xcodebuild -version 2>&1 | tr '\n' ' ' || echo missing)"
+          - echo "swiftc=$(swiftc --version 2>&1 | head -1 || echo missing)"
+          - echo "node=$(node --version 2>&1 || echo missing) corepack=$(corepack --version 2>&1 || echo missing)"
+      - name: Install Rust toolchain
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - |
+            if ! command -v cargo >/dev/null 2>&1; then
+              curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            fi
+          - . "$HOME/.cargo/env"
+          - echo "rustc=$(rustc --version) cargo=$(cargo --version)"
+      - name: Enable pnpm
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.cargo/env"
+          # The host node is v18, but electron-packager's yargs-parser needs
+          # Node >= 20. Install a user-local Node 20 (official arm64 build) and
+          # put it first on PATH; then install pnpm into a user prefix (corepack
+          # cannot symlink into the read-only /opt/homebrew/bin).
+          - NODE_VERSION=v20.18.1
+          - NODE_DIR="$HOME/.local/node-$NODE_VERSION"
+          - if [ ! -x "$NODE_DIR/bin/node" ]; then curl -fsSL --retry 3 "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz || curl -fsSL --retry 3 "https://cdn.npmmirror.com/binaries/node/$NODE_VERSION/node-$NODE_VERSION-darwin-arm64.tar.gz" -o /tmp/node.tar.gz; mkdir -p "$NODE_DIR" && tar -xzf /tmp/node.tar.gz -C "$NODE_DIR" --strip-components=1; fi
+          - export npm_config_prefix="$HOME/.local"
+          - printf 'export PATH="%s/bin:%s/.local/bin:%s/.cargo/bin:$PATH"\n' "$NODE_DIR" "$HOME" "$HOME" > "$HOME/.capsule_env"
+          - . "$HOME/.capsule_env"
+          - echo "node=$(node --version)"
+          - npm install -g pnpm@10.33.0
+          - echo "pnpm=$(pnpm --version)"
+      - name: Install dependencies
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          - pnpm install --frozen-lockfile
+          - pnpm --dir tools/macos-packager --ignore-workspace install --frozen-lockfile --ignore-scripts
+      - name: Build Runtime Capsule
+        commands:
+          - set -Eeo pipefail
+          - . /etc/profile || true
+          - . "$HOME/.capsule_env"
+          - git config --global http.proxy "$http_proxy" || true
+          # `pnpm install` already ran electron's postinstall, which fetched the
+          # arm64 electron zip via ELECTRON_MIRROR into @electron/get's cache.
+          # Reuse that exact zip for electron-packager via the offline zip dir
+          # instead of letting packager re-download (which 403s on the mirror's
+          # private bucket when hit directly).
+          - |
+            zip_name="electron-v37.10.3-darwin-arm64.zip"
+            src_zip="$(find "$HOME/Library/Caches/electron" -name "$zip_name" 2>/dev/null | head -1)"
+            test -n "$src_zip" || { echo "electron zip not found in cache"; exit 1; }
+            zip_dir="$HOME/.capsule-electron"
+            mkdir -p "$zip_dir"
+            chmod 755 "$zip_dir"
+            cp -f "$src_zip" "$zip_dir/$zip_name"
+            chmod 644 "$zip_dir/$zip_name"
+            echo "electron zip: $zip_dir/$zip_name ($(shasum -a 256 "$zip_dir/$zip_name" | cut -d' ' -f1))"
+            export MORPHEUS_ELECTRON_ZIP_DIR="$zip_dir"
+            pnpm --dir apps/root-worker-prototype run package:mac:capsule
+      - name: Summarize capsule
+        commands:
+          - set -Eeo pipefail
+          - launcher_home="$HOME/.morpheus/runtime-launcher"
+          - incoming_dir="$(find "$launcher_home/incoming" -mindepth 1 -maxdepth 1 -type d | head -1)"
+          - test -n "$incoming_dir" || { echo "no capsule incoming dir found"; exit 1; }
+          - echo "CAPSULE_DIR=$incoming_dir"
+          - node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log("releaseId="+m.releaseId);console.log("sourceCommit="+(m.metadata&&m.metadata.sourceCommit));console.log("arch="+(m.target&&m.target.arch));console.log("entries="+m.entries.length);' "$incoming_dir/capsule.json"
+          - du -sh "$incoming_dir"
+          - echo "$incoming_dir" > capsule-dir.txt
+      - id: archive
+        name: Archive capsule
+        commands:
+          - set -Eeo pipefail
+          - incoming_dir="$(cat capsule-dir.txt)"
+          - mkdir -p capsule-out
+          - base="morpheus-capsule-$(git rev-parse --short HEAD)-$(uname -m)"
+          - if command -v zstd >/dev/null; then out="capsule-out/$base.tar.zst"; tar --zstd -cf "$out" -C "$(dirname "$incoming_dir")" "$(basename "$incoming_dir")"; else out="capsule-out/$base.tar.gz"; tar -czf "$out" -C "$(dirname "$incoming_dir")" "$(basename "$incoming_dir")"; fi
+          - ls -lh "$out"
+          - echo "CAPSULE_ARCHIVE=$out"
+          - echo "::set-output name=name::$base"
+      - name: Upload capsule artifact
+        uses: actions/upload-artifact
+        inputs:
+          name: ${{ Steps.archive.Outputs.name }}
+          path: capsule-out/*.tar.*
