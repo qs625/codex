@@ -93,13 +93,23 @@ jobs:
           - . /etc/profile || true
           - . "$HOME/.capsule_env"
           - git config --global http.proxy "$http_proxy" || true
-          # Fail fast (before the ~7min cargo release build) if the electron
-          # binary is not reachable through the internal mirror + relay proxy.
+          # `pnpm install` already ran electron's postinstall, which fetched the
+          # arm64 electron zip via ELECTRON_MIRROR into @electron/get's cache.
+          # Reuse that exact zip for electron-packager via the offline zip dir
+          # instead of letting packager re-download (which 403s on the mirror's
+          # private bucket when hit directly).
           - |
-            url="${ELECTRON_MIRROR}${ELECTRON_CUSTOM_DIR}/electron-v${ELECTRON_CUSTOM_DIR}-darwin-arm64.zip"
-            echo "checking electron mirror: $url"
-            curl -fsSL --retry 3 -o /dev/null "$url"
-          - pnpm --dir apps/root-worker-prototype run package:mac:capsule
+            zip_name="electron-v37.10.3-darwin-arm64.zip"
+            src_zip="$(find "$HOME/Library/Caches/electron" -name "$zip_name" 2>/dev/null | head -1)"
+            test -n "$src_zip" || { echo "electron zip not found in cache"; exit 1; }
+            zip_dir="$HOME/.capsule-electron"
+            mkdir -p "$zip_dir"
+            chmod 755 "$zip_dir"
+            cp -f "$src_zip" "$zip_dir/$zip_name"
+            chmod 644 "$zip_dir/$zip_name"
+            echo "electron zip: $zip_dir/$zip_name ($(shasum -a 256 "$zip_dir/$zip_name" | cut -d' ' -f1))"
+            export MORPHEUS_ELECTRON_ZIP_DIR="$zip_dir"
+            pnpm --dir apps/root-worker-prototype run package:mac:capsule
       - name: Summarize capsule
         commands:
           - set -Eeo pipefail
