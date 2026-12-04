@@ -207,12 +207,6 @@ impl From<CoreMcpToolCallError> for McpToolCallError {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
-pub struct McpServerRefreshParams {}
-
-#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema-export", ts(export))]
 pub struct McpServerRefreshResponse {}
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
