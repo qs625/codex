@@ -34,7 +34,6 @@ use thread_service_api::ToolRuntimeNetworkApprovalError;
 
 /// Boxed future returned by object-safe approval service APIs.
 pub type ApprovalServiceFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-pub type ApprovalServiceFutureStatic<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 pub use session_contracts::ApprovalSessionCapability;
 pub use session_contracts::ApprovalSessionFuture;
 pub use session_contracts::PermissionRequestPayload;
