@@ -68,11 +68,12 @@ jobs:
           paths:
             - /root/.cargo/registry
           # Fully determined by Cargo.lock; concurrent writers store identical
-          # bytes, so the race is benign.
-          key: cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
+          # bytes, so the race is benign. `v2` retires the old entry that
+          # packed registry+git together (whose git half failed to restore);
+          # no bare fallback, or we would re-select that broken entry.
+          key: cargo-registry-v2-${{ Steps.cargo_checksum.Outputs.hash }}
           restore_keys:
-            - cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
-            - cargo-registry
+            - cargo-registry-v2-${{ Steps.cargo_checksum.Outputs.hash }}
       - name: Cache cargo git deps
         uses: actions/cache
         inputs:
