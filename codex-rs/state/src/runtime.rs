@@ -290,7 +290,7 @@ ON CONFLICT(id) DO NOTHING
     Ok(())
 }
 
-pub fn state_db_filename() -> String {
+fn state_db_filename() -> String {
     STATE_DB_FILENAME.to_string()
 }
 
@@ -298,7 +298,7 @@ pub fn state_db_path(codex_home: &Path) -> PathBuf {
     codex_home.join(state_db_filename())
 }
 
-pub fn logs_db_filename() -> String {
+fn logs_db_filename() -> String {
     LOGS_DB_FILENAME.to_string()
 }
 
