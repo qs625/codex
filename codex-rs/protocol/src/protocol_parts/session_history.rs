@@ -166,15 +166,6 @@ pub struct ImageGenerationEndEvent {
     pub image_url: Option<String>,
 }
 
-// Conversation kept for backward compatibility.
-/// Response payload for `Op::GetHistory` containing the current session's
-/// in-memory transcript.
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
-pub struct ConversationPathResponseEvent {
-    pub conversation_id: ThreadId,
-    pub path: PathBuf,
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
 pub struct ResumedHistory {
     pub conversation_id: ThreadId,
