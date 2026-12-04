@@ -1,6 +1,0 @@
-load("//:defs.bzl", "codex_rust_crate")
-
-codex_rust_crate(
-    name = "approval-service-api",
-    crate_name = "approval_service_api",
-)
