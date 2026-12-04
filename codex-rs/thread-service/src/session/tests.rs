@@ -8,6 +8,65 @@ pub(crate) async fn root_mode_for_startup_test(
 ) -> Option<protocol::protocol::RootThreadMode> {
     session.state.lock().await.session_configuration.root_thread_mode
 }
+
+/// Registers `turn` as a live active task on `session` without spawning a real
+/// task body or emitting lifecycle events.
+///
+/// Approval and permission flows gate on `approval_origin_active` (and on the
+/// turn being present in `active_turn.tasks`), so fixtures that exercise those
+/// paths must admit the turn the same way a real in-progress turn is admitted.
+/// Inserting a synthetic `RunningTask` keeps the fixture side-effect free:
+/// nothing runs, no events are emitted, and no runtime-restart permit is
+/// consumed.
+pub(crate) async fn register_active_turn_for_test(
+    session: &Arc<Session>,
+    turn: &Arc<super::turn_context::TurnContext>,
+) {
+    struct HoldActiveTurnTask;
+    impl SessionTask for HoldActiveTurnTask {
+        fn kind(&self) -> TaskKind {
+            TaskKind::Regular
+        }
+
+        fn span_name(&self) -> &'static str {
+            "session_test.hold_active_turn"
+        }
+
+        async fn run(
+            self: Arc<Self>,
+            _session: Arc<SessionTaskContext>,
+            _ctx: Arc<super::turn_context::TurnContext>,
+            _input: Vec<protocol::user_input::UserInput>,
+            cancellation_token: tokio_util::sync::CancellationToken,
+        ) -> Option<String> {
+            cancellation_token.cancelled().await;
+            None
+        }
+    }
+
+    let _ = turn.self_weak.set(Arc::downgrade(turn));
+    let (_done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    let handle = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async {}));
+    let running_task = crate::state::RunningTask {
+        code_mode_admission: Arc::new(Default::default()),
+        code_mode_tracker: None,
+        done: done_rx,
+        kind: TaskKind::Regular,
+        records_turn_token_usage_on_span: false,
+        task: Arc::new(HoldActiveTurnTask),
+        cancellation_token: tokio_util::sync::CancellationToken::new(),
+        handle,
+        shutdown_settlement: crate::tasks::ShutdownTaskSettlement::Execution,
+        turn_context: Arc::clone(turn),
+        turn_extension_data: Arc::new(extension_api::ExtensionData::new("test")),
+        _timer: None,
+    };
+    let mut active = session.active_turn.lock().await;
+    active
+        .get_or_insert_with(crate::state::ActiveTurn::default)
+        .add_task(running_task);
+}
+
 use crate::config::CONFIG_TOML_FILE;
 use crate::config::ConfigBuilder;
 use crate::config::test_config;

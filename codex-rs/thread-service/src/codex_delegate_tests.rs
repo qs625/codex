@@ -183,7 +183,14 @@ async fn run_codex_thread_interactive_respects_pre_cancelled_spawn() {
 async fn handle_request_permissions_uses_tool_call_id_for_round_trip() {
     let (parent_session, parent_ctx, rx_events) =
         crate::session::tests::make_session_and_context_with_rx().await;
-    *parent_session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+    // Approvals only surface for a turn that is a live active task; register the
+    // fixture turn the same way a real in-progress turn is admitted.
+    crate::session::tests::register_active_turn_for_test(&parent_session, &parent_ctx).await;
+    assert_eq!(
+        parent_session.active_turn_id().await.as_deref(),
+        Some(parent_ctx.sub_id.as_str()),
+        "request_permissions fixture must register the origin turn as active"
+    );
 
     let (tx_sub, rx_sub) = bounded(SUBMISSION_CHANNEL_CAPACITY);
     let (_tx_events, rx_events_child) = bounded(SUBMISSION_CHANNEL_CAPACITY);
@@ -242,10 +249,16 @@ async fn handle_request_permissions_uses_tool_call_id_for_round_trip() {
         }
     });
 
-    let request_event = timeout(Duration::from_secs(1), rx_events.recv())
+    let request_event = timeout(Duration::from_secs(1), async {
+        loop {
+            let event = rx_events.recv().await.expect("request_permissions event missing");
+            if matches!(event.msg, EventMsg::RequestPermissions(_)) {
+                return event;
+            }
+        }
+    })
         .await
-        .expect("request_permissions event timed out")
-        .expect("request_permissions event missing");
+        .expect("request_permissions event timed out");
     let EventMsg::RequestPermissions(request) = request_event.msg else {
         panic!("expected RequestPermissions event");
     };
