@@ -32,7 +32,7 @@ jobs:
       # whether cross-compilation is required.
       - name: Probe host and toolchain
         commands:
-          - set -Eeuo pipefail
+          - set -Eeo pipefail
           - . /etc/profile || true
           - echo "uname_m=$(uname -m) arch=$(uname -s)"
           - sw_vers || true
@@ -44,19 +44,19 @@ jobs:
           - df -h . | tail -1
       - name: Build app-server (release)
         commands:
-          - set -Eeuo pipefail
+          - set -Eeo pipefail
           - . /etc/profile || true
           - cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server --release
           - echo "app_server_arch=$(file codex-rs/target/release/app-server 2>&1 || echo missing)"
       - name: Build runtime-launcher (release)
         commands:
-          - set -Eeuo pipefail
+          - set -Eeo pipefail
           - . /etc/profile || true
           - cargo build --manifest-path codex-rs/Cargo.toml -p runtime-launcher --bin runtime-launcher --release
           - echo "launcher_arch=$(file codex-rs/target/release/runtime-launcher 2>&1 || echo missing)"
       - name: Probe swift helper arch
         commands:
-          - set -Eeuo pipefail
+          - set -Eeo pipefail
           - . /etc/profile || true
           - mkdir -p .morpheus/bin
           - swiftc apps/root-worker-prototype/electron/computerUseMacNative.swift -O -framework AppKit -framework ApplicationServices -framework ScreenCaptureKit -framework Security -framework Network -o .morpheus/bin/root-worker-computer-use.probe
