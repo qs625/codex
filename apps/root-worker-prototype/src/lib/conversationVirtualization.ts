@@ -19,8 +19,6 @@ type ConversationVirtualLayout = {
   heights: number[];
   offsets: number[];
   totalHeight: number;
-  /// Merged-row index for each cell (parallel to the `cells` input).
-  cellRowIndex: number[];
   /// Pixel offset (top) for each cell, after extra rows are interleaved.
   cellTop: number[];
   /// Ordered rows aligned with `offsets`: either a cell (by input index) or an
@@ -116,13 +114,11 @@ export function buildConversationVirtualLayout(
 
   if (extraRows.length === 0) {
     const offsets = new Array<number>(cells.length);
-    const cellRowIndex = new Array<number>(cells.length);
     const cellTop = new Array<number>(cells.length);
     const rows: ConversationVirtualRow[] = new Array(cells.length);
     let cursor = 0;
     for (let index = 0; index < cellHeights.length; index += 1) {
       offsets[index] = cursor;
-      cellRowIndex[index] = index;
       cellTop[index] = cursor;
       rows[index] = { kind: "cell", cellIndex: index };
       cursor += cellHeights[index]!;
@@ -134,7 +130,6 @@ export function buildConversationVirtualLayout(
       heights: cellHeights,
       offsets,
       totalHeight: cursor,
-      cellRowIndex,
       cellTop,
       rows,
     };
@@ -153,7 +148,6 @@ export function buildConversationVirtualLayout(
   const heights: number[] = [];
   const offsets: number[] = [];
   const rows: ConversationVirtualRow[] = [];
-  const cellRowIndex = new Array<number>(cells.length);
   const cellTop = new Array<number>(cells.length);
   let cursor = 0;
   let first = true;
@@ -182,12 +176,11 @@ export function buildConversationVirtualLayout(
   pushExtrasAfter(-1);
   for (let index = 0; index < cells.length; index += 1) {
     const rowIndex = pushRow(cellHeights[index]!, { kind: "cell", cellIndex: index });
-    cellRowIndex[index] = rowIndex;
     cellTop[index] = offsets[rowIndex]!;
     pushExtrasAfter(index);
   }
 
-  return { heights, offsets, totalHeight: cursor, cellRowIndex, cellTop, rows };
+  return { heights, offsets, totalHeight: cursor, cellTop, rows };
 }
 
 export function findConversationWindow(

@@ -169,7 +169,7 @@ function Harness() {
     isApplyingRunConfig: false,
     isSending: false,
     isStoppingTurn: false,
-    retryCardState: null,
+    retryRow: null,
     runModels: emptyArray,
     runModelsError: null,
     runModelsLoading: false,

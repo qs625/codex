@@ -176,6 +176,7 @@ import {
   type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
+import { applyRetryAttempt } from "./lib/retryRowState";
 import {
   appendAgentDelta,
   appendCommandExecutionDelta,
@@ -3179,47 +3180,13 @@ function App() {
           if (activeTurn && activeTurn.id !== notification.turnId) {
             break;
           }
-          setRetryByThread((current) => {
-            const existing = current[notification.threadId];
-            const sameTurn = existing?.turnId === notification.turnId;
-            // While the user is stopping, a retry fact that arrives late must
-            // not flip the row back to waiting; the Stop outcome owns the phase.
-            if (sameTurn && existing?.phase === "stopping") {
-              return {
-                ...current,
-                [notification.threadId]: {
-                  ...existing,
-                  attempt: notification.attempt,
-                  limit: notification.limit ?? existing.limit ?? null,
-                  source: notification.source,
-                  nextAttemptAtMs: notification.nextAttemptAtMs,
-                },
-              };
-            }
-            // Insert once at the retry site: keep the anchor + startedAt from
-            // the first attempt of this turn so the row stays put and the span
-            // starts at the original failure.
-            const anchorCellId = sameTurn
-              ? (existing?.anchorCellId ?? null)
-              : currentConversationAnchorCellId(notification.threadId);
-            const startedAtMs = sameTurn
-              ? (existing?.startedAtMs ?? null)
-              : notification.nextAttemptAtMs - notification.delayMs;
-            return {
-              ...current,
-              [notification.threadId]: {
-                phase: "waiting",
-                attempt: notification.attempt,
-                turnId: notification.turnId,
-                limit: notification.limit ?? null,
-                source: notification.source,
-                nextAttemptAtMs: notification.nextAttemptAtMs,
-                startedAtMs,
-                endedAtMs: null,
-                anchorCellId,
-              },
-            };
-          });
+          setRetryByThread((current) =>
+            applyRetryAttempt(
+              current,
+              notification,
+              currentConversationAnchorCellId(notification.threadId),
+            ),
+          );
           break;
         }
         case "turn/started":
