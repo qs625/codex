@@ -17,6 +17,9 @@ jobs:
     name: Rust check and tests
     image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
     timeout: 90
+    # This job already gets 8 cores (32G): `Report runner resources` prints
+    # `nproc=64 cgroup=800000 100000`, i.e. an 8-CPU cgroup quota. Do NOT add a
+    # `runs-on.spec` / ResourceCombo request for "8 core" — it is already 8.
     envs:
       # Use the toolchain already baked into the image. Otherwise the
       # `components` list in codex-rs/rust-toolchain.toml makes rustup install a
@@ -51,18 +54,36 @@ jobs:
           paths:
             - codex-rs/Cargo.lock
             - codex-rs/rust-toolchain.toml
+      # Registry and git are cached SEPARATELY on purpose. Combining them in
+      # one actions/cache step made the second path (/root/.cargo/git) fail to
+      # restore ("rename ... CACHEDIR.TAG: no such file"), so the 6 GitHub git
+      # dependencies (nucleo, crossterm, ratatui, tokio-tungstenite,
+      # tungstenite-rs, runfiles) were re-fetched from github.com every run,
+      # which is both slow and the source of the transient proxy 401s. With
+      # the git dir restored, `cargo fetch --locked` finds the pinned revs
+      # locally and does not touch the network.
       - name: Cache cargo registry
         uses: actions/cache
         inputs:
           paths:
             - /root/.cargo/registry
-            - /root/.cargo/git
-          # Registry contents are fully determined by Cargo.lock, so concurrent
-          # runs writing this key store identical bytes; the race is benign.
-          key: cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
+          # Fully determined by Cargo.lock; concurrent writers store identical
+          # bytes, so the race is benign. `v2` retires the old entry that
+          # packed registry+git together (whose git half failed to restore);
+          # no bare fallback, or we would re-select that broken entry.
+          key: cargo-registry-v2-${{ Steps.cargo_checksum.Outputs.hash }}
           restore_keys:
-            - cargo-registry-${{ Steps.cargo_checksum.Outputs.hash }}
-            - cargo-registry
+            - cargo-registry-v2-${{ Steps.cargo_checksum.Outputs.hash }}
+      - name: Cache cargo git deps
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/git
+          # Pinned git revs come from Cargo.lock, so this is deterministic too.
+          key: cargo-git-${{ Steps.cargo_checksum.Outputs.hash }}
+          restore_keys:
+            - cargo-git-${{ Steps.cargo_checksum.Outputs.hash }}
+            - cargo-git
       - name: Cache rust target
         uses: actions/cache
         inputs:
