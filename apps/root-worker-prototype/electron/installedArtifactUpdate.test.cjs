@@ -51,46 +51,34 @@ test("Cargo metadata owns target resolution even when an environment target is c
   }
 });
 
-test("candidate metadata and build use the same plan environment instead of process Cargo selection", () => {
+test("candidate metadata and build use the official cargo command", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "cargo-plan-env-"));
-  const previous = process.env.MORPHEUS_CARGO_STOCK;
   try {
-    const wrapper = path.join(root, ".local/share/morpheus/cargo/bin/cargo");
-    fs.mkdirSync(path.dirname(wrapper), { recursive: true });
-    fs.writeFileSync(wrapper, "fixture");
     fs.mkdirSync(path.join(root, "codex-rs"));
     fs.mkdirSync(path.join(root, "apps/root-worker-prototype"), { recursive: true });
-    for (const stock of [true, false]) {
-      if (stock) delete process.env.MORPHEUS_CARGO_STOCK;
-      else process.env.MORPHEUS_CARGO_STOCK = "1";
-      const commandEnv = { HOME: root, CARGO_TARGET_DIR: path.join(root, "external") };
-      if (stock) commandEnv.MORPHEUS_CARGO_STOCK = "1";
-      const expected = stock ? path.join(root, ".cargo/bin/cargo") : wrapper;
-      const target = stock ? commandEnv.CARGO_TARGET_DIR : path.join(root, "codex-rs/target");
-      const plan = resolveInstalledArtifactUpdatePlan({
-        workspace: root, commandEnv, env: commandEnv, isPackaged: true,
-        platform: "darwin", resourcesPath: "/Applications/Test.app/Contents/Resources",
-        spawnSync(command) {
-          assert.equal(command, expected);
-          return { status: 0, stdout: JSON.stringify({ target_directory: target }) };
-        },
-      });
-      assert.equal(plan.appServerBinaryPath, path.join(target, "release/app-server"));
-      let built;
-      assert.throws(() => updateInstalledArtifacts(plan, {
-        activationId: stock ? "stock" : "fork",
-        runCommand(command, args) {
-          if (args[0] === "build" && args.includes("--release")) {
-            built = command;
-            throw new Error("stop before candidate packaging");
-          }
-        },
-      }), /stop before candidate packaging/);
-      assert.equal(built, expected);
-    }
+    const commandEnv = { HOME: root, CARGO_TARGET_DIR: path.join(root, "external") };
+    const target = commandEnv.CARGO_TARGET_DIR;
+    const plan = resolveInstalledArtifactUpdatePlan({
+      workspace: root, commandEnv, env: commandEnv, isPackaged: true,
+      platform: "darwin", resourcesPath: "/Applications/Test.app/Contents/Resources",
+      spawnSync(command) {
+        assert.equal(command, "cargo");
+        return { status: 0, stdout: JSON.stringify({ target_directory: target }) };
+      },
+    });
+    assert.equal(plan.appServerBinaryPath, path.join(target, "release/app-server"));
+    let built;
+    assert.throws(() => updateInstalledArtifacts(plan, {
+      activationId: "official",
+      runCommand(command, args) {
+        if (args[0] === "build" && args.includes("--release")) {
+          built = command;
+          throw new Error("stop before candidate packaging");
+        }
+      },
+    }), /stop before candidate packaging/);
+    assert.equal(built, "cargo");
   } finally {
-    if (previous === undefined) delete process.env.MORPHEUS_CARGO_STOCK;
-    else process.env.MORPHEUS_CARGO_STOCK = previous;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
