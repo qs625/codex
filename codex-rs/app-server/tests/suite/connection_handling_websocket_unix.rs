@@ -32,131 +32,84 @@ use wiremock::matchers::method;
 use wiremock::matchers::path_regex;
 
 #[tokio::test]
-async fn websocket_transport_ctrl_c_waits_for_running_turn_before_exit() -> Result<()> {
+async fn websocket_transport_ctrl_c_aborts_running_turn_and_exits() -> Result<()> {
     let GracefulCtrlCFixture {
         _codex_home,
         _server,
         mut process,
         mut ws,
+        rollout_path,
     } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
 
     send_sigint(&process)?;
-    assert_process_does_not_exit_within(&mut process, Duration::from_millis(300)).await?;
 
     let status = wait_for_process_exit_within(
         &mut process,
         Duration::from_secs(10),
-        "timed out waiting for graceful Ctrl-C restart shutdown",
+        "timed out waiting for Ctrl-C shutdown",
     )
     .await?;
     assert!(status.success(), "expected graceful exit, got {status}");
 
     expect_websocket_disconnect(&mut ws).await?;
+    assert_turn_aborted_interrupted(&rollout_path)?;
 
     Ok(())
 }
 
 #[tokio::test]
-async fn websocket_transport_second_ctrl_c_forces_exit_while_turn_running() -> Result<()> {
+async fn websocket_transport_sigterm_aborts_running_turn_and_exits() -> Result<()> {
     let GracefulCtrlCFixture {
         _codex_home,
         _server,
         mut process,
         mut ws,
-    } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
-
-    send_sigint(&process)?;
-    assert_process_does_not_exit_within(&mut process, Duration::from_millis(300)).await?;
-
-    send_sigint(&process)?;
-    let status = wait_for_process_exit_within(
-        &mut process,
-        Duration::from_secs(2),
-        "timed out waiting for forced Ctrl-C restart shutdown",
-    )
-    .await?;
-    assert!(status.success(), "expected graceful exit, got {status}");
-
-    expect_websocket_disconnect(&mut ws).await?;
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn websocket_transport_sigterm_waits_for_running_turn_before_exit() -> Result<()> {
-    let GracefulCtrlCFixture {
-        _codex_home,
-        _server,
-        mut process,
-        mut ws,
+        rollout_path,
     } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
 
     send_sigterm(&process)?;
-    assert_process_does_not_exit_within(&mut process, Duration::from_millis(300)).await?;
 
     let status = wait_for_process_exit_within(
         &mut process,
         Duration::from_secs(10),
-        "timed out waiting for graceful SIGTERM restart shutdown",
+        "timed out waiting for SIGTERM shutdown",
     )
     .await?;
     assert!(status.success(), "expected graceful exit, got {status}");
 
     expect_websocket_disconnect(&mut ws).await?;
+    // A SIGTERM must durably abort the active turn as `Interrupted`, exactly
+    // like `client/lifecycle/shutdown`, so a relaunch can resume it.
+    assert_turn_aborted_interrupted(&rollout_path)?;
 
     Ok(())
 }
 
 #[tokio::test]
-async fn websocket_transport_second_sigterm_forces_exit_while_turn_running() -> Result<()> {
+async fn websocket_transport_repeated_sighup_shuts_down_like_one_signal() -> Result<()> {
     let GracefulCtrlCFixture {
         _codex_home,
         _server,
         mut process,
         mut ws,
+        rollout_path,
     } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
 
-    send_sigterm(&process)?;
-    assert_process_does_not_exit_within(&mut process, Duration::from_millis(300)).await?;
-
-    send_sigterm(&process)?;
-    let status = wait_for_process_exit_within(
-        &mut process,
-        Duration::from_secs(2),
-        "timed out waiting for forced SIGTERM restart shutdown",
-    )
-    .await?;
-    assert!(status.success(), "expected graceful exit, got {status}");
-
-    expect_websocket_disconnect(&mut ws).await?;
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn websocket_transport_repeated_sighup_keeps_waiting_for_running_turn() -> Result<()> {
-    let GracefulCtrlCFixture {
-        _codex_home,
-        _server,
-        mut process,
-        mut ws,
-    } = start_ctrl_c_restart_fixture(Duration::from_secs(3)).await?;
-
+    // SIGHUP is graceful-only (never escalates to a hard exit), so repeated
+    // SIGHUPs still complete one graceful shutdown.
     send_sighup(&process)?;
-    assert_process_does_not_exit_within(&mut process, Duration::from_millis(300)).await?;
-
     send_sighup(&process)?;
-    assert_process_does_not_exit_within(&mut process, Duration::from_millis(300)).await?;
 
     let status = wait_for_process_exit_within(
         &mut process,
         Duration::from_secs(10),
-        "timed out waiting for graceful repeated SIGHUP restart shutdown",
+        "timed out waiting for repeated SIGHUP shutdown",
     )
     .await?;
     assert!(status.success(), "expected graceful exit, got {status}");
 
     expect_websocket_disconnect(&mut ws).await?;
+    assert_turn_aborted_interrupted(&rollout_path)?;
 
     Ok(())
 }
@@ -166,6 +119,7 @@ struct GracefulCtrlCFixture {
     _server: wiremock::MockServer,
     process: Child,
     ws: WsClient,
+    rollout_path: std::path::PathBuf,
 }
 
 async fn start_ctrl_c_restart_fixture(turn_delay: Duration) -> Result<GracefulCtrlCFixture> {
@@ -191,6 +145,10 @@ async fn start_ctrl_c_restart_fixture(turn_delay: Duration) -> Result<GracefulCt
     send_thread_start_request(&mut ws, /*id*/ 2).await?;
     let thread_start_response = read_response_for_id(&mut ws, /*id*/ 2).await?;
     let ThreadStartResponse { thread, .. } = to_response(thread_start_response)?;
+    let rollout_path = thread
+        .path
+        .clone()
+        .context("thread/start should return a durable rollout path")?;
 
     send_turn_start_request(&mut ws, /*id*/ 3, &thread.id).await?;
     let turn_start_response = read_response_for_id(&mut ws, /*id*/ 3).await?;
@@ -203,6 +161,7 @@ async fn start_ctrl_c_restart_fixture(turn_delay: Duration) -> Result<GracefulCt
         _server: server,
         process,
         ws,
+        rollout_path,
     })
 }
 
@@ -256,6 +215,26 @@ async fn wait_for_responses_post(server: &wiremock::MockServer, wait_for: Durati
     }
 }
 
+/// Assert the rollout persisted a durable `turn_aborted` with `interrupted`.
+fn assert_turn_aborted_interrupted(rollout_path: &std::path::Path) -> Result<()> {
+    let rollout = std::fs::read_to_string(rollout_path)
+        .with_context(|| format!("failed to read rollout {}", rollout_path.display()))?;
+    let aborted = rollout.lines().any(|line| {
+        let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+            return false;
+        };
+        record["type"] == "event_msg"
+            && record["payload"]["type"] == "turn_aborted"
+            && record["payload"]["reason"] == "interrupted"
+    });
+    anyhow::ensure!(
+        aborted,
+        "shutdown must durably persist a turn_aborted{{reason:interrupted}} in {}",
+        rollout_path.display()
+    );
+    Ok(())
+}
+
 fn send_sigint(process: &Child) -> Result<()> {
     send_signal(process, "-INT")
 }
@@ -281,14 +260,6 @@ fn send_signal(process: &Child, signal: &str) -> Result<()> {
         bail!("kill {signal} exited with {status}");
     }
     Ok(())
-}
-
-async fn assert_process_does_not_exit_within(process: &mut Child, window: Duration) -> Result<()> {
-    match timeout(window, process.wait()).await {
-        Err(_) => Ok(()),
-        Ok(Ok(status)) => bail!("process exited too early during graceful drain: {status}"),
-        Ok(Err(err)) => Err(err).context("failed waiting for process"),
-    }
 }
 
 async fn wait_for_process_exit_within(

@@ -4745,12 +4745,13 @@ mod live_restart_history_cache_tests {
         append(&path, runtime_restart_abort("turn-1"));
         append(&path, turn_started("turn-2"));
         append(&path, user_message("second"));
-        // Ordinary (non-runtime-restart) abort: must be dropped by both paths.
+        // Ordinary (non-restart) abort: must be dropped by both paths. A user
+        // Stop is `Cancelled`, distinct from a resumable `Interrupted`.
         append(
             &path,
             RolloutItem::EventMsg(EventMsg::TurnAborted(TurnAbortedEvent {
                 turn_id: Some("turn-2".to_string()),
-                reason: TurnAbortReason::Interrupted,
+                reason: TurnAbortReason::Cancelled,
                 completed_at: None,
                 duration_ms: None,
             })),

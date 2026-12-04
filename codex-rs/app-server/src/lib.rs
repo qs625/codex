@@ -191,13 +191,20 @@ enum OutboundControlEvent {
 
 #[derive(Default)]
 struct ShutdownState {
+    /// A shutdown signal has been observed. The first signal runs the same
+    /// durable shutdown as `client/lifecycle/shutdown`; we never wait for a
+    /// running turn to finish (that would race the supervisor's SIGKILL).
     requested: bool,
+    /// A second forceable signal arrived: skip the graceful teardown and exit
+    /// immediately.
     forced: bool,
-    last_logged_running_turn_count: Option<usize>,
 }
 
 enum ShutdownAction {
+    /// Nothing to do yet.
     Noop,
+    /// Run the graceful shutdown (abort active turns as `Interrupted`, then
+    /// tear down) and then exit.
     Finish,
 }
 
@@ -232,61 +239,38 @@ async fn shutdown_signal() -> IoResult<ShutdownSignal> {
 }
 
 impl ShutdownState {
-    fn requested(&self) -> bool {
-        self.requested
-    }
-
     fn forced(&self) -> bool {
         self.forced
     }
 
+    /// Record an observed signal and decide what the main loop should do.
+    ///
+    /// The first signal requests an immediate graceful shutdown that mirrors
+    /// `client/lifecycle/shutdown`: active turns are aborted as `Interrupted`
+    /// (durably, so a relaunch can resume them) and then the runtime tears
+    /// down. A second forceable signal escalates to a hard exit.
     fn on_signal(
         &mut self,
         signal: ShutdownSignal,
         connection_count: usize,
         running_turn_count: usize,
-    ) {
+    ) -> ShutdownAction {
         if self.requested {
             if matches!(signal, ShutdownSignal::Forceable) {
                 self.forced = true;
+                info!(
+                    "received second shutdown signal; forcing exit with {running_turn_count} running assistant turn(s) and {connection_count} connection(s)"
+                );
+                return ShutdownAction::Finish;
             }
-            return;
-        }
-
-        self.requested = true;
-        self.last_logged_running_turn_count = None;
-        info!(
-            "received shutdown signal; entering graceful restart drain (connections={}, runningAssistantTurns={}, requests still accepted until no assistant turns are running)",
-            connection_count, running_turn_count,
-        );
-    }
-
-    fn update(&mut self, running_turn_count: usize, connection_count: usize) -> ShutdownAction {
-        if !self.requested {
             return ShutdownAction::Noop;
         }
 
-        if self.forced || running_turn_count == 0 {
-            if self.forced {
-                info!(
-                    "received second shutdown signal; forcing restart with {running_turn_count} running assistant turn(s) and {connection_count} connection(s)"
-                );
-            } else {
-                info!(
-                    "shutdown signal restart: no assistant turns running; stopping acceptor and disconnecting {connection_count} connection(s)"
-                );
-            }
-            return ShutdownAction::Finish;
-        }
-
-        if self.last_logged_running_turn_count != Some(running_turn_count) {
-            info!(
-                "shutdown signal restart: waiting for {running_turn_count} running assistant turn(s) to finish"
-            );
-            self.last_logged_running_turn_count = Some(running_turn_count);
-        }
-
-        ShutdownAction::Noop
+        self.requested = true;
+        info!(
+            "received shutdown signal; aborting {running_turn_count} running assistant turn(s) as Interrupted and shutting down (connections={connection_count})"
+        );
+        ShutdownAction::Finish
     }
 }
 
@@ -728,6 +712,12 @@ pub async fn run_main_with_transport_options(
     let transport_shutdown_token = CancellationToken::new();
     let mut transport_accept_handles = Vec::<JoinHandle<()>>::new();
 
+    // Pure stdio single-client mode owns shutdown via stdin EOF: the reader
+    // posts `ConnectionClosed`, which the main loop turns into the same
+    // `shutdown_runtime()` teardown (active turns aborted as `Interrupted`).
+    // Signal-driven shutdown therefore only matters when there is another
+    // transport (e.g. `--mobile-listen`) or a socket; in those modes SIGTERM
+    // must abort the running turn itself instead of waiting for it to finish.
     let single_client_mode =
         matches!(&transport, AppServerTransport::Stdio) && additional_transports.is_empty();
     let shutdown_when_no_connections = single_client_mode;
@@ -934,7 +924,7 @@ pub async fn run_main_with_transport_options(
             plugin_startup_tasks: runtime_options.plugin_startup_tasks,
         }));
         let mut thread_created_rx = processor.thread_created_receiver();
-        let mut running_turn_count_rx = processor.subscribe_running_assistant_turn_count();
+        let running_turn_count_rx = processor.subscribe_running_assistant_turn_count();
         let mut connections = HashMap::<ConnectionId, ConnectionState>::new();
         let mut remote_control_status_rx = remote_control_handle.status_receiver();
         let mut remote_control_status = remote_control_status_rx.borrow().clone();
@@ -943,36 +933,25 @@ pub async fn run_main_with_transport_options(
             let mut listen_for_threads = true;
             let mut shutdown_state = ShutdownState::default();
             loop {
-                let running_turn_count = {
-                    let running_turn_count = running_turn_count_rx.borrow();
-                    *running_turn_count
-                };
-                if matches!(
-                    shutdown_state.update(running_turn_count, connections.len()),
-                    ShutdownAction::Finish
-                ) {
-                    transport_shutdown_token.cancel();
-                    let _ = outbound_control_tx
-                        .send(OutboundControlEvent::DisconnectAll)
-                        .await;
-                    break;
-                }
-
                 tokio::select! {
                     shutdown_signal_result = shutdown_signal(), if graceful_signal_restart_enabled && !shutdown_state.forced() => {
                         let signal = match shutdown_signal_result {
                             Ok(signal) => signal,
                             Err(err) => {
-                                warn!("failed to listen for shutdown signal during graceful restart drain: {err}");
+                                warn!("failed to listen for shutdown signal: {err}");
                                 continue;
                             }
                         };
                         let running_turn_count = *running_turn_count_rx.borrow();
-                        shutdown_state.on_signal(signal, connections.len(), running_turn_count);
-                    }
-                    changed = running_turn_count_rx.changed(), if graceful_signal_restart_enabled && shutdown_state.requested() => {
-                        if changed.is_err() {
-                            warn!("running-turn watcher closed during graceful restart drain");
+                        if matches!(
+                            shutdown_state.on_signal(signal, connections.len(), running_turn_count),
+                            ShutdownAction::Finish
+                        ) {
+                            transport_shutdown_token.cancel();
+                            let _ = outbound_control_tx
+                                .send(OutboundControlEvent::DisconnectAll)
+                                .await;
+                            break;
                         }
                     }
                     event = transport_event_rx.recv() => {
@@ -1229,14 +1208,43 @@ pub async fn run_main_with_transport_options(
             }
 
             if !shutdown_state.forced() {
-                futures::future::join_all(
-                    connections
-                        .values()
-                        .map(|connection_state| connection_state.session.rpc_gate.shutdown()),
-                )
-                .await;
-                if let Err(error) = processor.shutdown_runtime().await {
-                    warn!("runtime shutdown task failed: {error}");
+                // Mirror `client/lifecycle/shutdown`: abort active turns as
+                // `Interrupted` and tear down. A second forceable signal during
+                // this graceful teardown escalates to a hard exit instead of
+                // waiting for it to complete.
+                let graceful = async {
+                    futures::future::join_all(
+                        connections
+                            .values()
+                            .map(|connection_state| connection_state.session.rpc_gate.shutdown()),
+                    )
+                    .await;
+                    if let Err(error) = processor.shutdown_runtime().await {
+                        warn!("runtime shutdown task failed: {error}");
+                    }
+                };
+                tokio::pin!(graceful);
+                loop {
+                    tokio::select! {
+                        () = &mut graceful => break,
+                        signal_result = shutdown_signal(), if graceful_signal_restart_enabled && !shutdown_state.forced() => {
+                            let signal = match signal_result {
+                                Ok(signal) => signal,
+                                Err(err) => {
+                                    warn!("failed to listen for shutdown signal: {err}");
+                                    continue;
+                                }
+                            };
+                            let running_turn_count = *running_turn_count_rx.borrow();
+                            if matches!(
+                                shutdown_state.on_signal(signal, connections.len(), running_turn_count),
+                                ShutdownAction::Finish
+                            ) && shutdown_state.forced()
+                            {
+                                break;
+                            }
+                        }
+                    }
                 }
             }
             info!("processor task exited (channel closed)");
@@ -1272,7 +1280,49 @@ fn analytics_rpc_transport(transport: &AppServerTransport) -> AppServerRpcTransp
 #[cfg(test)]
 mod tests {
     use super::LogFormat;
+    use super::ShutdownAction;
+    use super::ShutdownSignal;
+    use super::ShutdownState;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn first_forceable_signal_requests_graceful_shutdown_even_with_running_turns() {
+        let mut state = ShutdownState::default();
+        // A running turn must NOT delay the shutdown: we abort it as
+        // `Interrupted` and exit immediately, mirroring the RPC path.
+        assert!(matches!(
+            state.on_signal(ShutdownSignal::Forceable, /*connections*/ 1, /*running*/ 1),
+            ShutdownAction::Finish
+        ));
+        assert!(!state.forced());
+    }
+
+    #[test]
+    fn second_forceable_signal_escalates_to_forced_exit() {
+        let mut state = ShutdownState::default();
+        let _ = state.on_signal(ShutdownSignal::Forceable, 1, 1);
+        assert!(matches!(
+            state.on_signal(ShutdownSignal::Forceable, 1, 1),
+            ShutdownAction::Finish
+        ));
+        assert!(state.forced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn graceful_only_signal_never_escalates_to_forced_exit() {
+        let mut state = ShutdownState::default();
+        assert!(matches!(
+            state.on_signal(ShutdownSignal::GracefulOnly, 1, 1),
+            ShutdownAction::Finish
+        ));
+        // A repeat SIGHUP is a no-op rather than a forced exit.
+        assert!(matches!(
+            state.on_signal(ShutdownSignal::GracefulOnly, 1, 1),
+            ShutdownAction::Noop
+        ));
+        assert!(!state.forced());
+    }
 
     #[test]
     fn log_format_from_env_value_matches_json_values_case_insensitively() {
