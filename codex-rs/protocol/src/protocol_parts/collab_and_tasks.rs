@@ -346,20 +346,6 @@ pub struct ThreadRunConfigUpdatedEvent {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case", export_to = "protocol/")]
-pub enum ThreadContextUsageCategory {
-    Compact,
-    SkillsMetadata,
-    ConcreteSkills,
-    ToolsMetadata,
-    ToolCalls,
-    UserMessages,
-    LlmMessages,
-    Reasoning,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export_to = "protocol/")]
 pub struct ThreadContextUsageCategoryBreakdown {

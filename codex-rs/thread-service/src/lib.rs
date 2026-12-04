@@ -160,7 +160,6 @@ pub use mailbox::MailboxReceiver;
 pub type SharedTurnDiffTracker =
     std::sync::Arc<tokio::sync::Mutex<::thread_service_api::TurnDiffTracker>>;
 pub(crate) type ToolServiceApi = dyn tool_service_api::ToolServiceApi;
-pub type ThreadToolServiceApi = dyn tool_service_api::ToolServiceApi;
 pub use session_settings::SessionPermissionProfileUpdate;
 pub use session_settings::SessionSettingsApplyCurrent;
 pub use session_settings::SessionSettingsApplyPlan;

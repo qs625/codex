@@ -285,10 +285,6 @@ impl TruncationPolicyConfig {
     }
 }
 
-/// Semantic version triple encoded as an array in JSON (e.g. [0, 62, 0]).
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, TS, JsonSchema)]
-pub struct ClientVersion(pub i32, pub i32, pub i32);
-
 const fn default_effective_context_window_percent() -> i64 {
     95
 }

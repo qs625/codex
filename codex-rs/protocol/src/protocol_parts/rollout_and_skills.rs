@@ -990,11 +990,6 @@ pub struct StreamErrorEvent {
     pub additional_details: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS)]
-pub struct StreamInfoEvent {
-    pub message: String,
-}
-
 /// Source of the upcoming retry wait.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, JsonSchema, TS, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
