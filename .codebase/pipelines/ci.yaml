@@ -27,6 +27,10 @@ jobs:
       # direct egress, so route git/https over the internal relay proxy.
       http_proxy: http://sys-proxy-rd-relay.byted.org:8118
       https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      # Cargo's built-in libgit2 fetcher intermittently fails against the relay
+      # proxy ("could not read Username for 'https://github.com'") while the
+      # git CLI over the same proxy succeeds, so delegate fetches to git.
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - uses: actions/checkout
         inputs:
@@ -76,6 +80,9 @@ jobs:
       # Internal registry mirror; the public npm registry is slow/unreachable
       # from Bits runners and makes `pnpm install` take minutes.
       npm_config_registry: https://bnpm.byted.org/
+      # electron's postinstall downloads its binary from GitHub Releases, which
+      # is blocked on Bits runners. Use the internal mirror instead.
+      ELECTRON_MIRROR: https://bnpm.bytedance.net/mirrors/electron/
     steps:
       - uses: actions/checkout
         inputs:
