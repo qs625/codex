@@ -40,6 +40,16 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
   - 只有确实改到 CLI/TUI 或 CLI app-server 包装时，才增加 `cargo build --manifest-path codex-rs/Cargo.toml -p codex-cli`
 - 不默认跑全量 `cargo test`、`just test`、广域 `just fix`、snapshot、schema 或 lockfile workflow；只有变更明确需要或用户要求时才加入。
 
+### Bits CI 作为验证入口（CI 全绿后生效）
+
+- `sia/sia-code-agent` 的 Bits CI（`.codebase/pipelines/ci.yaml`，pipeline `morpheus ci`）全绿后，它就是 owner 的默认验证入口，替代本地 `cargo check` / `cargo test` / `pnpm test` / `tsc` / 前端 build。
+- 流程：在所属 checkout 提交 → `LEFTHOOK=0 git push sia <branch>` → 触发或用 push 自动触发 `morpheus ci` → 等 CI 结果 → 以 CI 的 job/step 结论作为验证证据回报 PM。
+- 读结果：
+  - `bytedcli --json codebase pipeline runs get -R sia/sia-code-agent --pipeline 'morpheus ci' --run-id <id>`
+  - `bytedcli --json codebase checks log <jobRunId> <stepUid>`（stepUid 形如 `rust-check-step_6`）
+- 不要为了"本地先确认一下"重复跑全量编译/测试；只有 CI 无法覆盖的特定场景（例如需要 macOS 的 computer-use 测试、安装态行为）才在本地补跑，并在回报中说明原因。
+- CI 自身的问题（红、超时、缓存异常、镜像缺依赖）不要在本任务里顺手修，交回 PM 派给专职 CI owner（`owner_ci`）；可以附上失败 run id 和日志定位。
+
 ## 四、实现约束
 
 - 改动必须聚焦，不顺手做无关清理。
