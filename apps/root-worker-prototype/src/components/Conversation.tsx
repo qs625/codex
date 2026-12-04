@@ -633,9 +633,8 @@ export const EventRow = memo(function EventRow({
     );
     const selected = inspectItemId === selectedEntryId;
     // The header (status dot + title + time + inspect affordance) is the only
-    // interactive target. Ordered content (markdown links / images) is rendered
-    // as a sibling OUTSIDE the button so links never nest in a button and never
-    // bubble into `onInspectEntry`.
+    // interactive target. Full output (text and images) lives in the inspector
+    // drawer, so the row stays a single line and never nests links in the button.
     const header = (
       <>
         <span
@@ -672,15 +671,6 @@ export const EventRow = memo(function EventRow({
           ) : (
             <div className="input-fact-content">{header}</div>
           )}
-          {entry.orderedContent?.length ? (
-            <div className="input-fact-output">
-              <InterAgentOrderedContent
-                entry={entry}
-                isExpanded={true}
-                contentParts={entry.orderedContent}
-              />
-            </div>
-          ) : null}
         </div>
       </article>
     );
@@ -693,13 +683,6 @@ export const EventRow = memo(function EventRow({
       <div className="event-pill">
         <span>{entry.text}</span>
         <time>{entry.timestamp}</time>
-        {entry.orderedContent?.length ? (
-          <InterAgentOrderedContent
-            entry={entry}
-            isExpanded={true}
-            contentParts={entry.orderedContent}
-          />
-        ) : null}
       </div>
     </article>
   );
