@@ -51,6 +51,13 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - CI 自身的问题（红、超时、缓存异常、镜像缺依赖）不要在本任务里顺手修，交回 PM 派给专职 CI owner（`owner_ci`）；可以附上失败 run id 和日志定位。
 - **以 CI 镜像的工具链为准写代码**：CI 镜像的 stable 可能落后于本地 `rustc`。不要使用只有更新 stable 才稳定的 API（例如 `Atomic::try_update`）；本地编译通过不代表 CI 通过。遇到"本地绿、CI 报 E0658"时，改成两边都能编译的写法（如 `compare_exchange` 循环），不要升级镜像来迁就代码。
 
+### CI 的定位边界（不要把它做成全量门禁）
+
+- CI 的目标是**挡住会破坏 main 的错误**，不是复刻所有本地验证。当前只做三件事：`cargo check --workspace --all-targets`、前端 `tsc --noEmit`、前端单元测试 + renderer build。
+- **不追求覆盖全量**：不跑全量 `cargo test`、不跑 clippy/fmt、不跑 release 构建、不跑 Capsule、不跑需要 macOS 的测试。这些由 owner 在本地按需自测，或在合并后由 PM 处理。
+- **不为 CI 增重**：新增 CI 步骤必须能明确回答"不加它，什么错误会漏到 main"。答不出来就不加。CI 时间目标保持在 5 分钟内；超过要先说明收益再讨论。
+- 测试失败时优先判断是**测试过期**还是**真 bug**。测试过期就更新测试（写清依据的 commit），不要为了绿而弱化断言；真 bug 才改产品代码并回报 PM。
+
 ## 四、实现约束
 
 - 改动必须聚焦，不顺手做无关清理。
