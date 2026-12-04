@@ -104,8 +104,8 @@ test("related thread labels cover every final lifecycle result", () => {
   }> = [
     { result: { type: "completed" }, label: "Completed" },
     { result: { type: "errored", message: "private error" }, label: "Failed" },
+    { result: { type: "cancelled" }, label: "Interrupted" },
     { result: { type: "interrupted" }, label: "Interrupted" },
-    { result: { type: "runtimeRestartInterrupted" }, label: "Interrupted" },
     { result: { type: "shutdown" }, label: "Shut down" },
   ];
   for (const { result, label } of cases) {

@@ -2478,8 +2478,8 @@ function formatLifecycleStatus(status: ThreadLifecycleStatus) {
     case "final":
       return getTranslator("conversation")(({
         completed: "lifecycleCompleted", errored: "lifecycleErrored",
-        interrupted: "lifecycleInterrupted", shutdown: "lifecycleShutdown",
-        runtimeRestartInterrupted: "lifecycleRestartInterrupted",
+        cancelled: "lifecycleCancelled", interrupted: "lifecycleInterrupted",
+        shutdown: "lifecycleShutdown",
       } as const)[status.result.type]);
     case "systemError":
       return getTranslator("conversation")("lifecycleSystemError");

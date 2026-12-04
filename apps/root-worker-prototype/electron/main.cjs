@@ -427,14 +427,13 @@ const browserMcpTools = createBrowserMcpTools({
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
-  // Client MCP `request_runtime_restart`: graceful app-server shutdown with
-  // durable interrupted state, then a payload exit so the Launcher starts the
-  // currently selected Capsule. No local build or candidate selection.
+  // Client MCP `request_runtime_restart`: gracefully shut the owned app-server
+  // down (active turns are persisted as `interrupted` so they can be resumed),
+  // then exit the payload so the Launcher starts the currently selected
+  // Capsule. No local build or candidate selection.
   gracefulShutdownAppServer: async (reason) => {
     runtimeRestartInFlight = true;
-    return appServerClient.gracefulShutdown(reason ?? "Runtime restart", {
-      runtimeRestart: {},
-    });
+    return appServerClient.gracefulShutdown(reason ?? "Runtime restart");
   },
   appExit: (code) =>
     exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),

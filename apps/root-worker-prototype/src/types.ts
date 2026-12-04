@@ -568,8 +568,8 @@ type ThreadLifecycleWaitReason =
 type ThreadLifecycleFinalStatus =
   | { type: "completed"; lastAgentMessage?: string | null }
   | { type: "errored"; message?: string | null }
+  | { type: "cancelled" }
   | { type: "interrupted" }
-  | { type: "runtimeRestartInterrupted" }
   | { type: "shutdown" };
 
 export type ThreadLifecycleStatus =

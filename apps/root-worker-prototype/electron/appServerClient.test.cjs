@@ -1017,7 +1017,7 @@ test("app-server client graceful shutdown stops the owned child after sealing", 
   assert.equal(client.child, null);
 });
 
-test("quit and prepared restart close stdin and wait for the same child exit event", async () => {
+test("quit and restart close stdin and wait for the same child exit event", async () => {
   for (const restart of [false, true]) {
     const child = new EventEmitter();
     child.pid = 11;
@@ -1037,13 +1037,13 @@ test("quit and prepared restart close stdin and wait for the same child exit eve
     client.child = child;
     client.request = async (method, params) => {
       assert.equal(method, "client/lifecycle/shutdown");
-      assert.deepEqual(params.runtimeRestart, {});
-      calls.push("prepare");
-      return { shutdown: true, runtimeRestart: { status: "prepared" } };
+      assert.deepEqual(params, { reason: "restart" });
+      calls.push("shutdown");
+      return { shutdown: true };
     };
     let settled = false;
     const stop = (restart
-      ? client.gracefulShutdown("restart", { runtimeRestart: {} })
+      ? client.gracefulShutdown("restart")
       : client.stop("quit")
     ).then((result) => {
       settled = true;
@@ -1051,14 +1051,14 @@ test("quit and prepared restart close stdin and wait for the same child exit eve
     });
     await stdinClosed;
     const concurrentStop = client.stop("same child");
-    assert.deepEqual(calls, restart ? ["prepare", "eof"] : ["eof"]);
+    assert.deepEqual(calls, restart ? ["shutdown", "eof"] : ["eof"]);
     assert.equal(settled, false);
     assert.equal(client.child, child);
     child.exitCode = 0;
     child.emit("exit", 0, null);
     assert.equal((await stop).ok, true);
     assert.deepEqual(await concurrentStop, { ok: true, forced: false });
-    assert.deepEqual(calls, restart ? ["prepare", "eof"] : ["eof"]);
+    assert.deepEqual(calls, restart ? ["shutdown", "eof"] : ["eof"]);
     assert.equal(child.listenerCount("exit"), 0);
     assert.equal(child.stdin.listenerCount("error"), 0);
     assert.equal(client.child, null);
@@ -1075,48 +1075,7 @@ test("ordinary graceful shutdown still skips when no child is running", async ()
   });
 });
 
-test("runtime restart fails closed when no owned child is running", async () => {
-  const client = new AppServerClient({ autoStart: false });
-
-  const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: {},
-  });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.skipped, true);
-  assert.match(result.reason, /requires a running owned app-server child/);
-});
-
-test("runtime restart keeps the child running unless app-server prepares", async () => {
-  const requests = [];
-  const client = new AppServerClient({ autoStart: false });
-  client.child = { pid: 11, exitCode: null };
-  client.request = async (method, params) => {
-    requests.push([method, params]);
-    return {
-      shutdown: false,
-      runtimeRestart: { status: "blocked" },
-    };
-  };
-  client.stopChildProcess = async () => {
-    throw new Error("child must remain running");
-  };
-
-  const result = await client.gracefulShutdown("capsule switch", {
-    runtimeRestart: {},
-  });
-
-  assert.equal(result.ok, false);
-  assert.match(result.reason, /preparation did not complete/);
-  assert.deepEqual(requests, [
-    [
-      "client/lifecycle/shutdown",
-      { reason: "capsule switch", runtimeRestart: {} },
-    ],
-  ]);
-});
-
-test("runtime restart stops the child only after prepared barrier ack", async () => {
+test("runtime restart stops the child after the shutdown ack", async () => {
   const events = [];
   const requests = [];
   const client = new AppServerClient({ autoStart: false });
@@ -1124,152 +1083,40 @@ test("runtime restart stops the child only after prepared barrier ack", async ()
   client.request = async (method, params) => {
     events.push("request");
     requests.push([method, params]);
-    return {
-      shutdown: true,
-      runtimeRestart: { status: "prepared" },
-    };
+    return { shutdown: true };
   };
   client.stopChildProcess = async () => {
     events.push("stop");
     return { ok: true, forced: false };
   };
 
-  const result = await client.gracefulShutdown("capsule switch", {
-    legacyRuntimeRestart() {
-      throw new Error("new server must not request legacy generation");
-    },
-    runtimeRestart: {},
-  });
+  const result = await client.gracefulShutdown("capsule switch");
 
   assert.equal(result.ok, true);
   assert.deepEqual(requests, [
-    [
-      "client/lifecycle/shutdown",
-      {
-        reason: "capsule switch",
-        runtimeRestart: {},
-      },
-    ],
+    ["client/lifecycle/shutdown", { reason: "capsule switch" }],
   ]);
   assert.deepEqual(events, ["request", "stop"]);
 });
 
-test("runtime restart retries once for the exact legacy source generation error", async () => {
-  const legacyRestart = {
-    occurrenceId: "runtime-restart:request-1",
-    activationId: "activation-1",
-    releaseId: "release-1",
-    sourceGeneration: '{"releaseId":"old","pid":11,"startIdentity":9}',
-  };
+test("graceful shutdown reports an unacknowledged shutdown without stopping", async () => {
   const requests = [];
-  let legacyFactoryCalls = 0;
   const client = new AppServerClient({ autoStart: false });
   client.child = { pid: 11, exitCode: null };
   client.request = async (method, params) => {
     requests.push([method, params]);
-    if (requests.length === 1) {
-      const error = new Error("legacy request shape required");
-      error.rpcCode = -32600;
-      error.rpcMessage =
-        "Invalid request: missing field `sourceGeneration`";
-      throw error;
-    }
-    return {
-      shutdown: true,
-      runtimeRestart: { status: "prepared" },
-    };
-  };
-  client.stopChildProcess = async () => ({ ok: true, forced: false });
-
-  const result = await client.gracefulShutdown("capsule switch", {
-    legacyRuntimeRestart() {
-      legacyFactoryCalls += 1;
-      return legacyRestart;
-    },
-    runtimeRestart: {},
-  });
-
-  assert.equal(result.ok, true);
-  assert.equal(legacyFactoryCalls, 1);
-  assert.deepEqual(requests, [
-    [
-      "client/lifecycle/shutdown",
-      { reason: "capsule switch", runtimeRestart: {} },
-    ],
-    [
-      "client/lifecycle/shutdown",
-      { reason: "capsule switch", runtimeRestart: legacyRestart },
-    ],
-  ]);
-});
-
-test("runtime restart does not retry other app-server request errors", async () => {
-  let legacyFactoryCalls = 0;
-  let requests = 0;
-  const client = new AppServerClient({ autoStart: false });
-  const child = { pid: 11, exitCode: null };
-  client.child = child;
-  client.request = async () => {
-    requests += 1;
-    const error = new Error("different invalid request");
-    error.rpcCode = -32600;
-    error.rpcMessage = "Invalid request: missing field `occurrenceId`";
-    throw error;
-  };
-
-  await assert.rejects(
-    client.gracefulShutdown("capsule switch", {
-      legacyRuntimeRestart() {
-        legacyFactoryCalls += 1;
-        return {};
-      },
-      runtimeRestart: {},
-    }),
-    /different invalid request/,
-  );
-
-  assert.equal(requests, 1);
-  assert.equal(legacyFactoryCalls, 0);
-  assert.equal(client.child, child);
-});
-
-test("blocked legacy runtime restart keeps the child running", async () => {
-  const child = { pid: 11, exitCode: null };
-  let requests = 0;
-  const client = new AppServerClient({ autoStart: false });
-  client.child = child;
-  client.request = async () => {
-    requests += 1;
-    if (requests === 1) {
-      const error = new Error("legacy request shape required");
-      error.rpcCode = -32600;
-      error.rpcMessage =
-        "Invalid request: missing field `sourceGeneration`";
-      throw error;
-    }
-    return {
-      shutdown: false,
-      runtimeRestart: { status: "blocked" },
-    };
+    return { shutdown: false };
   };
   client.stopChildProcess = async () => {
-    throw new Error("blocked prepare must not stop the child");
+    throw new Error("an unacknowledged shutdown must not stop the child");
   };
 
-  const result = await client.gracefulShutdown("capsule switch", {
-    legacyRuntimeRestart: () => ({
-      occurrenceId: "runtime-restart:request-1",
-      activationId: "activation-1",
-      releaseId: "release-1",
-      sourceGeneration: '{"releaseId":"old","pid":11,"startIdentity":9}',
-    }),
-    runtimeRestart: {},
-  });
+  const result = await client.gracefulShutdown("capsule switch");
 
   assert.equal(result.ok, false);
-  assert.match(result.reason, /preparation did not complete/);
-  assert.equal(requests, 2);
-  assert.equal(client.child, child);
+  assert.deepEqual(requests, [
+    ["client/lifecycle/shutdown", { reason: "capsule switch" }],
+  ]);
 });
 
 test("app-server graceful shutdown accepts a child already cleared by its exit handler", async () => {

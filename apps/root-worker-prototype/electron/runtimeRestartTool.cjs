@@ -57,8 +57,9 @@ function restartErrorResult(code, message) {
 ///
 /// Authorization is by the calling thread's agent path (never model-supplied):
 /// only `/self` may restart the Runtime. On success it runs
-/// `gracefulShutdownAppServer(reason, { runtimeRestart: {} })` then
-/// `appExit(1)`. Every failure path returns a typed CallToolResult.
+/// `gracefulShutdownAppServer(reason)` (which persists active turns as
+/// `interrupted`) then `appExit(1)`. Every failure path returns a typed
+/// CallToolResult.
 async function executeRequestRuntimeRestartTool(
   input,
   { threadId, adapter } = {},
@@ -106,10 +107,7 @@ async function executeRequestRuntimeRestartTool(
   }
   const reason = normalizeReason(input.reason);
   try {
-    const shutdown = await gracefulShutdownAppServer(
-      reason ?? "Runtime restart",
-      { runtimeRestart: {} },
-    );
+    const shutdown = await gracefulShutdownAppServer(reason ?? "Runtime restart");
     if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
       return restartErrorResult(
         "shutdown_failed",

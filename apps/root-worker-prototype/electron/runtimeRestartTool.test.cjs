@@ -20,8 +20,8 @@ function makeAdapter({
     threadAgentPath(threadId) {
       return threadId === "thread-self" ? agentPath : null;
     },
-    async gracefulShutdownAppServer(reason, options) {
-      calls.push({ type: "shutdown", reason, options });
+    async gracefulShutdownAppServer(reason) {
+      calls.push({ type: "shutdown", reason });
       if (shutdownThrows) throw shutdownThrows;
       return shutdownResult;
     },
@@ -67,11 +67,7 @@ test("/self thread gracefully shuts the app-server then exits with code 1", asyn
   assert.equal(result.structuredContent.accepted, true);
   assert.equal(result.structuredContent.restarting, true);
   assert.deepEqual(calls, [
-    {
-      type: "shutdown",
-      reason: "pick up latest build",
-      options: { runtimeRestart: {} },
-    },
+    { type: "shutdown", reason: "pick up latest build" },
     { type: "exit", code: 1 },
   ]);
 });
