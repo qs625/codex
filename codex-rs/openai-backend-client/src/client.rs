@@ -218,16 +218,6 @@ impl Client {
         self
     }
 
-    pub fn with_fedramp_routing_header(mut self) -> Self {
-        self.chatgpt_account_is_fedramp = true;
-        self
-    }
-
-    pub fn with_path_style(mut self, style: PathStyle) -> Self {
-        self.path_style = style;
-        self
-    }
-
     fn headers(&self) -> HeaderMap {
         let mut h = HeaderMap::new();
         if let Some(ua) = &self.user_agent {
