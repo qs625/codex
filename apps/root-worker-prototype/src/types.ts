@@ -812,18 +812,12 @@ export type NotificationEnvelope = {
       reason?: string | null;
     };
     lifecycle?: {
-      type: "rendererReload" | "installedArtifactUpdate" | "clientRelaunch";
+      type: "rendererReload";
       phase:
         | "received"
         | "executing"
-        | "preparing"
-        | "candidateStaged"
-        | "selected"
         | "shuttingDownAppServer"
         | "exiting"
-        | "building"
-        | "updated"
-        | "relaunching"
         | "reloading"
         | "reloaded"
         | "fullRelaunchFallback"
