@@ -8,13 +8,16 @@ trigger:
 jobs:
   capsule:
     name: macOS host probe
-    # Probe the bitscloud-onesite-mac cluster (used by cld/bitscloud_cli2 and
-    # tiktok/IncentiveCreativeCenter) to learn whether it is usable by this repo
-    # and whether the host is Apple Silicon or Intel.
-    image: none
+    # bitscloud-onesite-mac is a macOS VM cluster; it needs an `image:` tag
+    # (unlike the tron pool). python3.11.3:1.2 is a generic tag used by
+    # chenqitian/t3code on this same cluster to build macOS arm64 artifacts.
+    image: python3.11.3:1.2
     runs-on:
-      macos: {}
       cluster: bitscloud-onesite-mac
+      selectors:
+        - key: cloudbuild/xcodeVersion
+          operator: in
+          values: ["26.0"]
     auto-cache: false
     timeout: 30
     envs:
@@ -22,7 +25,7 @@ jobs:
       FROM_GITLAB_CI: "1"
       Force_Bash_As_Shell: "1"
     steps:
-      - uses: actions/checkout
+      - uses: actions/checkout@feat/mac
       - name: Probe host
         commands:
           - set -Eeo pipefail
