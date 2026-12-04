@@ -64,21 +64,26 @@ jobs:
           - set -Eeo pipefail
           - . /etc/profile || true
           - . "$HOME/.cargo/env"
-          - corepack enable
-          - corepack prepare pnpm@10.33.0 --activate
+          # `corepack enable` cannot symlink into the read-only
+          # /opt/homebrew/bin. Install pnpm into a user-writable npm prefix
+          # and put it on PATH; persist PATH for later steps via an env file.
+          - export npm_config_prefix="$HOME/.local"
+          - npm install -g pnpm@10.33.0
+          - printf 'export PATH="%s/.local/bin:%s/.cargo/bin:$PATH"\n' "$HOME" "$HOME" > "$HOME/.capsule_env"
+          - . "$HOME/.capsule_env"
           - echo "pnpm=$(pnpm --version)"
       - name: Install dependencies
         commands:
           - set -Eeo pipefail
           - . /etc/profile || true
-          - . "$HOME/.cargo/env"
+          - . "$HOME/.capsule_env"
           - pnpm install --frozen-lockfile
           - pnpm --dir tools/macos-packager --ignore-workspace install --frozen-lockfile --ignore-scripts
       - name: Build Runtime Capsule
         commands:
           - set -Eeo pipefail
           - . /etc/profile || true
-          - . "$HOME/.cargo/env"
+          - . "$HOME/.capsule_env"
           - git config --global http.proxy "$http_proxy" || true
           - pnpm --dir apps/root-worker-prototype run package:mac:capsule
       - name: Summarize capsule
