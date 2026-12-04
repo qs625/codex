@@ -52,18 +52,6 @@ impl AssistantMessageStreamParsers {
         };
         parser.finish()
     }
-
-    pub fn drain_finished(&mut self) -> Vec<(String, ParsedAssistantTextDelta)> {
-        let parsers_by_item = std::mem::take(&mut self.parsers_by_item);
-        let mut finished = Vec::new();
-
-        for (item_id, mut parser) in parsers_by_item {
-            let tail = parser.finish();
-            finished.push((item_id, tail));
-        }
-
-        finished
-    }
 }
 
 /// Agent messages are text-only today; concatenate all text entries.

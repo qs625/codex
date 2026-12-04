@@ -5,7 +5,6 @@ use crate::events::shared::trace_event;
 use crate::metrics::API_CALL_COUNT_METRIC;
 use crate::metrics::API_CALL_DURATION_METRIC;
 use crate::metrics::MetricsClient;
-use crate::metrics::MetricsConfig;
 use crate::metrics::MetricsError;
 use crate::metrics::PROFILE_USAGE_METRIC;
 use crate::metrics::RESPONSES_API_ENGINE_IAPI_TBT_DURATION_METRIC;
@@ -28,7 +27,6 @@ use crate::metrics::WEBSOCKET_REQUEST_COUNT_METRIC;
 use crate::metrics::WEBSOCKET_REQUEST_DURATION_METRIC;
 use crate::metrics::runtime_metrics::runtime_metrics_summary_from_snapshot;
 use crate::metrics::timer::Timer;
-use crate::provider::OtelProvider;
 use crate::sanitize_metric_tag_value;
 use auth_types::AuthEnvTelemetryMetadata;
 use metrics_api::RuntimeMetricsSummary;
@@ -115,18 +113,6 @@ impl SessionTelemetry {
         self.metrics = Some(metrics);
         self.metrics_use_metadata_tags = false;
         self
-    }
-
-    pub fn with_metrics_config(self, config: MetricsConfig) -> MetricsResult<Self> {
-        let metrics = MetricsClient::new(config)?;
-        Ok(self.with_metrics(metrics))
-    }
-
-    pub fn with_provider_metrics(self, provider: &OtelProvider) -> Self {
-        match provider.metrics() {
-            Some(metrics) => self.with_metrics(metrics.clone()),
-            None => self,
-        }
     }
 
     pub fn counter(&self, name: &str, inc: i64, tags: &[(&str, &str)]) {
@@ -786,30 +772,6 @@ impl SessionTelemetry {
             text_input_count = text_input_count as i64,
             image_input_count = image_input_count as i64,
             local_image_input_count = local_image_input_count as i64,
-        );
-    }
-
-    pub fn log_tool_failed(&self, tool_name: &str, error: &str) {
-        log_event!(
-            self,
-            event.name = "codex.tool_result",
-            tool_name = %tool_name,
-            duration_ms = %Duration::ZERO.as_millis(),
-            success = %false,
-            output = %error,
-            mcp_server = "",
-            mcp_server_origin = "",
-        );
-        trace_event!(
-            self,
-            event.name = "codex.tool_result",
-            tool_name = %tool_name,
-            duration_ms = %Duration::ZERO.as_millis(),
-            success = %false,
-            output_length = error.len() as i64,
-            output_line_count = error.lines().count() as i64,
-            tool_origin = %"builtin",
-            error.message = %error,
         );
     }
 
