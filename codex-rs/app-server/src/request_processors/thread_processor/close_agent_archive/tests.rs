@@ -244,7 +244,6 @@ async fn create_thread(store: &InMemoryThreadStore, thread_id: ThreadId) {
 
 struct Harness {
     deps: CloseAgentArchiveDeps,
-    store: Arc<InMemoryThreadStore>,
     rx: mpsc::Receiver<OutgoingEnvelope>,
 }
 
@@ -273,7 +272,7 @@ fn build_harness(
         thread_lifecycle_locks: crate::thread_lifecycle_locks::ThreadLifecycleLocks::new(),
         state_db,
     };
-    Harness { deps, store, rx }
+    Harness { deps, rx }
 }
 
 fn drain_archived(rx: &mut mpsc::Receiver<OutgoingEnvelope>) -> Vec<String> {

@@ -2308,7 +2308,6 @@ fn xcode_26_4_mcp_elicitations_auto_deny(
 
 #[cfg(test)]
 mod tests {
-    use app_server_protocol::UserInput;
     use protocol::error::ProtocolErr;
 
     /// The outer spawn-thread laps tile `cold_restore_spawn_thread`; a valid
@@ -2341,13 +2340,6 @@ mod tests {
         phases.resume.cold_restore_spawn_thread_finalize =
             Some(std::time::Duration::from_millis(40));
         phases.resume.assert_spawn_thread_decomposition();
-    }
-
-    fn text(value: &str) -> UserInput {
-        UserInput::Text {
-            text: value.to_string(),
-            text_elements: Vec::new(),
-        }
     }
 
     #[derive(Default, Clone)]

@@ -84,22 +84,6 @@ impl<'a> BuiltinToolDisplayLifecycle<'a> {
         }
     }
 
-    #[cfg(test)]
-    fn generated(
-        session: &'a dyn ThreadContextCapability,
-        turn: &'a dyn ThreadRuntimeCapability,
-        tool: &'static str,
-        arguments: serde_json::Value,
-    ) -> Self {
-        Self::new(
-            session,
-            turn,
-            format!("builtin-tool-{}", uuid::Uuid::new_v4()),
-            tool,
-            arguments,
-        )
-    }
-
     async fn started(&self, output: Option<serde_json::Value>) {
         self.emit(BuiltinToolCallStatus::InProgress, output).await;
     }
