@@ -36,6 +36,10 @@ jobs:
         inputs:
           depth: 1
       - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -125,7 +129,7 @@ jobs:
           - pnpm --dir apps/root-worker-prototype exec tsc --noEmit
       - name: Unit tests
         commands:
-          - pnpm --dir apps/root-worker-prototype test
+          - pnpm --dir apps/root-worker-prototype test:ci
       - name: Build renderer
         commands:
           - pnpm --dir apps/root-worker-prototype build

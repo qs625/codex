@@ -144,7 +144,10 @@ function makeTurn(
   };
 }
 
-function makeThread(items: Thread["turns"][number]["items"]): Thread {
+function makeThread(
+  items: Thread["turns"][number]["items"],
+  turnOverrides: Partial<Thread["turns"][number]> = {},
+): Thread {
   return {
     id: "thread-1",
     sessionId: "session-1",
@@ -167,7 +170,7 @@ function makeThread(items: Thread["turns"][number]["items"]): Thread {
     gitInfo: null,
     name: null,
     skills: [],
-    turns: [makeTurn(items)],
+    turns: [makeTurn(items, turnOverrides)],
   };
 }
 
