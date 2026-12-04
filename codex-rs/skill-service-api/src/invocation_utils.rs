@@ -261,9 +261,9 @@ fn escaped_reference_files(
     collect_escaped_reference_files(references_dir.as_path(), skill_root_dir, &mut visited)
 }
 
-/// Counts recursive enumeration entries. Test-only: lets the regression tests
-/// assert that a regular `references/` tree is never walked. Thread-local so
-/// concurrently running tests cannot pollute each other's counts.
+// Counts recursive enumeration entries. Test-only: lets the regression tests
+// assert that a regular `references/` tree is never walked. Thread-local so
+// concurrently running tests cannot pollute each other's counts.
 #[cfg(test)]
 thread_local! {
     pub(crate) static REFERENCE_ENUMERATION_CALLS: std::cell::Cell<usize> =

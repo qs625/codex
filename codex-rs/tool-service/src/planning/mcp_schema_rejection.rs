@@ -262,9 +262,9 @@ fn fingerprint_value(value: &Value, hasher: &mut impl Hasher) {
     }
 }
 
-/// Counters proving the shortcut is taken. Test-only, so production pays
-/// nothing; without them a regression that dropped the memory entirely would
-/// still return the right `None`s and leave behaviour-only tests green.
+// Counters proving the shortcut is taken. Test-only, so production pays
+// nothing; without them a regression that dropped the memory entirely would
+// still return the right `None`s and leave behaviour-only tests green.
 #[cfg(test)]
 thread_local! {
     static WARNINGS_EMITTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

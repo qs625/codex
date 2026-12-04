@@ -812,7 +812,7 @@ mod tests {
             let result = supervise_cycle(&paths, &target, Path::new("/isolated/test-launcher"));
             let pid = observer.join().expect("observer");
             assert!(group_is_gone(pid).expect("old group gone before cycle returns"));
-            assert_eq!(unsafe { libc::kill(unsafe { libc::getpid() }, 0) }, 0, "runner survived");
+            assert_eq!(unsafe { libc::kill(libc::getpid(), 0) }, 0, "runner survived");
             if changes_selection {
                 assert_eq!(result.expect("selection change"), SuperviseCycleOutcome::Continue);
                 assert_eq!(ControlState::load(&paths.control).expect("state").expect("control").selected.capsule(), &replacement);

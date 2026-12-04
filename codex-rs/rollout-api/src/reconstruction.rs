@@ -327,11 +327,11 @@ pub fn reconstruct_history_from_rollout(
     }
 }
 
-/// Counts `TurnContextItem` materializations in reconstruction.
-///
-/// Replay borrows contexts and only clones the one segment promoted to the
-/// result, so this must stay at 1 regardless of how many `TurnContext` items
-/// the rollout contains. Thread-local so parallel tests do not interfere.
+// Counts `TurnContextItem` materializations in reconstruction.
+//
+// Replay borrows contexts and only clones the one segment promoted to the
+// result, so this must stay at 1 regardless of how many `TurnContext` items
+// the rollout contains. Thread-local so parallel tests do not interfere.
 #[cfg(test)]
 thread_local! {
     static REFERENCE_CONTEXT_CLONES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
