@@ -46,7 +46,6 @@ import {
   ChevronDownIcon,
   GearIcon,
   GridIcon,
-  MicrophoneIcon,
   OpenIcon,
   PlusIcon,
   SearchIcon,
@@ -72,7 +71,6 @@ import {
   type ConversationSearchResult,
   type ConversationSearchResponse,
 } from "../lib/conversationSearch";
-import { isVoiceCaptureToggleDisabled } from "../lib/voiceCaptureState";
 import type {
   AppDomAnnotationDraft,
   ConversationAnnotationDraft,
@@ -102,7 +100,6 @@ import type {
   ThreadSkill,
   TreeMenuState,
   TreeNode,
-  VoiceCaptureStatus,
   WorkflowSummary,
 } from "../types";
 
@@ -1486,13 +1483,10 @@ function ConversationPanelImpl({
   inspectableToolTransactionIds,
   isToolInspectorOpen,
   onStopTurn,
-  onToggleVoiceCapture,
   selectedThread,
   selectedThreadId,
   selectedInjectedContextItemId,
   selectedToolTransactionId,
-  voiceCaptureMessage,
-  voiceCaptureStatus,
 }: {
   modelContextWindowOverride?: number | null;
   availableSkills: ThreadSkill[];
@@ -1555,13 +1549,10 @@ function ConversationPanelImpl({
   inspectableToolTransactionIds: ReadonlySet<string>;
   isToolInspectorOpen: boolean;
   onStopTurn: () => void;
-  onToggleVoiceCapture: () => void;
   selectedThread: Thread | null;
   selectedThreadId: string | null;
   selectedInjectedContextItemId: string | null;
   selectedToolTransactionId: string | null;
-  voiceCaptureMessage: string | null;
-  voiceCaptureStatus: VoiceCaptureStatus;
 }) {
   const { t: tComposer, locale } = useI18n("composer");
   const {
@@ -1778,12 +1769,6 @@ function ConversationPanelImpl({
   const workflowSlashSuggestions = slashSuggestions.filter(
     (suggestion) => suggestion.type === "workflow",
   );
-  const voiceCaptureActive =
-    voiceCaptureStatus === "requesting" ||
-    voiceCaptureStatus === "connecting" ||
-    voiceCaptureStatus === "listening" ||
-    voiceCaptureStatus === "stopping";
-
   useEffect(() => {
     const initialResponse = emptyConversationSearchResponse(
       conversationSearchQuery,
@@ -2425,13 +2410,6 @@ function ConversationPanelImpl({
               )}
             </div>
           ) : null}
-          {voiceCaptureMessage ? (
-            <div
-              className={`composer-status composer-status-${voiceCaptureStatus}`}
-            >
-              {voiceCaptureMessage}
-            </div>
-          ) : null}
           <div className="composer-toolbar">
             <div className="composer-tools" ref={addRef}
               onBlur={(event) => {
@@ -2481,23 +2459,6 @@ function ConversationPanelImpl({
               ) : null}
             </div>
             <div className="composer-actions">
-              <button
-                type="button"
-                className={`tool-button voice-button ${voiceCaptureActive ? "is-active" : ""} ${
-                  voiceCaptureStatus === "error" ? "is-error" : ""
-                }`}
-                aria-label={
-                  voiceCaptureActive ? tComposer("stopVoice") : tComposer("startVoice")
-                }
-                disabled={isVoiceCaptureToggleDisabled({
-                  selectedThreadId,
-                  isSending,
-                  isStoppingTurn,
-                })}
-                onClick={onToggleVoiceCapture}
-              >
-                {voiceCaptureActive ? <StopIcon /> : <MicrophoneIcon />}
-              </button>
               <RunConfigPicker
                 boundaryRef={panelRef}
                 open={composerPopover === "config"}
@@ -2519,7 +2480,6 @@ function ConversationPanelImpl({
                     : !selectedThreadId ||
                       isSending ||
                       isApplyingRunConfig ||
-                      voiceCaptureActive ||
                       (!draft.trim() &&
                         draftImages.length === 0 &&
                         draftFiles.length === 0 &&

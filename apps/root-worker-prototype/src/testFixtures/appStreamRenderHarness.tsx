@@ -96,7 +96,6 @@ function stableHandlers() {
     onSelectToolTransaction: noop,
     onStopInjectedContext: noop,
     onStopTurn: noop,
-    onToggleVoiceCapture: noop,
   };
 }
 
@@ -325,8 +324,6 @@ function AppLike() {
     selectedThreadId,
     selectedInjectedContextItemId: null,
     selectedToolTransactionId: null,
-    voiceCaptureMessage: null,
-    voiceCaptureStatus: "idle" as const,
     ...HANDLERS,
   };
 

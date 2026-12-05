@@ -55,7 +55,6 @@ import { useProjectResourcesController } from "./components/useProjectResourcesC
 import { useRunConfigController } from "./components/useRunConfigController";
 import { useSelfCommandController } from "./components/useSelfCommandController";
 import { useThreadGoalController } from "./components/useThreadGoalController";
-import { useVoiceRealtimeController } from "./components/useVoiceRealtimeController";
 import {
   isSelfCommandShortcut,
   SelfCommandDialog,
@@ -277,12 +276,6 @@ import type {
   ThreadSkill,
   ThreadTokenUsage,
   ThreadUsage,
-  ThreadRealtimeClosedNotification,
-  ThreadRealtimeErrorNotification,
-  ThreadRealtimeSdpNotification,
-  ThreadRealtimeStartedNotification,
-  ThreadRealtimeTranscriptDeltaNotification,
-  ThreadRealtimeTranscriptDoneNotification,
   TreeMenuState,
   Turn,
 } from "./types";
@@ -1064,25 +1057,6 @@ function App() {
       return () => consumeSubmittedComposerDraftForThread(threadId, snapshot);
     },
     clearGlobalError: () => setError(null),
-    selectedThreadId,
-  });
-
-  const {
-    handleNotification: handleVoiceRealtimeNotification,
-    message: voiceCaptureMessage,
-    onDraftChanged: handleVoiceDraftChanged,
-    status: voiceCaptureStatus,
-    toggle: toggleVoiceCapture,
-  } = useVoiceRealtimeController({
-    draft,
-    formatError: toErrorMessage,
-    onApplyDraftText: (threadId, text) => {
-      updateComposerDraftForThread(threadId, (draft) => ({
-        ...draft,
-        text,
-      }));
-    },
-    onStart: () => setError(null),
     selectedThreadId,
   });
 
@@ -2727,7 +2701,6 @@ function App() {
 
   function handleDraftChange(value: string) {
     updateSelectedComposerDraft((draft) => ({ ...draft, text: value }));
-    handleVoiceDraftChanged(value);
   }
 
   function removeDraftSkill(path: string) {
@@ -3394,56 +3367,6 @@ function App() {
               notification.delta,
             ),
           );
-          break;
-        }
-        case "thread/realtime/started": {
-          const notification = params as ThreadRealtimeStartedNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/started",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/sdp": {
-          const notification = params as ThreadRealtimeSdpNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/sdp",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/transcript/delta": {
-          const notification =
-            params as ThreadRealtimeTranscriptDeltaNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/transcript/delta",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/transcript/done": {
-          const notification =
-            params as ThreadRealtimeTranscriptDoneNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/transcript/done",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/error": {
-          const notification = params as ThreadRealtimeErrorNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/error",
-            notification,
-          });
-          break;
-        }
-        case "thread/realtime/closed": {
-          const notification = params as ThreadRealtimeClosedNotification;
-          handleVoiceRealtimeNotification({
-            method: "thread/realtime/closed",
-            notification,
-          });
           break;
         }
         default:
@@ -4583,7 +4506,6 @@ function App() {
     selectToolTransaction,
     inspectAnnotation: inspectAnnotationInput,
     stopTurn: interruptCurrentTurn,
-    toggleVoiceCapture,
     addDraftSkill,
   });
   conversationHandlersRef.current = {
@@ -4613,7 +4535,6 @@ function App() {
     selectToolTransaction,
     inspectAnnotation: inspectAnnotationInput,
     stopTurn: interruptCurrentTurn,
-    toggleVoiceCapture,
     addDraftSkill,
   };
   const onOpenRecordedPatchStable = useCallback<OpenRecordedPatch>(
@@ -4756,10 +4677,6 @@ function App() {
   );
   const onStopTurnStable = useCallback(
     () => void conversationHandlersRef.current.stopTurn(),
-    [],
-  );
-  const onToggleVoiceCaptureStable = useCallback(
-    () => conversationHandlersRef.current.toggleVoiceCapture(),
     [],
   );
   const onAddDraftSkillStable = useCallback<
@@ -5107,7 +5024,6 @@ function App() {
                 }
                 isToolInspectorOpen={isToolInspectorOpen}
                 onStopTurn={onStopTurnStable}
-                onToggleVoiceCapture={onToggleVoiceCaptureStable}
                 selectedThread={selectedThread}
                 selectedThreadId={selectedThreadId}
                 selectedInjectedContextItemId={
@@ -5118,8 +5034,6 @@ function App() {
                 selectedToolTransactionId={
                   selectedToolInspectorItem?.id ?? null
                 }
-                voiceCaptureMessage={voiceCaptureMessage}
-                voiceCaptureStatus={voiceCaptureStatus}
               />
             </div>
             <div
