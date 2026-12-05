@@ -13002,16 +13002,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "utils-readiness"
-version = "0.0.0"
-dependencies = [
- "assert_matches",
- "async-trait",
- "thiserror 2.0.18",
- "tokio",
-]
-
-[[package]]
 name = "utils-rustls-provider"
 version = "0.0.0"
 dependencies = [
@@ -13088,14 +13078,6 @@ dependencies = [
  "paste",
  "temporal_capi",
  "which 6.0.3",
-]
-
-[[package]]
-name = "v8-poc"
-version = "0.0.0"
-dependencies = [
- "pretty_assertions",
- "v8",
 ]
 
 [[package]]
