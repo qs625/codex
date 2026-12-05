@@ -36,7 +36,6 @@ pub(crate) use tool_service_api::build_request_plugin_install_elicitation_reques
 pub(crate) use tool_service_api::coalesce_loadable_tool_specs;
 pub(crate) use tool_service_api::collect_request_plugin_install_entries;
 pub(crate) use tool_service_api::default_namespace_description;
-pub(crate) use tool_service_api::filter_request_plugin_install_discoverable_tools_for_client;
 pub(crate) use tool_service_api::parse_tool_input_schema;
 
 pub(crate) use code_mode::collect_code_mode_exec_prompt_tool_definitions;

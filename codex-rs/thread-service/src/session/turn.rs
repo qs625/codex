@@ -3446,7 +3446,6 @@ pub(crate) async fn built_tools(
                 sess.services.plugins_manager.as_ref(),
                 accessible_connectors.as_slice(),
                 &turn_context.config,
-                turn_context.app_server_client_name.as_deref(),
                 turn_context.tools_config.tool_suggest,
             )
             .await

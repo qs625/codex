@@ -64,7 +64,6 @@ use crate::maybe_prompt_and_install_mcp_dependencies;
 use crate::maybe_request_mcp_tool_approval;
 use crate::mcp_call_metric_tags;
 use tool_service_api::DiscoverableTool;
-use tool_service_api::filter_request_plugin_install_discoverable_tools_for_client;
 
 #[derive(Clone)]
 pub struct McpService {
@@ -225,7 +224,6 @@ impl McpServiceApi for McpService {
         plugin_runtime: &'a dyn plugin_service_api::PluginRuntime,
         accessible_connectors: &'a [connectors_api::AppInfo],
         config: &'a config_service::Config,
-        app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
     ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>> {
         Box::pin(async move {
@@ -242,12 +240,6 @@ impl McpServiceApi for McpService {
                 accessible_connectors,
             )
             .await
-            .map(|discoverable_tools| {
-                filter_request_plugin_install_discoverable_tools_for_client(
-                    discoverable_tools,
-                    app_server_client_name,
-                )
-            })
             .map_err(|err| err.to_string())
         })
     }

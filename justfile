@@ -7,34 +7,13 @@ rust_min_stack := "8388608" # 8 MiB
 help:
     just -l
 
-# `codex`
-alias c := codex
-codex *args:
-    cargo run --bin codex -- "$@"
-
-# `codex exec`
-exec *args:
-    cargo run --bin codex -- exec "$@"
-
-# Start `codex exec-server` and run codex-tui.
-[no-cd]
-tui-with-exec-server *args:
-    {{ justfile_directory() }}/scripts/run_tui_with_exec_server.sh "$@"
-
 # Run the CLI version of the file-search crate.
 file-search *args:
     cargo run --bin codex-file-search -- "$@"
 
-# Build the CLI and run the app-server test client
-app-server-test-client *args:
-    cargo build -p cli
-    cargo run -p codex-app-server-test-client -- --codex-bin ./target/debug/codex "$@"
-
-# Format Rust and Python SDK code.
+# Format Rust code.
 fmt:
     cargo fmt -- --config imports_granularity=Item 2>/dev/null
-    uv run --frozen --project ../sdk/python --extra dev ruff check --fix --fix-only ../sdk/python
-    uv run --frozen --project ../sdk/python --extra dev ruff format ../sdk/python
 
 fix *args:
     cargo clippy --fix --tests --allow-dirty "$@"
