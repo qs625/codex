@@ -128,7 +128,6 @@ members = [
     "utils/string",
     "utils/cli",
     "utils/sandbox-summary",
-    "utils/oss",
     "utils/output-truncation",
     "utils/stream-parser",
     "utils/template",
@@ -288,7 +287,6 @@ utils-cargo-bin = { path = "utils/cargo-bin" }
 utils-cli = { path = "utils/cli" }
 utils-image = { path = "utils/image" }
 utils-json-to-toml = { path = "utils/json-to-toml" }
-utils-oss = { path = "utils/oss" }
 utils-output-truncation = { path = "utils/output-truncation" }
 utils-pty = { path = "utils/pty" }
 utils-rustls-provider = { path = "utils/rustls-provider" }

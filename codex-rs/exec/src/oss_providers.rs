@@ -1,5 +1,3 @@
-//! OSS provider utilities shared between TUI and exec.
-
 use model_service_api::LMSTUDIO_OSS_PROVIDER_ID;
 use model_service_api::ModelProviderInfo;
 use model_service_api::OLLAMA_OSS_PROVIDER_ID;

@@ -3645,8 +3645,10 @@ dependencies = [
  "feedback",
  "git-info",
  "libc",
+ "lmstudio",
  "login",
  "model-service-api",
+ "ollama",
  "opentelemetry",
  "opentelemetry_sdk",
  "otel",
@@ -3671,7 +3673,6 @@ dependencies = [
  "utils-absolute-path",
  "utils-cargo-bin",
  "utils-cli",
- "utils-oss",
  "utils-sandbox-summary",
  "uuid",
  "walkdir",
@@ -12833,15 +12834,6 @@ dependencies = [
  "pretty_assertions",
  "serde_json",
  "toml 0.9.11+spec-1.1.0",
-]
-
-[[package]]
-name = "utils-oss"
-version = "0.0.0"
-dependencies = [
- "lmstudio",
- "model-service-api",
- "ollama",
 ]
 
 [[package]]
