@@ -153,6 +153,8 @@ pub(crate) use turn_compact::snap_suffix_trim_plan_to_pairs;
 #[cfg(test)]
 pub(crate) use turn_compact::suffix_trim_plan;
 use turn_compact::trace_auto_compact_trigger;
+#[cfg(all(test, target_os = "macos"))]
+use turn_compact::recovery_snapshot_tests;
 #[cfg(test)]
 pub(crate) use turn_compact::user_input_exceeds_context_window;
 

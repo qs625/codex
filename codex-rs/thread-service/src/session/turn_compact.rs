@@ -130,7 +130,9 @@ pub(in crate::session) fn estimate_user_input_tokens(input: &[UserInput]) -> Opt
     estimate_response_item_tokens(&response_item)
 }
 
-pub(in crate::session) fn estimate_response_item_tokens(response_item: &ResponseItem) -> Option<i64> {
+pub(in crate::session) fn estimate_response_item_tokens(
+    response_item: &ResponseItem,
+) -> Option<i64> {
     let serialized = serde_json::to_string(response_item).ok()?;
     Some(i64::try_from(approx_token_count(&serialized)).unwrap_or(i64::MAX))
 }
@@ -339,7 +341,6 @@ pub(super) async fn estimated_token_count_for_diagnostics(
     sess.get_estimated_token_count(turn_context).await
 }
 
-
 #[cfg(test)]
 mod compact_trigger_trace_tests {
     use super::*;
@@ -534,7 +535,7 @@ mod compact_trigger_trace_tests {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-mod recovery_snapshot_tests {
+pub(super) mod recovery_snapshot_tests {
     use super::*;
     use protocol::models::ContentItem;
     use std::sync::Mutex;
