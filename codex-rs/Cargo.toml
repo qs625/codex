@@ -14,10 +14,8 @@ members = [
     "async-utils",
     "app-server",
     "app-server-transport",
-    "app-server-daemon",
     "app-server-client",
     "app-server-protocol",
-    "app-server-test-client",
     "debug-client",
     "apply-patch",
     "arg0",
@@ -25,7 +23,6 @@ members = [
     "feedback",
     "feedback-api",
     "features",
-    "install-context",
     "jsonrpc-types",
     "codex-backend-openapi-models",
     "client-identity",
@@ -182,11 +179,9 @@ agent-roles = { path = "agent-roles" }
 aws-auth = { path = "aws-auth" }
 app-server = { path = "app-server" }
 app-server-transport = { path = "app-server-transport" }
-app-server-daemon = { path = "app-server-daemon" }
 app-server-client = { path = "app-server-client" }
 app-server-protocol = { path = "app-server-protocol" }
 thread-history = { path = "thread-history" }
-app-server-test-client = { path = "app-server-test-client" }
 apply-patch = { path = "apply-patch" }
 arg0 = { path = "arg0" }
 async-utils = { path = "async-utils" }
@@ -232,7 +227,6 @@ experimental-api-macros = { path = "codex-experimental-api-macros" }
 features = { path = "features" }
 feedback = { path = "feedback" }
 feedback-api = { path = "feedback-api" }
-install-context = { path = "install-context" }
 jsonrpc-types = { path = "jsonrpc-types" }
 file-search = { path = "file-search" }
 file-subscription = { path = "file-subscription" }
