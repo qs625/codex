@@ -623,27 +623,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-server-daemon"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server-protocol",
- "app-server-transport",
- "futures",
- "libc",
- "pretty_assertions",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "tokio",
- "tokio-tungstenite",
- "uds",
- "utils-home-dir",
-]
-
-[[package]]
 name = "app-server-protocol"
 version = "0.0.0"
 dependencies = [
@@ -671,29 +650,6 @@ dependencies = [
  "ts-rs",
  "utils-absolute-path",
  "utils-cargo-bin",
- "uuid",
-]
-
-[[package]]
-name = "app-server-test-client"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "app-server-protocol",
- "clap",
- "features",
- "otel",
- "otel-init",
- "protocol",
- "serde",
- "serde_json",
- "thread-service",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "tungstenite",
- "url",
- "utils-cli",
  "uuid",
 ]
 
@@ -6197,15 +6153,6 @@ dependencies = [
  "once_cell",
  "similar",
  "tempfile",
-]
-
-[[package]]
-name = "install-context"
-version = "0.0.0"
-dependencies = [
- "pretty_assertions",
- "tempfile",
- "utils-home-dir",
 ]
 
 [[package]]
