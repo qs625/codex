@@ -8,7 +8,7 @@ use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
 use protocol::protocol::SandboxPolicy;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_path::normalize_for_native_workdir;
+use utils_absolute_path::normalize_for_native_workdir;
 
 use crate::SandboxType;
 use crate::resolve_windows_deny_read_paths;

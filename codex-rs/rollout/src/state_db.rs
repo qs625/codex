@@ -8,7 +8,7 @@ use crate::metadata;
 use crate::sqlite_metrics;
 use chrono::DateTime;
 use chrono::Utc;
-use utils_path::normalize_for_path_comparison;
+use utils_absolute_path::normalize_for_path_comparison;
 use protocol::ThreadId;
 use protocol::dynamic_tools::DynamicToolSpec;
 use protocol::protocol::RolloutItem;

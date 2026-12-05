@@ -1,4 +1,4 @@
-use utils_absolute_path::AbsolutePathBuf;
+use crate::AbsolutePathBuf;
 use dirs::home_dir as dirs_home_dir;
 use std::path::PathBuf;
 
@@ -74,7 +74,7 @@ mod tests {
     use super::find_codex_home;
     use super::find_codex_home_from_env;
     use super::home_dir;
-    use utils_absolute_path::AbsolutePathBuf;
+    use crate::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use std::ffi::OsString;
     use std::fs;

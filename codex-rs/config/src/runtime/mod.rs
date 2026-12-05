@@ -57,7 +57,7 @@ use file_system::ExecutorFileSystem;
 use file_system::LOCAL_FS;
 use git_info::resolve_root_git_project_for_trust;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_path::normalize_for_native_workdir;
+use utils_absolute_path::normalize_for_native_workdir;
 use command_service_api::DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS;
 use mcp_types::McpConfig;
 use memory_service_api::memory_root;
@@ -453,7 +453,7 @@ fn normalize_guardian_policy_config(value: Option<&str>) -> Option<String> {
 /// - If `MORPHEUS_HOME` is not set, this function does not verify that the
 ///   directory exists.
 pub fn find_codex_home() -> std::io::Result<AbsolutePathBuf> {
-    utils_home_dir::find_codex_home()
+    utils_absolute_path::find_codex_home()
 }
 
 /// Returns the path to the folder where Codex logs are stored. Does not verify

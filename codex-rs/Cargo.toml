@@ -124,19 +124,13 @@ members = [
     "git-baseline",
     "utils/image",
     "utils/json-to-toml",
-    "utils/home-dir",
     "utils/pty",
     "utils/rustls-provider",
     "utils/string",
     "utils/cli",
-    "utils/elapsed",
     "utils/sandbox-summary",
-    "utils/sleep-inhibitor",
-    "utils/approval-presets",
     "utils/oss",
     "utils/output-truncation",
-    "utils/path-utils",
-    "utils/fuzzy-match",
     "utils/stream-parser",
     "utils/template",
     "transport-client",
@@ -291,22 +285,16 @@ uds = { path = "uds" }
 user-info = { path = "user-info" }
 workflow-api = { path = "workflow-api" }
 utils-absolute-path = { path = "utils/absolute-path" }
-utils-approval-presets = { path = "utils/approval-presets" }
 utils-backoff = { path = "utils/backoff" }
 utils-cargo-bin = { path = "utils/cargo-bin" }
 utils-cli = { path = "utils/cli" }
-utils-elapsed = { path = "utils/elapsed" }
-utils-fuzzy-match = { path = "utils/fuzzy-match" }
-utils-home-dir = { path = "utils/home-dir" }
 utils-image = { path = "utils/image" }
 utils-json-to-toml = { path = "utils/json-to-toml" }
 utils-oss = { path = "utils/oss" }
 utils-output-truncation = { path = "utils/output-truncation" }
-utils-path = { path = "utils/path-utils" }
 utils-pty = { path = "utils/pty" }
 utils-rustls-provider = { path = "utils/rustls-provider" }
 utils-sandbox-summary = { path = "utils/sandbox-summary" }
-utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 utils-stream-parser = { path = "utils/stream-parser" }
 utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }

@@ -112,9 +112,7 @@ user-info = { workspace = true }
 utils-absolute-path = { workspace = true }
 utils-backoff = { workspace = true }
 utils-image = { workspace = true }
-utils-home-dir = { workspace = true }
 utils-output-truncation = { workspace = true }
-utils-path = { workspace = true }
 utils-pty = { workspace = true }
 utils-string = { workspace = true }
 utils-stream-parser = { workspace = true }
