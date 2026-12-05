@@ -56,10 +56,16 @@ function restartErrorResult(code, message) {
 /// Execute one `request_runtime_restart` call.
 ///
 /// Authorization is by the calling thread's agent path (never model-supplied):
-/// only `/self` may restart the Runtime. On success it runs
+/// only `/self` may restart the Runtime.
+///
+/// The restart is *scheduled*, not awaited. This tool is invoked from inside an
+/// `exec` cell, and the app-server shutdown it requests waits for that same
+/// cell to settle. Awaiting the shutdown here would deadlock: the cell waits
+/// for the shutdown RPC, and the shutdown waits for the cell. Returning the
+/// accepted result first lets the cell settle; the deferred scheduler then runs
 /// `gracefulShutdownAppServer(reason)` (which persists active turns as
-/// `interrupted`) then `appExit(1)`. Every failure path returns a typed
-/// CallToolResult.
+/// `interrupted`) followed by `appExit(1)`. The result is explicit that the
+/// shutdown is only scheduled, so the model is never told it already completed.
 async function executeRequestRuntimeRestartTool(
   input,
   { threadId, adapter } = {},
@@ -92,48 +98,61 @@ async function executeRequestRuntimeRestartTool(
     );
   }
   const gracefulShutdownAppServer = adapter?.gracefulShutdownAppServer;
-  if (typeof gracefulShutdownAppServer !== "function") {
-    return restartErrorResult(
-      "unavailable",
-      "Runtime restart is unavailable: app-server shutdown is not wired.",
-    );
-  }
   const appExit = adapter?.appExit;
-  if (typeof appExit !== "function") {
+  if (typeof gracefulShutdownAppServer !== "function" ||
+      typeof appExit !== "function") {
     return restartErrorResult(
       "unavailable",
-      "Runtime restart is unavailable: payload exit is not wired.",
+      "Runtime restart is unavailable: app-server shutdown or payload exit is not wired.",
     );
   }
   const reason = normalizeReason(input.reason);
-  try {
-    const shutdown = await gracefulShutdownAppServer(reason ?? "Runtime restart");
-    if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
-      return restartErrorResult(
-        "shutdown_failed",
-        shutdown.reason ?? "app-server graceful shutdown did not complete",
-      );
-    }
-  } catch (error) {
-    return restartErrorResult(
-      "shutdown_failed",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
-  try {
-    await appExit(1);
-  } catch (error) {
-    return restartErrorResult(
-      "exit_failed",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
+  scheduleRestart(reason ?? "Runtime restart", {
+    gracefulShutdownAppServer,
+    appExit,
+  });
   return restartOkResult({
     accepted: true,
     restarting: true,
+    shutdown: "scheduled",
     reason,
     message:
-      "Runtime restart accepted: app-server shut down and the payload is exiting so the Launcher starts the selected Capsule.",
+      "Runtime restart accepted: graceful shutdown is scheduled. Active turns are persisted as interrupted before the payload exits so the Launcher can start the selected Capsule.",
+  });
+}
+
+/// Defer `gracefulShutdownAppServer` + `appExit` past the current MCP reply.
+///
+/// `setImmediate` runs in the check phase, after the tool's HTTP response has
+/// been written in the same event-loop turn. That unblocks the calling `exec`
+/// cell (which is what the app-server shutdown waits on) before any shutdown
+/// work starts, so the shutdown never waits on its own caller.
+function scheduleRestart(reason, { gracefulShutdownAppServer, appExit }) {
+  setImmediate(() => {
+    Promise.resolve()
+      .then(() => gracefulShutdownAppServer(reason))
+      .then((shutdown) => {
+        if (shutdown && typeof shutdown === "object" && shutdown.ok === false) {
+          // Exiting without a completed graceful shutdown would drop the
+          // interrupted-turn record. Leave the runtime up and report the
+          // failure instead of silently losing durable state.
+          console.error(
+            "[prototype] runtime restart graceful shutdown failed",
+            JSON.stringify({ reason, shutdown }),
+          );
+          return;
+        }
+        return appExit(1);
+      })
+      .catch((error) => {
+        console.error(
+          "[prototype] runtime restart failed",
+          JSON.stringify({
+            reason,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      });
   });
 }
 

@@ -8,6 +8,14 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { EventEmitter } = require("node:events");
 
+function withTestTimeout(promise, message, ms = 5_000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 // Builds the real MCP adapter with a real in-memory task store, so the tests
 // exercise the same wiring main.cjs uses (store + thread cwd + broadcast).
 function makeProjectTaskTools(overrides = {}) {
@@ -625,6 +633,63 @@ test("DELETE ends a session so the thread is no longer reachable", async () => {
     assert.equal(server.isThreadReachable("thread-D"), false);
     assert.equal(server.pushMcpInput("thread-D", "evt", {}), false);
     controller.abort();
+  } finally {
+    await server.stop();
+  }
+});
+
+test("runtime restart reply is written before the shutdown it schedules can finish", async () => {
+  // End-to-end over the real HTTP MCP server: the graceful shutdown models the
+  // app-server, which waits for the exec cell that issued this call to settle.
+  // The tool must reply first; only then may shutdown complete. If the tool
+  // awaited shutdown (the old behavior), this test would hang.
+  const order = [];
+  let releaseShutdown;
+  const shutdownGate = new Promise((resolve) => { releaseShutdown = resolve; });
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    threadAgentPath: (threadId) => (threadId === "thread-self" ? "/self" : null),
+    gracefulShutdownAppServer: async () => {
+      order.push("shutdown-begin");
+      await shutdownGate;
+      order.push("shutdown-end");
+      return { ok: true };
+    },
+    appExit: async () => { order.push("exit"); },
+  });
+  const { server } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    // A regression to awaiting shutdown would hang this fetch; fail fast.
+    const response = await withTestTimeout(fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: {
+          name: "request_runtime_restart",
+          arguments: { reason: "integration" },
+          _meta: { threadId: "thread-self" },
+        },
+      }),
+    }), "runtime restart reply blocked (self-wait deadlock regressed)");
+    const reply = await response.json();
+    // The reply arrived while shutdown is still gated open.
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.accepted, true);
+    assert.equal(reply.result.structuredContent.shutdown, "scheduled");
+    // The reply was delivered even though shutdown has not finished (it may
+    // have begun on the deferred tick, but must be blocked on the gate).
+    assert.ok(!order.includes("shutdown-end"), `shutdown must still be gated: ${order}`);
+    assert.ok(!order.includes("exit"), `payload must not exit yet: ${order}`);
+    // Let the deferred tick start shutdown; it blocks on the gate.
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(order.includes("shutdown-begin"));
+    // Releasing the gate models the exec cell settling after it got the reply.
+    releaseShutdown();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(order, ["shutdown-begin", "shutdown-end", "exit"]);
   } finally {
     await server.stop();
   }
