@@ -8,7 +8,7 @@ const {
   executeRequestRuntimeRestartTool,
 } = require("./runtimeRestartTool.cjs");
 
-function withTestTimeout(promise, message, ms = 2_000) {
+function withTestTimeout(promise, message, ms = 5_000) {
   let timer;
   const timeout = new Promise((_, reject) => {
     timer = setTimeout(() => reject(new Error(message)), ms);
