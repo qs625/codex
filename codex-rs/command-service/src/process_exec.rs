@@ -343,7 +343,7 @@ async fn exec_windows_sandbox(
     sandbox_policy: &SandboxPolicy,
     windows_sandbox_filesystem_overrides: Option<&WindowsSandboxFilesystemOverrides>,
 ) -> Result<RawExecToolCallOutput> {
-    use utils_home_dir::find_codex_home;
+    use utils_absolute_path::find_codex_home;
     use windows_sandbox::run_windows_sandbox_capture_elevated;
     use windows_sandbox::run_windows_sandbox_capture_with_filesystem_overrides;
 

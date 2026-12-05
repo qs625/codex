@@ -690,7 +690,6 @@ dependencies = [
  "url",
  "utils-absolute-path",
  "utils-backoff",
- "utils-home-dir",
  "utils-rustls-provider",
  "uuid",
 ]
@@ -813,7 +812,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "utils-absolute-path",
- "utils-home-dir",
 ]
 
 [[package]]
@@ -2204,9 +2202,7 @@ dependencies = [
  "tool-config",
  "tracing",
  "utils-absolute-path",
- "utils-home-dir",
  "utils-output-truncation",
- "utils-path",
  "utils-pty",
  "uuid",
  "windows-sandbox",
@@ -2342,8 +2338,6 @@ dependencies = [
  "tracing",
  "utils-absolute-path",
  "utils-cargo-bin",
- "utils-home-dir",
- "utils-path",
  "winapi-util",
  "windows-sys 0.52.0",
 ]
@@ -2386,7 +2380,6 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tracing",
  "utils-absolute-path",
- "utils-path",
 ]
 
 [[package]]
@@ -4393,7 +4386,6 @@ dependencies = [
  "tokio",
  "ts-rs",
  "utils-absolute-path",
- "utils-path",
 ]
 
 [[package]]
@@ -7352,7 +7344,6 @@ dependencies = [
  "tracing",
  "url",
  "utils-absolute-path",
- "utils-home-dir",
  "utils-rustls-provider",
 ]
 
@@ -9551,8 +9542,8 @@ dependencies = [
  "tracing",
  "transport-client",
  "urlencoding",
+ "utils-absolute-path",
  "utils-cargo-bin",
- "utils-home-dir",
  "utils-pty",
  "webbrowser",
  "which 8.0.0",
@@ -9593,7 +9584,7 @@ dependencies = [
  "tokio",
  "tracing",
  "transport-client-identity",
- "utils-path",
+ "utils-absolute-path",
  "utils-string",
  "uuid",
 ]
@@ -9922,7 +9913,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "utils-absolute-path",
- "utils-path",
 ]
 
 [[package]]
@@ -10706,7 +10696,6 @@ dependencies = [
  "tracing-subscriber",
  "transport-client-types",
  "utils-absolute-path",
- "utils-home-dir",
  "zip",
 ]
 
@@ -11708,10 +11697,8 @@ dependencies = [
  "user-info",
  "utils-absolute-path",
  "utils-backoff",
- "utils-home-dir",
  "utils-image",
  "utils-output-truncation",
- "utils-path",
  "utils-pty",
  "utils-stream-parser",
  "utils-string",
@@ -11777,7 +11764,7 @@ dependencies = [
  "thread-store-api",
  "tokio",
  "tracing",
- "utils-path",
+ "utils-absolute-path",
  "uuid",
 ]
 
@@ -12798,13 +12785,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "utils-approval-presets"
-version = "0.0.0"
-dependencies = [
- "protocol",
-]
-
-[[package]]
 name = "utils-backoff"
 version = "0.0.0"
 dependencies = [
@@ -12829,24 +12809,6 @@ dependencies = [
  "serde",
  "shell-utils",
  "toml 0.9.11+spec-1.1.0",
-]
-
-[[package]]
-name = "utils-elapsed"
-version = "0.0.0"
-
-[[package]]
-name = "utils-fuzzy-match"
-version = "0.0.0"
-
-[[package]]
-name = "utils-home-dir"
-version = "0.0.0"
-dependencies = [
- "dirs",
- "pretty_assertions",
- "tempfile",
- "utils-absolute-path",
 ]
 
 [[package]]
@@ -12892,16 +12854,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "utils-path"
-version = "0.0.0"
-dependencies = [
- "dunce",
- "pretty_assertions",
- "tempfile",
- "utils-absolute-path",
-]
-
-[[package]]
 name = "utils-pty"
 version = "0.0.0"
 dependencies = [
@@ -12931,16 +12883,6 @@ dependencies = [
  "pretty_assertions",
  "protocol",
  "utils-absolute-path",
-]
-
-[[package]]
-name = "utils-sleep-inhibitor"
-version = "0.0.0"
-dependencies = [
- "core-foundation 0.9.4",
- "libc",
- "tracing",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

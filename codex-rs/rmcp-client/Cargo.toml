@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+utils-absolute-path = { workspace = true }
 anyhow = "1"
 axum = { workspace = true, default-features = false, features = [
     "http1",
@@ -23,7 +24,6 @@ mcp-service-api = { workspace = true }
 mcp-types = { workspace = true }
 protocol = { workspace = true }
 utils-pty = { workspace = true }
-utils-home-dir = { workspace = true }
 bytes = { workspace = true }
 futures = { workspace = true, default-features = false, features = ["std"] }
 keyring = { workspace = true, features = ["crypto-rust"] }

@@ -36,7 +36,7 @@ use features::Feature;
 use features::FeaturesToml;
 use std::collections::BTreeMap;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_path::normalize_for_path_comparison;
+use utils_absolute_path::normalize_for_path_comparison;
 pub use model_service_api::ModelOptionToml;
 use model_service_api::ModelProviderInfo;
 use model_service_api::deserialize_model_providers;

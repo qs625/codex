@@ -53,7 +53,7 @@ use crate::state_db;
 use crate::state_db::StateDbHandle;
 use git_info::collect_git_info;
 use git_info::get_git_repo_root;
-use utils_path as path_utils;
+use utils_absolute_path as path_utils;
 use protocol::protocol::CompactedItem;
 use protocol::protocol::GitInfo as ProtocolGitInfo;
 use protocol::protocol::InitialHistory;

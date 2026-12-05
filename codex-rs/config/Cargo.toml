@@ -47,8 +47,6 @@ toml_edit = { workspace = true }
 tonic = { workspace = true }
 tonic-prost = { workspace = true }
 utils-absolute-path = { workspace = true }
-utils-home-dir = { workspace = true }
-utils-path = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 prost = "0.14.3"

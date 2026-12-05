@@ -18,7 +18,6 @@ async-trait = { workspace = true }
 chrono = { workspace = true }
 network-proxy-api = { workspace = true }
 utils-absolute-path = { workspace = true }
-utils-home-dir = { workspace = true }
 utils-rustls-provider = { workspace = true }
 globset = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

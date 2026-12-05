@@ -2,8 +2,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use utils_path::resolve_symlink_write_paths;
-use utils_path::write_atomically;
+use utils_absolute_path::resolve_symlink_write_paths;
+use utils_absolute_path::write_atomically;
 use tokio::task;
 use toml_edit::DocumentMut;
 use toml_edit::Item as TomlItem;

@@ -527,7 +527,7 @@ fn enum_to_string<T: serde::Serialize>(value: &T) -> String {
 }
 
 fn normalize_cwd(cwd: PathBuf) -> PathBuf {
-    utils_path::normalize_for_path_comparison(cwd.as_path()).unwrap_or(cwd)
+    utils_absolute_path::normalize_for_path_comparison(cwd.as_path()).unwrap_or(cwd)
 }
 
 async fn apply_thread_git_info(
@@ -3236,7 +3236,7 @@ mod tests {
         let child = workspace.join("child");
         std::fs::create_dir_all(child.as_path()).expect("create workspace");
         let unnormalized_cwd = child.join("..");
-        let normalized_cwd = utils_path::normalize_for_path_comparison(workspace.as_path())
+        let normalized_cwd = utils_absolute_path::normalize_for_path_comparison(workspace.as_path())
             .expect("normalize cwd");
 
         store

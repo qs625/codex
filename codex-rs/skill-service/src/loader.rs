@@ -10,7 +10,7 @@ use file_system::ReadDirectoryEntry;
 use file_system::LOCAL_FS;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::AbsolutePathBufGuard;
-use utils_home_dir::home_dir;
+use utils_absolute_path::home_dir;
 use futures::StreamExt;
 use plugin_service_api::PluginSkillRoot;
 use plugin_service_api::plugin_namespace_for_skill_path;

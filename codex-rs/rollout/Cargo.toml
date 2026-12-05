@@ -13,6 +13,7 @@ path = "src/lib.rs"
 workspace = true
 
 [dependencies]
+utils-absolute-path = { workspace = true }
 anyhow = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 transport-client-identity = { workspace = true }
@@ -24,7 +25,6 @@ protocol = { workspace = true }
 rollout-api = { workspace = true }
 state = { workspace = true }
 state-api = { workspace = true }
-utils-path = { workspace = true }
 utils-string = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }

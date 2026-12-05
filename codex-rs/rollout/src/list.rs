@@ -11,7 +11,7 @@ use time::PrimitiveDateTime;
 use time::format_description::FormatItem;
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
-use utils_path as path_utils;
+use utils_absolute_path as path_utils;
 use uuid::Uuid;
 
 use super::ARCHIVED_SESSIONS_SUBDIR;
