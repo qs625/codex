@@ -55,7 +55,7 @@ test("missing thread is rejected", async () => {
   assert.equal(result.structuredContent.error.code, "thread_required");
 });
 
-test("/self thread gracefully shuts the app-server then exits with code 1", async () => {
+test("/self returns accepted immediately, then defers shutdown + exit off the caller", async () => {
   const calls = [];
   const adapter = makeAdapter({ calls });
   const result = await executeRequestRuntimeRestartTool(
@@ -66,13 +66,19 @@ test("/self thread gracefully shuts the app-server then exits with code 1", asyn
   assert.equal(result.structuredContent.ok, true);
   assert.equal(result.structuredContent.accepted, true);
   assert.equal(result.structuredContent.restarting, true);
+  assert.equal(result.structuredContent.shutdown, "scheduled");
+  // The tool must not block the calling exec cell on the shutdown RPC.
+  assert.deepEqual(calls, []);
+  // After the deferred tick runs, the real shutdown + exit happen.
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, [
     { type: "shutdown", reason: "pick up latest build" },
     { type: "exit", code: 1 },
   ]);
 });
 
-test("shutdown failure returns a typed error and does not exit", async () => {
+test("shutdown failure does not exit (keeps runtime up rather than dropping durable state)", async () => {
   const calls = [];
   const adapter = makeAdapter({
     calls,
@@ -82,15 +88,62 @@ test("shutdown failure returns a typed error and does not exit", async () => {
     threadId: "thread-self",
     adapter,
   });
-  assert.equal(result.isError, true);
-  assert.equal(result.structuredContent.error.code, "shutdown_failed");
+  // Acceptance is synchronous and does not depend on shutdown success.
+  assert.equal(result.isError, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls.map((c) => c.type), ["shutdown"]);
+});
+
+test("regression: shutdown that waits on the caller still completes (no self-wait deadlock)", async () => {
+  // Model the real deadlock: the graceful shutdown cannot finish until the
+  // tool call has already returned to its caller (the exec cell). If the tool
+  // awaited shutdown, neither side could progress. The deferred schedule must
+  // let the result resolve first, then run shutdown.
+  let allowShutdownToFinish;
+  const shutdownGate = new Promise((resolve) => {
+    allowShutdownToFinish = resolve;
+  });
+  const calls = [];
+  const adapter = {
+    threadAgentPath: () => "/self",
+    async gracefulShutdownAppServer(reason) {
+      calls.push({ type: "shutdown-begin", reason });
+      await shutdownGate;
+      calls.push({ type: "shutdown-end", reason });
+      return { ok: true };
+    },
+    async appExit(code) {
+      calls.push({ type: "exit", code });
+    },
+  };
+
+  const result = await executeRequestRuntimeRestartTool(
+    { reason: "deadlock regression" },
+    { threadId: "thread-self", adapter },
+  );
+  // The tool returned even though shutdown is still blocked on the gate.
+  assert.equal(result.isError, false);
+  assert.equal(result.structuredContent.accepted, true);
+  assert.deepEqual(calls, []);
+
+  // Let the deferred tick start the shutdown, which blocks on the gate.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown-begin"]);
+
+  // Releasing the gate models the exec cell settling after it got the reply.
+  allowShutdownToFinish();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown-begin", "shutdown-end", "exit"]);
 });
 
 test("never spawns build commands: no pnpm/cargo/packager imports or calls", async () => {
   const calls = [];
   const adapter = makeAdapter({ calls });
   await executeRequestRuntimeRestartTool({}, { threadId: "thread-self", adapter });
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
   const types = calls.map((c) => c.type);
   assert.deepEqual(types, ["shutdown", "exit"]);
   assert.equal(types.includes("build"), false);
