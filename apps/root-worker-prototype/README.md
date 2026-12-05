@@ -99,26 +99,6 @@ Runtime Capsule 更新模型（中文说明）：
   exists, and that root is shown in the ordinary project tree so it can be
   selected from the normal sidebar.
 
-Desktop release automation lives in `.github/workflows/desktop-release.yml`.
-Pushing a tag like `desktop-v1.2.3` builds and uploads GitHub Release assets:
-
-- `Root Worker Prototype-arm64.dmg` from macOS
-- `Root Worker Prototype-win32-x64.zip` from Windows, containing the packaged
-  app bundle and `.exe`
-- `Root Worker Prototype-linux-x64.tar.gz` from Linux, containing the packaged
-  app bundle
-
-These artifacts do not include a repository source snapshot. They rely on the
-installed app's origin-clone workspace setup described above. The workflow does
-not perform Apple notarization or Windows code signing; macOS is ad-hoc signed
-by the local `package:mac:app` script and Windows/Linux artifacts are unsigned.
-DMG staging preserves Electron Framework bundle-relative symlinks so the app
-does not depend on the build checkout after being dragged to `/Applications`.
-CI DMG creation skips Finder-driven icon layout so macOS runners do not depend
-on GUI AppleEvents. GitHub Release upload uses the workflow `GITHUB_TOKEN`, so
-CI execution does not depend on local `gh` login; local `gh` authentication is
-only useful for manual release inspection or creation from this machine.
-
 The packaged app uses the stable bundle id
 `com.openai.root-worker-prototype.dev` for macOS privacy prompts. `Info.plist`
 declares microphone, screen capture, and app automation usage descriptions.

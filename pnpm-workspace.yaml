@@ -2,7 +2,6 @@ packages:
   - apps/*
   - codex-cli
   - codex-rs/responses-api-proxy/npm
-  - sdk/typescript
 
 ignoredBuiltDependencies:
   - esbuild
