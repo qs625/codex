@@ -100,7 +100,6 @@ fn turn_context_item(turn_id: &str, model: &str) -> TurnContextItem {
         model: model.to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: Some(true),
         effort: None,
         summary: ReasoningSummary::Auto,
         user_instructions: None,
@@ -197,7 +196,6 @@ fn rollback_keeps_history_and_metadata_in_sync_for_completed_turns() {
         reconstructed.previous_turn_settings,
         Some(PreviousTurnSettings {
             model: "model-1".to_string(),
-            realtime_active: Some(true),
         })
     );
     assert_eq!(
@@ -240,7 +238,6 @@ fn rollback_skips_non_user_turns_for_history_and_metadata() {
         reconstructed.previous_turn_settings,
         Some(PreviousTurnSettings {
             model: "model-1".to_string(),
-            realtime_active: Some(true),
         })
     );
     assert_eq!(
@@ -282,7 +279,6 @@ fn rollback_counts_inter_agent_response_item_turns() {
         reconstructed.previous_turn_settings,
         Some(PreviousTurnSettings {
             model: "model-1".to_string(),
-            realtime_active: Some(true),
         })
     );
     assert_eq!(
@@ -340,7 +336,6 @@ fn compaction_checkpoint_ignores_legacy_replacement_history_and_seeds_replay_suf
         reconstructed.previous_turn_settings,
         Some(PreviousTurnSettings {
             model: "model-1".to_string(),
-            realtime_active: Some(true),
         })
     );
     assert!(reconstructed.reference_context_item.is_none());
@@ -535,7 +530,6 @@ fn newest_surviving_turn_context_is_the_only_one_promoted() {
         reconstructed.previous_turn_settings,
         Some(PreviousTurnSettings {
             model: "model-5".to_string(),
-            realtime_active: Some(true),
         })
     );
     // Replay borrows contexts and materializes only the promoted one.

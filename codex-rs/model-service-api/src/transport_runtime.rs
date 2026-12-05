@@ -11,9 +11,6 @@ use crate::MemorySummarizeOutput;
 use crate::MemorySummarizeRuntimeRequest;
 use crate::ImageGenerationRequest;
 use crate::ImageGenerationResult;
-use crate::RealtimeCallResponse;
-use crate::RealtimeCallRuntimeRequest;
-use crate::RealtimeWebsocketClientRuntime;
 use crate::Provider;
 use crate::ResponseStream;
 use crate::ResponsesStreamRuntimeRequest;
@@ -52,17 +49,6 @@ pub trait ApiRuntimeFactory: Send + Sync {
         provider: Provider,
         auth: SharedAuthProvider,
     ) -> Box<dyn ChatCompletionsClientRuntime>;
-
-    fn realtime_call_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn RealtimeCallClientRuntime>;
-
-    fn realtime_websocket_client(
-        &self,
-        provider: Provider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime>;
 
     fn responses_client(
         &self,
@@ -110,16 +96,6 @@ pub trait ChatCompletionsClientRuntime: Send + Sync {
         &self,
         request: ChatCompletionsRuntimeRequest,
     ) -> ApiRuntimeFuture<'_, Result<ResponseStream, ApiError>>;
-}
-
-/// Runtime capability for creating realtime WebRTC calls.
-///
-/// Implementations own concrete HTTP transport setup and endpoint-specific request encoding.
-pub trait RealtimeCallClientRuntime: Send + Sync {
-    fn create(
-        &self,
-        request: RealtimeCallRuntimeRequest,
-    ) -> ApiRuntimeFuture<'_, Result<RealtimeCallResponse, ApiError>>;
 }
 
 /// Runtime capability for streaming Responses API requests over HTTP/SSE.
@@ -187,21 +163,6 @@ impl ApiRuntimeFactory for DisabledApiRuntimeFactory {
         _auth: SharedAuthProvider,
     ) -> Box<dyn ChatCompletionsClientRuntime> {
         Box::new(DisabledChatCompletionsClientRuntime)
-    }
-
-    fn realtime_call_client(
-        &self,
-        _provider: Provider,
-        _auth: SharedAuthProvider,
-    ) -> Box<dyn RealtimeCallClientRuntime> {
-        Box::new(DisabledRealtimeCallClientRuntime)
-    }
-
-    fn realtime_websocket_client(
-        &self,
-        _provider: Provider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime> {
-        Box::new(DisabledRealtimeWebsocketClientRuntime)
     }
 
     fn responses_client(
@@ -297,49 +258,6 @@ impl ChatCompletionsClientRuntime for DisabledChatCompletionsClientRuntime {
         Box::pin(async {
             Err(ApiError::Stream(
                 "Chat Completions endpoint runtime is not configured".to_string(),
-            ))
-        })
-    }
-}
-
-struct DisabledRealtimeCallClientRuntime;
-
-impl RealtimeCallClientRuntime for DisabledRealtimeCallClientRuntime {
-    fn create(
-        &self,
-        _request: RealtimeCallRuntimeRequest,
-    ) -> ApiRuntimeFuture<'_, Result<RealtimeCallResponse, ApiError>> {
-        Box::pin(async {
-            Err(ApiError::Stream(
-                "Realtime call endpoint runtime is not configured".to_string(),
-            ))
-        })
-    }
-}
-
-struct DisabledRealtimeWebsocketClientRuntime;
-
-impl RealtimeWebsocketClientRuntime for DisabledRealtimeWebsocketClientRuntime {
-    fn connect(
-        &self,
-        _request: crate::RealtimeWebsocketConnectRuntimeRequest,
-    ) -> ApiRuntimeFuture<'_, Result<Box<dyn crate::RealtimeWebsocketConnectionRuntime>, ApiError>>
-    {
-        Box::pin(async {
-            Err(ApiError::Stream(
-                "Realtime WebSocket runtime is not configured".to_string(),
-            ))
-        })
-    }
-
-    fn connect_webrtc_sideband(
-        &self,
-        _request: crate::RealtimeWebrtcSidebandConnectRuntimeRequest,
-    ) -> ApiRuntimeFuture<'_, Result<Box<dyn crate::RealtimeWebsocketConnectionRuntime>, ApiError>>
-    {
-        Box::pin(async {
-            Err(ApiError::Stream(
-                "Realtime WebSocket runtime is not configured".to_string(),
             ))
         })
     }

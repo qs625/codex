@@ -355,7 +355,6 @@ fn reference_context_item() -> TurnContextItem {
         model: "gpt-test".to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: Some(false),
         effort: None,
         summary: ReasoningSummary::Auto,
         user_instructions: None,

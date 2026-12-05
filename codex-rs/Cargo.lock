@@ -7268,7 +7268,6 @@ dependencies = [
  "otel",
  "pretty_assertions",
  "protocol",
- "realtime",
  "regex-lite",
  "reqwest",
  "rollout-trace-api",
@@ -9323,35 +9322,6 @@ dependencies = [
  "time",
  "x509-parser",
  "yasna",
-]
-
-[[package]]
-name = "realtime"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "auth-types",
- "chrono",
- "context-manager",
- "core_test_support",
- "file-system",
- "git-info",
- "http 1.4.0",
- "login",
- "model-service-api",
- "pretty_assertions",
- "protocol",
- "serde_json",
- "tempfile",
- "thread-store-api",
- "tokio",
- "tracing",
- "transport-client-identity",
- "user-info",
- "utils-absolute-path",
- "utils-home-dir",
- "utils-output-truncation",
 ]
 
 [[package]]
@@ -11744,7 +11714,6 @@ dependencies = [
  "predicates",
  "pretty_assertions",
  "protocol",
- "realtime",
  "regex-lite",
  "reqwest",
  "rollout",

@@ -1851,7 +1851,6 @@ fn rebinds_compact_summary_when_turn_context_precedes_compacted_event() {
             model: "test-model".into(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: protocol::config_types::ReasoningSummary::Auto,
             user_instructions: None,

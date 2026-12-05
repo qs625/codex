@@ -123,7 +123,6 @@ fn slim_turn_context_item(item: &TurnContextItem) -> TurnContextItem {
         model: item.model.clone(),
         personality: item.personality.clone(),
         collaboration_mode: item.collaboration_mode.clone(),
-        realtime_active: item.realtime_active,
         effort: item.effort,
         summary: item.summary,
         user_instructions: item.user_instructions.clone(),

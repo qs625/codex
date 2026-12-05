@@ -103,7 +103,6 @@ fn turn_context_item_with_id(turn_id: &str) -> TurnContextItem {
         model: "test-model".into(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: None,
         effort: None,
         summary: protocol::config_types::ReasoningSummary::Auto,
         user_instructions: None,
