@@ -162,7 +162,6 @@ mod websocket;
 use headers::build_responses_headers;
 use headers::parent_thread_id_header_value;
 use headers::parse_turn_metadata_header;
-use headers::sideband_websocket_auth_headers;
 use headers::stamp_ws_stream_request_start_ms;
 use headers::subagent_header_value;
 use stream::LastResponse;

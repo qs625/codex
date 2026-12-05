@@ -4333,7 +4333,6 @@ impl Session {
         let mut snapshot_developer_sections = Vec::new();
         let mut snapshot_contextual_user_sections = Vec::new();
         let (
-            reference_context_item,
             previous_turn_settings,
             collaboration_mode,
             base_instructions,
@@ -4343,7 +4342,6 @@ impl Session {
         ) = {
             let state = self.state.lock().await;
             (
-                state.reference_context_item(),
                 state.previous_turn_settings(),
                 state.session_configuration.collaboration_mode.clone(),
                 state.session_configuration.base_instructions.clone(),

@@ -11,8 +11,6 @@ use protocol::protocol::W3cTraceContext;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
-use serde_json::json;
-use serde_json::to_value;
 pub use session_telemetry_api::ResponseEvent;
 pub use session_telemetry_api::SseEventTelemetry;
 pub use session_telemetry_api::WebsocketEventTelemetry;

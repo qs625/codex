@@ -6,10 +6,8 @@ use utils_stream_parser::strip_citations;
 use utils_stream_parser::strip_proposed_plan_blocks;
 use protocol::items::AgentMessageContent;
 use protocol::items::AgentMessageItem;
-use protocol::items::TurnItem;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
-use protocol::protocol::EventMsg;
 
 pub use utils_stream_parser::AssistantTextChunk as ParsedAssistantTextDelta;
 pub use utils_stream_parser::ProposedPlanSegment;

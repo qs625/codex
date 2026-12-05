@@ -45,7 +45,6 @@ use context_manager::is_user_turn_boundary;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use protocol::dynamic_tools::DynamicToolResponse;
-use protocol::items::UserMessageItem;
 use protocol::mcp::RequestId as ProtocolRequestId;
 use protocol::user_input::UserInput;
 use serde_json::Value;
@@ -155,7 +154,7 @@ pub(super) async fn user_input_or_turn_inner(
     };
     sess.maybe_emit_unknown_model_warning_for_turn(current_context.as_ref())
         .await;
-    let accepted_items = match sess
+    match sess
         .steer_input(
             items.clone(),
             /*expected_turn_id*/ None,
@@ -165,7 +164,6 @@ pub(super) async fn user_input_or_turn_inner(
     {
         Ok(_) => {
             current_context.session_telemetry.user_prompt(&items);
-            Some(items)
         }
         Err(SteerInputError::NoActiveTurn(items)) => {
             if sess
@@ -190,14 +188,12 @@ pub(super) async fn user_input_or_turn_inner(
                     Some(sess.mcp_elicitation_reviewer()),
                 )
                 .await;
-            let accepted_items = items.clone();
             sess.spawn_task(
                 Arc::clone(&current_context),
                 items,
                 crate::tasks::RegularTask::new(),
             )
             .await;
-            Some(accepted_items)
         }
         Err(err) => {
             sess.send_event_raw(Event {
@@ -205,9 +201,8 @@ pub(super) async fn user_input_or_turn_inner(
                 msg: EventMsg::Error(err.to_error_event()),
             })
             .await;
-            None
         }
-    };
+    }
 }
 
 /// Records an inter-agent assistant envelope, then lets the shared pending-work scheduler

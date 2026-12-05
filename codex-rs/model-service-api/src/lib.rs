@@ -21,7 +21,6 @@ use transport_client_types::Request;
 use transport_client_types::Response;
 use auth_types::RequestAuthSnapshot;
 use futures::Stream;
-use http::HeaderMap;
 use protocol::config_types::CollaborationModeMask;
 use protocol::config_types::ReasoningSummary;
 use protocol::config_types::ServiceTier;

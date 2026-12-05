@@ -13,8 +13,6 @@ use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
 use protocol::openai_models::ModelsResponse;
 use serde_json::Value;
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::sync::oneshot;
