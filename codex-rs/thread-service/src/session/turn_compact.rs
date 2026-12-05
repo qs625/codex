@@ -582,7 +582,7 @@ pub(super) mod recovery_snapshot_tests {
         })
     }
 
-    pub(super) fn observe_original(snapshot: &InMemoryHistorySnapshot) {
+    pub(in crate::session::turn) fn observe_original(snapshot: &InMemoryHistorySnapshot) {
         let _ = PROBE.try_with(|probe| {
             probe.rows.lock().unwrap().push(serde_json::json!({
                 "kind": "original", "selected": selected(snapshot),
