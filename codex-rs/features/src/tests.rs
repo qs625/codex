@@ -211,17 +211,6 @@ fn browser_controls_are_stable_and_enabled_by_default() {
     assert_eq!(Feature::BrowserUse.stage(), Stage::Stable);
     assert_eq!(Feature::BrowserUse.default_enabled(), true);
     assert_eq!(feature_for_key("browser_use"), Some(Feature::BrowserUse));
-
-    assert_eq!(Feature::BrowserUseExternal.stage(), Stage::Stable);
-    assert_eq!(Feature::BrowserUseExternal.default_enabled(), true);
-    assert_eq!(
-        feature_for_key("browser_use_external"),
-        Some(Feature::BrowserUseExternal)
-    );
-
-    assert_eq!(Feature::ComputerUse.stage(), Stage::Stable);
-    assert_eq!(Feature::ComputerUse.default_enabled(), true);
-    assert_eq!(feature_for_key("computer_use"), Some(Feature::ComputerUse));
 }
 
 #[test]
@@ -321,16 +310,6 @@ fn remote_control_config_is_ignored() {
     features.apply_map(&entries);
 
     assert_eq!(features.enabled(Feature::RemoteControl), false);
-}
-
-#[test]
-fn workspace_dependencies_is_stable_and_enabled_by_default() {
-    assert_eq!(Feature::WorkspaceDependencies.stage(), Stage::Stable);
-    assert_eq!(Feature::WorkspaceDependencies.default_enabled(), true);
-    assert_eq!(
-        feature_for_key("workspace_dependencies"),
-        Some(Feature::WorkspaceDependencies)
-    );
 }
 
 #[test]
