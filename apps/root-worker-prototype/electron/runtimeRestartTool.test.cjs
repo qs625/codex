@@ -8,6 +8,14 @@ const {
   executeRequestRuntimeRestartTool,
 } = require("./runtimeRestartTool.cjs");
 
+function withTestTimeout(promise, message, ms = 2_000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 function makeAdapter({
   agentPath = "/self",
   shutdownResult = { ok: true },
@@ -95,6 +103,40 @@ test("shutdown failure does not exit (keeps runtime up rather than dropping dura
   assert.deepEqual(calls.map((c) => c.type), ["shutdown"]);
 });
 
+test("shutdown throw does not exit (keeps runtime up rather than dropping durable state)", async () => {
+  const calls = [];
+  const adapter = makeAdapter({
+    calls,
+    shutdownThrows: new Error("shutdown transport blew up"),
+  });
+  const result = await executeRequestRuntimeRestartTool({}, {
+    threadId: "thread-self",
+    adapter,
+  });
+  assert.equal(result.isError, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown"]);
+});
+
+test("exit throw is swallowed after shutdown succeeded (does not crash the deferred runner)", async () => {
+  const calls = [];
+  const adapter = makeAdapter({
+    calls,
+    exitThrows: new Error("app.exit blew up"),
+  });
+  const result = await executeRequestRuntimeRestartTool({}, {
+    threadId: "thread-self",
+    adapter,
+  });
+  assert.equal(result.isError, false);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  // Shutdown ran and exit was attempted; the thrown exit error was logged, not
+  // rethrown into an unhandled rejection.
+  assert.deepEqual(calls.map((c) => c.type), ["shutdown", "exit"]);
+});
+
 test("regression: shutdown that waits on the caller still completes (no self-wait deadlock)", async () => {
   // Model the real deadlock: the graceful shutdown cannot finish until the
   // tool call has already returned to its caller (the exec cell). If the tool
@@ -118,9 +160,13 @@ test("regression: shutdown that waits on the caller still completes (no self-wai
     },
   };
 
-  const result = await executeRequestRuntimeRestartTool(
-    { reason: "deadlock regression" },
-    { threadId: "thread-self", adapter },
+  // A regression to awaiting shutdown would hang here; fail fast instead.
+  const result = await withTestTimeout(
+    executeRequestRuntimeRestartTool(
+      { reason: "deadlock regression" },
+      { threadId: "thread-self", adapter },
+    ),
+    "tool call blocked on shutdown (self-wait deadlock regressed)",
   );
   // The tool returned even though shutdown is still blocked on the gate.
   assert.equal(result.isError, false);

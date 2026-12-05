@@ -107,17 +107,10 @@ async function executeRequestRuntimeRestartTool(
     );
   }
   const reason = normalizeReason(input.reason);
-  try {
-    scheduleRestart(reason ?? "Runtime restart", {
-      gracefulShutdownAppServer,
-      appExit,
-    });
-  } catch (error) {
-    return restartErrorResult(
-      "restart_failed",
-      error instanceof Error ? error.message : String(error),
-    );
-  }
+  scheduleRestart(reason ?? "Runtime restart", {
+    gracefulShutdownAppServer,
+    appExit,
+  });
   return restartOkResult({
     accepted: true,
     restarting: true,

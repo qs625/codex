@@ -8,6 +8,14 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { EventEmitter } = require("node:events");
 
+function withTestTimeout(promise, message, ms = 2_000) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 // Builds the real MCP adapter with a real in-memory task store, so the tests
 // exercise the same wiring main.cjs uses (store + thread cwd + broadcast).
 function makeProjectTaskTools(overrides = {}) {
@@ -652,7 +660,8 @@ test("runtime restart reply is written before the shutdown it schedules can fini
   const { server } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
-    const reply = await (await fetch(endpoint, {
+    // A regression to awaiting shutdown would hang this fetch; fail fast.
+    const response = await withTestTimeout(fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
       body: JSON.stringify({
@@ -663,7 +672,8 @@ test("runtime restart reply is written before the shutdown it schedules can fini
           _meta: { threadId: "thread-self" },
         },
       }),
-    })).json();
+    }), "runtime restart reply blocked (self-wait deadlock regressed)");
+    const reply = await response.json();
     // The reply arrived while shutdown is still gated open.
     assert.equal(reply.result.isError, false);
     assert.equal(reply.result.structuredContent.accepted, true);
