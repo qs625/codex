@@ -429,9 +429,6 @@
             "browser_use": {
               "type": "boolean"
             },
-            "browser_use_external": {
-              "type": "boolean"
-            },
             "child_agents_md": {
               "type": "boolean"
             },
@@ -451,9 +448,6 @@
               "type": "boolean"
             },
             "collaboration_modes": {
-              "type": "boolean"
-            },
-            "computer_use": {
               "type": "boolean"
             },
             "default_mode_request_user_input": {
@@ -640,9 +634,6 @@
               "type": "boolean"
             },
             "web_search_request": {
-              "type": "boolean"
-            },
-            "workspace_dependencies": {
               "type": "boolean"
             },
             "workspace_owner_usage_nudge": {
@@ -4292,9 +4283,6 @@
         "browser_use": {
           "type": "boolean"
         },
-        "browser_use_external": {
-          "type": "boolean"
-        },
         "child_agents_md": {
           "type": "boolean"
         },
@@ -4314,9 +4302,6 @@
           "type": "boolean"
         },
         "collaboration_modes": {
-          "type": "boolean"
-        },
-        "computer_use": {
           "type": "boolean"
         },
         "default_mode_request_user_input": {
@@ -4503,9 +4488,6 @@
           "type": "boolean"
         },
         "web_search_request": {
-          "type": "boolean"
-        },
-        "workspace_dependencies": {
           "type": "boolean"
         },
         "workspace_owner_usage_nudge": {
