@@ -13,7 +13,7 @@
 - provider auth 读取与绑定
 - model client 构造
 - provider-aware HTTP 请求
-- provider 相关的 realtime / SSE / 其他附属接口
+- provider 相关的 SSE / 其他附属接口
 
 这个 crate 不负责：
 
@@ -38,7 +38,6 @@
 
 - responses
 - chat completions
-- realtime
 - compact
 - provider catalog / models
 - provider 生态里的通用 provider-aware HTTP

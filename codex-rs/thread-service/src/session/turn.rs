@@ -650,10 +650,9 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     if !input.is_empty() {
         // Track the previous-turn baseline from the regular user-turn path only so
         // standalone tasks (compact/shell/review) cannot suppress future
-        // model/realtime injections.
+        // model injections.
         sess.set_previous_turn_settings(Some(PreviousTurnSettings {
             model: turn_context.model_info.slug.clone(),
-            realtime_active: Some(turn_context.realtime_active),
         }))
         .await;
     }

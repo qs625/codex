@@ -127,62 +127,6 @@ impl ModelClientApi for LegacyModelClientAdapter {
         })
     }
 
-    fn create_realtime_call(
-        &self,
-        request: RealtimeModelRequest,
-    ) -> ModelFuture<'_, Result<RealtimeCallHandle, ModelRequestError>> {
-        let client = self.client.clone();
-        let provider_info = client.provider_info().clone();
-        let auth_manager = client.auth_manager();
-        let descriptor_model = self.descriptor.model.clone();
-        Box::pin(async move {
-            let auth = match auth_manager {
-                Some(manager) => manager.auth().await,
-                None => None,
-            };
-            let api_provider = build_realtime_api_provider(&provider_info, auth.as_ref(), None)
-                .map_err(|err| ModelRequestError::new(err.to_string()))?;
-            let api_key = realtime_api_key(auth.as_ref(), &provider_info)
-                .map_err(|err| ModelRequestError::new(err.to_string()))?;
-            let extra_headers =
-                realtime_request_headers(request.realtime_session_id.as_deref(), Some(&api_key))
-                    .map_err(|err| ModelRequestError::new(err.to_string()))?
-                    .unwrap_or_default();
-            let output_modality = request
-                .output_modality
-                .unwrap_or(RealtimeOutputModality::Audio);
-            let voice = request.voice.unwrap_or_else(|| {
-                default_realtime_voice(protocol::protocol::RealtimeConversationVersion::V2)
-            });
-            let model = request
-                .model
-                .clone()
-                .or_else(|| (!descriptor_model.is_empty()).then_some(descriptor_model.clone()));
-            let session_config = RealtimeSessionConfig {
-                instructions: request.prompt.unwrap_or_default(),
-                model,
-                session_id: request.realtime_session_id,
-                event_parser: RealtimeEventParser::RealtimeV2,
-                session_mode: RealtimeSessionMode::Conversational,
-                output_modality,
-                voice,
-            };
-            let result = client
-                .create_realtime_call_with_headers(
-                    request.sdp,
-                    api_provider,
-                    session_config,
-                    extra_headers,
-                )
-                .await
-                .map_err(|err| ModelRequestError::new(err.to_string()))?;
-            Ok(RealtimeCallHandle {
-                sdp: Some(result.sdp),
-                call_id: result.call_id,
-            })
-        })
-    }
-
     fn compact(
         &self,
         request: CompactModelRequest,

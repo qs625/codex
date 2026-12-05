@@ -9,8 +9,6 @@ use app_server_protocol::MockExperimentalMethodParams;
 use app_server_protocol::RequestId;
 use app_server_protocol::ThreadMemoryMode;
 use app_server_protocol::ThreadMemoryModeSetParams;
-use app_server_protocol::ThreadRealtimeStartParams;
-use app_server_protocol::ThreadRealtimeStartTransport;
 use app_server_protocol::ThreadStartParams;
 use app_server_protocol::ThreadStartResponse;
 use app_test_support::DEFAULT_CLIENT_NAME;
@@ -18,7 +16,6 @@ use app_test_support::McpProcess;
 use app_test_support::create_mock_responses_server_sequence_unchecked;
 use app_test_support::to_response;
 use pretty_assertions::assert_eq;
-use protocol::protocol::RealtimeOutputModality;
 use std::path::Path;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -75,26 +72,6 @@ async fn mock_experimental_method_requires_experimental_api_capability() -> Resu
 }
 
 #[tokio::test]
-async fn realtime_conversation_start_requires_experimental_api_capability() -> Result<()> {
-    let codex_home = TempDir::new()?;
-    let mut mcp = init_without_experimental_api(codex_home.path()).await?;
-
-    let request_id = mcp
-        .send_thread_realtime_start_request(ThreadRealtimeStartParams {
-            thread_id: "thr_123".to_string(),
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(Some("hello".to_string())),
-            realtime_session_id: None,
-            transport: None,
-            voice: None,
-        })
-        .await?;
-    let error = read_error_response(&mut mcp, request_id).await?;
-    assert_experimental_capability_error(error, "thread/realtime/start");
-    Ok(())
-}
-
-#[tokio::test]
 async fn thread_memory_mode_set_requires_experimental_api_capability() -> Result<()> {
     let codex_home = TempDir::new()?;
     let mut mcp = init_without_experimental_api(codex_home.path()).await?;
@@ -107,28 +84,6 @@ async fn thread_memory_mode_set_requires_experimental_api_capability() -> Result
         .await?;
     let error = read_error_response(&mut mcp, request_id).await?;
     assert_experimental_capability_error(error, "thread/memoryMode/set");
-    Ok(())
-}
-
-#[tokio::test]
-async fn realtime_webrtc_start_requires_experimental_api_capability() -> Result<()> {
-    let codex_home = TempDir::new()?;
-    let mut mcp = init_without_experimental_api(codex_home.path()).await?;
-
-    let request_id = mcp
-        .send_thread_realtime_start_request(ThreadRealtimeStartParams {
-            thread_id: "thr_123".to_string(),
-            output_modality: RealtimeOutputModality::Audio,
-            prompt: Some(Some("hello".to_string())),
-            realtime_session_id: None,
-            transport: Some(ThreadRealtimeStartTransport::Webrtc {
-                sdp: "v=offer\r\n".to_string(),
-            }),
-            voice: None,
-        })
-        .await?;
-    let error = read_error_response(&mut mcp, request_id).await?;
-    assert_experimental_capability_error(error, "thread/realtime/start");
     Ok(())
 }
 

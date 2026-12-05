@@ -24,8 +24,6 @@ mod arc_monitor;
 mod client;
 mod client_common;
 mod config_lock;
-mod realtime_context;
-mod realtime_conversation;
 pub mod session;
 pub use session::session::Session as ThreadSession;
 pub(crate) use session::turn_context::TurnContext;

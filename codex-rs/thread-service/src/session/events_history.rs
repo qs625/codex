@@ -611,7 +611,7 @@ mod init_context_tool_fact_tests {
                 sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
                 permission_profile: None, network: None, file_system_sandbox_policy: None,
                 model: "fixture".into(), personality: None, collaboration_mode: None,
-                realtime_active: None, effort: None,
+                effort: None,
                 summary: protocol::config_types::ReasoningSummary::Auto,
                 user_instructions: None, developer_instructions: None,
                 init_context_snapshot: Some(snapshot), final_output_json_schema: None,
@@ -1821,7 +1821,6 @@ pub(crate) fn durable_turn_context_item(
         model: item.model.clone(),
         personality: item.personality.clone(),
         collaboration_mode: item.collaboration_mode.clone(),
-        realtime_active: item.realtime_active,
         effort: item.effort,
         summary: item.summary,
         user_instructions: item.user_instructions.clone(),
@@ -2311,10 +2310,6 @@ impl Session {
             msg,
         };
         self.send_event_raw(event).await;
-        self.maybe_mirror_event_text_to_realtime(&legacy_source)
-            .await;
-        self.maybe_clear_realtime_handoff_for_event(&legacy_source)
-            .await;
 
         let show_raw_agent_reasoning = self.show_raw_agent_reasoning();
         for legacy in legacy_source.as_legacy_events(show_raw_agent_reasoning) {
@@ -2324,8 +2319,8 @@ impl Session {
             };
             if matches!(&legacy_event.msg, EventMsg::AgentMessage(_)) {
                 // The typed AgentMessage completion owns durable and
-                // live-display history. Its legacy alias remains a realtime
-                // compatibility notification only.
+                // live-display history. Its legacy alias is kept only as a
+                // client compatibility notification.
                 self.deliver_event_raw(legacy_event).await;
             } else {
                 self.send_event_raw(legacy_event).await;
@@ -2565,30 +2560,6 @@ impl Session {
             .active_event_subscriptions
             .active_count(self.conversation_id)
             > 0
-    }
-
-    async fn maybe_mirror_event_text_to_realtime(&self, msg: &EventMsg) {
-        let Some(text) = realtime_text_for_event(msg) else {
-            return;
-        };
-        if self.conversation.running_state().await.is_none()
-            || self.conversation.active_handoff_id().await.is_none()
-        {
-            return;
-        }
-        if let Err(err) = self.conversation.handoff_out(text).await {
-            debug!("failed to mirror event text to realtime conversation: {err}");
-        }
-    }
-
-    async fn maybe_clear_realtime_handoff_for_event(&self, msg: &EventMsg) {
-        if !matches!(msg, EventMsg::TurnComplete(_)) {
-            return;
-        }
-        if let Err(err) = self.conversation.handoff_complete().await {
-            debug!("failed to finalize realtime handoff output: {err}");
-        }
-        self.conversation.clear_active_handoff().await;
     }
 
     pub(crate) async fn send_event_raw(&self, event: Event) {
@@ -4519,24 +4490,6 @@ impl Session {
                 "developer",
                 "other",
                 collab_instructions.render(),
-                None,
-            );
-        }
-        if let Some(realtime_update) = context_manager::build_initial_realtime_item(
-            reference_context_item.as_ref(),
-            previous_turn_settings_view(previous_turn_settings.as_ref()),
-            turn_context.realtime_active,
-            turn_context
-                .config
-                .experimental_realtime_start_instructions
-                .as_deref(),
-        ) {
-            push_init_context_section(
-                &mut developer_sections,
-                &mut display_section_drafts,
-                "developer",
-                "other",
-                realtime_update,
                 None,
             );
         }

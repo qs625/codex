@@ -92,7 +92,6 @@ pub struct Session {
     /// session.
     pub(super) features: ManagedFeatures,
     pub(crate) pending_mcp_server_refresh_config: Mutex<Option<McpServerRefreshConfig>>,
-    pub(crate) conversation: Arc<RealtimeConversationManager>,
     pub(crate) active_turn: Mutex<Option<ActiveTurn>>,
     pub(crate) native_submissions_in_handoff: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) preferred_terminal_size:

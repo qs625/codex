@@ -208,16 +208,6 @@ use app_server_protocol::ThreadProviderModelSelection;
 use app_server_protocol::ThreadProviderModelSelectionMode;
 use app_server_protocol::ThreadReadParams;
 use app_server_protocol::ThreadReadResponse;
-use app_server_protocol::ThreadRealtimeAppendAudioParams;
-use app_server_protocol::ThreadRealtimeAppendAudioResponse;
-use app_server_protocol::ThreadRealtimeAppendTextParams;
-use app_server_protocol::ThreadRealtimeAppendTextResponse;
-use app_server_protocol::ThreadRealtimeListVoicesResponse;
-use app_server_protocol::ThreadRealtimeStartParams;
-use app_server_protocol::ThreadRealtimeStartResponse;
-use app_server_protocol::ThreadRealtimeStartTransport;
-use app_server_protocol::ThreadRealtimeStopParams;
-use app_server_protocol::ThreadRealtimeStopResponse;
 use app_server_protocol::ThreadResumeParams;
 use app_server_protocol::ThreadResumeResponse;
 use app_server_protocol::ThreadRollbackParams;
@@ -349,15 +339,10 @@ use protocol::models::ResponseItem;
 use protocol::models::SandboxPermissions;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AgentStatus;
-use protocol::protocol::ConversationAudioParams;
-use protocol::protocol::ConversationStartParams;
-use protocol::protocol::ConversationStartTransport;
-use protocol::protocol::ConversationTextParams;
 use protocol::protocol::InitialHistory;
 use protocol::protocol::McpAuthStatus as CoreMcpAuthStatus;
 use protocol::protocol::Op;
 use protocol::protocol::RateLimitSnapshot as CoreRateLimitSnapshot;
-use protocol::protocol::RealtimeVoicesList;
 use protocol::protocol::ResumedHistory;
 use protocol::protocol::ReviewDelivery as CoreReviewDelivery;
 use protocol::protocol::ReviewRequest;
@@ -2183,7 +2168,6 @@ mod build_api_turns_from_rollout_items_tests {
                     model: "test-model".to_string(),
                     personality: None,
                     collaboration_mode: None,
-                    realtime_active: None,
                     effort: None,
                     summary: protocol::config_types::ReasoningSummary::Auto,
                     user_instructions: None,

@@ -32,7 +32,6 @@ use crate::event_mapping::is_structured_display_response_item;
 use crate::event_mapping::started_display_event_from_model_item;
 use crate::parse_turn_item;
 use crate::path_utils::normalize_for_native_workdir;
-use crate::realtime_conversation::RealtimeConversationManager;
 use crate::turn_metadata::TurnMetadataState;
 use crate::turn_timing::now_unix_timestamp_ms;
 use async_channel::Receiver;
@@ -316,7 +315,6 @@ fn previous_turn_settings_view(
 ) -> Option<PreviousTurnSettingsView<'_>> {
     previous_turn_settings.map(|settings| PreviousTurnSettingsView {
         model: settings.model.as_str(),
-        realtime_active: settings.realtime_active,
     })
 }
 
@@ -368,7 +366,6 @@ use otel::current_span_w3c_trace_context;
 use otel::set_parent_from_w3c_trace_context;
 use sandboxing::WindowsSandboxLevelExt;
 use sandboxing_api::SharedSandboxRuntime;
-use turn_items::realtime_text_for_event;
 use utils_absolute_path::AbsolutePathBuf;
 use command_service_api::ExecCommandRunOutput;
 use command_service_api::ExecCommandRunRequest;
@@ -1633,24 +1630,6 @@ impl Session {
             .next_internal_sub_id
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         format!("auto-compact-{id}")
-    }
-
-    pub(crate) async fn route_realtime_text_input(self: &Arc<Self>, text: String) {
-        handlers::user_input_or_turn_inner(
-            self,
-            self.next_internal_sub_id(),
-            Op::UserInput {
-                environments: None,
-                items: vec![UserInput::Text {
-                    text,
-                    text_elements: Vec::new(),
-                }],
-                final_output_json_schema: None,
-                responsesapi_client_metadata: None,
-            },
-            /*mirror_user_text_to_realtime*/ None,
-        )
-        .await;
     }
 
     pub(crate) async fn get_total_token_usage(&self) -> i64 {
@@ -3244,11 +3223,6 @@ impl Session {
                 .config
                 .include_collaboration_mode_instructions,
             collaboration_mode: &current_context.collaboration_mode,
-            realtime_active: current_context.realtime_active,
-            experimental_realtime_start_instructions: current_context
-                .config
-                .experimental_realtime_start_instructions
-                .as_deref(),
             personality_feature_enabled: self.features.enabled(Feature::Personality),
             model_info: &current_context.model_info,
             personality: current_context.personality,

@@ -1,8 +1,6 @@
 use crate::ChatCompletionsClient;
 use crate::CompactClient;
 use crate::MemoriesClient;
-use crate::RealtimeCallClient;
-use crate::RealtimeWebsocketClient;
 use crate::ResponsesClient;
 use crate::ResponsesWebsocketClient;
 use crate::image_generation_client::ImageGenerationClient;
@@ -24,10 +22,6 @@ use model_service_api::MemoriesClientRuntime;
 use model_service_api::MemorySummarizeOutput;
 use model_service_api::MemorySummarizeRuntimeRequest;
 use model_service_api::Provider;
-use model_service_api::RealtimeCallClientRuntime;
-use model_service_api::RealtimeCallResponse;
-use model_service_api::RealtimeCallRuntimeRequest;
-use model_service_api::RealtimeWebsocketClientRuntime;
 use model_service_api::ResponseStream;
 use model_service_api::ResponsesClientRuntime;
 use model_service_api::ResponsesStreamRuntimeRequest;
@@ -123,25 +117,6 @@ impl ApiRuntimeFactory for DefaultApiRuntimeFactory {
             auth,
             client: self.client.clone(),
         })
-    }
-
-    fn realtime_call_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn RealtimeCallClientRuntime> {
-        Box::new(DefaultRealtimeCallClientRuntime {
-            provider,
-            auth,
-            client: self.client.clone(),
-        })
-    }
-
-    fn realtime_websocket_client(
-        &self,
-        provider: Provider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime> {
-        Box::new(RealtimeWebsocketClient::new(provider))
     }
 
     fn responses_client(
@@ -249,31 +224,6 @@ impl ChatCompletionsClientRuntime for DefaultChatCompletionsClientRuntime {
                 request.max_request_bytes,
             )
             .await
-        })
-    }
-}
-
-struct DefaultRealtimeCallClientRuntime {
-    provider: Provider,
-    auth: SharedAuthProvider,
-    client: reqwest::Client,
-}
-
-impl RealtimeCallClientRuntime for DefaultRealtimeCallClientRuntime {
-    fn create(
-        &self,
-        request: RealtimeCallRuntimeRequest,
-    ) -> ApiRuntimeFuture<'_, Result<RealtimeCallResponse, ApiError>> {
-        Box::pin(async move {
-            let transport = ReqwestTransport::new(self.client.clone());
-            RealtimeCallClient::new(transport, self.provider.clone(), self.auth.clone())
-                .with_telemetry(request.request_telemetry)
-                .create_with_session_and_headers(
-                    request.sdp,
-                    request.session_config,
-                    with_fresh_identity_headers(request.extra_headers),
-                )
-                .await
         })
     }
 }

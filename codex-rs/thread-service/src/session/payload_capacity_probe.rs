@@ -395,7 +395,7 @@ mod tests {
             sandbox_policy: protocol::protocol::SandboxPolicy::new_read_only_policy(),
             permission_profile: None, network: None, file_system_sandbox_policy: None,
             model: "PRIVATE-MODEL".into(), personality: None, collaboration_mode: None,
-            realtime_active: None, effort: None,
+            effort: None,
             summary: protocol::config_types::ReasoningSummary::Auto,
             user_instructions: None, developer_instructions: None,
             init_context_snapshot: snapshot, final_output_json_schema: None,

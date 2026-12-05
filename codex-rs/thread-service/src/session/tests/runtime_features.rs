@@ -247,7 +247,6 @@ async fn record_initial_history_forked_hydrates_previous_turn_settings() {
         model: previous_model.to_string(),
         personality: turn_context.personality,
         collaboration_mode: Some(turn_context.collaboration_mode.clone()),
-        realtime_active: Some(turn_context.realtime_active),
         effort: turn_context.reasoning_effort,
         summary: turn_context.reasoning_summary,
         user_instructions: None,
@@ -299,7 +298,6 @@ async fn record_initial_history_forked_hydrates_previous_turn_settings() {
         session.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: previous_model.to_string(),
-            realtime_active: Some(turn_context.realtime_active),
         })
     );
     assert_eq!(history.raw_items(), &[]);
@@ -344,7 +342,6 @@ async fn thread_rollback_drops_last_turn_from_history() {
     sess.persist_rollout_items(&rollout_items).await;
     sess.set_previous_turn_settings(Some(PreviousTurnSettings {
         model: "stale-model".to_string(),
-        realtime_active: Some(tc.realtime_active),
     }))
     .await;
     {
@@ -528,7 +525,6 @@ async fn thread_rollback_recomputes_previous_turn_settings_and_reference_context
     .await;
     sess.set_previous_turn_settings(Some(PreviousTurnSettings {
         model: "stale-model".to_string(),
-        realtime_active: None,
     }))
     .await;
 
@@ -544,7 +540,6 @@ async fn thread_rollback_recomputes_previous_turn_settings_and_reference_context
         sess.previous_turn_settings().await,
         Some(PreviousTurnSettings {
             model: tc.model_info.slug.clone(),
-            realtime_active: Some(tc.realtime_active),
         })
     );
     assert_eq!(
@@ -2357,7 +2352,6 @@ async fn assert_blocking_run_config_append_serializes_turn(fail_append: bool) {
             &turn_session,
             "concurrent-turn".to_string(),
             user_input_with_current_turn_context("after apply"),
-            /*mirror_user_text_to_realtime*/ None,
         )
         .await;
     });
@@ -2437,7 +2431,6 @@ async fn unlocked_turn_build_does_not_block_resume_metadata() {
             &turn_session,
             "unlocked-build-turn".to_string(),
             user_input_with_current_turn_context("while building"),
-            /*mirror_user_text_to_realtime*/ None,
         )
         .await;
     });
@@ -3353,7 +3346,6 @@ pub(crate) async fn make_session_and_context_in_home(codex_home: &Path) -> (Sess
         managed_network_proxy_refresh_lock: Semaphore::new(/*permits*/ 1),
         features: config.features.clone(),
         pending_mcp_server_refresh_config: Mutex::new(None),
-        conversation: Arc::new(RealtimeConversationManager::new()),
         active_turn: Mutex::new(None),
         preferred_terminal_size: std::sync::Mutex::new(None),
         mailbox,

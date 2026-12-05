@@ -29,7 +29,6 @@ use protocol::models::PermissionProfile;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::EventMsg;
 use protocol::protocol::Op;
-use protocol::protocol::RealtimeConversationVersion as RealtimeWsVersion;
 use protocol::protocol::SandboxPolicy;
 use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
@@ -377,8 +376,6 @@ impl TestCodexBuilder {
         self.config_mutators.push(Box::new(move |config| {
             config.model_provider.base_url = Some(base_url_clone);
             config.model_provider.supports_websockets = true;
-            config.experimental_realtime_ws_model = Some("realtime-test-model".to_string());
-            config.realtime.version = RealtimeWsVersion::V1;
         }));
         let test_env = TestEnv::local().await?;
         Box::pin(self.build_with_home_and_base_url(

@@ -20,8 +20,6 @@ pub use config_service::NetworkProxySpec;
 pub use config_service::PermissionProfileState;
 pub use config_service::Permissions;
 pub use config_service::ProjectConfig;
-pub use config_service::RealtimeAudioConfig;
-pub use config_service::RealtimeConfig;
 pub use config_service::SessionConfigOverlay;
 pub use config_service::StartedNetworkProxy;
 pub use config_service::TerminalResizeReflowConfig;
