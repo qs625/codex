@@ -21,7 +21,6 @@ use transport_client_types::Request;
 use transport_client_types::Response;
 use auth_types::RequestAuthSnapshot;
 use futures::Stream;
-use http::HeaderMap;
 use protocol::config_types::CollaborationModeMask;
 use protocol::config_types::ReasoningSummary;
 use protocol::config_types::ServiceTier;
@@ -36,9 +35,7 @@ use protocol::openai_models::ModelsResponse;
 use protocol::openai_models::ReasoningEffort;
 use protocol::protocol::ModelVerification;
 use protocol::protocol::RateLimitSnapshot;
-use protocol::protocol::RealtimeOutputModality;
 use protocol::protocol::SessionSource;
-use protocol::protocol::RealtimeVoice;
 use protocol::protocol::TokenUsage;
 use protocol::SessionId;
 use protocol::ThreadId;
@@ -518,23 +515,6 @@ pub struct ResponsesModelRequest {
     pub turn_metadata_header: Option<String>,
 }
 
-/// Request for opening a realtime session or call.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RealtimeModelRequest {
-    /// SDP offer used when creating a realtime WebRTC call.
-    pub sdp: String,
-    /// Optional prompt forwarded when creating the realtime session.
-    pub prompt: Option<String>,
-    /// Optional session identifier forwarded to the realtime backend.
-    pub realtime_session_id: Option<String>,
-    /// Desired output modality.
-    pub output_modality: Option<RealtimeOutputModality>,
-    /// Desired voice, when audio output is requested.
-    pub voice: Option<RealtimeVoice>,
-    /// Optional model override.
-    pub model: Option<String>,
-}
-
 /// Request for streaming one turn through a turn-scoped model client.
 #[derive(Clone)]
 pub struct TurnModelRequest {
@@ -594,47 +574,6 @@ pub struct MemorySummarizeModelRequest {
     pub model: Option<String>,
     /// Optional reasoning effort override.
     pub reasoning_effort: Option<ReasoningEffort>,
-}
-
-/// High-level result of creating a realtime call.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RealtimeCallHandle {
-    /// SDP answer returned by the backend, when WebRTC is used.
-    pub sdp: Option<String>,
-    /// Stable identifier for the created realtime call or session.
-    pub call_id: String,
-}
-
-/// Prepared transport details for starting a realtime session.
-#[derive(Debug, Clone)]
-pub struct PreparedRealtimeTransport {
-    pub api_provider: Provider,
-    pub extra_headers: Option<HeaderMap>,
-}
-
-/// Request for preparing realtime transport headers and provider selection.
-#[derive(Debug, Clone)]
-pub struct PrepareRealtimeTransportRequest {
-    pub requested_realtime_session_id: Option<String>,
-    pub websocket_base_url: Option<String>,
-    pub include_api_key_header: bool,
-}
-
-/// Request for creating a WebRTC realtime call while preserving sideband auth.
-#[derive(Debug, Clone)]
-pub struct RealtimeWebrtcCallRequest {
-    pub sdp: String,
-    pub api_provider: Provider,
-    pub session_config: RealtimeSessionConfig,
-    pub extra_headers: HeaderMap,
-}
-
-/// Result of a WebRTC realtime call plus sideband join material.
-#[derive(Debug, Clone)]
-pub struct RealtimeWebrtcCallHandle {
-    pub sdp: String,
-    pub call_id: String,
-    pub sideband_headers: HeaderMap,
 }
 
 /// High-level result of a compact operation.
@@ -948,35 +887,11 @@ pub trait ModelClientApi: Send + Sync {
         prepared_request: PreparedModelProviderRequest,
     ) -> ModelFuture<'_, Result<OwnedModelTurnClientApi, ModelServiceError>>;
 
-    /// Prepare provider-specific realtime transport details.
-    fn prepare_realtime_transport(
-        &self,
-        request: PrepareRealtimeTransportRequest,
-    ) -> ModelFuture<'_, Result<PreparedRealtimeTransport, ModelRequestError>>;
-
-    /// Build a realtime websocket runtime client for the chosen API provider.
-    fn realtime_websocket_client(
-        &self,
-        api_provider: Provider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime>;
-
-    /// Create a WebRTC realtime call and return sideband join material.
-    fn create_realtime_call_with_transport(
-        &self,
-        request: RealtimeWebrtcCallRequest,
-    ) -> ModelFuture<'_, Result<RealtimeWebrtcCallHandle, ModelRequestError>>;
-
     /// Stream a Responses-style model request.
     fn stream_responses(
         &self,
         request: ResponsesModelRequest,
     ) -> ModelFuture<'_, Result<ModelResponseStream, ModelRequestError>>;
-
-    /// Open a realtime session or call.
-    fn create_realtime_call(
-        &self,
-        request: RealtimeModelRequest,
-    ) -> ModelFuture<'_, Result<RealtimeCallHandle, ModelRequestError>>;
 
     /// Compact a business payload through the model service.
     fn compact(

@@ -428,7 +428,6 @@ fn turn_context_item(model: &str) -> protocol::protocol::TurnContextItem {
         model: model.to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: None,
         effort: None,
         summary: protocol::config_types::ReasoningSummary::Auto,
         user_instructions: None,

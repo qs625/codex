@@ -6,10 +6,8 @@ use utils_stream_parser::strip_citations;
 use utils_stream_parser::strip_proposed_plan_blocks;
 use protocol::items::AgentMessageContent;
 use protocol::items::AgentMessageItem;
-use protocol::items::TurnItem;
 use protocol::models::ContentItem;
 use protocol::models::ResponseItem;
-use protocol::protocol::EventMsg;
 
 pub use utils_stream_parser::AssistantTextChunk as ParsedAssistantTextDelta;
 pub use utils_stream_parser::ProposedPlanSegment;
@@ -64,122 +62,6 @@ pub fn agent_message_text(item: &AgentMessageItem) -> String {
         .collect()
 }
 
-pub fn realtime_text_for_event(msg: &EventMsg) -> Option<String> {
-    match msg {
-        EventMsg::AgentMessage(event) => Some(event.message.clone()),
-        EventMsg::ItemCompleted(event) => match &event.item {
-            TurnItem::AgentMessage(item) => Some(agent_message_text(item)),
-            TurnItem::UserMessage(_)
-            | TurnItem::HookPrompt(_)
-            | TurnItem::InjectedContext(_)
-            | TurnItem::EventDrivenTool(_)
-            | TurnItem::EventCommandEvent(_)
-            | TurnItem::CollabAgentMessage(_)
-            | TurnItem::Skipped
-            | TurnItem::Plan(_)
-            | TurnItem::Reasoning(_)
-            | TurnItem::WebSearch(_)
-            | TurnItem::ImageView(_)
-            | TurnItem::ImageGeneration(_)
-            | TurnItem::FileChange(_)
-            | TurnItem::McpToolCall(_)
-            | TurnItem::ContextCompaction(_) => None,
-        },
-        EventMsg::Error(_)
-        | EventMsg::Warning(_)
-        | EventMsg::GuardianWarning(_)
-        | EventMsg::RealtimeConversationStarted(_)
-        | EventMsg::RealtimeConversationSdp(_)
-        | EventMsg::RealtimeConversationRealtime(_)
-        | EventMsg::RealtimeConversationClosed(_)
-        | EventMsg::ModelReroute(_)
-        | EventMsg::ModelVerification(_)
-        | EventMsg::ContextCompacted(_)
-        | EventMsg::ClientRecovery(_)
-        | EventMsg::ModelStreamRecovery(_)
-        | EventMsg::ItemRetracted(_)
-        | EventMsg::ThreadRolledBack(_)
-        | EventMsg::TurnStarted(_)
-        | EventMsg::TurnComplete(_)
-        | EventMsg::TokenCount(_)
-        | EventMsg::UserMessage(_)
-        | EventMsg::AgentReasoning(_)
-        | EventMsg::AgentReasoningRawContent(_)
-        | EventMsg::AgentReasoningSectionBreak(_)
-        | EventMsg::SessionConfigured(_)
-        | EventMsg::ThreadGoalUpdated(_)
-        | EventMsg::ThreadSkillsUpdated(_)
-        | EventMsg::McpStartupUpdate(_)
-        | EventMsg::McpStartupComplete(_)
-        | EventMsg::McpToolCallBegin(_)
-        | EventMsg::McpToolCallEnd(_)
-        | EventMsg::WebSearchBegin(_)
-        | EventMsg::WebSearchEnd(_)
-        | EventMsg::ExecCommandBegin(_)
-        | EventMsg::ExecCommandOutputDelta(_)
-        | EventMsg::TerminalInteraction(_)
-        | EventMsg::ExecCommandEnd(_)
-        | EventMsg::PatchApplyBegin(_)
-        | EventMsg::PatchApplyUpdated(_)
-        | EventMsg::PatchApplyEnd(_)
-        | EventMsg::ImageGenerationBegin(_)
-        | EventMsg::ImageGenerationEnd(_)
-        | EventMsg::ViewImageToolCall(_)
-        | EventMsg::ExecApprovalRequest(_)
-        | EventMsg::RequestPermissions(_)
-        | EventMsg::RequestUserInput(_)
-        | EventMsg::DynamicToolCallRequest(_)
-        | EventMsg::DynamicToolCallResponse(_)
-        | EventMsg::GuardianAssessment(_)
-        | EventMsg::ElicitationRequest(_)
-        | EventMsg::ApplyPatchApprovalRequest(_)
-        | EventMsg::DeprecationNotice(_)
-        | EventMsg::StreamError(_)
-        | EventMsg::RetryAttempt(_)
-        | EventMsg::TurnDiff(_)
-        | EventMsg::RealtimeConversationListVoicesResponse(_)
-        | EventMsg::TurnAborted(_)
-        | EventMsg::ShutdownComplete
-        | EventMsg::EnteredReviewMode(_)
-        | EventMsg::ExitedReviewMode(_)
-        | EventMsg::RawResponseItem(_)
-        | EventMsg::ItemStarted(_)
-        | EventMsg::ResponseItemStarted(_)
-        | EventMsg::ResponseItemCompleted(_)
-        | EventMsg::CommandWaitStarted(_)
-        | EventMsg::CommandWaitCompleted(_)
-        | EventMsg::CommandWriteStdinCompleted(_)
-        | EventMsg::CodeModeCellNotificationCompleted(_)
-        | EventMsg::CommandExecutionNotificationCompleted(_)
-        | EventMsg::BuiltinToolCallStarted(_)
-        | EventMsg::BuiltinToolCallCompleted(_)
-        | EventMsg::WorkflowRunProgressCompleted(_)
-        | EventMsg::EventCommandEventCompleted(_)
-        | EventMsg::EventDrivenToolCompleted(_)
-        | EventMsg::InterAgentCommunicationCompleted(_)
-        | EventMsg::ThreadGoalUpdateCompleted(_)
-        | EventMsg::HookStarted(_)
-        | EventMsg::HookCompleted(_)
-        | EventMsg::AgentMessageContentDelta(_)
-        | EventMsg::PlanDelta(_)
-        | EventMsg::ReasoningContentDelta(_)
-        | EventMsg::ReasoningRawContentDelta(_)
-        | EventMsg::CollabAgentSpawnBegin(_)
-        | EventMsg::CollabAgentSpawnEnd(_)
-        | EventMsg::CollabAgentInteractionBegin(_)
-        | EventMsg::CollabAgentInteractionEnd(_)
-        | EventMsg::CollabListAgentsBegin(_)
-        | EventMsg::CollabListAgentsEnd(_)
-        | EventMsg::CollabWaitingBegin(_)
-        | EventMsg::CollabWaitingEnd(_)
-        | EventMsg::CollabCloseBegin(_)
-        | EventMsg::CollabCloseEnd(_)
-        | EventMsg::CollabResumeBegin(_)
-        | EventMsg::CollabResumeEnd(_)
-        | EventMsg::ThreadRunConfigUpdated(_)
-        | EventMsg::ThreadContextUsageUpdated(_) => None,
-    }
-}
 
 pub fn proposed_plan_text_from_assistant_response_item(item: &ResponseItem) -> Option<String> {
     if let ResponseItem::Message { role, content, .. } = item

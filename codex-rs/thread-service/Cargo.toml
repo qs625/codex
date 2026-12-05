@@ -93,7 +93,6 @@ otel = { workspace = true }
 permissions-service = { workspace = true }
 session-telemetry-api = { workspace = true }
 protocol = { workspace = true }
-realtime = { workspace = true }
 rollout = { workspace = true }
 rollout-trace-api = { workspace = true }
 rollout-api = { workspace = true }

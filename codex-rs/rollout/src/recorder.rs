@@ -2396,8 +2396,6 @@ struct TurnContextShadow<'a> {
     personality: Option<protocol::config_types::Personality>,
     #[serde(default)]
     collaboration_mode: Option<protocol::config_types::CollaborationMode>,
-    #[serde(default)]
-    realtime_active: Option<bool>,
     effort: Option<protocol::openai_models::ReasoningEffort>,
     summary: protocol::config_types::ReasoningSummary,
     user_instructions: Option<String>,
@@ -2493,7 +2491,6 @@ impl TurnContextShadow<'_> {
             model: self.model,
             personality: self.personality,
             collaboration_mode: self.collaboration_mode,
-            realtime_active: self.realtime_active,
             effort: self.effort,
             summary: self.summary,
             user_instructions: self.user_instructions,
@@ -4136,7 +4133,6 @@ impl TurnContextWriteDedup {
             model: context.model.clone(),
             personality: context.personality,
             collaboration_mode: context.collaboration_mode.clone(),
-            realtime_active: context.realtime_active,
             effort: context.effort,
             summary: context.summary,
             user_instructions: context.user_instructions.clone(),

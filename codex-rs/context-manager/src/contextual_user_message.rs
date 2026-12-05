@@ -4,7 +4,6 @@ use protocol::models::ContentItem;
 use protocol::protocol::COLLABORATION_MODE_OPEN_TAG;
 use protocol::protocol::ENVIRONMENT_CONTEXT_CLOSE_TAG;
 use protocol::protocol::ENVIRONMENT_CONTEXT_OPEN_TAG;
-use protocol::protocol::REALTIME_CONVERSATION_OPEN_TAG;
 
 const CONTEXTUAL_USER_MARKERS: &[(&str, &str)] = &[
     ("<agents_instructions>", "</agents_instructions>"),
@@ -24,7 +23,6 @@ const CONTEXTUAL_DEVELOPER_PREFIXES: &[&str] = &[
     "<permissions instructions>",
     "<model_switch>",
     COLLABORATION_MODE_OPEN_TAG,
-    REALTIME_CONVERSATION_OPEN_TAG,
     "<personality_spec>",
 ];
 

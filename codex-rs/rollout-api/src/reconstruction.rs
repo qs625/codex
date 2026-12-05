@@ -14,11 +14,10 @@ use protocol::protocol::TurnContextItem;
 /// Conceptually this is the same role that `previous_model` used to fill, but
 /// it can carry other prior-turn settings that matter when constructing
 /// sensible state-change diffs or full-context reinjection, such as model
-/// switches or detecting a prior `realtime_active -> false` transition.
+/// switches.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreviousTurnSettings {
     pub model: String,
-    pub realtime_active: Option<bool>,
 }
 
 /// Options for replaying persisted rollout items into model-visible history.
@@ -215,7 +214,6 @@ pub fn reconstruct_history_from_rollout(
                 ) {
                     active_segment.previous_turn_settings = Some(PreviousTurnSettings {
                         model: ctx.model.clone(),
-                        realtime_active: ctx.realtime_active,
                     });
                     if matches!(
                         active_segment.reference_context_item,

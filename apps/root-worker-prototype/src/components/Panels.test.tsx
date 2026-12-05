@@ -293,14 +293,11 @@ function renderConversationPanel(
       inspectableToolTransactionIds={new Set()}
       isToolInspectorOpen={false}
       onStopTurn={() => {}}
-      onToggleVoiceCapture={() => {}}
       onUpdateRunConfig={() => {}}
       selectedThread={selectedThread}
       selectedThreadId={selectedThread?.id ?? null}
       selectedInjectedContextItemId={null}
       selectedToolTransactionId={null}
-      voiceCaptureMessage={null}
-      voiceCaptureStatus="idle"
       {...options}
     />,
   );
@@ -480,7 +477,6 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.match(markup, /run-config-trigger/);
   assert.match(markup, /aria-label="Search conversation"/);
   assert.match(markup, /aria-label="Add"/);
-  assert.match(markup, /aria-label="Start voice input"/);
   assert.match(markup, /aria-label="Send message"/);
   const metadata = markup.slice(
     markup.indexOf('class="composer-metadata-row"'),
@@ -489,7 +485,7 @@ test("ConversationPanel keeps thread metadata in the composer without placeholde
   assert.doesNotMatch(metadata, /run-config-trigger/);
   assert.match(
     markup,
-    /class="composer-actions"[\s\S]*aria-label="Start voice input"[\s\S]*class="run-config-trigger"[\s\S]*aria-label="Send message"/,
+    /class="composer-actions"[\s\S]*class="run-config-trigger"[\s\S]*aria-label="Send message"/,
   );
   assert.doesNotMatch(markup, /class="run-config-trigger-title"/);
   assert.doesNotMatch(markup, /aria-label="Attach file"/);

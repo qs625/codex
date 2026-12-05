@@ -14,8 +14,6 @@ use protocol::protocol::COLLABORATION_MODE_CLOSE_TAG;
 use protocol::protocol::COLLABORATION_MODE_OPEN_TAG;
 use protocol::protocol::PLUGINS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::PLUGINS_INSTRUCTIONS_OPEN_TAG;
-use protocol::protocol::REALTIME_CONVERSATION_CLOSE_TAG;
-use protocol::protocol::REALTIME_CONVERSATION_OPEN_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_CLOSE_TAG;
 use protocol::protocol::SKILLS_INSTRUCTIONS_OPEN_TAG;
 use protocol::protocol::ThreadContextUsage;
@@ -787,10 +785,6 @@ fn is_tagged_developer_tools_metadata(text: &str) -> bool {
         text,
         COLLABORATION_MODE_OPEN_TAG,
         COLLABORATION_MODE_CLOSE_TAG,
-    ) || is_tagged_fragment(
-        text,
-        REALTIME_CONVERSATION_OPEN_TAG,
-        REALTIME_CONVERSATION_CLOSE_TAG,
     ) || is_tagged_fragment(
         text,
         "<permissions instructions>",

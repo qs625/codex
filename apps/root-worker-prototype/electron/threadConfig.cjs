@@ -6,7 +6,7 @@ const CHAT_COMPAT_CWD_BASENAME = ".my-codex-root-worker-chat-cwd";
 // non-empty `dynamicTools` list for external CLI root threads.
 const NATIVE_THREAD_PROVIDER_ID = "native";
 
-function withRealtimeConversationFeature(params = {}) {
+function withDefaultThreadFeatures(params = {}) {
   return {
     ...params,
     config: {
@@ -14,14 +14,7 @@ function withRealtimeConversationFeature(params = {}) {
       features: {
         ...readObject(params.config?.features),
         goals: true,
-        realtime_conversation: true,
         unified_exec: true,
-      },
-      realtime: {
-        ...readObject(params.config?.realtime),
-        version: "v2",
-        type: "transcription",
-        transport: "webrtc",
       },
     },
   };
@@ -55,7 +48,7 @@ function buildCreateThreadStartParams(payload = {}, options = {}) {
   const supportsDynamicTools =
     threadProvider === undefined || threadProvider === NATIVE_THREAD_PROVIDER_ID;
 
-  return withRealtimeConversationFeature({
+  return withDefaultThreadFeatures({
     ...(cwd ? { cwd } : {}),
     threadProvider,
     threadMode: isChatThread ? "chat" : "project",
@@ -136,5 +129,5 @@ module.exports = {
   buildCreateThreadStartParams,
   buildSelfCommandThreadStartParams,
   buildThreadListParams,
-  withRealtimeConversationFeature,
+  withDefaultThreadFeatures,
 };

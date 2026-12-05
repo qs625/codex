@@ -96,7 +96,6 @@ members = [
     "permissions-service-api",
     "process-hardening",
     "protocol",
-    "realtime",
     "rollout",
     "rollout-api",
     "rollout-trace-api",
@@ -259,7 +258,6 @@ otel = { path = "otel" }
 otel-init = { path = "otel-init" }
 process-hardening = { path = "process-hardening" }
 protocol = { path = "protocol" }
-realtime = { path = "realtime" }
 responses-api-proxy = { path = "responses-api-proxy" }
 rmcp-client = { path = "rmcp-client" }
 rollout = { path = "rollout" }

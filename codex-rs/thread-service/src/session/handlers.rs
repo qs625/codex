@@ -1,11 +1,6 @@
-use crate::realtime_conversation::handle_audio as handle_realtime_conversation_audio;
-use crate::realtime_conversation::handle_close as handle_realtime_conversation_close;
-use crate::realtime_conversation::handle_start as handle_realtime_conversation_start;
-use crate::realtime_conversation::handle_text as handle_realtime_conversation_text;
 use otel::set_parent_from_w3c_trace_context;
 use protocol::protocol::Submission;
 use tracing::Instrument;
-use tracing::debug_span;
 use tracing::info_span;
 
 use crate::session::QueuedSubmission;
@@ -15,10 +10,6 @@ use crate::session::SubmissionReceiver;
 use crate::session::session::Session;
 
 use crate::PendingInputItem;
-use crate::realtime_context::REALTIME_TURN_TOKEN_BUDGET;
-use crate::realtime_context::truncate_realtime_text_to_token_budget;
-use crate::realtime_conversation::REALTIME_USER_TEXT_PREFIX;
-use crate::realtime_conversation::prefix_realtime_v2_text;
 use crate::review_prompts::resolve_review_request;
 use crate::session::spawn_review_thread;
 use crate::tasks::CompactTask;
@@ -39,8 +30,6 @@ use protocol::protocol::GuardianAssessmentStatus;
 use protocol::protocol::InterAgentCommunication;
 use protocol::protocol::McpServerRefreshConfig;
 use protocol::protocol::Op;
-use protocol::protocol::RealtimeConversationListVoicesResponseEvent;
-use protocol::protocol::RealtimeVoicesList;
 use protocol::protocol::ReviewDecision;
 use protocol::protocol::ReviewRequest;
 use protocol::protocol::RolloutItem;
@@ -56,7 +45,6 @@ use context_manager::is_user_turn_boundary;
 use mcp_types::ElicitationAction;
 use mcp_types::ElicitationResponse;
 use protocol::dynamic_tools::DynamicToolResponse;
-use protocol::items::UserMessageItem;
 use protocol::mcp::RequestId as ProtocolRequestId;
 use protocol::user_input::UserInput;
 use serde_json::Value;
@@ -71,18 +59,6 @@ pub async fn interrupt(sess: &Arc<Session>) {
 
 pub async fn clean_background_terminals(sess: &Arc<Session>) {
     sess.close_unified_exec_processes().await;
-}
-
-pub async fn realtime_conversation_list_voices(sess: &Session, sub_id: String) {
-    sess.send_event_raw(Event {
-        id: sub_id,
-        msg: EventMsg::RealtimeConversationListVoicesResponse(
-            RealtimeConversationListVoicesResponseEvent {
-                voices: RealtimeVoicesList::builtin(),
-            },
-        ),
-    })
-    .await;
 }
 
 #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock serializes turn-context overrides against concurrent settings mutations")]
@@ -118,13 +94,7 @@ pub async fn override_turn_context(
 }
 
 pub async fn user_input_or_turn(sess: &Arc<Session>, sub_id: String, op: Op) {
-    user_input_or_turn_inner(
-        sess,
-        sub_id,
-        op,
-        /*mirror_user_text_to_realtime*/ Some(()),
-    )
-    .await;
+    user_input_or_turn_inner(sess, sub_id, op).await;
 }
 
 #[expect(clippy::await_holding_invalid_type, reason = "the settings-update lock is held so a user-input turn start cannot race a settings mutation between validation and commit")]
@@ -132,7 +102,6 @@ pub(super) async fn user_input_or_turn_inner(
     sess: &Arc<Session>,
     sub_id: String,
     op: Op,
-    mirror_user_text_to_realtime: Option<()>,
 ) {
     let (items, responsesapi_client_metadata, current_context) = {
         // Only the settings mutation and its ordered side effects run under
@@ -185,7 +154,7 @@ pub(super) async fn user_input_or_turn_inner(
     };
     sess.maybe_emit_unknown_model_warning_for_turn(current_context.as_ref())
         .await;
-    let accepted_items = match sess
+    match sess
         .steer_input(
             items.clone(),
             /*expected_turn_id*/ None,
@@ -195,7 +164,6 @@ pub(super) async fn user_input_or_turn_inner(
     {
         Ok(_) => {
             current_context.session_telemetry.user_prompt(&items);
-            Some(items)
         }
         Err(SteerInputError::NoActiveTurn(items)) => {
             if sess
@@ -220,14 +188,12 @@ pub(super) async fn user_input_or_turn_inner(
                     Some(sess.mcp_elicitation_reviewer()),
                 )
                 .await;
-            let accepted_items = items.clone();
             sess.spawn_task(
                 Arc::clone(&current_context),
                 items,
                 crate::tasks::RegularTask::new(),
             )
             .await;
-            Some(accepted_items)
         }
         Err(err) => {
             sess.send_event_raw(Event {
@@ -235,33 +201,7 @@ pub(super) async fn user_input_or_turn_inner(
                 msg: EventMsg::Error(err.to_error_event()),
             })
             .await;
-            None
         }
-    };
-    if let (Some(items), Some(())) = (accepted_items, mirror_user_text_to_realtime) {
-        self::mirror_user_text_to_realtime(sess, &items).await;
-    }
-}
-
-async fn mirror_user_text_to_realtime(sess: &Arc<Session>, items: &[UserInput]) {
-    let text = UserMessageItem::new(items).message();
-    if text.is_empty() {
-        return;
-    }
-    let text = if sess.conversation.is_running_v2().await {
-        prefix_realtime_v2_text(text, REALTIME_USER_TEXT_PREFIX)
-    } else {
-        text
-    };
-    let text = truncate_realtime_text_to_token_budget(&text, REALTIME_TURN_TOKEN_BUDGET);
-    if text.is_empty() {
-        return;
-    }
-    if sess.conversation.running_state().await.is_none() {
-        return;
-    }
-    if let Err(err) = sess.conversation.text_in(text).await {
-        debug!("failed to mirror user text to realtime conversation: {err}");
     }
 }
 
@@ -647,13 +587,6 @@ async fn shutdown_session_runtime(
     sess.flush_rollout().await?;
     phases.flush_rollout = lap_started.map(|started| started.elapsed());
     let lap_started = trace_enabled.then(std::time::Instant::now);
-    sess.conversation.shutdown().await.map_err(|error| {
-        protocol::error::ProtocolErr::DurableCheckpointFailed(
-            format!("conversation shutdown failed: {error}"),
-        )
-    })?;
-    phases.conversation_shutdown = lap_started.map(|started| started.elapsed());
-    let lap_started = trace_enabled.then(std::time::Instant::now);
     sess.services
         .command_service_state
         .terminate_all_processes()
@@ -743,7 +676,6 @@ async fn shutdown_session_runtime(
             drain_code_mode_notifications_ms = ms(phases.drain_code_mode_notifications),
             await_startup_prewarm_ms = ms(phases.await_startup_prewarm),
             flush_rollout_ms = ms(phases.flush_rollout),
-            conversation_shutdown_ms = ms(phases.conversation_shutdown),
             terminate_all_processes_ms = ms(phases.terminate_all_processes),
             mcp_manager_write_lock_ms = ms(phases.mcp_manager_write_lock),
             mcp_manager_shutdown_ms = ms(phases.mcp_manager_shutdown),
@@ -777,7 +709,6 @@ struct ShutdownPhaseTimings {
     drain_code_mode_notifications: Option<std::time::Duration>,
     await_startup_prewarm: Option<std::time::Duration>,
     flush_rollout: Option<std::time::Duration>,
-    conversation_shutdown: Option<std::time::Duration>,
     terminate_all_processes: Option<std::time::Duration>,
     mcp_manager_write_lock: Option<std::time::Duration>,
     mcp_manager_shutdown: Option<std::time::Duration>,
@@ -903,28 +834,6 @@ pub async fn review(
     }
 }
 
-type PendingRealtimeStart = (
-    tokio_util::sync::CancellationToken,
-    tokio::task::JoinHandle<()>,
-);
-
-/// Wait for an in-flight realtime start before an op that depends on the
-/// started conversation, preserving the previous inline ordering.
-async fn await_pending_realtime_start(pending: &mut Option<PendingRealtimeStart>) {
-    if let Some((_cancellation, handle)) = pending.take() {
-        let _ = handle.await;
-    }
-}
-
-/// Cancel an in-flight realtime start and wait for it to unwind, so a close or
-/// shutdown never races the conversation it is tearing down.
-async fn cancel_pending_realtime_start(pending: &mut Option<PendingRealtimeStart>) {
-    if let Some((cancellation, handle)) = pending.take() {
-        cancellation.cancel();
-        let _ = handle.await;
-    }
-}
-
 pub(super) async fn submission_loop(
     sess: Arc<Session>,
     config: Arc<Config>,
@@ -932,87 +841,17 @@ pub(super) async fn submission_loop(
 ) {
     // To break out of this loop, send Op::Shutdown.
     let mut shutdown_received = false;
-    // A realtime WebRTC start performs a provider HTTP call whose retry loop can
-    // now wait up to the shared 10min ceiling. Run it in a background task so
-    // Interrupt/Shutdown can cancel it instead of being wedged inside that wait.
-    // Ops that depend on the started conversation (audio/text/close) await this
-    // handle first so ordering matches the previous inline behavior.
-    let mut pending_realtime_start: Option<(
-        tokio_util::sync::CancellationToken,
-        tokio::task::JoinHandle<()>,
-    )> = None;
     while let Ok(QueuedSubmission { submission: sub, admission: _admission }) = rx_sub.0.recv().await {
         debug!(?sub, "Submission");
         let dispatch_span = submission_dispatch_span(&sub);
         let should_exit = async {
             match sub.op.clone() {
                 Op::Interrupt => {
-                    cancel_pending_realtime_start(&mut pending_realtime_start).await;
                     interrupt(&sess).await;
                     false
                 }
                 Op::CleanBackgroundTerminals => {
                     clean_background_terminals(&sess).await;
-                    false
-                }
-                Op::RealtimeConversationStart(params) => {
-                    // Supersede any in-flight start before launching the new one.
-                    if let Some((previous, handle)) = pending_realtime_start.take() {
-                        previous.cancel();
-                        let _ = handle.await;
-                    }
-                    let start_cancellation = tokio_util::sync::CancellationToken::new();
-                    let task_cancellation = start_cancellation.clone();
-                    let start_sess = Arc::clone(&sess);
-                    let start_sub_id = sub.id.clone();
-                    let handle = tokio::spawn(async move {
-                        tokio::select! {
-                            // Superseded by a later start/close/shutdown: drop the
-                            // in-flight request without emitting a spurious error.
-                            _ = task_cancellation.cancelled() => {
-                                // If cancellation landed after the conversation
-                                // registered but before it fully started, tear it
-                                // down so no half-open conversation lingers.
-                                let _ = start_sess.conversation.shutdown().await;
-                            }
-                            result = handle_realtime_conversation_start(
-                                &start_sess,
-                                start_sub_id.clone(),
-                                params,
-                            ) => {
-                                if let Err(err) = result {
-                                    start_sess.send_event_raw(Event {
-                                        id: start_sub_id,
-                                        msg: EventMsg::Error(ErrorEvent {
-                                            message: err.to_string(),
-                                            codex_error_info: Some(ErrorInfo::Other),
-                                        }),
-                                    })
-                                    .await;
-                                }
-                            }
-                        }
-                    });
-                    pending_realtime_start = Some((start_cancellation, handle));
-                    false
-                }
-                Op::RealtimeConversationAudio(params) => {
-                    await_pending_realtime_start(&mut pending_realtime_start).await;
-                    handle_realtime_conversation_audio(&sess, sub.id.clone(), params).await;
-                    false
-                }
-                Op::RealtimeConversationText(params) => {
-                    await_pending_realtime_start(&mut pending_realtime_start).await;
-                    handle_realtime_conversation_text(&sess, sub.id.clone(), params).await;
-                    false
-                }
-                Op::RealtimeConversationClose => {
-                    cancel_pending_realtime_start(&mut pending_realtime_start).await;
-                    handle_realtime_conversation_close(&sess, sub.id.clone()).await;
-                    false
-                }
-                Op::RealtimeConversationListVoices => {
-                    realtime_conversation_list_voices(&sess, sub.id.clone()).await;
                     false
                 }
                 Op::OverrideTurnContext {
@@ -1120,10 +959,7 @@ pub(super) async fn submission_loop(
                         .await;
                     false
                 }
-                Op::Shutdown => {
-                    cancel_pending_realtime_start(&mut pending_realtime_start).await;
-                    shutdown(&sess, sub.id.clone()).await
-                }
+                Op::Shutdown => shutdown(&sess, sub.id.clone()).await,
                 Op::Review { review_request } => {
                     review(&sess, &config, sub.id.clone(), review_request).await;
                     false
@@ -1143,10 +979,6 @@ pub(super) async fn submission_loop(
         }
     }
     drop(rx_sub);
-    // The loop can also exit because the channel closed without an explicit
-    // shutdown op. Cancel any in-flight realtime start so it cannot keep
-    // running (or re-register a conversation) after teardown begins.
-    cancel_pending_realtime_start(&mut pending_realtime_start).await;
     // If the submission loop exits because the channel closed without an
     // explicit shutdown op, still run session teardown.
     if !shutdown_received {
@@ -1206,22 +1038,12 @@ Approved action:
 pub(super) fn submission_dispatch_span(sub: &Submission) -> tracing::Span {
     let op_name = sub.op.kind();
     let span_name = format!("op.dispatch.{op_name}");
-    let dispatch_span = match &sub.op {
-        Op::RealtimeConversationAudio(_) => {
-            debug_span!(
-                "submission_dispatch",
-                otel.name = span_name.as_str(),
-                submission.id = sub.id.as_str(),
-                codex.op = op_name
-            )
-        }
-        _ => info_span!(
-            "submission_dispatch",
-            otel.name = span_name.as_str(),
-            submission.id = sub.id.as_str(),
-            codex.op = op_name
-        ),
-    };
+    let dispatch_span = info_span!(
+        "submission_dispatch",
+        otel.name = span_name.as_str(),
+        submission.id = sub.id.as_str(),
+        codex.op = op_name
+    );
     if let Some(trace) = sub.trace.as_ref()
         && !set_parent_from_w3c_trace_context(&dispatch_span, trace)
     {
@@ -1231,52 +1053,4 @@ pub(super) fn submission_dispatch_span(sub: &Submission) -> tracing::Span {
         );
     }
     dispatch_span
-}
-
-#[cfg(test)]
-mod pending_realtime_start_tests {
-    use super::*;
-    use std::time::Duration;
-
-    fn spawn_hanging_start() -> PendingRealtimeStart {
-        let cancellation = tokio_util::sync::CancellationToken::new();
-        let task_cancellation = cancellation.clone();
-        let handle = tokio::spawn(async move {
-            tokio::select! {
-                _ = task_cancellation.cancelled() => {}
-                _ = std::future::pending::<()>() => {}
-            }
-        });
-        (cancellation, handle)
-    }
-
-    #[tokio::test]
-    async fn cancel_interrupts_an_in_flight_start() {
-        // Mirrors Op::Interrupt / Op::Shutdown: a start stuck in a long retry
-        // backoff must unwind promptly instead of wedging the submission loop.
-        let mut pending = Some(spawn_hanging_start());
-        tokio::time::timeout(
-            Duration::from_secs(1),
-            cancel_pending_realtime_start(&mut pending),
-        )
-        .await
-        .expect("cancel must interrupt the in-flight start");
-        assert!(pending.is_none());
-    }
-
-    #[tokio::test]
-    async fn await_waits_for_a_start_that_is_already_finishing() {
-        // Mirrors a dependent op (audio/text): it waits for the start to settle
-        // so it observes the started conversation.
-        let cancellation = tokio_util::sync::CancellationToken::new();
-        let handle = tokio::spawn(async {});
-        let mut pending = Some((cancellation, handle));
-        tokio::time::timeout(
-            Duration::from_secs(1),
-            await_pending_realtime_start(&mut pending),
-        )
-        .await
-        .expect("await must resolve once the start settles");
-        assert!(pending.is_none());
-    }
 }

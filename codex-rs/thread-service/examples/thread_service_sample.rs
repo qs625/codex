@@ -59,8 +59,6 @@ use thread_service::config::GhostSnapshotConfig;
 use thread_service::config::MultiAgentV2Config;
 use thread_service::config::Permissions;
 use thread_service::config::ProjectConfig;
-use thread_service::config::RealtimeAudioConfig;
-use thread_service::config::RealtimeConfig;
 use thread_service::config::TerminalResizeReflowConfig;
 use thread_service::config::ThreadStoreConfig;
 use thread_service::config::find_codex_home;
@@ -318,13 +316,6 @@ fn new_config(model: Option<String>, arg0_paths: Arg0DispatchPaths) -> anyhow::R
         model_catalog: None,
         model_verbosity: None,
         chatgpt_base_url: "https://chatgpt.com/backend-api/".to_string(),
-        realtime_audio: RealtimeAudioConfig::default(),
-        experimental_realtime_ws_base_url: None,
-        experimental_realtime_ws_model: None,
-        realtime: RealtimeConfig::default(),
-        experimental_realtime_ws_backend_prompt: None,
-        experimental_realtime_ws_startup_context: None,
-        experimental_realtime_start_instructions: None,
         experimental_thread_config_endpoint: None,
         experimental_thread_store: ThreadStoreConfig::Local,
         forced_chatgpt_workspace_id: None,

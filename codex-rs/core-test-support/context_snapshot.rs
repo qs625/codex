@@ -699,7 +699,7 @@ mod tests {
             "role": "developer",
             "content": [{
                 "type": "input_text",
-                "text": "<realtime_conversation>\r\nRealtime conversation started.\r\n\r\nYou are..."
+                "text": "<collaboration_mode>\r\nCollaboration mode active.\r\n\r\nYou are..."
             }]
         })];
 
@@ -711,7 +711,7 @@ mod tests {
 
         assert_eq!(
             rendered,
-            r"00:message/developer:<realtime_conversation>\nRealtime conversation started.\n\nYou a..."
+            r"00:message/developer:<collaboration_mode>\nCollaboration mode active.\n\nYou a..."
         );
     }
 

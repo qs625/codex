@@ -163,21 +163,6 @@ impl ConfigEditsBuilder {
         self
     }
 
-    pub fn set_realtime_microphone(mut self, microphone: Option<&str>) -> Self {
-        self.inner = self.inner.set_realtime_microphone(microphone);
-        self
-    }
-
-    pub fn set_realtime_speaker(mut self, speaker: Option<&str>) -> Self {
-        self.inner = self.inner.set_realtime_speaker(speaker);
-        self
-    }
-
-    pub fn set_realtime_voice(mut self, voice: Option<&str>) -> Self {
-        self.inner = self.inner.set_realtime_voice(voice);
-        self
-    }
-
     pub fn clear_legacy_windows_sandbox_keys(mut self) -> Self {
         self.inner = self.inner.clear_legacy_windows_sandbox_keys();
         self

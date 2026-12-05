@@ -38,8 +38,6 @@ use model_service_api::Provider;
 use model_service_api::ProviderAccountResult;
 use model_service_api::ProviderAttemptContext;
 use model_service_api::ProviderCapabilities;
-use model_service_api::RealtimeCallClientRuntime;
-use model_service_api::RealtimeWebsocketClientRuntime;
 use model_service_api::ResponseEvent;
 use model_service_api::ResponseStream as ApiResponseStream;
 use model_service_api::ResponsesClientRuntime;
@@ -270,21 +268,6 @@ impl ApiRuntimeFactory for FakeApiRuntimeFactory {
         auth: SharedAuthProvider,
     ) -> Box<dyn ChatCompletionsClientRuntime> {
         DisabledApiRuntimeFactory.chat_completions_client(provider, auth)
-    }
-
-    fn realtime_call_client(
-        &self,
-        provider: Provider,
-        auth: SharedAuthProvider,
-    ) -> Box<dyn RealtimeCallClientRuntime> {
-        DisabledApiRuntimeFactory.realtime_call_client(provider, auth)
-    }
-
-    fn realtime_websocket_client(
-        &self,
-        provider: Provider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime> {
-        DisabledApiRuntimeFactory.realtime_websocket_client(provider)
     }
 
     fn responses_client(

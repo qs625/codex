@@ -1,49 +1,6 @@
 use super::*;
 
 impl ModelClient {
-    pub async fn create_realtime_call_with_headers(
-        &self,
-        sdp: String,
-        api_provider: ApiProvider,
-        session_config: ApiRealtimeSessionConfig,
-        mut extra_headers: ApiHeaderMap,
-    ) -> Result<RealtimeWebrtcCallStart> {
-        let client_setup = self.current_client_setup().await?;
-        if let Some(header_value) = self.generate_attestation_header_for().await {
-            extra_headers.insert(X_OAI_ATTESTATION_HEADER, header_value);
-        }
-        let mut sideband_headers = extra_headers.clone();
-        sideband_headers.extend(sideband_websocket_auth_headers(
-            client_setup.api_auth.as_ref(),
-        ));
-        let response = self
-            .state
-            .api_runtime_factory
-            .realtime_call_client(api_provider, client_setup.api_auth)
-            .create(RealtimeCallRuntimeRequest {
-                sdp,
-                session_config,
-                extra_headers,
-                request_telemetry: None,
-            })
-            .await
-            .map_err(map_api_error)?;
-        Ok(RealtimeWebrtcCallStart {
-            sdp: response.sdp,
-            call_id: response.call_id,
-            sideband_headers,
-        })
-    }
-
-    pub fn realtime_websocket_client(
-        &self,
-        api_provider: ApiProvider,
-    ) -> Box<dyn RealtimeWebsocketClientRuntime> {
-        self.state
-            .api_runtime_factory
-            .realtime_websocket_client(api_provider)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn connect_websocket(
         &self,

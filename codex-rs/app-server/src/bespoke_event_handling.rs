@@ -54,14 +54,6 @@ use app_server_protocol::ThreadGoalUpdatedNotification;
 use app_server_protocol::ThreadNameUpdatedNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
-use app_server_protocol::ThreadRealtimeClosedNotification;
-use app_server_protocol::ThreadRealtimeErrorNotification;
-use app_server_protocol::ThreadRealtimeItemAddedNotification;
-use app_server_protocol::ThreadRealtimeOutputAudioDeltaNotification;
-use app_server_protocol::ThreadRealtimeSdpNotification;
-use app_server_protocol::ThreadRealtimeStartedNotification;
-use app_server_protocol::ThreadRealtimeTranscriptDeltaNotification;
-use app_server_protocol::ThreadRealtimeTranscriptDoneNotification;
 use app_server_protocol::ThreadRollbackResponse;
 use app_server_protocol::ThreadSkillsUpdatedNotification;
 use app_server_protocol::ThreadTokenUsage;
@@ -94,7 +86,6 @@ use protocol::protocol::Event;
 use protocol::protocol::EventMsg;
 use protocol::protocol::ExecApprovalRequestEvent;
 use protocol::protocol::Op;
-use protocol::protocol::RealtimeEvent;
 use protocol::protocol::ReviewDecision;
 use protocol::protocol::TokenCountEvent;
 use protocol::protocol::TurnAbortedEvent;
@@ -384,18 +375,6 @@ pub(crate) async fn apply_bespoke_event_handling(
                 outgoing
                     .send_server_notification(ServerNotification::ModelVerification(notification))
                     .await;
-            }
-            EventMsg::RealtimeConversationStarted(event) => {
-                handle_realtime_conversation_started(&conversation_id, &outgoing, event).await;
-            }
-            EventMsg::RealtimeConversationSdp(event) => {
-                handle_realtime_conversation_sdp(&conversation_id, &outgoing, event).await;
-            }
-            EventMsg::RealtimeConversationRealtime(event) => {
-                handle_realtime_conversation_event(&conversation_id, &outgoing, event).await;
-            }
-            EventMsg::RealtimeConversationClosed(event) => {
-                handle_realtime_conversation_closed(&conversation_id, &outgoing, event).await;
             }
             EventMsg::ApplyPatchApprovalRequest(event) => {
                 handle_apply_patch_approval_request(
@@ -1109,11 +1088,9 @@ async fn refresh_live_runtime_status(
 }
 
 mod helpers;
-mod realtime;
 mod requests;
 
 use self::helpers::*;
-use self::realtime::*;
 use self::requests::*;
 
 #[cfg(test)]

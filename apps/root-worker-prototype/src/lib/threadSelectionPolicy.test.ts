@@ -213,7 +213,7 @@ test("item completion and deltas advance the conversation epoch during initial h
   );
   const commandDeltaSource = appCaseSource(
     'case "item/commandExecution/outputDelta":',
-    'case "thread/realtime/started":',
+    'default:',
   );
 
   assert.match(itemNotificationSource, /updateInitializedThreadLocally/);

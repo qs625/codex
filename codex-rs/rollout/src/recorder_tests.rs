@@ -2020,7 +2020,6 @@ fn compact_turn_context_item(turn_id: &str) -> TurnContextItem {
         model: "test-model".to_string(),
         personality: None,
         collaboration_mode: None,
-        realtime_active: None,
         effort: None,
         summary: ReasoningSummaryConfig::Auto,
         user_instructions: Some("fresh instructions".to_string()),
@@ -4285,7 +4284,6 @@ async fn resume_candidate_matches_cwd_reads_latest_turn_context() -> std::io::Re
             model: "test-model".to_string(),
             personality: None,
             collaboration_mode: None,
-            realtime_active: None,
             effort: None,
             summary: ReasoningSummaryConfig::Auto,
             user_instructions: None,
@@ -5036,7 +5034,6 @@ fn full_context_fixture(turn_id: &str) -> TurnContextItem {
         denied_domains: Vec::new(),
     });
     context.personality = Some(protocol::config_types::Personality::Pragmatic);
-    context.realtime_active = Some(false);
     context.user_instructions = Some("user instructions".to_string());
     context.developer_instructions = Some("developer instructions".to_string());
     context.truncation_policy = Some(protocol::protocol::TruncationPolicy::Tokens(1000));

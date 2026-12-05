@@ -3401,7 +3401,7 @@ test("authoritative active status notification reopens completed lifecycle", () 
   );
 });
 
-test("status broadcast can reopen completed lifecycle for realtime running state", () => {
+test("status broadcast can reopen completed lifecycle for running state", () => {
   const thread = {
     ...makeThread(),
     lifecycleStatus: {

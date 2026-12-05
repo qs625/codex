@@ -29,8 +29,8 @@ mod chat_completions;
 mod identity;
 mod model_client;
 mod prompt;
-mod realtime;
 mod turn_session;
+mod websocket_connect;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,9 +59,6 @@ use model_service_api::ModelServiceError;
 use model_service_api::Provider as ApiProvider;
 use model_service_api::ProviderCapabilities;
 use model_service_api::RawMemory as ApiRawMemory;
-use model_service_api::RealtimeCallRuntimeRequest;
-use model_service_api::RealtimeSessionConfig as ApiRealtimeSessionConfig;
-use model_service_api::RealtimeWebsocketClientRuntime;
 use model_service_api::Reasoning;
 use model_service_api::ResponseStream as ApiResponseStream;
 use model_service_api::ResponsesApiRequest;
@@ -165,7 +162,6 @@ mod websocket;
 use headers::build_responses_headers;
 use headers::parent_thread_id_header_value;
 use headers::parse_turn_metadata_header;
-use headers::sideband_websocket_auth_headers;
 use headers::stamp_ws_stream_request_start_ms;
 use headers::subagent_header_value;
 use stream::LastResponse;
@@ -496,17 +492,6 @@ impl Drop for ProbeAttemptGuard {
 }
 
 type ApiWebSocketConnection = Box<dyn ResponsesWebsocketConnectionRuntime>;
-
-/// Result of opening a WebRTC Realtime call.
-///
-/// The SDP answer goes back to the client. The call id and auth headers stay on the server so the
-/// ordinary Realtime WebSocket machinery can join the same in-progress call as a sideband
-/// controller.
-pub struct RealtimeWebrtcCallStart {
-    pub sdp: String,
-    pub call_id: String,
-    pub sideband_headers: ApiHeaderMap,
-}
 
 #[cfg(test)]
 #[path = "client_common_tests.rs"]

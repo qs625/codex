@@ -4,7 +4,7 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 
-test("unlabelled context sections preserve DOM and focus; cached voice UI changes without audio requests",
+test("unlabelled context sections preserve DOM and focus; cached goal error UI changes",
   { timeout: 60_000 }, async () => {
     const server = await createServer({
       root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "silent",
@@ -32,21 +32,6 @@ test("unlabelled context sections preserve DOM and focus; cached voice UI change
           && document.activeElement === element
           && document.querySelector(".context-card-labels button") === element), true);
         assert.equal(await page.locator(".context-card strong").textContent(), "Raw context title");
-        assert.deepEqual(await page.evaluate(() => window.conversationI18nHarness.audioCalls()),
-          { microphoneRequests: 0, deviceRequests: 0 });
-      }
-      await page.getByRole("button", { name: "Stub voice", exact: true }).click();
-      await page.getByTestId("voice-message").filter({
-        hasText: "Microphone access is denied. Enable it in System Settings.",
-      }).waitFor();
-      for (const locale of ["zh-CN", "en"] as const) {
-        await page.evaluate((locale) => window.conversationI18nHarness.setLocale(locale), locale);
-        await page.getByTestId("voice-message").filter({ hasText: locale === "en"
-          ? "Microphone access is denied. Enable it in System Settings."
-          : "麦克风权限状态为 denied。请在系统设置中启用。" }).waitFor();
-        assert.equal(await page.getByTestId("voice-status").textContent(), "error");
-        assert.deepEqual(await page.evaluate(() => window.conversationI18nHarness.audioCalls()),
-          { microphoneRequests: 1, deviceRequests: 0 });
       }
       await page.getByRole("button", { name: "Empty goal", exact: true }).click();
       await page.getByTestId("goal-error").filter({ hasText: "Enter a goal objective." }).waitFor();
