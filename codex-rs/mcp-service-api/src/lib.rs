@@ -669,14 +669,12 @@ pub trait McpServiceApi: Send + Sync + 'static {
         config: &'a Config,
     ) -> McpRuntimeFuture<'a, Vec<AppInfo>>;
 
-    #[allow(clippy::too_many_arguments)]
     fn list_discoverable_tools<'a>(
         &self,
         turn: &'a dyn ThreadTurnCapability,
         plugin_runtime: &'a dyn PluginRuntime,
         accessible_connectors: &'a [AppInfo],
         config: &'a Config,
-        app_server_client_name: Option<&'a str>,
         tool_suggest_enabled: bool,
     ) -> McpRuntimeFuture<'a, Result<Vec<DiscoverableTool>, String>>;
 

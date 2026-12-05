@@ -78,7 +78,6 @@ pub use tool_types::coalesce_loadable_tool_specs;
 pub use tool_types::collect_request_plugin_install_entries;
 pub use tool_types::create_tools_json_for_responses_api;
 pub use tool_types::default_namespace_description;
-pub use tool_types::filter_request_plugin_install_discoverable_tools_for_client;
 pub use tool_types::parse_tool_input_schema;
 pub use tool_types::verified_connector_install_completed;
 

@@ -1,6 +1,5 @@
 use crate::planning::DiscoverableTool;
 use crate::planning::DiscoverableToolAction;
-use crate::planning::DiscoverableToolType;
 use crate::planning::REQUEST_PLUGIN_INSTALL_TOOL_NAME;
 use crate::planning::RequestPluginInstallArgs;
 use crate::planning::RequestPluginInstallResult;
@@ -17,7 +16,6 @@ use crate::planning::collect_request_plugin_install_entries;
 use crate::planning::create_request_plugin_install_tool;
 use crate::planning::create_tool_search_tool;
 use crate::planning::dynamic_tool_to_responses_api_tool;
-use crate::planning::filter_request_plugin_install_discoverable_tools_for_client;
 use config_types::ToolSuggestDisabledTool;
 use config_service::ConfigEdit;
 use config_service::ConfigEditsBuilder;
@@ -184,13 +182,8 @@ async fn dispatch_request_plugin_install(
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
     let args: RequestPluginInstallArgs = parse_function_arguments(&call)?;
-    let client_name = turn.app_server_client_name();
-    let suggest_reason = validate_request_plugin_install_args(&args, client_name)?;
-
-    let discoverable_tools = filter_request_plugin_install_discoverable_tools_for_client(
-        discoverable_tools.unwrap_or_default().to_vec(),
-        client_name,
-    );
+    let suggest_reason = validate_request_plugin_install_args(&args)?;
+    let discoverable_tools = discoverable_tools.unwrap_or_default().to_vec();
 
     let tool = discoverable_tools
         .into_iter()
@@ -553,7 +546,6 @@ fn build_mcp_search_text(info: &ToolInfo) -> String {
 
 fn validate_request_plugin_install_args<'a>(
     args: &'a RequestPluginInstallArgs,
-    app_server_client_name: Option<&str>,
 ) -> Result<&'a str, FunctionCallError> {
     let suggest_reason = args.suggest_reason.trim();
     if suggest_reason.is_empty() {
@@ -564,12 +556,6 @@ fn validate_request_plugin_install_args<'a>(
     if args.action_type != DiscoverableToolAction::Install {
         return Err(FunctionCallError::RespondToModel(
             "plugin install requests currently support only action_type=\"install\"".to_string(),
-        ));
-    }
-    if args.tool_type == DiscoverableToolType::Plugin && app_server_client_name == Some("codex-tui")
-    {
-        return Err(FunctionCallError::RespondToModel(
-            "plugin install requests are not available in codex-tui yet".to_string(),
         ));
     }
     Ok(suggest_reason)

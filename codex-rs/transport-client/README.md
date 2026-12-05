@@ -87,8 +87,6 @@
   - 如果它代表 ChatGPT / Codex backend 生态请求，可能更接近 provider-aware
 - `openai-files`
   - create / finalize 这类请求如果属于 provider 生态，可能应回到 `model-service`
-- `cloud-tasks`
-  - 如果只是普通环境探测 HTTP，可以直接依赖 transport；如果后续明显依赖 provider 语义，则应重新评估
 
 所以判断标准不是“要不要鉴权”，而是：
 

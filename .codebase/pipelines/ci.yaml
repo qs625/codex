@@ -76,10 +76,10 @@ jobs:
             - codex-rs/rust-toolchain.toml
       # Registry and git are cached SEPARATELY on purpose. Combining them in
       # one actions/cache step made the second path (/root/.cargo/git) fail to
-      # restore ("rename ... CACHEDIR.TAG: no such file"), so the 6 GitHub git
-      # dependencies (nucleo, crossterm, ratatui, tokio-tungstenite,
-      # tungstenite-rs, runfiles) were re-fetched from github.com every run,
-      # which is both slow and the source of the transient proxy 401s. With
+      # restore ("rename ... CACHEDIR.TAG: no such file"), so the 3 GitHub git
+      # dependencies (nucleo, tokio-tungstenite, tungstenite-rs) were re-fetched
+      # from github.com every run, which is both slow and the source of the
+      # transient proxy 401s. With
       # the git dir restored, `cargo fetch --locked` finds the pinned revs
       # locally and does not touch the network.
       - name: Cache cargo registry
