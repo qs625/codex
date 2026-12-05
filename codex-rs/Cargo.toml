@@ -11,7 +11,6 @@ members = [
     "agent-roles",
     "openai-backend-client",
     "bwrap",
-    "ansi-escape",
     "async-utils",
     "app-server",
     "app-server-transport",
@@ -34,10 +33,6 @@ members = [
     "code-mode",
     "code-mode-api",
     "cloud-requirements",
-    "cloud-tasks",
-    "cloud-tasks-client",
-    "cloud-tasks-mock-client",
-    "cli",
     "collaboration-mode-templates",
     "command-service",
     "command-service-api",
@@ -105,7 +100,6 @@ members = [
     "process-hardening",
     "protocol",
     "realtime",
-    "realtime-webrtc",
     "rollout",
     "rollout-api",
     "rollout-trace-api",
@@ -121,7 +115,6 @@ members = [
     "stdio-to-uds",
     "otel",
     "otel-init",
-    "tui",
     "tool-config",
     "tool-service-api",
     "tool-service",
@@ -188,7 +181,6 @@ agent-identity = { path = "agent-identity" }
 agent-identity-api = { path = "agent-identity-api" }
 agent-runtime = { path = "agent-runtime" }
 agent-roles = { path = "agent-roles" }
-ansi-escape = { path = "ansi-escape" }
 aws-auth = { path = "aws-auth" }
 app-server = { path = "app-server" }
 app-server-transport = { path = "app-server-transport" }
@@ -203,13 +195,10 @@ async-utils = { path = "async-utils" }
 auth-types = { path = "auth-types" }
 openai-backend-client = { path = "openai-backend-client" }
 chatgpt = { path = "chatgpt" }
-cli = { path = "cli" }
 transport-client = { path = "transport-client" }
 transport-client-types = { path = "client-types" }
 collaboration-mode-templates = { path = "collaboration-mode-templates" }
 cloud-requirements = { path = "cloud-requirements" }
-cloud-tasks-client = { path = "cloud-tasks-client" }
-cloud-tasks-mock-client = { path = "cloud-tasks-mock-client" }
 code-mode = { path = "code-mode" }
 code-mode-api = { path = "code-mode-api" }
 transport-client-identity = { path = "client-identity" }
@@ -279,7 +268,6 @@ otel-init = { path = "otel-init" }
 process-hardening = { path = "process-hardening" }
 protocol = { path = "protocol" }
 realtime = { path = "realtime" }
-realtime-webrtc = { path = "realtime-webrtc" }
 responses-api-proxy = { path = "responses-api-proxy" }
 rmcp-client = { path = "rmcp-client" }
 rollout = { path = "rollout" }
@@ -305,7 +293,6 @@ tool-config = { path = "tool-config" }
 tool-service-api = { path = "tool-service-api" }
 tool-service = { path = "tool-service" }
 tool-types = { path = "tool-types" }
-tui = { path = "tui" }
 turn-items = { path = "turn-items" }
 turn-metadata = { path = "turn-metadata" }
 uds = { path = "uds" }
@@ -339,7 +326,6 @@ mcp_test_support = { path = "mcp-server/tests/common" }
 # External
 httpdate = "1.0.3"
 age = "0.11.1"
-ansi-to-tui = "7.0.0"
 anyhow = "1"
 arboard = { version = "3", features = ["wayland-data-control"] }
 arc-swap = "1.9.0"
@@ -364,7 +350,6 @@ color-eyre = "0.6.3"
 constant_time_eq = "0.3.1"
 crossbeam-channel = "0.5.15"
 crypto_box = { version = "0.9.1", features = ["seal"] }
-crossterm = "0.28.1"
 ctor = "0.6.3"
 deno_core_icudata = "0.77.0"
 derive_more = "2"
@@ -419,8 +404,6 @@ predicates = "3"
 pretty_assertions = "1.4.1"
 pulldown-cmark = "0.10"
 rand = "0.9"
-ratatui = "0.29.0"
-ratatui-macros = "0.6.0"
 rcgen = { version = "0.14.7", default-features = false, features = [
     "aws_lc_rs",
     "pem",
@@ -595,10 +578,6 @@ inherits = "test"
 opt-level = 0
 
 [patch.crates-io]
-# Uncomment to debug local changes.
-# ratatui = { path = "../../ratatui" }
-crossterm = { git = "https://github.com/nornagon/crossterm", rev = "87db8bfa6dc99427fd3b071681b07fc31c6ce995" }
-ratatui = { git = "https://github.com/nornagon/ratatui", rev = "9b2ad1298408c45918ee9f8241a6f95498cdbed2" }
 tokio-tungstenite = { git = "https://github.com/openai-oss-forks/tokio-tungstenite", rev = "132f5b39c862e3a970f731d709608b3e6276d5f6" }
 tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "9200079d3b54a1ff51072e24d81fd354f085156f" }
 
