@@ -121,7 +121,6 @@ members = [
     "tool-types",
     "turn-items",
     "turn-metadata",
-    "v8-poc",
     "utils/absolute-path",
     "utils/backoff",
     "utils/cargo-bin",
@@ -130,7 +129,6 @@ members = [
     "utils/json-to-toml",
     "utils/home-dir",
     "utils/pty",
-    "utils/readiness",
     "utils/rustls-provider",
     "utils/string",
     "utils/cli",
@@ -540,7 +538,6 @@ ignored = [
     "memories-extension",
     "icu_provider",
     "openssl-sys",
-    "v8-poc",
 ]
 
 [profile.dev]
