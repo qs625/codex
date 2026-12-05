@@ -556,6 +556,73 @@ mod dispatch_inventory_tests {
     }
 
     #[tokio::test]
+    async fn host_injected_servers_reach_exec_without_config_entries() {
+        // Regression guard for the host-injected exposure bug: browser and
+        // computer_use are never in `config.mcp_servers`, so the exposure
+        // decision must still mark them direct. This drives the real
+        // `build_mcp_tool_exposure` (empty config) and feeds its direct bucket
+        // into the tool-spec assembly to prove the tools land in `exec`.
+        let (session, turn, _runtime) =
+            thread_service::test_support::make_session_and_context_with_native_runtime(
+                None,
+                |_| {},
+            )
+            .await;
+        let codex_home = tempfile::tempdir().expect("temp dir");
+        let config = config_service::ConfigBuilder::default()
+            .codex_home(codex_home.path().to_path_buf())
+            .build()
+            .await
+            .expect("load default test config");
+        assert!(
+            config.mcp_servers.is_empty(),
+            "test config must not declare any mcp server"
+        );
+
+        let mcp_tools = vec![
+            mcp_tool_info_for_server(
+                mcp_types::COMPUTER_USE_MCP_SERVER_NAME,
+                "computer_observe",
+                "mcp__computer_use__",
+            ),
+            mcp_tool_info_for_server(
+                mcp_types::BROWSER_MCP_SERVER_NAME,
+                "navigate",
+                "mcp__morpheus_browser__",
+            ),
+        ];
+        let tools_config = thread_service::test_support::code_mode_tool_spec_request(&session, &turn)
+            .config;
+        let exposure = mcp_service::build_mcp_tool_exposure(
+            &mcp_tools,
+            None,
+            &[],
+            &config,
+            tools_config,
+        );
+        assert_eq!(
+            exposure.direct_tools.len(),
+            mcp_tools.len(),
+            "host-injected servers must be direct without config entries"
+        );
+
+        let specs = specs_for(/*freeform_exec_tool*/ true, &exposure.direct_tools, &[]).await;
+        assert!(
+            top_level_mcp_namespaces(&specs).is_empty(),
+            "direct host-injected tools must move out of the top level"
+        );
+        let description = exec_description(&specs);
+        assert!(
+            description.contains("mcp__computer_use__computer_observe"),
+            "exec must document computer_use tools: {description}"
+        );
+        assert!(
+            description.contains("mcp__morpheus_browser__navigate"),
+            "exec must document browser tools: {description}"
+        );
+    }
+
+    #[tokio::test]
     async fn mixed_namespace_documents_direct_only_and_drops_deferred() {
         let direct = [mcp_tool_info("direct_tool", "mcp__example__")];
         let deferred = [mcp_tool_info("deferred_tool", "mcp__example__")];

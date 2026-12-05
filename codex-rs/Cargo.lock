@@ -13458,6 +13458,7 @@ dependencies = [
  "serde_json",
  "shell-utils",
  "state-api",
+ "tempfile",
  "thread-service",
  "thread-service-api",
  "tokio",
