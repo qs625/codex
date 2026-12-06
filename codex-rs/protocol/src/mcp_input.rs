@@ -206,8 +206,9 @@ impl McpInput {
         format!("{START_MARKER}{body}{END_MARKER}")
     }
 
-    /// Legacy rendering: the whole `McpInput` as one JSON envelope. Used for
-    /// content-only pushes so old servers keep byte-identical behavior.
+    /// Legacy rendering: the legacy `McpInput` fields (everything except
+    /// `source`) as one JSON envelope. Used for content-only pushes so old
+    /// servers keep byte-identical behavior.
     pub fn render_message_text(&self) -> String {
         let body = self.legacy_envelope_body().unwrap_or_else(|_| {
             format!(
@@ -538,6 +539,30 @@ mod tests {
         );
         let parsed: McpInput = serde_json::from_value(value).expect("input deserializes");
         assert_eq!(parsed.source, with_source.source);
+    }
+
+    /// Guard for `LegacyEnvelope`: with no `source`, the rendered body must
+    /// stay identical to serializing the whole `McpInput`. If a future field is
+    /// added to `McpInput` but not to `LegacyEnvelope`, this fails instead of
+    /// silently dropping it from the rendered envelope.
+    #[test]
+    fn legacy_envelope_body_matches_full_serde_without_source() {
+        let mut with_text_and_files = content_only_input();
+        with_text_and_files.text = Some("body".to_string());
+        with_text_and_files.attachments = vec![McpAttachment {
+            kind: Some("file".to_string()),
+            name: Some("report.pdf".to_string()),
+            size: Some(2048),
+            ..McpAttachment::default()
+        }];
+
+        for input in [content_only_input(), with_text_and_files] {
+            assert_eq!(input.source, None);
+            let body = input
+                .legacy_envelope_body()
+                .expect("legacy envelope serializes");
+            assert_eq!(body, serde_json::to_string(&input).expect("input serializes"));
+        }
     }
 
     #[test]
