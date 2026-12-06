@@ -198,6 +198,19 @@ pub fn parse_turn_item(item: &ResponseItem) -> Option<TurnItem> {
                 communication: communication.clone(),
             }))
         }
+        ResponseItem::McpInput { id, input } => {
+            Some(TurnItem::McpInput(protocol::items::McpInputItem {
+                id: id
+                    .clone()
+                    .unwrap_or_else(|| format!("mcp-input-{}", input.input_id)),
+                server_name: input.server_name.clone(),
+                input_id: input.input_id.clone(),
+                source: input.source.clone(),
+                text: input.text.clone(),
+                attachments: input.attachments.clone(),
+                content: input.content.clone(),
+            }))
+        }
         ResponseItem::Message {
             role,
             content,
@@ -283,6 +296,7 @@ pub fn is_structured_display_response_item(item: &ResponseItem) -> bool {
             | ResponseItem::EventCommandEvent { .. }
             | ResponseItem::EventDrivenTool { .. }
             | ResponseItem::ThreadGoalUpdate { .. }
+            | ResponseItem::McpInput { .. }
             | ResponseItem::InterAgentCommunication {
                 communication: InterAgentCommunication {
                     operation: InterAgentOperation::SpawnAgent

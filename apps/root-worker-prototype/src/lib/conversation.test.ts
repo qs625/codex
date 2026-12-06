@@ -65,6 +65,66 @@ test("tool clocks survive live to restored snapshots across midnight without reo
     [["first", formatClockTime(first / 1000)]]);
 });
 
+test("mcp input projects provenance and body without becoming a user message", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const thread = makeThread([
+      {
+        type: "mcpInput",
+        id: "mcp-input-om_1",
+        serverName: "lark",
+        inputId: "om_1",
+        source: { kind: "external_app", label: "Feishu", ref: "om_1" },
+        text: "iPad 上这个侧栏怎么收起？",
+        attachments: [
+          { kind: "file", name: "说明.pdf", path: "/tmp/a.pdf" },
+        ],
+        content: { message_id: "om_1" },
+      },
+    ]);
+    const entries = buildConversationEntries(thread);
+    assert.equal(entries.length, 1);
+    const entry = entries[0]!;
+    assert.equal(entry.kind, "mcpInput");
+    assert.equal(entry.text, "iPad 上这个侧栏怎么收起？");
+    assert.equal(entry.mcpInput?.serverName, "lark");
+    assert.equal(entry.mcpInput?.inputId, "om_1");
+    assert.equal(entry.mcpInput?.source?.label, "Feishu");
+    assert.equal(entry.attachments.length, 1);
+    assert.equal(entry.attachments[0]!.label, "说明.pdf");
+    assert.notEqual(entry.role, "user");
+    assert.deepEqual(
+      buildConversationCells(entries).map((cell) => cell.kind),
+      ["mcpInput"],
+    );
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
+test("mcp input without text falls back to a content summary", () => {
+  const previousLocale = localeStore.getSnapshot().preference;
+  localeStore.setPreference("en");
+  try {
+    const thread = makeThread([
+      {
+        type: "mcpInput",
+        id: "mcp-input-evt-1",
+        serverName: "github",
+        inputId: "evt-1",
+        content: { event: "issue_opened", number: 42 },
+      },
+    ]);
+    const entry = buildConversationEntries(thread)[0]!;
+    assert.equal(entry.kind, "mcpInput");
+    assert.match(entry.text, /issue_opened/);
+    assert.equal(entry.mcpInput?.source, undefined);
+  } finally {
+    localeStore.setPreference(previousLocale);
+  }
+});
+
 test("legacy tools do not borrow the turn clock or change adjacent item order", () => {
   const thread = makeThread([
     { type: "agentMessage", id: "before", text: "before", phase: null, memoryCitation: null },

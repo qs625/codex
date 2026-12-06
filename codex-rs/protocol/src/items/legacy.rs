@@ -302,6 +302,7 @@ impl TurnItem {
             TurnItem::ImageGeneration(item) => item.id.clone(),
             TurnItem::FileChange(item) => item.id.clone(),
             TurnItem::McpToolCall(item) => item.id.clone(),
+            TurnItem::McpInput(item) => item.id.clone(),
             TurnItem::ContextCompaction(item) => item.id.clone(),
             TurnItem::Skipped => String::new(),
         }
@@ -331,6 +332,7 @@ impl TurnItem {
                 .into_iter()
                 .collect(),
             TurnItem::McpToolCall(item) => item.as_legacy_end_event().into_iter().collect(),
+            TurnItem::McpInput(_) => Vec::new(),
             TurnItem::Reasoning(item) => item.as_legacy_events(show_raw_agent_reasoning),
             TurnItem::ContextCompaction(item) => vec![item.as_legacy_event()],
         }

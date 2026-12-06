@@ -11,6 +11,7 @@ import {
   ContextRow,
   EventRow,
   MessageRow,
+  McpInputRow,
   ThinkingIndicator,
   ToolRow,
 } from "./Conversation";
@@ -140,6 +141,58 @@ test("annotation input inspector marks legacy model provenance unavailable", () 
   assert.match(markup, /Unavailable for this historical item\./);
 });
 import { MarkdownImageBasePathProvider } from "../lib/markdown";
+
+test("mcp input row shows source chip, input id, body, and attachments", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputRow
+      entry={{
+        id: "mcp-input-1",
+        kind: "mcpInput",
+        author: "system",
+        role: "system",
+        text: "iPad 上这个侧栏怎么收起？",
+        timestamp: "16:31",
+        attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
+        mcpInput: {
+          serverName: "lark",
+          inputId: "om_018J8KD",
+          source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="mcp-input"/);
+  assert.match(markup, /data-mcp-input-kind="external_app"/);
+  assert.match(markup, /External source/);
+  assert.match(markup, /飞书/);
+  assert.match(markup, /om_018J8KD/);
+  assert.match(markup, /iPad 上这个侧栏怎么收起/);
+  assert.match(markup, /侧栏交互说明\.pdf/);
+  assert.doesNotMatch(markup, /role="button"/);
+});
+
+test("mcp input row without source falls back to server name", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputRow
+      entry={{
+        id: "mcp-input-2",
+        kind: "mcpInput",
+        author: "system",
+        role: "system",
+        text: "legacy input",
+        timestamp: "",
+        attachments: [],
+        mcpInput: {
+          serverName: "github",
+          inputId: "evt-1",
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /github/);
+  assert.match(markup, /evt-1/);
+  assert.match(markup, /legacy input/);
+});
 
 test("context row is selectable and does not borrow tool execution status", () => {
   const markup = renderToStaticMarkup(

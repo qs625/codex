@@ -389,6 +389,24 @@ pub enum ThreadItem {
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
+    McpInput {
+        id: String,
+        server_name: String,
+        input_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional))]
+        source: Option<protocol::mcp_input::McpInputSource>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional))]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<protocol::mcp_input::McpAttachment>,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema-export", ts(type = "unknown"))]
+        content: JsonValue,
+    },
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
     BuiltinToolCall {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -749,6 +767,7 @@ impl ThreadItem {
             | ThreadItem::CommandWriteStdin { id, .. }
             | ThreadItem::FileChange { id, .. }
             | ThreadItem::McpToolCall { id, .. }
+            | ThreadItem::McpInput { id, .. }
             | ThreadItem::BuiltinToolCall { id, .. }
             | ThreadItem::DynamicToolCall { id, .. }
             | ThreadItem::EventDrivenToolCall { id, .. }

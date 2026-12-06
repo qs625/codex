@@ -1784,6 +1784,82 @@
         }
       ]
     },
+    "McpAttachment": {
+      "properties": {
+        "dataUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "McpInputSource": {
+      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\") and `ref` is the platform-native message id used later for reply routing.",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/McpInputSourceKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "McpInputSourceKind": {
+      "enum": [
+        "client",
+        "agent",
+        "event",
+        "external_app"
+      ],
+      "type": "string"
+    },
     "McpToolCallError": {
       "properties": {
         "message": {
@@ -3358,6 +3434,59 @@
             "type"
           ],
           "title": "McpToolCallThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
+            "attachments": {
+              "items": {
+                "$ref": "#/definitions/McpAttachment"
+              },
+              "type": "array"
+            },
+            "content": {
+              "default": null
+            },
+            "id": {
+              "type": "string"
+            },
+            "inputId": {
+              "type": "string"
+            },
+            "serverName": {
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/McpInputSource"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "mcpInput"
+              ],
+              "title": "McpInputThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "inputId",
+            "serverName",
+            "type"
+          ],
+          "title": "McpInputThreadItem",
           "type": "object"
         },
         {

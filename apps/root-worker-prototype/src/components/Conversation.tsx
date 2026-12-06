@@ -84,6 +84,10 @@ type ContextRowProps = {
   onSelect?: (sectionIndex?: number) => void;
 };
 
+type McpInputRowProps = {
+  entry: ConversationEntry;
+};
+
 type ApprovalRequestsPanelProps = {
   requests: ApprovalRequest[];
   onRespond: (request: ApprovalRequest, decision: ApprovalDecision) => void;
@@ -703,6 +707,7 @@ export const ToolRow = memo(function ToolRow({
 }: ToolRowProps) {
   const { t: tConversation } = useI18n("conversation");
   const groupBodyId = `tool-group-${useId()}`;
+  const groupHeaderRef = useRef<HTMLButtonElement>(null);
   const statusSummary = summarizeToolStatuses(entries);
 
   if (entries.every((entry) => entry.interAgent)) {
@@ -741,12 +746,19 @@ export const ToolRow = memo(function ToolRow({
       <div className="conversation-leading-column" aria-hidden="true" />
       <div className="message-main tool-v3-cluster">
         <button
+          ref={groupHeaderRef}
           type="button"
           className="tool-v3-header"
           aria-controls={groupBodyId}
           aria-expanded={Boolean(isOpen)}
           data-tool-group-entry-ids={entries.map((entry) => entry.id).join(" ")}
           onClick={() => onToggleOpen?.(!isOpen)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !isOpen) return;
+            event.preventDefault();
+            onToggleOpen?.(false);
+            groupHeaderRef.current?.focus();
+          }}
         >
           <span className="tool-v3-disclosure" aria-hidden="true">
             {isOpen ? "⌄" : "›"}
@@ -1704,6 +1716,74 @@ export const ContextRow = memo(function ContextRow({
     </article>
   );
 }, areContextRowPropsEqual);
+
+export const McpInputRow = memo(function McpInputRow({
+  entry,
+}: McpInputRowProps) {
+  const { t: tConversation } = useI18n("conversation");
+  const input = entry.mcpInput;
+  const sourceLabel =
+    input?.source?.label?.trim() ||
+    input?.serverName ||
+    tConversation("mcpInput");
+  const sourceKindLabel = mcpInputSourceKindLabel(input?.source?.kind);
+
+  return (
+    <article
+      className="mcp-input-row tool-row"
+      data-conversation-row="mcp-input"
+      data-conversation-entry-ids={entry.id}
+      data-mcp-input-kind={input?.source?.kind ?? "unknown"}
+    >
+      <div className="conversation-leading-column" aria-hidden="true" />
+      <div className="message-main mcp-input-main">
+        <div className="mcp-input-byline">
+          <strong>{tConversation("mcpInput")}</strong>
+          <span
+            className="mcp-input-chip"
+            title={sourceLabel}
+            aria-label={`${sourceKindLabel}: ${sourceLabel}`}
+          >
+            <span className="mcp-input-chip-kind">{sourceKindLabel}</span>
+            <span className="mcp-input-chip-label">{sourceLabel}</span>
+          </span>
+          <code className="mcp-input-id">{input?.inputId ?? ""}</code>
+          {entry.attachments.length > 0 ? (
+            <span className="tool-v3-summary-badge done">
+              {tConversation("attachmentCount", {
+                count: entry.attachments.length,
+              })}
+            </span>
+          ) : null}
+          <time className="mcp-input-time">{entry.timestamp}</time>
+        </div>
+        <div className="mcp-input-card">
+          <div className="mcp-input-body">
+            <MarkdownContent text={entry.text} />
+          </div>
+          <ConversationAttachments entry={entry} />
+        </div>
+      </div>
+    </article>
+  );
+});
+
+function mcpInputSourceKindLabel(
+  kind: "client" | "agent" | "event" | "external_app" | undefined,
+) {
+  const t = getTranslator("conversation");
+  switch (kind) {
+    case "client":
+      return t("clientSource");
+    case "agent":
+      return t("agentSource");
+    case "event":
+      return t("eventSource");
+    case "external_app":
+    default:
+      return t("externalSource");
+  }
+}
 
 function areMessageRowPropsEqual(
   previous: Readonly<MessageRowProps>,

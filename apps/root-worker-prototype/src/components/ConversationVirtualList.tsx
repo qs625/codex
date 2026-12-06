@@ -21,6 +21,7 @@ import {
   ContextRow,
   EventRow,
   MessageRow,
+  McpInputRow,
   ToolRow,
 } from "./Conversation";
 import {
@@ -1082,6 +1083,10 @@ function renderConversationCell(
         onSelect={onSelectInjectedContextSection}
       />
     );
+  }
+
+  if (cell.kind === "mcpInput") {
+    return <McpInputRow entry={cell.entries[0]} />;
   }
 
   if (cell.kind === "tool") {
