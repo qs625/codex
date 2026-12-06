@@ -774,4 +774,11 @@ test("tool copy states append_progress attribution is automatic, not model-suppl
   // author is not a schema requirement; the copy must not pretend otherwise.
   assert.doesNotMatch(authorDescription, /\bRequired\b/);
   assert.deepEqual(tool.inputSchema.required, ["action"]);
+
+  // The cwd copy must describe the real precedence: ignored for agent paths,
+  // still honoured by generated chat threads, session cwd as the last resort.
+  const cwdDescription = tool.inputSchema.properties.cwd.description;
+  assert.match(cwdDescription, /Ignored/i);
+  assert.match(cwdDescription, /agent path/i);
+  assert.match(cwdDescription, /chat/i);
 });
