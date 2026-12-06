@@ -8,8 +8,6 @@ use config_types::frontmatter::double_quote_end as agent_frontmatter_double_quot
 use config_types::frontmatter::parse_single_quoted_scalar as parse_agent_frontmatter_single_quoted_scalar;
 use config_types::frontmatter::strip_inline_comment as strip_agent_frontmatter_inline_comment;
 use file_system::ExecutorFileSystem;
-use utils_absolute_path::AbsolutePathBuf;
-use utils_absolute_path::AbsolutePathBufGuard;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -17,12 +15,18 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::path::PathBuf;
 use toml::Value as TomlValue;
+use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::AbsolutePathBufGuard;
 
 mod built_in;
 pub mod spawn_tool_spec;
 
 const MAX_AGENT_ROLE_DESCRIPTION_LEN: usize = 1024;
-const MAX_MARKDOWN_AGENT_BODY_LEN: usize = 8 * 1024;
+// 32K characters (not bytes) so real Chinese role documents fit: a normal
+// ~11.5K-character Chinese perf-owner role is ~20K bytes, and 8K characters
+// rejected it outright, dropping the role and blocking turn recovery. 32K
+// still keeps role bodies well inside the per-turn context budget.
+const MAX_MARKDOWN_AGENT_BODY_LEN: usize = 32 * 1024;
 
 /// The role name used when a caller omits `agent_type`.
 pub const DEFAULT_ROLE_NAME: &str = "default";
@@ -1937,12 +1941,19 @@ Review carefully.
 
     #[test]
     fn markdown_agent_body_accepts_a_realistic_role_document() {
-        // Live role documents run to several thousand characters (the largest
-        // in-repo role is about 8_264), so the limit must stay comfortably above
-        // them. This body is a literal on purpose: deriving it from
-        // MAX_MARKDOWN_AGENT_BODY_LEN would make the test pass even if the limit
-        // were lowered to something real roles cannot fit in.
-        let body = "x".repeat(6_000);
+        // Real Chinese role documents are much longer in characters than the
+        // previous limit allowed: a normal perf-owner role is ~11.5K characters
+        // (~20K bytes). This body is generated independently of
+        // MAX_MARKDOWN_AGENT_BODY_LEN on purpose, so restoring the old limit
+        // makes this test fail again.
+        let sentence = "性能分析角色负责采集指标、定位回归并给出可验证的优化建议。";
+        let body = sentence.repeat(11_000 / sentence.chars().count() + 1);
+        let body_len = body.chars().count();
+        assert!(
+            body_len >= 11_000,
+            "fixture must be realistic scale: {body_len}"
+        );
+        assert!(body.len() > body_len * 2, "fixture must be multi-byte CJK");
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
 
         let parsed = parse_agent_role_file_contents(
@@ -1980,7 +1991,10 @@ Review carefully.
             &mut warnings,
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                "agent role file at project-pm.agent.md body is 8264 characters; limit is 8192",
+                format!(
+                    "agent role file at project-pm.agent.md body is {} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}",
+                    MAX_MARKDOWN_AGENT_BODY_LEN + 1
+                ),
             ),
         );
 
