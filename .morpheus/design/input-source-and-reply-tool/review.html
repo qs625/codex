@@ -57,6 +57,7 @@
   figcaption .src{color:var(--muted)}
   .pair{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
   .pair.tight{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+  .quad{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
   .label{font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin:0 0 5px}
   .note{border-left:2px solid var(--line-strong); padding:2px 0 2px 12px; color:var(--muted); font-size:13px; margin:14px 0}
   .note.warn{border-left-color:var(--warn)}
@@ -110,7 +111,7 @@
       border-bottom:1px solid var(--line); padding:12px 14px;
     }
     main{padding:20px 16px 72px}
-    .pair,.pair.tight{grid-template-columns:1fr}
+    .pair,.pair.tight,.quad{grid-template-columns:1fr}
     table{display:block; overflow-x:auto; white-space:normal}
   }
 </style>
@@ -127,9 +128,15 @@
       <li><a href="#step-4"><span class="n">04</span>多来源并存</a></li>
       <li><a href="#step-5"><span class="n">05</span>原生工具回复</a></li>
       <li><a href="#step-6"><span class="n">06</span>未送达与重试</a></li>
-      <li><a href="#step-7"><span class="n">07</span>审计方向过滤</a></li>
-      <li><a href="#step-8"><span class="n">08</span>窄屏对话</a></li>
-      <li><a href="#step-9"><span class="n">09</span>窄屏审计</a></li>
+      <li><a href="#step-7"><span class="n">07</span>Thread 分析内折叠入口</a></li>
+      <li><a href="#step-8"><span class="n">08</span>展开最近 5 条</a></li>
+      <li><a href="#step-9"><span class="n">09</span>查看全部 dialog</a></li>
+      <li><a href="#step-10"><span class="n">10</span>出站方向过滤</a></li>
+      <li><a href="#step-11"><span class="n">11</span>四态</a></li>
+      <li><a href="#step-12"><span class="n">12</span>跳转与高亮</a></li>
+      <li><a href="#step-13"><span class="n">13</span>窄屏对话</a></li>
+      <li><a href="#step-14"><span class="n">14</span>窄屏 section</a></li>
+      <li><a href="#step-15"><span class="n">15</span>窄屏 dialog</a></li>
     </ol>
     <div class="sep"></div>
     <ol>
@@ -428,33 +435,259 @@
     </section>
 
     <section id="step-7" data-review-step="7">
-      <h2><span class="n">07</span>审计：server × 方向</h2>
-      <p class="sub">审计按 <code>server</code> 与方向（入站 / 出站）过滤；入站行没有工具名，显示 <code>—</code>，但必须可见、可搜、可跳转。工具名只作为出站二级过滤。下一步：从任一行跳回对话消息。</p>
+      <h2><span class="n">07</span>Thread 分析内折叠入口</h2>
+      <p class="sub">MCP 活动固定放在右栏 Thread 分析的「监控」之后、「Skills」之前，默认折叠为一行标题 + 计数；计数是该 thread 全部活动条数，不随过滤变化。0 条时仍保留该行并显示 0，展开为空态、不显示「查看全部」；thread 切换时 section 进入 skeleton，不沿用上一 thread 的条数。不新增 rail 图标，也不新开 workspace tab。下一步：展开查看最近活动。</p>
       <figure>
         <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-audit.png"
-          data-caption="步骤 7：审计视图，方向 seg + server chips + 搜索，入站工具列为 —"
+          data-morpheus-review-image="assets/story-activity-section-collapsed.png"
+          data-caption="步骤 7：Thread 分析内折叠的 MCP 活动 section，标题右侧计数 32"
           data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-audit.png" alt="Morpheus 审计视图，顶部方向与 server 过滤，表格列方向、Server、工具、input_id、时间、来源目标与结果，入站行工具为破折号">
+          <img src="assets/story-activity-section-collapsed.png" alt="Morpheus 全窗，右栏 Thread 分析中监控下方是折叠的 MCP 活动一行，右侧计数 32，Skills 在其下方">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <figure style="margin-top:14px">
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/baseline-thread-analysis-panel.png"
+          data-caption="真实 baseline 裁切：Thread 分析下部的「监控」运行中命令；Skills 不在该裁图可视范围"
+          data-source="Morpheus installed app · 裁自 baseline-morpheus-light.png">
+          <img src="assets/baseline-thread-analysis-panel.png" alt="Morpheus 安装态右栏 Thread 分析裁切，可见目标、任务、上下文与监控运行中命令，底部不含 Skills">
+        </button>
+        <figcaption><span>真实 baseline 局部</span><span class="src">仅证明监控位于此处</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 折叠密度（复用）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-github-collapsed-activity.png"
+            data-caption="GitHub PR 时间线：非评论活动压缩为细窄单行"
+            data-source="github.com/microsoft/vscode/pull/200000">
+            <img src="assets/ref-github-collapsed-activity.png" alt="GitHub PR 时间线截图，系统活动显示为细窄单行">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub PR · 仅支撑折叠密度</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：非正文内容压成一行，右侧只放计数。</li>
+            <li>拒绝：GitHub 的时间轴竖线与双列布局；也拒绝把活动做成新的一级入口。</li>
+            <li>这张参考只支撑密度，不支撑 section 位置与计数口径。</li>
+          </ul>
+          <h3>约束</h3>
+          <ul class="tight">
+            <li>标题行即 button，<code>aria-expanded="false"</code>，回车/空格展开。</li>
+            <li>计数为全部活动条数；过滤后的条数只在 dialog 副标题出现。</li>
+            <li>不新增解释性文案，不出现「这里展示 MCP 调用记录」之类说明。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-8" data-review-step="8">
+      <h2><span class="n">08</span>展开最近 5 条</h2>
+      <p class="sub">展开后只列最近 5 条紧凑行：方向 · server · <code>input_id</code> 或工具名 · 时间；底部固定「查看全部」。这是摘要，不是全量列表。下一步：打开全量 dialog。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-activity-section-expanded.png"
+          data-caption="步骤 8：展开 MCP 活动，显示最近 5 条与「查看全部」"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-activity-section-expanded.png" alt="Thread 分析中展开的 MCP 活动 section，5 条活动行分别显示入站或出站、server、input_id 或工具名与时间，底部有查看全部">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 单行头部可点（复用）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-chatgpt-collapsed-row.png"
+            data-caption="ChatGPT 折叠的思考耗时行"
+            data-source="chatgpt.com">
+            <img src="assets/ref-chatgpt-collapsed-row.png" alt="ChatGPT 界面中显示用时的折叠思考行">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">ChatGPT · 仅支撑头部交互</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：折叠头与展开内容共用一次点击，箭头与 <code>aria-expanded</code> 同步。</li>
+            <li>拒绝：展开后自动滚动或抢焦点；展开只改变高度。</li>
+            <li>5 条是上限，不是分页；完整列表只在 dialog。</li>
+          </ul>
+          <h3>键盘</h3>
+          <ul class="tight">
+            <li>Esc 收起并把焦点还给标题行。</li>
+            <li>「查看全部」是独立 button，焦点顺序在 5 行之后。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="step-9" data-review-step="9">
+      <h2><span class="n">09</span>查看全部：全宽 dialog</h2>
+      <p class="sub">点击「查看全部」打开全宽 dialog：约 1100px、<code>max-height:80vh</code>、内部滚动。副标题同时给出「全部 32 条 · 当前过滤 32 条」；无可见过滤时 M=N，表格共 32 条、视口内显示 10 条，其余由内部滚动承载。方向 seg 与 server chips 同一行，搜索与它们同属过滤区（桌面与 chips 同行，窄屏折到下一行）。入站行没有工具名，显示 <code>—</code>。下一步：切到出站方向。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-audit-dialog.png"
+          data-caption="步骤 9：MCP 活动 dialog，方向 seg + server chips + 搜索，入站工具列为 —"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-audit-dialog.png" alt="MCP 活动 dialog 覆盖在 Morpheus 全窗之上，副标题显示全部 32 条当前过滤 32 条，表格列方向、Server、工具、input_id 与正文、时间、来源目标、结果、跳转，入站行工具为破折号">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 过滤与计数同区</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-github-collapsed-activity.png"
+            data-caption="GitHub PR 时间线：活动按类型分组，单行摘要"
+            data-source="github.com/microsoft/vscode/pull/200000">
+            <img src="assets/ref-github-collapsed-activity.png" alt="GitHub PR 时间线截图，活动按类型分组显示为单行摘要">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub PR · 仅支撑单行活动密度</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用 / 拒绝</h3>
+          <ul class="tight">
+            <li>采用：活动行保持单行摘要密度，不把每条记录做成正文卡片。</li>
+            <li>拒绝：GitHub 的按类型分组；Morpheus 用方向 + server 过滤，不复制其分组。</li>
+            <li>这张图不支撑 dialog 容器与过滤条形态。</li>
+          </ul>
+          <div class="refgap">
+            <b>参考证据缺口</b>
+            未找到可直接核验的「活动日志按 server 与方向过滤」真实截图；dialog 容器、过滤条与表格为基于现有 Morpheus 控件的设计推导，不虚构参考图。
+          </div>
+        </div>
+      </div>
+      <div class="note">
+        计数口径：section 显示全部条数；dialog 显示「全部 N 条 · 当前过滤 M 条」。无可见过滤条件时 M=N；有过滤时 M 为过滤后条数。入站没有工具名，因此过滤主维度是 server × 方向；工具 chips 只在出站方向出现。搜索范围只使用表格可见字段：<code>input_id</code>、正文摘要、server、tool、来源标签。
+      </div>
+      <div class="note">
+        打开时焦点进入右上角关闭按钮；Tab/Shift+Tab 在 dialog 内循环；背景内容 <code>inert</code> 且对辅助技术隐藏；Esc 关闭后焦点回到「查看全部」。
+      </div>
+      <details style="margin-top:14px">
+        <summary style="cursor:pointer; font-size:12.5px; color:var(--muted)">旧稿对照：整页审计（已被 dialog 取代）</summary>
+        <div class="pair tight" style="margin-top:12px">
+          <figure>
+            <button type="button" class="shot"
+              data-morpheus-review-image="assets/story-audit.png"
+              data-caption="旧稿：占满主区的审计视图，已被 section + dialog 取代"
+              data-source="fixture 合成状态图（已废弃）">
+              <img src="assets/story-audit.png" alt="旧稿的全宽审计页面，顶部方向与 server 过滤、下方表格，占据整个主工作区">
+            </button>
+            <figcaption><span>已废弃形态</span><span class="src">不再作为入口方案</span></figcaption>
+          </figure>
+          <figure>
+            <button type="button" class="shot narrow"
+              data-morpheus-review-image="assets/story-audit-narrow.png"
+              data-caption="旧稿：窄屏审计整页"
+              data-source="fixture 合成状态图（已废弃）">
+              <img src="assets/story-audit-narrow.png" alt="旧稿的窄屏审计页面，过滤控件在上、记录以卡片堆叠">
+            </button>
+            <figcaption><span>已废弃形态</span><span class="src">被步骤 15 取代</span></figcaption>
+          </figure>
+        </div>
+      </details>
+    </section>
+
+    <section id="step-10" data-review-step="10">
+      <h2><span class="n">10</span>出站方向：工具过滤与结果摘要</h2>
+      <p class="sub">方向切到「出站」后才出现工具 chips；副标题变为「全部 32 条 · 当前过滤 4 条」。<code>failed</code> 显示错误摘要（如「未送达 · 来源已断开」），<code>completed</code> 显示 result 首行并单行省略；result 为空时才回退为「已送达」。下一步：看无数据与失败态。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-audit-dialog-outbound.png"
+          data-caption="步骤 10：出站方向选中，工具 chips 出现，仅 4 条出站记录"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-audit-dialog-outbound.png" alt="MCP 活动 dialog 中出站方向选中，第二行出现出站工具 chips，副标题为全部 32 条当前过滤 4 条，表格仅显示 4 条出站记录，一条结果为首行省略的已送达 result，另一条标为未送达来源已断开">
         </button>
         <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
       </figure>
       <div class="refgap" style="margin-top:14px">
         <b>参考证据缺口</b>
-        未找到可直接核验的 Slack / GitHub / 飞书「活动日志按 server 与方向过滤」真实截图。当前审计布局为基于现有 Morpheus 表格与过滤控件的设计推导；不虚构参考图。
+        没有「按工具名二级过滤」的真实 App 参考；工具 chips 沿用 Morpheus 现有 server chips，不额外发明控件。未附参考图，避免用无关截图冒充证据。
       </div>
       <div class="note">
-        入站没有 tool 名，因此过滤主维度不能是 tool；工具 chips 仅在出站方向出现。每行「跳转」回到对应对话消息，搜索覆盖 <code>input_id</code>、正文与来源标签。
+        「全部方向」下不显示出站工具 chips，避免用户误以为入站也能按工具过滤。切回入站时工具 chips 隐藏，但已选工具条件只作为出站偏好保留；该条件不参与入站/全部方向过滤，也不影响入站结果。再次切回出站时恢复。
       </div>
     </section>
 
-    <section id="step-8" data-review-step="8">
-      <h2><span class="n">08</span>窄屏对话重排</h2>
-      <p class="sub">430px 视口隐藏侧栏与分析面板；来源 chip 折行，原生工具名可断行，reply 卡片占满宽度且无横向溢出。下一步：切到窄屏审计。</p>
+    <section id="step-11" data-review-step="11">
+      <h2><span class="n">11</span>四态：空、过滤无结果、加载、失败</h2>
+      <p class="sub">四种状态都不显示工具过滤行，也不伪装成「空数据」：空态是「暂无 MCP 活动」；过滤无结果给「没有匹配的活动」+「清除过滤」；thread 切换显示 skeleton；加载失败显示「加载失败」+ 原因 +「重试」。</p>
+      <div class="quad">
+        <figure>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-audit-empty.png"
+            data-caption="步骤 11a：空态，全部 0 条，暂无 MCP 活动"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-audit-empty.png" alt="MCP 活动 dialog 空态，副标题为全部 0 条，内容区显示暂无 MCP 活动，无工具过滤行">
+          </button>
+          <figcaption><span>空态</span><span class="src">fixture 合成</span></figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-audit-filter-empty.png"
+            data-caption="步骤 11b：过滤无结果，全部 32 条 · 当前过滤 0 条"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-audit-filter-empty.png" alt="MCP 活动 dialog 过滤无结果，副标题为全部 32 条当前过滤 0 条，内容区显示没有匹配的活动与清除过滤按钮">
+          </button>
+          <figcaption><span>过滤无结果</span><span class="src">fixture 合成</span></figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-audit-loading.png"
+            data-caption="步骤 11c：thread 切换加载中，skeleton 行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-audit-loading.png" alt="MCP 活动 dialog 加载态，副标题为加载中，内容区为骨架行，无工具过滤行">
+          </button>
+          <figcaption><span>加载中</span><span class="src">fixture 合成</span></figcaption>
+        </figure>
+        <figure>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-audit-error.png"
+            data-caption="步骤 11d：加载失败，显示原因与重试"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-audit-error.png" alt="MCP 活动 dialog 加载失败，副标题为加载失败，内容区显示失败原因与重试按钮">
+          </button>
+          <figcaption><span>加载失败</span><span class="src">fixture 合成</span></figcaption>
+        </figure>
+      </div>
+      <div class="refgap" style="margin-top:14px">
+        <b>参考证据缺口</b>
+        四种状态均无可核验的参考 App 截图；当前视觉沿用 Morpheus 现有空态与骨架样式，属设计推导。
+      </div>
+      <div class="note">
+        空态与过滤无结果必须文案不同：前者是「确实没有活动」，后者是「过滤后没有匹配」，并提供清除过滤的出口。加载失败不能落到空态，否则用户会误以为数据不存在。0 条时 section 仍显示标题 + 0，展开为空态且不显示「查看全部」；thread 切换时 section 进入 skeleton，不保留上一 thread 的活动行。
+      </div>
+    </section>
+
+    <section id="step-12" data-review-step="12">
+      <h2><span class="n">12</span>跳转：定位对话消息并短暂高亮</h2>
+      <p class="sub">任一行「跳转」关闭 dialog、滚动到对应对话消息，并用约 1.5s 橙色高亮标出目标；<code>prefers-reduced-motion</code> 下只定位不高亮。焦点回到该消息，键盘用户不会丢位置。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-audit-jump-highlight.png"
+          data-caption="步骤 12：跳转后对话中的目标消息短暂高亮"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-audit-jump-highlight.png" alt="Morpheus 对话中目标飞书输入消息被橙色描边高亮，右栏 MCP 活动 section 保持展开">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="refgap" style="margin-top:14px">
+        <b>参考证据缺口</b>
+        没有「审计行跳回消息并高亮」的真实参考；高亮样式沿用 Morpheus 现有焦点与选中态语言。
+      </div>
+      <div class="note">
+        跳转以 <code>input_id</code> 定位消息，不按顺序或文本匹配；找不到对应消息时保留 dialog 并给出行内错误，不静默关闭。高亮结束后消息仍保持正常焦点环。
+      </div>
+    </section>
+
+    <section id="step-13" data-review-step="13">
+      <h2><span class="n">13</span>窄屏对话重排</h2>
+      <p class="sub">430px 视口隐藏侧栏与分析面板；来源 chip 折行，原生工具名可断行，reply 卡片占满宽度且无横向溢出。下一步：看窄屏下的 MCP 活动 section。</p>
       <figure>
         <button type="button" class="shot narrow"
           data-morpheus-review-image="assets/story-narrow.png"
-          data-caption="步骤 8：430×880 视口下同一对话的完整界面"
+          data-caption="步骤 13：430×880 视口下同一对话的完整界面"
           data-source="fixture 合成状态图（非运行证据）">
           <img src="assets/story-narrow.png" alt="窄屏完整界面：顶栏、对话流与 composer，来源 chip 折行，reply 卡片占满宽度">
         </button>
@@ -487,15 +720,33 @@
       </div>
     </section>
 
-    <section id="step-9" data-review-step="9">
-      <h2><span class="n">09</span>窄屏审计：表格转 stacked rows</h2>
-      <p class="sub">430px 下审计表格改为逐条 stacked card，字段名在左、值在右；方向与 server 过滤保留，搜索占满一行，不产生横向滚动。下一步：按方向筛选并跳转。</p>
+    <section id="step-14" data-review-step="14">
+      <h2><span class="n">14</span>窄屏 section：标题单行省略</h2>
+      <p class="sub">430px 下 MCP 活动 section 仍是一行标题 + 计数；标题过长时省略，不换行、不挤压计数。展开后仍是 5 条紧凑行 +「查看全部」，Skills 保持在其下方。下一步：打开全屏 dialog。</p>
       <figure>
         <button type="button" class="shot narrow"
-          data-morpheus-review-image="assets/story-audit-narrow.png"
-          data-caption="步骤 9：窄屏审计，每条记录转为 stacked card"
+          data-morpheus-review-image="assets/story-activity-section-narrow.png"
+          data-caption="步骤 14：430×880 下展开的 MCP 活动 section"
           data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-audit-narrow.png" alt="窄屏审计视图，过滤控件折行，每条审计记录显示为独立卡片，字段名与值上下对齐">
+          <img src="assets/story-activity-section-narrow.png" alt="窄屏 Thread 分析面板中展开的 MCP 活动 section，5 条活动与查看全部可见，Skills 位于下方，无横向裁切">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 860×1760</span></figcaption>
+      </figure>
+      <div class="refgap" style="margin-top:14px">
+        <b>参考证据缺口</b>
+        窄屏下的折叠 section 没有直接参考；<code>ref-discourse-narrow.png</code> 只能支撑「窄屏纵向重排」的一般原则。
+      </div>
+    </section>
+
+    <section id="step-15" data-review-step="15">
+      <h2><span class="n">15</span>窄屏 dialog：表格转 stacked rows</h2>
+      <p class="sub">430px 下 dialog 全屏，表格改为逐条 stacked card：字段名在左、值在右；方向与 server 过滤保留，搜索占满一行，无横向滚动。入站工具仍显示 <code>—</code>。</p>
+      <figure>
+        <button type="button" class="shot narrow"
+          data-morpheus-review-image="assets/story-audit-dialog-narrow.png"
+          data-caption="步骤 15：窄屏全屏 dialog，每条记录转为 stacked card"
+          data-source="fixture 合成状态图（非运行证据）">
+          <img src="assets/story-audit-dialog-narrow.png" alt="窄屏全屏 MCP 活动 dialog，过滤控件折行，每条记录为独立卡片，字段名在左值在右，入站工具为破折号，无横向滚动">
         </button>
         <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 860×1760</span></figcaption>
       </figure>
@@ -504,7 +755,7 @@
         窄屏审计没有对应的真实 App 截图；Discourse 移动端仅能支撑「窄屏重排」的一般原则，不支撑审计字段结构。此步为设计推导。
       </div>
       <div class="note">
-        行内 <code>input_id</code> 与工具名使用可断行等宽字体；入站 <code>—</code> 仍保留，不因窄屏隐藏字段。
+        行内 <code>input_id</code> 与工具名使用可断行等宽字体；入站 <code>—</code> 仍保留，不因窄屏隐藏字段。dialog 关闭按钮在右上角保持 44×44 触控尺寸（视觉与命中区一致），Esc 与焦点返回行为与桌面一致。
       </div>
     </section>
 
@@ -517,9 +768,17 @@
           <tr><td>A · 输入信封</td><td><code>input_id</code>、<code>source.kind</code>（client / agent / external_app）、<code>source.label</code>、<code>source.ref</code>、<code>parts[]</code></td><td><code>input_id</code> 由产生方生成，durable，重放不变；text 与附件分 part</td></tr>
           <tr><td>A · 截断</td><td>超过 <code>max_text_bytes</code> 时投递截断副本，UI 显示可见标记</td><td>原文保留在 thread 历史；标记不可只靠颜色</td></tr>
           <tr><td>B · 回复工具</td><td>模型调用该 server 的原生工具，例如 <code>mcp__lark__lark_reply_message</code></td><td>Morpheus 不内置统一 reply 内容契约；工具名原样展示</td></tr>
-          <tr><td>B · 归属</td><td><code>input_id ↔ tool_call</code>，通过 <code>source.ref</code> 与工具参数中的同一 ref 关联</td><td>禁止按顺序或文本猜测；无法关联时显示 <code>unavailable</code>，不猜</td></tr>
+          <tr><td>B · 归属</td><td><code>input_id ↔ tool_call</code>，通过 <code>source.ref</code> 与工具参数中的同一 ref 关联；出站 <code>mcpToolCall</code> 本身没有 <code>inputId</code>，由适配层从原生工具参数提取目标 ref 后经索引回填</td><td>禁止按顺序或文本猜测；无法回填时 <code>inputId</code> 显示 <code>unavailable</code>，跳转禁用</td></tr>
           <tr><td>B · 三态</td><td><code>delivered</code> / <code>unavailable</code> / <code>expired</code></td><td>transport 结果归一化；后两者共用未送达视图，仅文案不同；错误码映射待后端裁定</td></tr>
-          <tr><td>C · 审计</td><td>过滤维度 <code>server × 方向(inbound/outbound)</code>；tool chips 仅出站出现</td><td>入站 tool 列显示 <code>—</code>，必须可见、可搜；每行「跳转」回到对话消息，键盘可达</td></tr>
+          <tr><td>C · 入口</td><td>右栏 Thread 分析内「MCP 活动」section，位于「监控」之后、「Skills」之前</td><td>默认折叠为一行标题 + 计数；不新增 rail 图标、不新开 workspace tab；不写解释性文案</td></tr>
+          <tr><td>C · 计数</td><td>section 计数 = 该 thread 全部活动条数</td><td>过滤结果不影响 section 计数；dialog 副标题显示「全部 N 条 · 当前过滤 M 条」；无可见过滤时 M=N</td></tr>
+          <tr><td>C · 展开</td><td>展开显示最近 5 条：方向 · server · <code>input_id</code> 或 tool · 时间；底部「查看全部」</td><td>5 条为上限不分页；Esc 收起并回焦；<code>aria-expanded</code> 同步</td></tr>
+          <tr><td>C · dialog</td><td>约 1100px、<code>max-height:80vh</code>、内部滚动；430px 全屏；Esc 关闭、focus trap</td><td>打开时焦点进入关闭按钮；Tab/Shift+Tab 在 dialog 内循环；背景 <code>inert</code> + <code>aria-hidden</code>；关闭后焦点回到「查看全部」button；方向 seg + server chips + 搜索同区；出站才显示 tool chips</td></tr>
+          <tr><td>C · 四态</td><td>空「暂无 MCP 活动」；过滤无结果「没有匹配的活动」+「清除过滤」；thread 切换 skeleton；失败「加载失败」+ 原因 +「重试」</td><td>四态都不显示 tool 过滤行；失败不得伪装成空态；空态与过滤无结果文案必须区分</td></tr>
+          <tr><td>C · 空态 / 切换</td><td>0 条时 section 仍显示标题 + 0；展开为空态且不显示「查看全部」；thread 切换进入 skeleton</td><td>不沿用上一 thread 的条数或活动行；skeleton 不得显示为 0 条</td></tr>
+          <tr><td>C · 跳转</td><td>每行「跳转」按 <code>input_id</code> 定位对话消息，滚动后约 1.5s 高亮</td><td>查找规则：audit row <code>inputId</code> → <code>ConversationEntry.mcpInput.inputId</code> → <code>entry.id</code>；设置 <code>focusedConversationItem = { itemId, token }</code>；跳转成功先关闭 dialog，再滚动并聚焦目标消息；<code>prefers-reduced-motion</code> 下只定位不高亮；找不到消息时保留 dialog 并给行内错误</td></tr>
+          <tr><td>C · 结果摘要</td><td><code>failed</code> 显示错误摘要（如「未送达 · 来源已断开」）；<code>completed</code> 显示 result 首行</td><td>单行省略，不展开完整 result；result 为空时回退为「已送达」；完整内容仍可在对话工具行查看</td></tr>
+          <tr><td>C · 搜索</td><td>覆盖 <code>input_id</code>、正文摘要、<code>source.label</code>、server、tool</td><td>搜索范围只使用表格可见字段；入站无 tool 仍可按其余字段命中</td></tr>
           <tr><td>D · 协议键</td><td>扩展键 <code>mcp-input</code>；方法 <code>notifications/mcp-input</code></td><td>扩展声明出现在 <code>initialize</code> 的 <code>extensions</code>；无品牌前缀、不做向后兼容</td></tr>
           <tr><td>折叠行</td><td>默认折叠，一行摘要 + 计数徽标</td><td>复用 <code>tool-v3-header</code> 语义；来源 chip 只在 byline</td></tr>
           <tr><td>a11y</td><td><code>aria-expanded</code>、可聚焦头部、文本来源标签</td><td>来源不可仅用颜色表达；焦点返回触发器</td></tr>
@@ -532,11 +791,17 @@
       <ul class="tight">
         <li>协议：<code>initialize</code> 的 <code>extensions["mcp-input"]</code> 携带 <code>accepts</code> 与 <code>limits</code>；投递方法为 <code>notifications/mcp-input</code>；输入信封携带 <code>input_id</code>、<code>source</code>、<code>source.ref</code> 与 <code>parts[]</code>。</li>
         <li>server：按自身能力自决投递形态，产生 durable <code>input_id</code>，重放不生成新 id；超限只截断投递副本。</li>
-        <li>agent：调用该 server 的原生 MCP 工具；Morpheus 记录 tool_call，用 <code>source.ref</code> 建立 <code>input_id</code> 索引，不做统一内容 schema。</li>
+        <li>agent：调用该 server 的原生 MCP 工具；Morpheus 记录 tool_call，用 <code>source.ref</code> 建立 <code>input_id</code> 索引，不做统一内容 schema。出站 tool_call 没有 <code>inputId</code>，适配层从原生工具参数提取目标 ref，经索引回填；无法回填时该行 <code>inputId</code> 为 <code>unavailable</code> 且跳转禁用。</li>
         <li>前端：输入卡片渲染 text / 附件 / 截断标记；折叠行复用 <code>tool-v3-group</code> / <code>tool-v3-header</code>；reply 卡片映射原生 tool_call 与目标 chip。</li>
         <li>三态映射：在适配层把 transport 结果归一化为 <code>delivered</code> / <code>unavailable</code> / <code>expired</code>；失败保留内容，重试沿用同一 <code>input_id</code>。</li>
-        <li>审计：索引入站与出站，入站无 tool 名；过滤与搜索按 server × 方向，支持跳到对话消息。</li>
+        <li>审计投影：新增 <code>buildThreadAudit(thread)</code>，从 <code>ThreadItem.mcpInput</code> 与 <code>mcpToolCall</code> 派生统一行（<code>direction</code>、<code>server</code>、<code>tool?</code>、<code>inputId</code>、<code>summary</code>、<code>at</code>、<code>target</code>、<code>result</code>）；不复用 <code>buildThreadAnalysis</code> 的 runtime/contextUsage/monitors 返回，也不把审计塞进 <code>RightPanelView</code> 枚举。</li>
+        <li>入口：在 <code>ThreadAnalysisPanel</code> 内、监控之后、Skills 之前渲染 <code>McpActivitySection</code>；默认折叠，标题 + 全部条数；展开显示最近 5 条，底部「查看全部」。0 条时仍显示标题 + 0，展开为空态且不显示「查看全部」；thread 切换进入 skeleton。</li>
+        <li>dialog：新增 <code>McpActivityDialog</code>，约 1100px / <code>max-height:80vh</code> / 内部滚动；430px 全屏；打开时焦点进入关闭按钮，Tab/Shift+Tab 在 dialog 内循环，背景 <code>inert</code> + <code>aria-hidden</code>；Esc 关闭后焦点回「查看全部」；方向 seg + server chips + 搜索；出站才渲染工具 chips。</li>
+        <li>四态：<code>loading</code>（thread 切换）skeleton；<code>empty</code>「暂无 MCP 活动」；<code>filtered-empty</code>「没有匹配的活动」+ 清除过滤；<code>error</code>「加载失败」+ 原因 + 重试。四态均不渲染工具过滤行。</li>
+        <li>跳转：接通 <code>App.tsx</code> 的 <code>focusedConversationItem</code>（当前固定 <code>null</code>）。查找顺序为 audit row <code>inputId</code> → <code>ConversationEntry.mcpInput.inputId</code> → <code>entry.id</code>；设置 <code>{ itemId: entry.id, token: nextToken }</code>。跳转成功先关闭 dialog，再滚动并聚焦目标消息，滚动后约 1.5s 高亮，<code>prefers-reduced-motion</code> 下只定位；找不到时保留 dialog 并给行内错误。</li>
+        <li>摘要：<code>failed</code> 取错误摘要，<code>completed</code> 取 result 首行，单行省略，result 为空时回退为「已送达」；搜索范围只使用表格可见字段（<code>input_id</code> / 正文摘要 / server / tool / 来源标签）。</li>
         <li>禁止：统一 reply 内容 schema、按顺序/文本猜测归属、入站伪造 tool 名、颜色-only 来源。</li>
+        <li>禁止：新增 rail 图标、新开 workspace tab、把审计做成独立主视图、在 section 里写解释性文案。</li>
       </ul>
     </section>
 
@@ -552,9 +817,16 @@
           <tr><td>5</td><td>原生工具 reply</td><td>卡片显示 server 工具名与目标 chip；目标与源消息同 <code>input_id</code></td></tr>
           <tr><td>6</td><td>三态映射</td><td><code>delivered</code> 成功；<code>unavailable</code> / <code>expired</code> 共用未送达视图，仅文案不同</td></tr>
           <tr><td>7</td><td>失败恢复</td><td>保留内容、可重试/复制、不弹 modal、重试同 id</td></tr>
-          <tr><td>8</td><td>审计方向过滤</td><td><code>server × inbound/outbound</code>；入站 tool 为 <code>—</code>；入站可搜可跳</td></tr>
-          <tr><td>9</td><td>协议键</td><td>扩展键 <code>mcp-input</code> 出现在 <code>initialize</code> 扩展声明；投递方法为 <code>notifications/mcp-input</code></td></tr>
-          <tr><td>10</td><td>窄屏与 a11y</td><td>对话与审计均无横向溢出；来源有文本标签；<code>aria-expanded</code> 与焦点返回正确</td></tr>
+          <tr><td>8</td><td>section 入口</td><td>位于 Thread 分析「监控」后、「Skills」前；默认折叠；标题 + 全部条数；0 条仍显示计数 0；thread 切换进入 skeleton；无新增 rail 图标或 tab</td></tr>
+          <tr><td>9</td><td>展开与 dialog 计数</td><td>展开最近 5 条 +「查看全部」；dialog 副标题「全部 N 条 · 当前过滤 M 条」；无可见过滤时 M=N；section 计数不随过滤变化</td></tr>
+          <tr><td>10</td><td>审计方向过滤</td><td><code>server × inbound/outbound</code>；出站才显示 tool chips；入站 tool 为 <code>—</code>；入站可搜可跳；工具条件仅出站生效，入站/全部方向结果不受影响</td></tr>
+          <tr><td>11</td><td>四态</td><td>空 / 过滤无结果 / loading / error 文案与出口正确；四态均无工具过滤行；error 不伪装空态</td></tr>
+          <tr><td>12</td><td>dialog 键盘与焦点</td><td>打开时焦点进入关闭按钮；Tab/Shift+Tab 在 dialog 内循环；背景 <code>inert</code> + <code>aria-hidden</code>；Esc 关闭；关闭后焦点回「查看全部」；窄屏关闭按钮 44×44</td></tr>
+          <tr><td>13</td><td>跳转高亮</td><td>按 <code>inputId</code> → <code>entry.id</code> 查找；跳转成功先关闭 dialog；滚动后聚焦目标消息；约 1.5s 高亮；reduced-motion 只定位；找不到保留 dialog 并给行内错误</td></tr>
+          <tr><td>14</td><td>结果摘要与搜索</td><td><code>failed</code> 错误摘要、<code>completed</code> result 首行且单行省略、result 为空回退「已送达」；搜索范围只使用表格可见字段</td></tr>
+          <tr><td>15</td><td>协议键</td><td>扩展键 <code>mcp-input</code> 出现在 <code>initialize</code> 扩展声明；投递方法为 <code>notifications/mcp-input</code></td></tr>
+          <tr><td>16</td><td>窄屏与 a11y</td><td>对话、section 与 dialog 均无横向溢出；来源有文本标签；<code>aria-expanded</code> 与焦点返回正确</td></tr>
+          <tr><td>17</td><td>dialog 容器</td><td>桌面约 1100px、<code>max-height:80vh</code>、内部滚动；430px 全屏；不出现页面级横向滚动</td></tr>
         </tbody>
       </table>
     </section>
@@ -565,6 +837,8 @@
         <li><span class="tag bad">缺口</span> <code>story-*</code> 均为 fixture 合成，非安装态实测；未验证真实发送成功/失败行为。fixture 外壳按当前安装态复刻，但对话内容与 reply 卡片是设计推导。</li>
         <li><span class="tag bad">缺口</span> 失败 / 过期态没有可核验的参考 App 截图；当前视觉为设计推导。</li>
         <li><span class="tag bad">缺口</span> 审计按 server × 方向过滤没有真实活动日志参考截图；窄屏审计同样无参考。</li>
+        <li><span class="tag">限定</span> <code>story-audit.png</code> 与 <code>story-audit-narrow.png</code> 是已被 dialog 取代的旧稿，仅保留在 step 9 折叠「旧稿对照」中作废弃形态证据，不是当前方案。</li>
+        <li><span class="tag">限定</span> step 7 的位置仅部分由真实 baseline 支撑：裁图只证明「监控」位于右栏下部，Skills 不在裁图可视范围；「监控之后、Skills 之前」是设计决定，相邻关系与 section 实际渲染待实现后在安装态验收。</li>
         <li><span class="tag">限定</span> <code>ref-slack-thread.png</code> 是未核验官方 mockup，只支撑回复归属的信息架构。</li>
         <li><span class="tag">待定</span> <code>source.ref</code> 关联机制、<code>input_id</code> 持久化/幂等策略、错误码到三态的映射均需后端/运行时确认。</li>
       </ul>
