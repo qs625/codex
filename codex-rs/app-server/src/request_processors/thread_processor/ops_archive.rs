@@ -1,7 +1,8 @@
 // Archive cluster lifted out of `ops.rs`. Behavior-preserving move: method
 // bodies are byte-identical to their previous definitions; only the module
-// location changed. The child module shares `ops`'s scope via `use super::*`,
-// so the `ThreadRequestProcessor` private fields stay reachable.
+// location changed. This module is a sibling of `ops` under `thread_processor`
+// and shares that same enclosing scope via `use super::*`, so the
+// `ThreadRequestProcessor` private fields stay reachable.
 use super::*;
 
 impl ThreadRequestProcessor {
