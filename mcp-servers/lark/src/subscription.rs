@@ -1,0 +1,236 @@
+//! Inbound push subscriber: drives `lark-cli event consume` and forwards each
+//! decoded message into the MCP client as an `mcp-input` notification.
+//!
+//! Lifecycle contract:
+//! - Only started when the client declared the `mcp-input` capability extension
+//!   (see [`mcp_input_declared`]).
+//! - stdin is held open (not dropped) so the CLI never sees EOF and shuts down.
+//! - stderr is read until the `[event] ready event_key=` marker appears; only
+//!   then do we start reading stdout. This avoids racing the handshake.
+//! - stdout is parsed as NDJSON, one event per line.
+//! - On unexpected exit the subscriber restarts exactly once within the server
+//!   lifetime; further exits are logged and left dead (no infinite restart).
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use rmcp::model::CustomNotification;
+use rmcp::model::ExtensionCapabilities;
+use rmcp::model::ServerNotification;
+use rmcp::service::Peer;
+use rmcp::service::RoleServer;
+use tokio::io::AsyncBufReadExt;
+use tokio::process::Command;
+
+use crate::cli::Identity;
+use crate::cli::event_consume_argv;
+use crate::events::notification_params;
+use crate::events::parse_event_line;
+
+/// Canonical capability extension key the client advertises to enable inbound
+/// server-pushed inputs.
+pub const MCP_INPUT_EXTENSION_KEY: &str = "mcp-input";
+
+/// Canonical MCP notification method for server-pushed inputs.
+pub const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
+
+/// How long to wait for the `[event] ready` marker before giving up.
+pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Whether the client declared the canonical `mcp-input` capability extension.
+pub fn mcp_input_declared(extensions: Option<&ExtensionCapabilities>) -> bool {
+    extensions.is_some_and(|extensions| extensions.contains_key(MCP_INPUT_EXTENSION_KEY))
+}
+
+/// Handle to the running subscriber task. Dropping the server aborts the task.
+pub struct Subscriber {
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Subscriber {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl Subscriber {
+    /// Spawn the subscriber loop. Inbound `im.message.receive_v1` is bot-only in
+    /// `lark-cli`, so the subscriber always runs as bot regardless of the
+    /// outbound sending identity. The `restart_allowed` flag is shared with the
+    /// loop and guarantees at most one restart across the server lifetime.
+    pub fn spawn(peer: Peer<RoleServer>) -> Self {
+        let restart_allowed = Arc::new(AtomicBool::new(true));
+        let task = tokio::spawn(async move {
+            run_supervisor(peer, restart_allowed).await;
+        });
+        Self { task }
+    }
+}
+
+async fn run_supervisor(peer: Peer<RoleServer>, restart_allowed: Arc<AtomicBool>) {
+    let identity = Identity::Bot;
+    if let Err(err) = run_once(identity, peer.clone()).await {
+        tracing::warn!(error = %err, "lark-cli event consumer exited with error");
+    }
+
+    // Exactly one restart for the server lifetime.
+    if restart_allowed.swap(false, Ordering::SeqCst) {
+        tracing::info!("restarting lark-cli event consumer once after exit");
+        if let Err(err) = run_once(identity, peer).await {
+            tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
+        }
+    } else {
+        tracing::warn!(
+            "lark-cli event consumer exited again; not restarting (restart budget spent)"
+        );
+    }
+}
+
+/// Spawn the CLI, wait for the ready marker, then stream events until the
+/// process exits.
+async fn run_once(identity: Identity, peer: Peer<RoleServer>) -> anyhow::Result<()> {
+    let argv = event_consume_argv(identity);
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("lark-cli argv must not be empty"))?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+
+    // Hold stdin open for the whole process lifetime so the CLI never observes
+    // EOF and shuts the consumer down. We never write to it; dropping it at the
+    // end of this function closes the pipe and lets the child exit.
+    let _stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("lark-cli event consumer has no stdin"))?;
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("lark-cli event consumer has no stdout"))?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("lark-cli event consumer has no stderr"))?;
+
+    // Read stderr until the ready marker appears; log other lines at debug.
+    // Bound the wait so a wedged CLI that neither logs nor exits cannot hang the
+    // subscriber forever.
+    let mut stderr_reader = tokio::io::BufReader::new(stderr).lines();
+    let mut ready = false;
+    let ready_deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+    loop {
+        let next = tokio::time::timeout_at(ready_deadline, stderr_reader.next_line()).await;
+        match next {
+            Ok(Ok(Some(line))) => {
+                if line.contains("[event] ready event_key=") {
+                    ready = true;
+                    break;
+                }
+                tracing::debug!(line = %line, "lark-cli event consumer stderr");
+            }
+            Ok(Ok(None)) => break,
+            Ok(Err(err)) => return Err(err.into()),
+            Err(_) => {
+                anyhow::bail!(
+                    "lark-cli event consumer did not become ready within {}s",
+                    READY_TIMEOUT.as_secs()
+                );
+            }
+        }
+    }
+    if !ready {
+        // stderr closed before ready: the process likely failed to start.
+        let status = child.wait().await;
+        anyhow::bail!("lark-cli event consumer exited before ready marker ({status:?})");
+    }
+    tracing::info!("lark-cli event consumer ready");
+
+    // Drain remaining stderr in the background so the pipe never blocks.
+    tokio::spawn(async move {
+        while let Ok(Some(line)) = stderr_reader.next_line().await {
+            tracing::debug!(line = %line, "lark-cli event consumer stderr");
+        }
+    });
+
+    let mut stdout_reader = tokio::io::BufReader::new(stdout).lines();
+    while let Some(line) = stdout_reader.next_line().await? {
+        let Some(message) = parse_event_line(&line) else {
+            continue;
+        };
+        let params = notification_params(&message);
+        let notification = CustomNotification::new(MCP_INPUT_METHOD, Some(params));
+        if let Err(err) = peer
+            .send_notification(ServerNotification::CustomNotification(notification))
+            .await
+        {
+            tracing::warn!(error = %err, "failed to forward lark message push");
+            break;
+        }
+    }
+
+    let status = child.wait().await;
+    anyhow::bail!("lark-cli event consumer stream ended ({status:?})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn ext(keys: &[&str]) -> ExtensionCapabilities {
+        let mut map = BTreeMap::new();
+        for key in keys {
+            map.insert((*key).to_string(), serde_json::Map::new());
+        }
+        map
+    }
+
+    #[test]
+    fn extension_key_is_canonical() {
+        assert_eq!(MCP_INPUT_EXTENSION_KEY, "mcp-input");
+    }
+
+    #[test]
+    fn notification_method_is_canonical() {
+        assert_eq!(MCP_INPUT_METHOD, "notifications/mcp-input");
+    }
+
+    #[test]
+    fn declared_mcp_input_starts_subscriber() {
+        assert!(mcp_input_declared(Some(&ext(&["mcp-input"]))));
+    }
+
+    #[test]
+    fn no_extensions_does_not_start_subscriber() {
+        assert!(!mcp_input_declared(None));
+    }
+
+    #[test]
+    fn unrelated_extension_does_not_start_subscriber() {
+        assert!(!mcp_input_declared(Some(&ext(&["other-extension"]))));
+    }
+
+    #[test]
+    fn event_consume_argv_targets_receive_event() {
+        let argv = event_consume_argv(Identity::Bot);
+        assert_eq!(
+            argv,
+            vec![
+                "lark-cli",
+                "event",
+                "consume",
+                "im.message.receive_v1",
+                "--as",
+                "bot"
+            ]
+        );
+    }
+}

@@ -38,6 +38,8 @@ AGENTS.override.md
 
 # caches
 /target/
+# Standalone Rust workspaces outside codex-rs (e.g. mcp-servers/lark).
+/mcp-servers/*/target/
 .cache/
 .playwright-cli/
 .turbo/
