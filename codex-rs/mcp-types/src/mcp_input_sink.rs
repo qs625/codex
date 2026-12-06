@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use protocol::mcp_input::McpAttachment;
+use protocol::mcp_input::McpInputSource;
 
 pub type McpInputSinkResult = anyhow::Result<()>;
 
@@ -25,6 +26,7 @@ pub struct McpInputPush {
     pub text: Option<String>,
     pub attachments: Vec<McpAttachment>,
     pub content: serde_json::Value,
+    pub source: Option<McpInputSource>,
 }
 
 /// Payload delivered by the client transport before the connection name is
@@ -35,6 +37,7 @@ pub struct McpInputPayload {
     pub text: Option<String>,
     pub attachments: Vec<McpAttachment>,
     pub content: serde_json::Value,
+    pub source: Option<McpInputSource>,
 }
 
 /// Accepts server-pushed inputs and admits them into a thread's context.

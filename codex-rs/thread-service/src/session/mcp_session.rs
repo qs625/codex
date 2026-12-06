@@ -66,6 +66,7 @@ impl McpInputSink for SessionMcpInputSink {
                     text: input.text,
                     attachments: input.attachments,
                     content: input.content,
+                    source: input.source,
                 },
             };
             // Enqueue through the normal pending-input path (durable + hooks +

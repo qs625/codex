@@ -1334,6 +1334,7 @@ fn mcp_input_response_item_round_trips_and_is_ignored_by_display_projection() {
             text: None,
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
+            source: None,
         },
     });
 
