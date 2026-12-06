@@ -30,7 +30,6 @@ members = [
     "code-mode",
     "code-mode-api",
     "cloud-requirements",
-    "collaboration-mode-templates",
     "command-service",
     "command-service-api",
     "connectors",
@@ -179,7 +178,6 @@ openai-backend-client = { path = "openai-backend-client" }
 chatgpt = { path = "chatgpt" }
 transport-client = { path = "transport-client" }
 transport-client-types = { path = "client-types" }
-collaboration-mode-templates = { path = "collaboration-mode-templates" }
 cloud-requirements = { path = "cloud-requirements" }
 code-mode = { path = "code-mode" }
 code-mode-api = { path = "code-mode-api" }

@@ -25,7 +25,6 @@ transport-client-identity = { workspace = true }
 transport-client-types = { workspace = true }
 feedback-api = { workspace = true }
 login = { workspace = true, features = ["model-provider-auth"] }
-collaboration-mode-templates = { workspace = true }
 otel = { workspace = true }
 tool-service-api = { workspace = true }
 utils-image = { workspace = true }
