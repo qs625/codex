@@ -19,6 +19,8 @@ use thread_service_api::PersistedThreadMetadataRuntime;
 mod listing;
 mod mcp_image_payload;
 mod ops;
+#[path = "thread_processor/ops_archive.rs"]
+mod ops_archive;
 mod close_agent_archive;
 mod restart_history_cache;
 mod runtime;
