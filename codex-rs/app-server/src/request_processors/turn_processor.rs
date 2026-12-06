@@ -557,7 +557,6 @@ impl TurnRequestProcessor {
             .map(|response| response.map(Into::into))
     }
 
-
     fn track_error_response(
         &self,
         request_id: &ConnectionRequestId,
@@ -588,7 +587,6 @@ impl TurnRequestProcessor {
 
         collaboration_mode
     }
-
 
     pub(super) async fn request_trace_context(
         &self,
@@ -1669,11 +1667,6 @@ impl TurnRequestProcessor {
             })?;
         Ok(TurnSteerResponse { turn_id })
     }
-
-
-
-
-
 
     async fn turn_interrupt_inner(
         &self,
