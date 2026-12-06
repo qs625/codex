@@ -560,7 +560,7 @@ test("without an agent path the tool falls back to the session cwd", () => {
   assert.equal(store.getSnapshot("/work/plain").tasks.length, 1);
 });
 
-test("an explicit cwd still overrides the agent path", () => {
+test("a valid agent path outranks an explicit cwd", () => {
   const store = makeStore();
   const created = parse(
     executeProjectTaskTool(
@@ -569,8 +569,66 @@ test("an explicit cwd still overrides the agent path", () => {
     ),
   );
   assert.equal(created.ok, true);
-  assert.equal(store.getSnapshot("/explicit").tasks.length, 1);
-  assert.equal(store.getSnapshot("/self").tasks.length, 0);
+  // The agent path owns project membership; the cwd cannot split the board.
+  assert.equal(store.getSnapshot("/self").tasks.length, 1);
+  assert.equal(store.getSnapshot("/explicit").tasks.length, 0);
+  store.close();
+});
+
+test("a sub-agent cwd pointing at the workspace root still lands on its agent project", () => {
+  const store = makeStore();
+  for (const [agentPath, expected] of [
+    ["/self/owner_dev", "/self"],
+    ["/self/owner_dev_2", "/self"],
+  ]) {
+    const created = parse(
+      executeProjectTaskTool(
+        {
+          action: "create",
+          title: `Scoped ${agentPath}`,
+          idempotencyKey: `k${agentPath}`,
+          cwd: "/Users/bytedance/.morpheus/source_workspace",
+        },
+        { store, defaultCwd: "/Users/bytedance/.morpheus/source_workspace-dev", agentPath },
+      ),
+    );
+    assert.equal(created.ok, true, agentPath);
+    assert.equal(
+      store
+        .getSnapshot(expected)
+        .tasks.some((task) => task.id === created.task.id),
+      true,
+      agentPath,
+    );
+    assert.equal(
+      store.getSnapshot("/Users/bytedance/.morpheus/source_workspace").tasks.length,
+      0,
+      agentPath,
+    );
+  }
+  store.close();
+});
+
+test("a generated chat path keeps explicit cwd precedence", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Chat explicit", idempotencyKey: "k", cwd: "/explicit-chat" },
+      {
+        store,
+        defaultCwd: "/work/chat",
+        agentPath: "/chat_ba20222c082f4358a403314236a876f1",
+      },
+    ),
+  );
+  assert.equal(created.ok, true);
+  // Chat threads are unchanged: explicit cwd still wins over the chat path.
+  assert.equal(store.getSnapshot("/explicit-chat").tasks.length, 1);
+  assert.equal(
+    store.getSnapshot("/chat_ba20222c082f4358a403314236a876f1").tasks.length,
+    0,
+  );
+  store.close();
 });
 
 test("the broadcast project path is the agent-derived project id", () => {

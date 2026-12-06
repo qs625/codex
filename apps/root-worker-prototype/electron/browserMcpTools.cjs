@@ -96,7 +96,8 @@ function projectTaskCallResult(outcome) {
 
 // Run one `manage_project_tasks` call from MCP. The agent path and default cwd
 // come from the main process's thread maps, so the model never supplies thread
-// identity; the tool scopes by agent path (project membership) first.
+// identity; a valid agent path wins over a model-supplied cwd (project
+// membership), except generated chat roots, which keep explicit-cwd precedence.
 // Every path returns a typed tool result; nothing may throw into the MCP
 // transport, where an uncaught throw would fail the whole call.
 function callProjectTaskTool(input, { threadId, adapter }) {
