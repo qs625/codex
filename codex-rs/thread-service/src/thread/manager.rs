@@ -50,7 +50,7 @@ use mcp_service_api::DisabledMcpAuthRuntime;
 use mcp_service_api::DisabledMcpConnectionRuntimeFactory;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
-use mcp_service_api::McpServiceApi;
+use mcp_service::McpServiceApi;
 use memory_service_api::DisabledMemoryToolDeveloperInstructionsProvider;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
 use model_service::AttestationProvider;

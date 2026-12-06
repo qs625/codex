@@ -29,7 +29,7 @@ use config_service::ConstraintError;
 use goal_service_api::GoalServiceApi;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
-use mcp_service_api::McpServiceApi;
+use mcp_service::McpServiceApi;
 use mcp_types::EffectiveMcpServer;
 use mcp_types::McpAuthStatusEntry;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
