@@ -63,6 +63,8 @@ impl McpInputSink for SessionMcpInputSink {
                     kind: protocol::mcp_input::McpInputKind::McpServer,
                     server_name: input.server_name,
                     input_id: input.input_id,
+                    text: input.text,
+                    attachments: input.attachments,
                     content: input.content,
                 },
             };
@@ -85,7 +87,7 @@ impl Session {
         Arc::new(GuardianMcpElicitationReviewer::new(self))
     }
 
-    /// Sink that admits server-pushed `io.codex/mcp-input` inputs into this
+    /// Sink that admits server-pushed `io.morpheus/mcp-input` inputs into this
     /// thread's context. Inputs are queued as pending input: they run through the
     /// normal pending-input/hooks path, are persisted to the durable rollout, and
     /// are consumed on the next turn (or the next drain when a turn is running)

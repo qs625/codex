@@ -24,12 +24,22 @@ use crate::rmcp_client::SendElicitation;
 
 const MCP_PROGRESS_TOKEN_META_KEY: &str = "progressToken";
 
-const MCP_INPUT_METHOD: &str = "notifications/io.codex/mcp-input";
+/// Current MCP input method. Advertised and sent by new clients.
+const MCP_INPUT_METHOD: &str = "notifications/io.morpheus/mcp-input";
+/// Pre-rename method, still accepted on the read path during the transition so
+/// older senders keep working. Never advertised; new senders use
+/// [`MCP_INPUT_METHOD`].
+const MCP_INPUT_LEGACY_METHOD: &str = "notifications/io.codex/mcp-input";
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct McpInputNotificationParams {
     input_id: String,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    attachments: Vec<protocol::mcp_input::McpAttachment>,
+    #[serde(default)]
     content: Value,
 }
 
@@ -124,11 +134,12 @@ impl Service<RoleClient> for ElicitationClientService {
 }
 
 impl ElicitationClientService {
-    /// Dispatch an `io.codex/mcp-input` push into the owning thread. Any other
-    /// custom notification is left untouched for the logging handler, so other
-    /// servers' extensions are ignored with a debug log rather than an error.
+    /// Dispatch an `io.morpheus/mcp-input` (or legacy `io.codex/mcp-input`) push
+    /// into the owning thread. Any other custom notification is left untouched
+    /// for the logging handler, so other servers' extensions are ignored with a
+    /// debug log rather than an error.
     async fn handle_custom_notification(&self, custom: &rmcp::model::CustomNotification) {
-        if custom.method != MCP_INPUT_METHOD {
+        if custom.method != MCP_INPUT_METHOD && custom.method != MCP_INPUT_LEGACY_METHOD {
             tracing::debug!(
                 method = %custom.method,
                 "ignoring unrecognized MCP custom notification"
@@ -153,7 +164,13 @@ impl ElicitationClientService {
                 return;
             }
         };
-        if let Err(err) = send_mcp_input(params.input_id, params.content).await {
+        let payload = mcp_types::McpInputPayload {
+            input_id: params.input_id,
+            text: params.text,
+            attachments: params.attachments,
+            content: params.content,
+        };
+        if let Err(err) = send_mcp_input(payload).await {
             tracing::warn!("failed to admit MCP input into thread context: {err}");
         }
     }
@@ -287,17 +304,23 @@ mod tests {
         )
     }
 
-    #[tokio::test]
-    async fn mcp_input_notification_reaches_sink_with_payload() {
+    fn capturing_sink() -> (Arc<std::sync::Mutex<Vec<mcp_types::McpInputPayload>>>, SendMcpInput)
+    {
         let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured_for_sink = Arc::clone(&captured);
-        let sink: SendMcpInput = Box::new(move |input_id, content| {
+        let sink: SendMcpInput = Box::new(move |payload| {
             let captured = Arc::clone(&captured_for_sink);
             Box::pin(async move {
-                captured.lock().unwrap().push((input_id, content));
+                captured.lock().unwrap().push(payload);
                 Ok(())
             })
         });
+        (captured, sink)
+    }
+
+    #[tokio::test]
+    async fn mcp_input_notification_reaches_sink_with_payload() {
+        let (captured, sink) = capturing_sink();
         let service = test_service(Some(sink));
 
         let custom = rmcp::model::CustomNotification::new(
@@ -306,9 +329,53 @@ mod tests {
         );
         service.handle_custom_notification(&custom).await;
 
+        let captured = captured.lock().unwrap().clone();
+        assert_eq!(captured.len(), 1);
+        assert_eq!(captured[0].input_id, "evt-1");
+        assert_eq!(captured[0].content, json!({"hello": "world"}));
+        assert_eq!(captured[0].text, None);
+        assert!(captured[0].attachments.is_empty());
+    }
+
+    #[tokio::test]
+    async fn legacy_codex_method_is_still_read() {
+        let (captured, sink) = capturing_sink();
+        let service = test_service(Some(sink));
+
+        let custom = rmcp::model::CustomNotification::new(
+            MCP_INPUT_LEGACY_METHOD,
+            Some(json!({"inputId": "evt-legacy", "content": {"old": true}})),
+        );
+        service.handle_custom_notification(&custom).await;
+
+        let captured = captured.lock().unwrap().clone();
+        assert_eq!(captured.len(), 1, "legacy io.codex method must still be read");
+        assert_eq!(captured[0].input_id, "evt-legacy");
+        assert_eq!(captured[0].content, json!({"old": true}));
+    }
+
+    #[tokio::test]
+    async fn new_fields_are_decoded_from_notification() {
+        let (captured, sink) = capturing_sink();
+        let service = test_service(Some(sink));
+
+        let custom = rmcp::model::CustomNotification::new(
+            MCP_INPUT_METHOD,
+            Some(json!({
+                "inputId": "evt-2",
+                "text": "hello body",
+                "attachments": [{"kind": "image", "dataUrl": "data:image/png;base64,AAAA"}],
+                "content": null,
+            })),
+        );
+        service.handle_custom_notification(&custom).await;
+
+        let captured = captured.lock().unwrap().clone();
+        assert_eq!(captured[0].text.as_deref(), Some("hello body"));
+        assert_eq!(captured[0].attachments.len(), 1);
         assert_eq!(
-            captured.lock().unwrap().clone(),
-            vec![("evt-1".to_string(), json!({"hello": "world"}))]
+            captured[0].attachments[0].data_url.as_deref(),
+            Some("data:image/png;base64,AAAA")
         );
     }
 
@@ -316,7 +383,7 @@ mod tests {
     async fn other_custom_notification_is_ignored() {
         let called = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let called_for_sink = Arc::clone(&called);
-        let sink: SendMcpInput = Box::new(move |_input_id, _content| {
+        let sink: SendMcpInput = Box::new(move |_payload| {
             let called = Arc::clone(&called_for_sink);
             Box::pin(async move {
                 called.store(true, std::sync::atomic::Ordering::SeqCst);

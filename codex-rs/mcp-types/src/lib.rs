@@ -39,6 +39,7 @@ pub use elicitation_reviewer::ElicitationReviewResult;
 pub use elicitation_reviewer::ElicitationReviewer;
 pub use elicitation_reviewer::ElicitationReviewerHandle;
 pub use mcp_input_sink::McpInputPush;
+pub use mcp_input_sink::McpInputPayload;
 pub use mcp_input_sink::McpInputSink;
 pub use mcp_input_sink::McpInputSinkFuture;
 pub use mcp_input_sink::McpInputSinkHandle;

@@ -1266,7 +1266,7 @@ function projectTaskDatabasePath() {
   return path.join(app.getPath("userData"), "project-tasks.sqlite");
 }
 
-// Deliver a schedule fire to the owning thread via `io.codex/mcp-input`. The
+// Deliver a schedule fire to the owning thread via `io.morpheus/mcp-input`. The
 // server returns true only when the thread has a live SSE stream; otherwise the
 // store keeps the row pending for a later reconnect (never dropped).
 function deliverScheduleFire(entry) {
@@ -1281,7 +1281,7 @@ function deliverScheduleFire(entry) {
     text,
   };
   try {
-    return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content);
+    return browserMcpServer.pushMcpInput(entry.thread_id, inputId, content, text);
   } catch {
     return false;
   }

@@ -630,7 +630,7 @@ fn validate_mcp_server_name(server_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Build the `ClientCapabilities.extensions` map for the `io.codex/mcp-input`
+/// Build the `ClientCapabilities.extensions` map for the `io.morpheus/mcp-input`
 /// extension. Returns `None` when the connection has no input sink, so servers
 /// are never told they may push inputs on a connection that cannot accept them.
 fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCapabilities> {
@@ -638,7 +638,13 @@ fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCa
         return None;
     }
     let mut extensions = rmcp::model::ExtensionCapabilities::new();
-    extensions.insert("io.codex/mcp-input".to_string(), serde_json::Map::new());
+    let capabilities = protocol::mcp_input::McpInputCapabilities::default();
+    let value = serde_json::to_value(&capabilities)
+        .expect("MCP input capabilities must serialize to a JSON object");
+    let serde_json::Value::Object(map) = value else {
+        panic!("MCP input capabilities must serialize to a JSON object");
+    };
+    extensions.insert(protocol::mcp_input::MCP_INPUT_EXTENSION.to_string(), map);
     Some(extensions)
 }
 
@@ -660,9 +666,10 @@ async fn start_server_task(
         thread_id,
         mcp_input_sink,
     } = params;
-    // Advertise the `io.codex/mcp-input` extension so servers know they may push
-    // free-form inputs via `notifications/io.codex/mcp-input`. Only advertise it
-    // when this connection actually has a sink to admit the input.
+    // Advertise the `io.morpheus/mcp-input` extension (with the typed capability
+    // object) so servers know they may push inputs via
+    // `notifications/io.morpheus/mcp-input`. Only advertise it when this
+    // connection actually has a sink to admit the input.
     let extensions = mcp_input_extensions(mcp_input_sink.is_some());
     // Expose the owning thread to the server so it can bind a push channel (the
     // client's GET SSE stream) to this thread. The server only ever uses it to
@@ -686,9 +693,9 @@ async fn start_server_task(
             tasks: None,
         },
         client_info: Implementation {
-            name: "codex-mcp-client".to_owned(),
+            name: "morpheus-mcp-client".to_owned(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
-            title: Some("Codex".into()),
+            title: Some("Morpheus".into()),
             description: None,
             icons: None,
             website_url: None,
@@ -699,14 +706,16 @@ async fn start_server_task(
     let send_elicitation = elicitation_requests.make_sender(server_name.clone(), tx_event);
     let send_mcp_input = mcp_input_sink.map(|sink| {
         let server_name = server_name.clone();
-        Box::new(move |input_id: String, content: JsonValue| {
+        Box::new(move |payload: mcp_types::McpInputPayload| {
             let sink = sink.clone();
             let server_name = server_name.clone();
             async move {
                 sink.push(mcp_types::McpInputPush {
                     server_name,
-                    input_id,
-                    content,
+                    input_id: payload.input_id,
+                    text: payload.text,
+                    attachments: payload.attachments,
+                    content: payload.content,
                 })
                 .await
             }
@@ -915,8 +924,32 @@ mod tests {
         let extensions = mcp_input_extensions(/*has_input_sink*/ true)
             .expect("sink must advertise the mcp-input extension");
         assert!(
-            extensions.contains_key("io.codex/mcp-input"),
-            "sink connections must declare io.codex/mcp-input"
+            extensions.contains_key("io.morpheus/mcp-input"),
+            "sink connections must declare io.morpheus/mcp-input"
+        );
+        assert!(
+            !extensions.contains_key("io.codex/mcp-input"),
+            "the legacy io.codex/mcp-input key must no longer be advertised"
+        );
+        assert_eq!(
+            extensions["io.morpheus/mcp-input"],
+            serde_json::json!({
+                "version": 1,
+                "accepts": {
+                    "text": true,
+                    "markdown": true,
+                    "image": true,
+                    "file": true,
+                },
+                "limits": {
+                    "maxTextBytes": 65536,
+                    "maxAttachments": 8,
+                    "maxImageBytes": 5242880,
+                },
+            })
+            .as_object()
+            .unwrap()
+            .clone()
         );
     }
 

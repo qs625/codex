@@ -8520,6 +8520,8 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
         input_id: "evt-1".to_string(),
+        text: None,
+        attachments: Vec::new(),
         content: serde_json::json!({"hello": "world"}),
     })
     .await
@@ -8527,6 +8529,8 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
         input_id: "evt-1".to_string(),
+        text: None,
+        attachments: Vec::new(),
         content: serde_json::json!({"hello": "again"}),
     })
     .await
@@ -8583,4 +8587,67 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     assert_eq!(persisted[0].server_name, "github");
     assert_eq!(persisted[0].input_id, "evt-1");
     assert_eq!(persisted[0].content, serde_json::json!({"hello": "world"}));
+}
+
+/// A push carrying the new `text`/`attachments` fields projects to a message
+/// whose body is the text (not the inlined content JSON), and image attachments
+/// with a data URL become `InputImage` parts.
+#[tokio::test]
+async fn mcp_input_sink_projects_text_and_image_attachments() {
+    let (mut session, _context) = make_session_and_context().await;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+
+    let sink = session.mcp_input_sink();
+    sink.push(mcp_types::McpInputPush {
+        server_name: "github".to_string(),
+        input_id: "evt-text".to_string(),
+        text: Some("deploy finished".to_string()),
+        attachments: vec![protocol::mcp_input::McpAttachment {
+            kind: Some("image".to_string()),
+            mime: Some("image/png".to_string()),
+            name: Some("shot.png".to_string()),
+            data_url: Some("data:image/png;base64,AAAA".to_string()),
+            ..protocol::mcp_input::McpAttachment::default()
+        }],
+        content: serde_json::json!({"legacy": true}),
+    })
+    .await
+    .expect("push should be admitted");
+
+    let pending = session.get_pending_input().await;
+    let input = pending
+        .iter()
+        .find_map(|item| match item {
+            PendingInputItem::ResponseItem(ResponseItem::McpInput { input, .. }) => Some(input),
+            _ => None,
+        })
+        .expect("mcp input pending");
+    assert_eq!(input.text.as_deref(), Some("deploy finished"));
+    assert_eq!(input.attachments.len(), 1);
+
+    let ResponseItem::Message { content, .. } = input.to_response_item() else {
+        panic!("mcp input should project to a user message");
+    };
+    assert_eq!(content.len(), 3);
+    let ContentItem::InputText { text: envelope } = &content[0] else {
+        panic!("expected provenance envelope");
+    };
+    assert!(envelope.starts_with("<mcp_input>"));
+    assert!(envelope.ends_with("</mcp_input>"));
+    assert!(envelope.contains("\"serverName\":\"github\""));
+    assert!(!envelope.contains("legacy"));
+    assert_eq!(
+        content[1],
+        ContentItem::InputText {
+            text: "deploy finished".to_string(),
+        }
+    );
+    assert_eq!(
+        content[2],
+        ContentItem::InputImage {
+            image_url: "data:image/png;base64,AAAA".to_string(),
+            detail: None,
+        }
+    );
 }
