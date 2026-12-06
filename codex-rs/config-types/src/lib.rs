@@ -7,6 +7,7 @@ use ts_rs::TS;
 
 mod agents;
 mod apps;
+mod compact;
 mod config_lock;
 mod constraint;
 pub mod frontmatter;
@@ -32,6 +33,9 @@ pub use apps::AppToolConfig;
 pub use apps::AppToolsConfig;
 pub use apps::AppsConfigToml;
 pub use apps::AppsDefaultConfig;
+pub use compact::AutoCompactPolicy;
+pub use compact::AutoCompactTrigger;
+pub use compact::DEFAULT_AUTO_COMPACT_RATIO;
 pub use config_lock::ConfigLockfileToml;
 pub use constraint::Constrained;
 pub use constraint::ConstraintError;

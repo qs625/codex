@@ -167,7 +167,7 @@ impl Config {
         validate_model_providers(&cfg.model_providers)
             .map_err(|message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message))?;
         let auto_compact_policy =
-            compact_service_api::AutoCompactPolicy::resolve(cfg.model_auto_compact_ratio)
+            config_types::AutoCompactPolicy::resolve(cfg.model_auto_compact_ratio)
                 .map_err(|message| {
                     std::io::Error::new(std::io::ErrorKind::InvalidInput, message)
                 })?;

@@ -2232,10 +2232,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "compact-service-api"
-version = "0.0.0"
-
-[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2290,7 +2286,6 @@ dependencies = [
  "auth-types",
  "base64 0.22.1",
  "command-service-api",
- "compact-service-api",
  "config-permissions",
  "config-requirements",
  "config-state",
@@ -11570,7 +11565,6 @@ dependencies = [
  "code-mode-api",
  "command-service",
  "command-service-api",
- "compact-service-api",
  "config-permissions",
  "config-service",
  "config-toml",

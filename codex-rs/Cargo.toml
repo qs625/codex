@@ -33,7 +33,6 @@ members = [
     "collaboration-mode-templates",
     "command-service",
     "command-service-api",
-    "compact-service-api",
     "connectors",
     "connectors-api",
     "config",
@@ -188,7 +187,6 @@ code-mode-api = { path = "code-mode-api" }
 transport-client-identity = { path = "client-identity" }
 command-service = { path = "command-service" }
 command-service-api = { path = "command-service-api" }
-compact-service-api = { path = "compact-service-api" }
 config-service = { path = "config" }
 config-permissions = { path = "config-permissions" }
 config-requirements = { path = "config-requirements" }
