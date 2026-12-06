@@ -225,7 +225,6 @@ keyring-store = { path = "keyring-store" }
 linux-sandbox = { path = "linux-sandbox" }
 lmstudio = { path = "lmstudio" }
 login = { path = "login" }
-message-history = { path = "message-history" }
 memory-service-api = { path = "memory-service-api" }
 memory-service = { path = "memory-service" }
 model-service = { path = "model-service" }
@@ -296,7 +295,6 @@ mcp_test_support = { path = "mcp-server/tests/common" }
 httpdate = "1.0.3"
 age = "0.11.1"
 anyhow = "1"
-arboard = { version = "3", features = ["wayland-data-control"] }
 arc-swap = "1.9.0"
 assert_cmd = "2"
 assert_matches = "1.5.0"
@@ -314,15 +312,11 @@ bytes = "1.10.1"
 chardetng = "0.1.17"
 chrono = "0.4.43"
 clap = "4"
-clap_complete = "4"
-color-eyre = "0.6.3"
 constant_time_eq = "0.3.1"
 crossbeam-channel = "0.5.15"
 crypto_box = { version = "0.9.1", features = ["seal"] }
 ctor = "0.6.3"
 deno_core_icudata = "0.77.0"
-derive_more = "2"
-diffy = "0.4.2"
 dirs = "6"
 dns-lookup = "3.0.1"
 dotenvy = "0.15.7"
@@ -344,7 +338,6 @@ image = { version = "^0.25.9", default-features = false }
 include_dir = "0.7.4"
 insta = "1.46.3"
 inventory = "0.3.19"
-itertools = "0.14.0"
 jsonwebtoken = "9.3.1"
 keyring = { version = "3.6", default-features = false }
 landlock = "0.4.4"
@@ -367,11 +360,9 @@ opentelemetry-semantic-conventions = "0.31.0"
 opentelemetry_sdk = "0.31.0"
 os_info = "3.12.0"
 owo-colors = "4.3.0"
-pathdiff = "0.2"
 portable-pty = "0.9.0"
 predicates = "3"
 pretty_assertions = "1.4.1"
-pulldown-cmark = "0.10"
 rand = "0.9"
 rcgen = { version = "0.14.7", default-features = false, features = [
     "aws_lc_rs",
@@ -418,7 +409,6 @@ supports-color = "3.0.2"
 tar = { version = "=0.4.45", default-features = false }
 tempfile = "3.23.0"
 test-log = "0.2.19"
-textwrap = "0.16.2"
 thiserror = "2.0.17"
 time = "0.3.47"
 tiny_http = "0.12"
@@ -432,7 +422,6 @@ tokio-util = "0.7.18"
 toml = "0.9.5"
 toml_edit = "0.24.0"
 tracing = "0.1.44"
-tracing-appender = "0.2.3"
 tracing-opentelemetry = "0.32.0"
 tracing-subscriber = "0.3.22"
 tracing-test = "0.2.5"
@@ -443,13 +432,10 @@ tree-sitter-bash = "0.25"
 ts-rs = "11"
 tungstenite = { version = "0.27.0", features = ["deflate", "proxy"] }
 uds_windows = "1.1.0"
-unicode-segmentation = "1.12.0"
-unicode-width = "0.2"
 url = "2"
 urlencoding = "2.1"
 uuid = "1"
 v8 = "=146.4.0"
-vt100 = "0.16.2"
 walkdir = "2.5.0"
 webbrowser = "1.0"
 which = "8"
