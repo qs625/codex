@@ -30,6 +30,19 @@ const THREAD_LIST_READ_CONCURRENCY: usize = 8;
 /// parallel waves on a cold first `thread/list`.
 const RESTART_RECOVERY_SCAN_CONCURRENCY: usize = 4;
 
+/// Bounded fan-out for the per-cwd config load that feeds the restart-recovery
+/// agent-role gate.
+///
+/// Each distinct cwd costs one `load_latest_config`, which re-reads that cwd's
+/// config layer stack (file IO plus, when configured, a thread-config fetch).
+/// The loads are independent: every cwd reads its own layer stack, and the
+/// shared pieces (`CloudRequirementsLoader`, the `ThreadConfigLoader` handle)
+/// are read-only or internally synchronized, so there is no shared mutable
+/// state to serialize on. With ~59 distinct cwds on a large install, eight
+/// in flight turns a ~59 × 10ms serial prefix into a handful of waves without
+/// opening a wide fan-out against the config loader.
+const RESTART_RECOVERY_AGENT_ROLE_CONFIG_CONCURRENCY: usize = 8;
+
 struct ThreadListFilters {
     model_providers: Option<Vec<String>>,
     source_kinds: Option<Vec<ThreadSourceKind>>,
@@ -2073,9 +2086,14 @@ where
 /// startup until the role definition is fixed.
 ///
 /// Only threads with a stored role trigger a config load, and configs are
-/// loaded once per distinct cwd. A load failure degrades to "unknown" (absent
-/// from the map) rather than gating recovery, matching the existing
-/// conservative behavior for rows whose config cannot be read.
+/// loaded once per distinct cwd. The distinct-cwd loads run with bounded
+/// concurrency: each one reads only its own cwd's layer stack, and the shared
+/// loader state is read-only or internally synchronized, so distinct cwds are
+/// independent. Results are re-assembled in input order, so the map contents
+/// (and therefore every `agent_role_known` verdict) are identical to the
+/// previous serial loop. A load failure degrades to "unknown" (absent from the
+/// map) rather than gating recovery, matching the existing conservative
+/// behavior for rows whose config cannot be read.
 ///
 /// This checks only `thread.cwd`. `turn/start` additionally retries the
 /// persisted-metadata and history cwds when a role does not resolve, so in the
@@ -2087,18 +2105,38 @@ async fn restart_recovery_agent_role_known(
     config_manager: &ConfigManager,
     threads: &[Thread],
 ) -> HashMap<String, bool> {
-    let mut roles_by_cwd: HashMap<PathBuf, Option<BTreeSet<String>>> = HashMap::new();
-    let mut known = HashMap::new();
+    // Group `(thread_id, role)` by cwd, preserving first-seen cwd order. Only
+    // threads that store a role contribute, so a cwd with no roled thread is
+    // never loaded.
+    let mut roles_by_cwd: Vec<(PathBuf, Vec<(String, String)>)> = Vec::new();
+    let mut cwd_index: HashMap<PathBuf, usize> = HashMap::new();
     for thread in threads {
         let Some(role) = thread.agent_role.as_deref() else {
             continue;
         };
         let cwd = thread.cwd.to_path_buf();
-        let role_names = match roles_by_cwd.entry(cwd.clone()) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                let loaded = config_manager
-                    .load_latest_config(Some(cwd.clone()))
+        let index = match cwd_index.get(&cwd).copied() {
+            Some(index) => index,
+            None => {
+                let index = roles_by_cwd.len();
+                cwd_index.insert(cwd.clone(), index);
+                roles_by_cwd.push((cwd, Vec::new()));
+                index
+            }
+        };
+        roles_by_cwd[index]
+            .1
+            .push((thread.id.clone(), role.to_string()));
+    }
+
+    // One config load per distinct cwd, bounded and in input order.
+    let loaded_by_cwd = collect_bounded_ordered(
+        roles_by_cwd,
+        RESTART_RECOVERY_AGENT_ROLE_CONFIG_CONCURRENCY,
+        |(cwd, roled_threads)| async move {
+            let role_names =
+                config_manager
+                    .load_latest_config(Some(cwd))
                     .await
                     .ok()
                     .map(|config| {
@@ -2109,13 +2147,19 @@ async fn restart_recovery_agent_role_known(
                             .chain(agent_roles::built_in_configs().keys().cloned())
                             .collect::<BTreeSet<_>>()
                     });
-                entry.insert(loaded)
-            }
-        };
+            (roled_threads, role_names)
+        },
+    )
+    .await;
+
+    let mut known = HashMap::new();
+    for (roled_threads, role_names) in loaded_by_cwd {
         let Some(role_names) = role_names.as_ref() else {
             continue;
         };
-        known.insert(thread.id.clone(), role_names.contains(role));
+        for (thread_id, role) in roled_threads {
+            known.insert(thread_id, role_names.contains(&role));
+        }
     }
     known
 }
@@ -2568,6 +2612,7 @@ mod tests {
     use thread_service_api::ThreadRuntimeStatus;
     use tokio::sync::Barrier;
     use utils_absolute_path::test_support::PathBufExt;
+    use utils_absolute_path::test_support::PathExt;
     use utils_absolute_path::test_support::test_path_buf;
 
     fn turn_context(
@@ -4448,6 +4493,226 @@ mod tests {
         .await;
 
         assert_eq!(rows, vec![Ok(0), Ok(1), Err("unavailable"), Ok(3)]);
+    }
+
+    /// Loader double for the per-cwd agent-role config loads. It counts loads
+    /// per cwd, tracks the peak number of concurrent loads, and can fail a
+    /// designated cwd. A two-party barrier proves at least two loads overlap:
+    /// with the old serial loop the first load would time out instead.
+    struct AgentRoleConfigLoader {
+        barrier: Option<Arc<Barrier>>,
+        failing_cwd: Option<PathBuf>,
+        loads_by_cwd: std::sync::Mutex<HashMap<PathBuf, usize>>,
+        in_flight: AtomicUsize,
+        max_in_flight: AtomicUsize,
+        total_loads: AtomicUsize,
+    }
+
+    impl AgentRoleConfigLoader {
+        fn new(barrier: Option<Arc<Barrier>>, failing_cwd: Option<PathBuf>) -> Arc<Self> {
+            Arc::new(Self {
+                barrier,
+                failing_cwd,
+                loads_by_cwd: std::sync::Mutex::new(HashMap::new()),
+                in_flight: AtomicUsize::new(0),
+                max_in_flight: AtomicUsize::new(0),
+                total_loads: AtomicUsize::new(0),
+            })
+        }
+
+        fn loads_for(&self, cwd: &Path) -> usize {
+            self.loads_by_cwd
+                .lock()
+                .expect("loads_by_cwd")
+                .get(cwd)
+                .copied()
+                .unwrap_or_default()
+        }
+    }
+
+    impl config_service::ThreadConfigLoader for AgentRoleConfigLoader {
+        fn load(
+            &self,
+            context: config_service::ThreadConfigContext,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<
+                            Vec<config_service::ThreadConfigSource>,
+                            config_service::ThreadConfigLoadError,
+                        >,
+                    > + Send
+                    + '_,
+            >,
+        > {
+            Box::pin(async move {
+                let cwd = context
+                    .cwd
+                    .as_ref()
+                    .map(|cwd| cwd.to_path_buf())
+                    .expect("thread config load always carries a cwd");
+                self.total_loads.fetch_add(1, Ordering::SeqCst);
+                *self
+                    .loads_by_cwd
+                    .lock()
+                    .expect("loads_by_cwd")
+                    .entry(cwd.clone())
+                    .or_default() += 1;
+                let current = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                self.max_in_flight.fetch_max(current, Ordering::SeqCst);
+                if let Some(barrier) = self.barrier.as_ref() {
+                    tokio::time::timeout(std::time::Duration::from_secs(5), barrier.wait())
+                        .await
+                        .expect("per-cwd config loads must overlap, not run serially");
+                }
+                self.in_flight.fetch_sub(1, Ordering::SeqCst);
+                if self.failing_cwd.as_deref() == Some(cwd.as_path()) {
+                    return Err(config_service::ThreadConfigLoadError::new(
+                        config_service::ThreadConfigLoadErrorCode::Internal,
+                        /*status_code*/ None,
+                        "thread config unavailable",
+                    ));
+                }
+                Ok(Vec::new())
+            })
+        }
+    }
+
+    fn role_thread(id: ThreadId, cwd: &Path, role: Option<&str>) -> Thread {
+        let mut thread = recovery_thread(
+            id,
+            ThreadLifecycleStatus::completed(None),
+            /*ephemeral*/ false,
+        );
+        thread.cwd = cwd.abs();
+        thread.agent_role = role.map(str::to_string);
+        thread
+    }
+
+    fn config_manager_with_loader(
+        codex_home: &Path,
+        loader: Arc<AgentRoleConfigLoader>,
+    ) -> ConfigManager {
+        ConfigManager::new(
+            codex_home.to_path_buf(),
+            Vec::new(),
+            config_service::LoaderOverrides::without_managed_config_for_tests(),
+            /*strict_config*/ false,
+            config_service::CloudRequirementsLoader::default(),
+            Arg0DispatchPaths::default(),
+            loader,
+        )
+    }
+
+    /// Acceptance A: distinct cwds load once each, and the loads overlap. The
+    /// barrier makes a serial regression time out instead of silently passing,
+    /// and the per-cwd counters make a "one load per thread" regression fail.
+    #[tokio::test]
+    async fn restart_recovery_agent_roles_load_per_cwd_concurrently_and_once() {
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let cwds = (0..6)
+            .map(|index| {
+                let cwd = temp_dir.path().join(format!("cwd-{index}"));
+                std::fs::create_dir_all(&cwd).expect("cwd");
+                cwd
+            })
+            .collect::<Vec<_>>();
+        let loader = AgentRoleConfigLoader::new(Some(Arc::new(Barrier::new(2))), None);
+        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
+        let thread_ids = (0..cwds.len()).map(|_| ThreadId::new()).collect::<Vec<_>>();
+        let threads = thread_ids
+            .iter()
+            .zip(cwds.iter())
+            .map(|(id, cwd)| role_thread(*id, cwd, Some("default")))
+            .collect::<Vec<_>>();
+
+        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
+
+        assert!(
+            loader.max_in_flight.load(Ordering::SeqCst) >= 2,
+            "distinct cwds must load concurrently, saw peak {}",
+            loader.max_in_flight.load(Ordering::SeqCst)
+        );
+        assert_eq!(loader.total_loads.load(Ordering::SeqCst), cwds.len());
+        for (id, cwd) in thread_ids.iter().zip(cwds.iter()) {
+            assert_eq!(loader.loads_for(cwd), 1, "cwd {cwd:?} must load once");
+            // `default` is a built-in role, so it resolves for every cwd.
+            assert_eq!(known.get(&id.to_string()), Some(&true));
+        }
+    }
+
+    /// Dedup under concurrency: several threads sharing one cwd still load
+    /// that cwd exactly once.
+    #[tokio::test]
+    async fn restart_recovery_agent_roles_loads_shared_cwd_once() {
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let shared_cwd = temp_dir.path().join("shared");
+        std::fs::create_dir_all(&shared_cwd).expect("cwd");
+        let loader = AgentRoleConfigLoader::new(None, None);
+        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
+        let thread_ids = (0..5).map(|_| ThreadId::new()).collect::<Vec<_>>();
+        let threads = thread_ids
+            .iter()
+            .map(|id| role_thread(*id, &shared_cwd, Some("default")))
+            .collect::<Vec<_>>();
+
+        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
+
+        assert_eq!(loader.total_loads.load(Ordering::SeqCst), 1);
+        assert_eq!(loader.loads_for(&shared_cwd), 1);
+        for id in &thread_ids {
+            assert_eq!(known.get(&id.to_string()), Some(&true));
+        }
+    }
+
+    /// Acceptance B: a cwd whose config fails degrades to "unknown" (absent
+    /// from the map) without fail-fast or affecting other cwds.
+    #[tokio::test]
+    async fn restart_recovery_agent_roles_failed_cwd_is_not_gated() {
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let good_cwd = temp_dir.path().join("good");
+        let bad_cwd = temp_dir.path().join("bad");
+        std::fs::create_dir_all(&good_cwd).expect("good cwd");
+        std::fs::create_dir_all(&bad_cwd).expect("bad cwd");
+        let loader = AgentRoleConfigLoader::new(None, Some(bad_cwd.clone()));
+        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
+        let good_id = ThreadId::new();
+        let bad_id = ThreadId::new();
+        let unroled_id = ThreadId::new();
+        let threads = vec![
+            role_thread(good_id, &good_cwd, Some("default")),
+            role_thread(bad_id, &bad_cwd, Some("default")),
+            role_thread(unroled_id, &bad_cwd, None),
+        ];
+
+        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
+
+        assert_eq!(known.get(&good_id.to_string()), Some(&true));
+        assert_eq!(
+            known.get(&bad_id.to_string()),
+            None,
+            "a failed cwd load must not gate its threads"
+        );
+        assert_eq!(known.get(&unroled_id.to_string()), None);
+    }
+
+    /// Acceptance C: threads without an `agent_role` trigger no config load.
+    #[tokio::test]
+    async fn restart_recovery_agent_roles_skips_loads_without_stored_roles() {
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let cwd = temp_dir.path().join("cwd");
+        std::fs::create_dir_all(&cwd).expect("cwd");
+        let loader = AgentRoleConfigLoader::new(None, None);
+        let config_manager = config_manager_with_loader(temp_dir.path(), Arc::clone(&loader));
+        let threads = vec![
+            role_thread(ThreadId::new(), &cwd, None),
+            role_thread(ThreadId::new(), &cwd, None),
+        ];
+
+        let known = restart_recovery_agent_role_known(&config_manager, &threads).await;
+
+        assert!(known.is_empty());
+        assert_eq!(loader.total_loads.load(Ordering::SeqCst), 0);
     }
 
     #[test]
