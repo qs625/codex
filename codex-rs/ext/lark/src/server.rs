@@ -457,6 +457,15 @@ mod tests {
 
     #[test]
     fn send_tool_rejects_empty_body() {
+        // When both text and markdown are present, the both-provided error wins
+        // over the empty-body check; the message still just tells the caller to
+        // pick exactly one.
+        let both = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "", "markdown": "x"}),
+        )
+        .unwrap_err();
+        assert!(both.to_string().contains("exactly one of"));
         assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "text": ""})).is_err());
         assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "text": "   "})).is_err());
         assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "markdown": ""})).is_err());

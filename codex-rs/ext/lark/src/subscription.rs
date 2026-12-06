@@ -34,11 +34,12 @@ use crate::events::parse_event_line;
 /// and `rmcp-client` handler are migrated together (see `MCP_INPUT_METHOD` in
 /// `rmcp-client/src/elicitation_client_service.rs`).
 pub const MORPHEUS_MCP_INPUT_KEY: &str = "io.morpheus/mcp-input";
-/// How long to wait for the `[event] ready` marker before giving up.
-pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Legacy capability extension key advertised by the current in-repo kernel.
 pub const CODEX_MCP_INPUT_KEY: &str = "io.codex/mcp-input";
+
+/// How long to wait for the `[event] ready` marker before giving up.
+pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Which `mcp-input` notification method to emit, chosen from the extension the
 /// client actually declared. Emitting exactly one avoids double-delivery on
