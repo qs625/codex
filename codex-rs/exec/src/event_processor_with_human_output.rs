@@ -8,7 +8,7 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadTokenUsage;
 use app_server_protocol::TurnStatus;
-use utils_sandbox_summary::summarize_permission_profile;
+use crate::sandbox_summary::summarize_permission_profile;
 use model_service_api::WireApi;
 use owo_colors::OwoColorize;
 use owo_colors::Style;

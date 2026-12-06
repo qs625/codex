@@ -2,6 +2,7 @@ use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::Turn;
 use app_server_protocol::TurnStatus;
+use crate::sandbox_summary::summarize_permission_profile;
 use owo_colors::Style;
 use pretty_assertions::assert_eq;
 use protocol::SessionId;
@@ -17,7 +18,6 @@ use protocol::protocol::SessionConfiguredEvent;
 use thread_service::config::ConfigBuilder;
 use utils_absolute_path::test_support::PathBufExt;
 use utils_absolute_path::test_support::test_path_buf;
-use utils_sandbox_summary::summarize_permission_profile;
 
 use super::EventProcessorWithHumanOutput;
 use super::config_summary_entries;

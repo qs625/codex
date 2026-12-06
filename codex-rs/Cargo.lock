@@ -3668,7 +3668,6 @@ dependencies = [
  "utils-absolute-path",
  "utils-cargo-bin",
  "utils-cli",
- "utils-sandbox-summary",
  "uuid",
  "walkdir",
  "wiremock",
@@ -12834,15 +12833,6 @@ name = "utils-rustls-provider"
 version = "0.0.0"
 dependencies = [
  "rustls",
-]
-
-[[package]]
-name = "utils-sandbox-summary"
-version = "0.0.0"
-dependencies = [
- "pretty_assertions",
- "protocol",
- "utils-absolute-path",
 ]
 
 [[package]]

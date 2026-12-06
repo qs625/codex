@@ -125,7 +125,6 @@ members = [
     "utils/rustls-provider",
     "utils/string",
     "utils/cli",
-    "utils/sandbox-summary",
     "utils/output-truncation",
     "utils/stream-parser",
     "utils/template",
@@ -287,7 +286,6 @@ utils-json-to-toml = { path = "utils/json-to-toml" }
 utils-output-truncation = { path = "utils/output-truncation" }
 utils-pty = { path = "utils/pty" }
 utils-rustls-provider = { path = "utils/rustls-provider" }
-utils-sandbox-summary = { path = "utils/sandbox-summary" }
 utils-stream-parser = { path = "utils/stream-parser" }
 utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }
