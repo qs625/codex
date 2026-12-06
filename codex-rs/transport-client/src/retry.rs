@@ -114,7 +114,22 @@ pub async fn run_with_retry_observed<T, F, Fut, R>(
     policy: RetryPolicy,
     mut make_req: impl FnMut() -> Request,
     op: F,
+    on_retry: R,
+) -> Result<T, TransportError>
+where
+    F: Fn(Request, u64) -> Fut,
+    Fut: Future<Output = Result<T, TransportError>>,
+    R: FnMut(u64, Duration, &TransportError),
+{
+    run_with_retry_inner(policy, &mut make_req, op, on_retry, true).await
+}
+
+async fn run_with_retry_inner<T, F, Fut, R>(
+    policy: RetryPolicy,
+    mut make_req: impl FnMut() -> Request,
+    op: F,
     mut on_retry: R,
+    warn_on_retry: bool,
 ) -> Result<T, TransportError>
 where
     F: Fn(Request, u64) -> Fut,
@@ -152,13 +167,15 @@ where
                     backoff(policy.base_delay, attempt + 1, policy.max_delay)
                 };
                 let retry_ordinal = attempt.saturating_add(1);
-                tracing::warn!(
-                    retry_ordinal,
-                    delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-                    error_class = transport_error_class(&err),
-                    error = %err,
-                    "transport request failed; retrying after backoff"
-                );
+                if warn_on_retry {
+                    tracing::warn!(
+                        retry_ordinal,
+                        delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+                        error_class = transport_error_class(&err),
+                        error = %err,
+                        "transport request failed; retrying after backoff"
+                    );
+                }
                 on_retry(retry_ordinal, delay, &err);
                 sleep(delay).await;
                 attempt = attempt.saturating_add(1);
@@ -179,7 +196,7 @@ where
     F: Fn(Request, u64) -> Fut,
     Fut: Future<Output = Result<T, TransportError>>,
 {
-    run_with_retry_observed(policy, make_req, op, |_, _, _| {}).await
+    run_with_retry_inner(policy, make_req, op, |_, _, _| {}, false).await
 }
 
 #[cfg(test)]
@@ -769,6 +786,82 @@ mod tests {
         );
         assert!(unobserved_elapsed > Duration::ZERO);
         assert!(observed_started.elapsed() > Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unobserved_retry_does_not_emit_warn_but_observed_does() {
+        use std::io::Write;
+        use std::sync::Mutex;
+        use tracing_subscriber::fmt::MakeWriter;
+
+        #[derive(Clone, Default)]
+        struct Captured(Arc<Mutex<Vec<u8>>>);
+
+        impl Write for Captured {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        impl<'a> MakeWriter<'a> for Captured {
+            type Writer = Captured;
+            fn make_writer(&'a self) -> Self::Writer {
+                self.clone()
+            }
+        }
+
+        fn warn_count(captured: &Captured) -> usize {
+            String::from_utf8_lossy(&captured.0.lock().unwrap())
+                .matches("transport request failed; retrying after backoff")
+                .count()
+        }
+
+        // Default path must stay silent: no new WARN on retries.
+        let unobserved = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_ansi(false)
+            .with_writer(unobserved.clone())
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        let result: Result<(), _> =
+            run_with_retry(policy(true, Some(1)), request, |_, _| async {
+                Err(error(StatusCode::BAD_GATEWAY, None, "transient"))
+            })
+            .await;
+        drop(guard);
+        assert!(result.is_err());
+        assert_eq!(warn_count(&unobserved), 0);
+
+        // Observed path keeps the WARN with attempt/delay/error class.
+        let observed = Captured::default();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_ansi(false)
+            .with_writer(observed.clone())
+            .finish();
+        let guard = tracing::subscriber::set_default(subscriber);
+        let result: Result<(), _> = run_with_retry_observed(
+            policy(true, Some(1)),
+            request,
+            |_, _| async { Err(error(StatusCode::BAD_GATEWAY, None, "transient")) },
+            |_, _, _| {},
+        )
+        .await;
+        drop(guard);
+        assert!(result.is_err());
+        let logs = String::from_utf8_lossy(&observed.0.lock().unwrap()).to_string();
+        assert_eq!(
+            logs.matches("transport request failed; retrying after backoff")
+                .count(),
+            1
+        );
+        assert!(logs.contains("retry_ordinal=1"), "missing ordinal: {logs}");
+        assert!(logs.contains("error_class=\"http_5xx\""), "missing class: {logs}");
     }
 
     #[test]

@@ -2725,6 +2725,18 @@ impl From<ProtocolErr> for SamplingAttemptError {
     }
 }
 
+/// Classifies a failure to obtain the response stream at all (connect, response
+/// headers, or first-byte idle timeout). Retryable errors become
+/// `RequestLevelError` so they surface as `scope=request`; everything else keeps
+/// its normal error handling.
+fn request_start_error(err: ProtocolErr) -> SamplingAttemptError {
+    if err.is_retryable() {
+        SamplingAttemptError::RequestLevelError(err)
+    } else {
+        SamplingAttemptError::Error(err)
+    }
+}
+
 async fn retract_provisional_items(
     sess: &Session,
     turn_context: &TurnContext,
@@ -3205,8 +3217,19 @@ async fn try_run_sampling_request_observed(
     ))
     .or_cancel(&cancellation_token)
     .await
-    .map_err(|_| ProtocolErr::TurnAborted)?
-    .map_err(model_service_api::ModelRequestError::into_codex_err)?;
+    .map_err(|_| ProtocolErr::TurnAborted)?;
+    // A failure to even obtain the response stream (connect, response headers,
+    // or first-byte idle timeout) is a request-scope failure: no stream event
+    // has been delivered yet, so surface it as `scope=request` rather than a
+    // stream retry.
+    let started_response = match started_response {
+        Ok(started_response) => started_response,
+        Err(err) => {
+            return Err(request_start_error(
+                model_service_api::ModelRequestError::into_codex_err(err),
+            ));
+        }
+    };
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();

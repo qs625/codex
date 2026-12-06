@@ -962,6 +962,34 @@ fn transport_retry_source_is_backoff_without_retry_after() {
 }
 
 #[test]
+fn request_start_error_is_request_scope_only_when_retryable() {
+    // Failures before any stream event (connect/headers/first-byte timeout) are
+    // request-scope retries when retryable.
+    assert!(matches!(
+        request_start_error(ProtocolErr::Timeout),
+        SamplingAttemptError::RequestLevelError(ProtocolErr::Timeout)
+    ));
+    assert!(matches!(
+        request_start_error(ProtocolErr::ConnectionFailed(
+            protocol::error::ConnectionFailedError {
+                message: "reset".to_string(),
+                status: None,
+            }
+        )),
+        SamplingAttemptError::RequestLevelError(ProtocolErr::ConnectionFailed(_))
+    ));
+    // Non-retryable errors keep their normal handling (no request-scope card).
+    assert!(matches!(
+        request_start_error(ProtocolErr::Fatal("boom".to_string())),
+        SamplingAttemptError::Error(ProtocolErr::Fatal(_))
+    ));
+    assert!(matches!(
+        request_start_error(ProtocolErr::ContextWindowExceeded),
+        SamplingAttemptError::Error(ProtocolErr::ContextWindowExceeded)
+    ));
+}
+
+#[test]
 fn backoff_delay_is_capped_and_jittered() {
     let err = ProtocolErr::Fatal("boom".to_string());
     let (source, retry_after) = retry_source(&err);
