@@ -1954,7 +1954,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "auth-types",
- "clap",
  "config-types",
  "connectors",
  "connectors-api",
@@ -1967,10 +1966,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thread-service",
  "tokio",
  "utils-cargo-bin",
- "utils-cli",
 ]
 
 [[package]]
@@ -10639,14 +10636,11 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-utils",
- "auth-types",
  "config-service",
  "config-types",
  "dunce",
  "file-system",
  "futures",
- "http 1.4.0",
- "model-service-api",
  "plugin-service-api",
  "pretty_assertions",
  "protocol",
@@ -10659,9 +10653,7 @@ dependencies = [
  "toml 0.9.11+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
- "transport-client-types",
  "utils-absolute-path",
- "zip",
 ]
 
 [[package]]

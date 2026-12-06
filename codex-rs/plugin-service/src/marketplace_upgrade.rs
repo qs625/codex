@@ -46,12 +46,6 @@ struct ConfiguredGitMarketplace {
     last_revision: Option<String>,
 }
 
-impl ConfiguredMarketplaceUpgradeOutcome {
-    pub fn all_succeeded(&self) -> bool {
-        self.errors.is_empty()
-    }
-}
-
 pub fn configured_git_marketplace_names(
     config_layer_stack: &PluginConfigLayerStack,
 ) -> Vec<String> {

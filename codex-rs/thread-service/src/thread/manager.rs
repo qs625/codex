@@ -1057,15 +1057,6 @@ impl ThreadService {
         thread.call_mcp_tool(server, tool, arguments, meta).await
     }
 
-    pub async fn inject_thread_conversation_items(
-        &self,
-        thread_id: ThreadId,
-        items: Vec<ResponseItem>,
-    ) -> ProtocolResult<()> {
-        let thread = self.state.get_thread(thread_id).await?;
-        thread.inject_conversation_items(items).await
-    }
-
     pub async fn steer_thread_input(
         &self,
         thread_id: ThreadId,

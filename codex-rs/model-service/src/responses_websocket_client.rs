@@ -16,11 +16,9 @@ use model_service_api::Provider;
 use model_service_api::ProviderAttemptContext;
 use model_service_api::ResponseEvent;
 use model_service_api::ResponseStream;
-use model_service_api::ResponsesWebsocketClose;
 use model_service_api::ResponsesWebsocketConnectRequest;
 use model_service_api::ResponsesWebsocketConnectionRuntime;
 use model_service_api::ResponsesWebsocketConnectorRuntime;
-use model_service_api::ResponsesWebsocketProbe;
 use model_service_api::ResponsesWsRequest;
 use model_service_api::SharedAuthProvider;
 use model_service_api::WebsocketTelemetry;
@@ -41,7 +39,6 @@ use tokio_tungstenite::connect_async_tls_with_config;
 use tokio_tungstenite::tungstenite::Error as WsError;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tracing::Instrument;
 use tracing::debug;
 use tracing::error;
@@ -532,43 +529,6 @@ impl ResponsesWebsocketClient {
         ))
     }
 
-    pub async fn probe_handshake(
-        &self,
-        extra_headers: HeaderMap,
-        default_headers: HeaderMap,
-        immediate_close_timeout: Duration,
-    ) -> Result<ResponsesWebsocketProbe, ApiError> {
-        let ws_url = websocket_url_for_provider_path(&self.provider, "responses")
-            .map_err(|err| ApiError::Stream(format!("failed to build websocket URL: {err}")))?;
-
-        let mut headers = merge_request_headers(
-            &self.provider.headers,
-            extra_headers,
-            with_default_client_headers(default_headers),
-        );
-        self.auth.add_auth_headers(&mut headers);
-
-        let (mut stream, status, reasoning_included, models_etag, server_model, _wire_route) =
-            connect_websocket(ws_url.clone(), headers, /*turn_state*/ None).await?;
-        let immediate_close = tokio::time::timeout(immediate_close_timeout, stream.next())
-            .await
-            .ok()
-            .flatten()
-            .transpose()
-            .map_err(|err| {
-                ApiError::Stream(format!("failed to read websocket probe event: {err}"))
-            })?
-            .and_then(immediate_close_from_message);
-
-        Ok(ResponsesWebsocketProbe {
-            url: ws_url.to_string(),
-            status,
-            reasoning_included: reasoning_included.unwrap_or(false),
-            models_etag_present: models_etag.is_some(),
-            server_model_present: server_model.is_some(),
-            immediate_close,
-        })
-    }
 }
 
 impl ResponsesWebsocketConnectorRuntime for ResponsesWebsocketClient {
@@ -587,20 +547,6 @@ impl ResponsesWebsocketConnectorRuntime for ResponsesWebsocketClient {
             .await?;
             Ok(Box::new(connection) as Box<dyn ResponsesWebsocketConnectionRuntime>)
         })
-    }
-}
-
-fn immediate_close_from_message(message: Message) -> Option<ResponsesWebsocketClose> {
-    let Message::Close(frame) = message else {
-        return None;
-    };
-    frame.map(close_frame_to_probe)
-}
-
-fn close_frame_to_probe(frame: CloseFrame) -> ResponsesWebsocketClose {
-    ResponsesWebsocketClose {
-        code: frame.code.to_string(),
-        reason: frame.reason.to_string(),
     }
 }
 
