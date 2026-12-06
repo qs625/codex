@@ -32,6 +32,13 @@ test("first retry inserts a waiting row anchored to the passed cell", () => {
   assert.equal(row.endedAtMs, null);
 });
 
+test("request scope is carried into the row; absent defaults to stream", () => {
+  const requestRow = applyRetryAttempt({}, attempt({ scope: "request" }), "cell-9").t1!;
+  assert.equal(requestRow.scope, "request");
+  const defaultRow = applyRetryAttempt({}, attempt(), "cell-9").t1!;
+  assert.equal(defaultRow.scope, "stream");
+});
+
 test("subsequent attempts of the same turn keep the original anchor and start", () => {
   const first = applyRetryAttempt({}, attempt(), "cell-9");
   const second = applyRetryAttempt(

@@ -602,6 +602,14 @@ pub(crate) async fn apply_bespoke_event_handling(
                         app_server_protocol::RetryAttemptNotification {
                             thread_id: conversation_id.to_string(),
                             turn_id: ev.turn_id.clone(),
+                            scope: match ev.scope {
+                                protocol::protocol::RetryAttemptScope::Request => {
+                                    "request".to_string()
+                                }
+                                protocol::protocol::RetryAttemptScope::Stream => {
+                                    "stream".to_string()
+                                }
+                            },
                             attempt: ev.attempt,
                             delay_ms: ev.delay_ms,
                             next_attempt_at_ms: ev.next_attempt_at_ms,

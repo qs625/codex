@@ -27,6 +27,8 @@ pub use crate::default_client::create_client as create_transport_client;
 pub use crate::default_client::try_build_reqwest_client as try_build_default_reqwest_client;
 pub use crate::retry::backoff;
 pub use crate::retry::run_with_retry;
+pub use crate::retry::run_with_retry_observed;
+pub use transport_client_types::transport_error_class;
 pub use crate::transport::ByteStream;
 pub use crate::transport::HttpTransport;
 pub use crate::transport::ReqwestTransport;

@@ -4291,6 +4291,11 @@
             "null"
           ]
         },
+        "scope": {
+          "default": "stream",
+          "description": "`request` (transport retry before the stream started) or `stream` (retry after the stream started). Absent defaults to `stream` so old senders keep their previous meaning.",
+          "type": "string"
+        },
         "source": {
           "description": "`backoff` or `retryAfter`.",
           "type": "string"

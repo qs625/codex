@@ -186,6 +186,22 @@ pub trait ModelAttemptInvocationContext: Send + Sync {
 
 pub type SharedModelAttemptInvocationContext = Arc<dyn ModelAttemptInvocationContext>;
 
+/// Observes transport-level retries that happen before a response stream is
+/// returned to the caller (connect, response headers, or the first event).
+///
+/// Called immediately before the backoff sleep. Implementations must be cheap
+/// and non-blocking; they are on the retry path.
+pub trait RequestRetryObserver: Send + Sync {
+    fn on_request_retry_scheduled(
+        &self,
+        retry_ordinal: u64,
+        delay: Duration,
+        error: &transport_client_types::TransportError,
+    );
+}
+
+pub type SharedRequestRetryObserver = Arc<dyn RequestRetryObserver>;
+
 pub struct StartedModelResponse {
     pub stream: ModelResponseStream,
     pub attempt_context: SharedModelAttemptInvocationContext,
@@ -530,6 +546,9 @@ pub struct TurnModelRequest {
     pub inference_trace: InferenceTraceContext,
     /// Request-local observation; absent for prewarm and legacy delegates.
     pub usage_observer: Option<Arc<dyn ModelUsageObserver>>,
+    /// Request-level retry observation; absent for prewarm and legacy
+    /// delegates. Called before each transport retry backoff sleep.
+    pub request_retry_observer: Option<SharedRequestRetryObserver>,
 }
 
 impl fmt::Debug for TurnModelRequest {

@@ -100,6 +100,11 @@ pub struct ErrorNotification {
 pub struct RetryAttemptNotification {
     pub thread_id: String,
     pub turn_id: String,
+    /// `request` (transport retry before the stream started) or `stream`
+    /// (retry after the stream started). Absent defaults to `stream` so old
+    /// senders keep their previous meaning.
+    #[serde(default = "default_retry_scope")]
+    pub scope: String,
     /// 1-based ordinal of the upcoming retry.
     pub attempt: u64,
     /// Planned wait before the next attempt, in milliseconds.
@@ -115,6 +120,10 @@ pub struct RetryAttemptNotification {
     /// Configured retry limit; absent means no retry limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u64>,
+}
+
+fn default_retry_scope() -> String {
+    "stream".to_string()
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]

@@ -26,6 +26,8 @@ export type RetryRowState = {
   turnId?: string | null;
   limit?: number | null;
   source?: "backoff" | "retryAfter";
+  /** `request` = transport retry before the stream started; `stream` = retry after it started. */
+  scope?: "request" | "stream";
   nextAttemptAtMs?: number | null;
   startedAtMs?: number | null;
   endedAtMs?: number | null;
@@ -62,6 +64,18 @@ export function formatRetryCount(
     return `${attempt}`;
   }
   return `${attempt}/${limit}`;
+}
+
+/// Retry-card lead text, scoped to the layer that scheduled the retry.
+///
+/// `request` retries happen before the stream exists (connect / first-byte),
+/// so they read as "连接重试" and never imply partial response progress.
+/// `stream` (and absent, for old senders) keeps the existing "重试" wording.
+export function retryLead(
+  scope: RetryRowState["scope"] | undefined,
+  streamLead: string,
+): string {
+  return scope === "request" ? streamLead.replace("重试", "连接重试") : streamLead;
 }
 
 function pad2(value: number): string {
@@ -124,26 +138,26 @@ export function buildRetryRowModel(
   if (phase === "stopping") {
     return {
       prefix: null,
-      lead: "正在停止 · 第 ",
+      lead: retryLead(state.scope, "正在停止 · 第 "),
       count: `${attempt}`,
       tail: " 次重试",
       countdown: null,
       time: null,
       tone: "neutral",
-      accessible: `正在停止，第 ${attempt} 次重试`,
+      accessible: retryLead(state.scope, `正在停止，第 ${attempt} 次重试`),
     };
   }
 
   if (phase === "interrupted") {
     return {
       prefix: null,
-      lead: "已中断 · 第 ",
+      lead: retryLead(state.scope, "已中断 · 第 "),
       count: `${attempt}`,
       tail: " 次重试时停止",
       countdown: null,
       time: state.endedAtMs != null ? formatRetryClock(state.endedAtMs) : null,
       tone: "neutral",
-      accessible: `已中断，第 ${attempt} 次重试时停止`,
+      accessible: retryLead(state.scope, `已中断，第 ${attempt} 次重试时停止`),
     };
   }
 
@@ -155,28 +169,32 @@ export function buildRetryRowModel(
         : null;
     return {
       prefix: null,
-      lead: "重试 ",
+      lead: retryLead(state.scope, "重试 "),
       count: `${attempt}`,
       tail: recovered ? " 次后恢复" : " 次后失败",
       countdown: null,
       time: span,
       tone: "terminal",
-      accessible: recovered
-        ? `重试 ${attempt} 次后恢复`
-        : `重试 ${attempt} 次后失败`,
+      accessible: retryLead(
+        state.scope,
+        recovered ? `重试 ${attempt} 次后恢复` : `重试 ${attempt} 次后失败`,
+      ),
     };
   }
 
   if (phase === "cancelFailed") {
     return {
       prefix: "停止失败 ·",
-      lead: "重试 ",
+      lead: retryLead(state.scope, "重试 "),
       count,
       tail: " · ",
       countdown: `${remaining} 后`,
       time: state.nextAttemptAtMs != null ? formatRetryClock(state.nextAttemptAtMs) : null,
       tone: "cancelFailed",
-      accessible: `停止失败，重试 ${attempt}${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`,
+      accessible: retryLead(
+        state.scope,
+        `停止失败，重试 ${attempt}${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`,
+      ),
     };
   }
 
@@ -186,26 +204,29 @@ export function buildRetryRowModel(
     // Countdown elapsed, attempt in flight: no time, no countdown.
     return {
       prefix: null,
-      lead: "正在重试 · 第 ",
+      lead: retryLead(state.scope, "正在重试 · 第 "),
       count: `${attempt}`,
       tail: " 次",
       countdown: null,
       time: null,
       tone: retryAfter ? "retryAfter" : "backoff",
-      accessible: `正在重试，第 ${attempt} 次`,
+      accessible: retryLead(state.scope, `正在重试，第 ${attempt} 次`),
     };
   }
   return {
     prefix: retryAfter ? "等待服务端 ·" : null,
-    lead: "重试 ",
+    lead: retryLead(state.scope, "重试 "),
     count,
     tail: " · ",
     countdown: `${remaining} 后`,
     time: state.nextAttemptAtMs != null ? formatRetryClock(state.nextAttemptAtMs) : null,
     tone: retryAfter ? "retryAfter" : "backoff",
-    accessible: retryAfter
-      ? `等待服务端，第 ${attempt} 次${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`
-      : `重试中，第 ${attempt} 次${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`,
+    accessible: retryLead(
+      state.scope,
+      retryAfter
+        ? `等待服务端，第 ${attempt} 次${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`
+        : `重试中，第 ${attempt} 次${limit && limit > 0 ? `，上限 ${limit} 次` : ""}`,
+    ),
   };
 }
 
@@ -222,6 +243,7 @@ export function RetryStatusCard({ state }: { state: RetryRowState }) {
       className="retry-inline"
       data-phase={state.phase}
       data-source={state.source ?? "backoff"}
+      data-scope={state.scope ?? "stream"}
     >
       <span className="retry-inline__main" aria-hidden="true">
         {model.prefix ? (

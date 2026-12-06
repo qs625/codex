@@ -15,7 +15,7 @@ use transport_client::Response;
 use transport_client::RetryPolicy;
 use transport_client::StreamResponse;
 use transport_client::TransportError;
-use transport_client::run_with_retry;
+use transport_client::run_with_retry_observed;
 use transport_client_types::RequestTelemetry;
 
 pub(crate) fn summarize_sse_poll(
@@ -158,7 +158,11 @@ where
     F: Clone + Fn(Request, u64) -> Fut,
     Fut: Future<Output = Result<T, TransportError>>,
 {
-    run_with_retry(policy, make_request, move |request, attempt| {
+    let telemetry_for_retry = telemetry.clone();
+    run_with_retry_observed(
+        policy,
+        make_request,
+        move |request, attempt| {
         let telemetry = telemetry.clone();
         let send = send.clone();
         async move {
@@ -176,6 +180,12 @@ where
             }
             result
         }
-    })
+        },
+        move |retry_ordinal, delay, error| {
+            if let Some(telemetry) = telemetry_for_retry.as_ref() {
+                telemetry.on_retry_scheduled(retry_ordinal, delay, error);
+            }
+        },
+    )
     .await
 }

@@ -520,6 +520,7 @@ impl ModelClientSession {
         inference_trace: &InferenceTraceContext,
         client_setup: CurrentClientSetup,
         usage_invocation: Option<&Arc<dyn model_service_api::ModelUsageInvocation>>,
+        request_retry_observer: Option<&model_service_api::SharedRequestRetryObserver>,
     ) -> Result<(
         ResponseStream,
         model_service_api::SharedModelAttemptInvocationContext,
@@ -548,6 +549,7 @@ impl ModelClientSession {
                     self.client.state.auth_env_telemetry.clone(),
                     Some(Arc::clone(&self.logical_request)),
                     usage_invocation.cloned(),
+                    request_retry_observer.cloned(),
                 );
             let compression = self.responses_request_compression(client_setup.auth.as_ref());
             let mut options = self
@@ -939,19 +941,23 @@ impl ModelClientSession {
         auth_env_telemetry: AuthEnvTelemetry,
         logical_request: Option<Arc<StdMutex<LogicalRequestState>>>,
         usage_invocation: Option<Arc<dyn model_service_api::ModelUsageInvocation>>,
+        request_retry_observer: Option<model_service_api::SharedRequestRetryObserver>,
     ) -> (
         Arc<ApiTelemetry>,
         Arc<dyn RequestTelemetry>,
         Arc<dyn SseTelemetry>,
     ) {
-        let telemetry = Arc::new(ApiTelemetry::new(
-            session_telemetry.clone(),
-            auth_context,
-            request_route_telemetry,
-            auth_env_telemetry,
-            logical_request,
-            usage_invocation,
-        ));
+        let telemetry = Arc::new(
+            ApiTelemetry::new(
+                session_telemetry.clone(),
+                auth_context,
+                request_route_telemetry,
+                auth_env_telemetry,
+                logical_request,
+                usage_invocation,
+            )
+            .with_request_retry_observer(request_retry_observer),
+        );
         let request_telemetry: Arc<dyn RequestTelemetry> = telemetry.clone();
         let sse_telemetry: Arc<dyn SseTelemetry> = telemetry.clone();
         (telemetry, request_telemetry, sse_telemetry)
@@ -1079,7 +1085,7 @@ impl ModelClientSession {
     )> {
         self.stream_observed(
             prompt, prepared_tools_json, model_info, session_telemetry, effort,
-            summary, service_tier, turn_metadata_header, inference_trace, None,
+            summary, service_tier, turn_metadata_header, inference_trace, None, None,
         ).await
     }
 
@@ -1096,6 +1102,7 @@ impl ModelClientSession {
         turn_metadata_header: Option<&str>,
         inference_trace: &InferenceTraceContext,
         usage_invocation: Option<Arc<dyn model_service_api::ModelUsageInvocation>>,
+        request_retry_observer: Option<model_service_api::SharedRequestRetryObserver>,
     ) -> Result<(
         ResponseStream,
         model_service_api::SharedModelAttemptInvocationContext,
@@ -1153,6 +1160,7 @@ impl ModelClientSession {
                             inference_trace,
                             client_setup,
                             usage_invocation.as_ref(),
+                            request_retry_observer.as_ref(),
                         )
                         .await;
                 }
@@ -1172,6 +1180,7 @@ impl ModelClientSession {
                         .cloned()
                         .unwrap_or(client_setup),
                     usage_invocation.as_ref(),
+                    request_retry_observer.as_ref(),
                 )
                 .await
             }
@@ -1190,6 +1199,7 @@ impl ModelClientSession {
                         inference_trace,
                         ApiChatCompletionsPath::AppendChatCompletions,
                         usage_invocation.as_ref(),
+                        request_retry_observer.as_ref(),
                     )
                     .await?;
                 Ok((
@@ -1215,6 +1225,7 @@ impl ModelClientSession {
                         inference_trace,
                         ApiChatCompletionsPath::FullEndpoint,
                         usage_invocation.as_ref(),
+                        request_retry_observer.as_ref(),
                     )
                     .await?;
                 Ok((

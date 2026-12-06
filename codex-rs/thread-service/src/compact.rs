@@ -1018,6 +1018,7 @@ async fn run_isolated_compact_sampling_inner(
             session_telemetry: turn_context.session_telemetry.clone(),
             turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
             inference_trace,
+            request_retry_observer: None,
         })
         .await
         .map_err(model_service_api::ModelRequestError::into_codex_err)?;

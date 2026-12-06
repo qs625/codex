@@ -107,6 +107,7 @@ use protocol::protocol::ModelStreamRecoveryEvent;
 use protocol::protocol::ModelStreamRecoveryReason;
 use protocol::protocol::PlanDeltaEvent;
 use protocol::protocol::RetryAttemptEvent;
+use protocol::protocol::RetryAttemptScope;
 use protocol::protocol::RetryAttemptSource;
 use protocol::protocol::ReasoningContentDeltaEvent;
 use protocol::protocol::ReasoningRawContentDeltaEvent;
@@ -1595,7 +1596,9 @@ async fn run_sampling_request_inner(
     // Monotonic 1-based ordinal of the upcoming retry for the client card. Unlike
     // `retries` (reset on a successful transport switch for backoff scheduling),
     // this never resets, so the card's "retry n of N" never jumps backwards.
-    let mut attempt_ordinal = 0u64;
+    // Shared with the transport-level observer so request- and stream-scope
+    // retries advance one ordinal and never collide.
+    let attempt_ordinal = Arc::new(std::sync::atomic::AtomicU64::new(0));
     // `retries` is reset whenever a transport switch succeeds, so it cannot
     // bound the loop on its own. The budget never resets and caps every retry
     // path, including durable-checkpoint recovery.
@@ -1603,6 +1606,17 @@ async fn run_sampling_request_inner(
     // The configured cap surfaced to the client retry card. `None` = no limit;
     // the budget still terminates via `try_consume`.
     let retry_limit = turn_context.provider.info().stream_max_retries();
+    // Transport-level retries that happen before the stream starts (connect,
+    // response headers, or the first event) are observed here and surfaced as
+    // `scope=request` retry facts so the card appears during connect/first-byte
+    // waits instead of only after the stream has begun.
+    let request_retry_observer: model_service_api::SharedRequestRetryObserver =
+        Arc::new(TurnRequestRetryObserver {
+            sess: Arc::clone(&sess),
+            turn_context: Arc::clone(&turn_context),
+            attempt_ordinal: Arc::clone(&attempt_ordinal),
+            limit: retry_limit,
+        });
     let mut last_retry_status: Option<http::StatusCode> = None;
     let mut checkpoint_canonical_assistant_message = None;
     let mut checkpoint_recovery_context = Vec::new();
@@ -1669,6 +1683,7 @@ async fn run_sampling_request_inner(
             assistant_message_display_id: assistant_message_display_id.clone(),
             assistant_message_projection_already_committed: checkpoint_canonical_assistant_message
                 .is_some(),
+            request_retry_observer: Arc::clone(&request_retry_observer),
         })
         .await
         {
@@ -1706,7 +1721,7 @@ async fn run_sampling_request_inner(
                 // of N` shares one source (a transport switch still advances the
                 // budget, so `n` can always reach `N` and `· last attempt`
                 // remains reachable).
-                attempt_ordinal = attempt_ordinal.saturating_add(1);
+                let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
                 retries = retries.saturating_add(1);
                 if canonical_assistant_message.is_some() {
                     checkpoint_canonical_assistant_message = canonical_assistant_message;
@@ -1739,7 +1754,41 @@ async fn run_sampling_request_inner(
                 emit_retry_attempt(
                     sess.as_ref(),
                     turn_context.as_ref(),
-                    attempt_ordinal,
+                    card_ordinal,
+                    delay,
+                    retry_source,
+                    retry_after,
+                    retry_limit,
+                )
+                .await;
+                client_session.approved_note_retry_backoff(retries, delay);
+                wait_for_retry(&cancellation_token, delay).await?;
+                continue;
+            }
+            Err(SamplingAttemptError::RequestLevelError(err)) => {
+                if let Some(status) = err.http_status_code() {
+                    last_retry_status = Some(status);
+                }
+                if !retry_budget.try_consume() {
+                    return Err(retry_budget_exceeded(last_retry_status));
+                }
+                let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
+                retries = retries.saturating_add(1);
+                if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
+                    retries = 0;
+                    continue;
+                }
+                if !client_session.fallback_transport_active() {
+                    client_session.reset_websocket_session();
+                    client_session.begin_request_transport();
+                }
+                let delay = retry_delay(&err, retries);
+                let (retry_source, retry_after) = retry_source(&err);
+                emit_retry_attempt_scoped(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    RetryAttemptScope::Request,
+                    card_ordinal,
                     delay,
                     retry_source,
                     retry_after,
@@ -1762,7 +1811,7 @@ async fn run_sampling_request_inner(
         if !retry_budget.try_consume() {
             return Err(retry_budget_exceeded(last_retry_status));
         }
-        attempt_ordinal = attempt_ordinal.saturating_add(1);
+        let card_ordinal = attempt_ordinal.fetch_add(1, Ordering::SeqCst).saturating_add(1);
         retries = retries.saturating_add(1);
         if switch_retry_transport_if_ready(client_session, turn_context.as_ref(), retries) {
             retries = 0;
@@ -1783,7 +1832,7 @@ async fn run_sampling_request_inner(
         emit_retry_attempt(
             sess.as_ref(),
             turn_context.as_ref(),
-            attempt_ordinal,
+            card_ordinal,
             delay,
             retry_source,
             retry_after,
@@ -1835,11 +1884,36 @@ async fn emit_retry_attempt(
     retry_after: Option<std::time::Duration>,
     limit: Option<u64>,
 ) {
+    emit_retry_attempt_scoped(
+        sess,
+        turn_context,
+        RetryAttemptScope::Stream,
+        attempt,
+        delay,
+        source,
+        retry_after,
+        limit,
+    )
+    .await;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn emit_retry_attempt_scoped(
+    sess: &Session,
+    turn_context: &TurnContext,
+    scope: RetryAttemptScope,
+    attempt: u64,
+    delay: std::time::Duration,
+    source: RetryAttemptSource,
+    retry_after: Option<std::time::Duration>,
+    limit: Option<u64>,
+) {
     let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
     let now_ms = crate::turn_timing::now_unix_timestamp_ms();
     let next_attempt_at_ms = now_ms.saturating_add(i64::try_from(delay_ms).unwrap_or(i64::MAX));
     let event = RetryAttemptEvent {
         turn_id: turn_context.sub_id.clone(),
+        scope,
         attempt,
         delay_ms,
         next_attempt_at_ms,
@@ -1867,6 +1941,89 @@ fn retry_source(error: &ProtocolErr) -> (RetryAttemptSource, Option<std::time::D
             (RetryAttemptSource::RetryAfter, Some(*requested_delay))
         }
         _ => (RetryAttemptSource::Backoff, None),
+    }
+}
+
+/// Emits `scope=request` retry facts from the transport retry loop.
+///
+/// The transport invokes this synchronously right before sleeping, so the fact
+/// is emitted on a task immediately rather than after the wait. This covers
+/// retries during connect, response headers, and the first event, before any
+/// stream exists.
+struct TurnRequestRetryObserver {
+    sess: Arc<Session>,
+    turn_context: Arc<TurnContext>,
+    attempt_ordinal: Arc<std::sync::atomic::AtomicU64>,
+    limit: Option<u64>,
+}
+
+impl model_service_api::RequestRetryObserver for TurnRequestRetryObserver {
+    fn on_request_retry_scheduled(
+        &self,
+        _retry_ordinal: u64,
+        delay: std::time::Duration,
+        error: &transport_client_types::TransportError,
+    ) {
+        let attempt = self
+            .attempt_ordinal
+            .fetch_add(1, Ordering::SeqCst)
+            .saturating_add(1);
+        let (source, retry_after) = transport_retry_source(error);
+        let sess = Arc::clone(&self.sess);
+        let turn_context = Arc::clone(&self.turn_context);
+        let limit = self.limit;
+        tokio::spawn(async move {
+            emit_retry_attempt_scoped(
+                sess.as_ref(),
+                turn_context.as_ref(),
+                RetryAttemptScope::Request,
+                attempt,
+                delay,
+                source,
+                retry_after,
+                limit,
+            )
+            .await;
+        });
+    }
+}
+
+/// Classify a transport retry: a 429 `Retry-After` is a server-requested wait,
+/// everything else is local backoff.
+fn transport_retry_source(
+    error: &transport_client_types::TransportError,
+) -> (RetryAttemptSource, Option<std::time::Duration>) {
+    let transport_client_types::TransportError::Http {
+        status,
+        headers: Some(headers),
+        ..
+    } = error
+    else {
+        return (RetryAttemptSource::Backoff, None);
+    };
+    if *status != http::StatusCode::TOO_MANY_REQUESTS {
+        return (RetryAttemptSource::Backoff, None);
+    }
+    let Some(value) = headers
+        .get(http::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return (RetryAttemptSource::Backoff, None);
+    };
+    let value = value.trim();
+    let delay = if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value
+            .parse::<u64>()
+            .ok()
+            .map(std::time::Duration::from_secs)
+    } else {
+        // HTTP-date Retry-After values are rare; the card only needs the
+        // delta-seconds form. Anything else falls back to local backoff.
+        None
+    };
+    match delay {
+        Some(delay) => (RetryAttemptSource::RetryAfter, Some(delay)),
+        None => (RetryAttemptSource::Backoff, None),
     }
 }
 
@@ -2545,10 +2702,15 @@ struct TrySamplingRequest<'a> {
     cancellation_token: CancellationToken,
     assistant_message_display_id: Option<String>,
     assistant_message_projection_already_committed: bool,
+    request_retry_observer: model_service_api::SharedRequestRetryObserver,
 }
 
 enum SamplingAttemptError {
     Error(ProtocolErr),
+    /// A retryable failure that happened before the response stream delivered
+    /// its first event (connect, headers, or first-event idle timeout). Retried
+    /// with `scope=request` so the card shows during first-byte waits.
+    RequestLevelError(ProtocolErr),
     RecoverableCheckpoint {
         source: ProtocolErr,
         committed_item_count: usize,
@@ -2560,6 +2722,18 @@ enum SamplingAttemptError {
 impl From<ProtocolErr> for SamplingAttemptError {
     fn from(value: ProtocolErr) -> Self {
         Self::Error(value)
+    }
+}
+
+/// Classifies a failure to obtain the response stream at all (connect, response
+/// headers, or first-byte idle timeout). Retryable errors become
+/// `RequestLevelError` so they surface as `scope=request`; everything else keeps
+/// its normal error handling.
+fn request_start_error(err: ProtocolErr) -> SamplingAttemptError {
+    if err.is_retryable() {
+        SamplingAttemptError::RequestLevelError(err)
+    } else {
+        SamplingAttemptError::Error(err)
     }
 }
 
@@ -2994,6 +3168,7 @@ async fn try_run_sampling_request_observed(
         cancellation_token,
         assistant_message_display_id,
         assistant_message_projection_already_committed,
+        request_retry_observer,
     } = request;
     feedback_tags!(
         model = turn_context.model_info.slug.clone(),
@@ -3031,6 +3206,7 @@ async fn try_run_sampling_request_observed(
                 session_telemetry: turn_context.session_telemetry.clone(),
                 turn_metadata_header: turn_metadata_header.map(ToOwned::to_owned),
                 inference_trace,
+                request_retry_observer: Some(request_retry_observer),
             })
             .instrument(trace_span!("stream_request"))
             .await
@@ -3041,8 +3217,19 @@ async fn try_run_sampling_request_observed(
     ))
     .or_cancel(&cancellation_token)
     .await
-    .map_err(|_| ProtocolErr::TurnAborted)?
-    .map_err(model_service_api::ModelRequestError::into_codex_err)?;
+    .map_err(|_| ProtocolErr::TurnAborted)?;
+    // A failure to even obtain the response stream (connect, response headers,
+    // or first-byte idle timeout) is a request-scope failure: no stream event
+    // has been delivered yet, so surface it as `scope=request` rather than a
+    // stream retry.
+    let started_response = match started_response {
+        Ok(started_response) => started_response,
+        Err(err) => {
+            return Err(request_start_error(
+                model_service_api::ModelRequestError::into_codex_err(err),
+            ));
+        }
+    };
     let mut stream = started_response.stream;
     let attempt_context = started_response.attempt_context;
     let mut in_flight: FuturesOrdered<InFlightFuture<'static>> = FuturesOrdered::new();
@@ -3072,6 +3259,12 @@ async fn try_run_sampling_request_observed(
     let receiving_span = trace_span!("receiving_stream");
     let mut completed_response_id: Option<String> = None;
     let mut received_business_output = false;
+    // No real stream event has been seen yet for this attempt. Header-derived
+    // metadata events (server model, rate limits, etag, reasoning-included) do
+    // not prove the response body started, so a retryable failure before the
+    // first content event is a request-scope retry (connect, headers, or
+    // first-event idle timeout) and is surfaced with `scope=request`.
+    let mut received_stream_event = false;
     let mut committed_item_count = 0usize;
     let mut has_non_durable_completed_item = false;
     let mut provider_output_items_in_progress = 0usize;
@@ -3112,6 +3305,9 @@ async fn try_run_sampling_request_observed(
             Some(Ok(event)) => map_model_response_event(event),
             Some(Err(err)) => {
                 let err = err.into_codex_err();
+                if !received_stream_event && err.is_retryable() {
+                    break Err(SamplingAttemptError::RequestLevelError(err));
+                }
                 if received_business_output {
                     retract_provisional_items(
                         sess.as_ref(),
@@ -3138,6 +3334,9 @@ async fn try_run_sampling_request_observed(
             }
             None => {
                 let err = ProtocolErr::Stream("stream closed before response.completed".into(), None);
+                if !received_stream_event && err.is_retryable() {
+                    break Err(SamplingAttemptError::RequestLevelError(err));
+                }
                 if received_business_output {
                     retract_provisional_items(
                         sess.as_ref(),
@@ -3163,6 +3362,9 @@ async fn try_run_sampling_request_observed(
                 break Err(SamplingAttemptError::Error(err));
             }
         };
+        if response_event_is_stream_content(&event) {
+            received_stream_event = true;
+        }
         received_business_output |= response_event_has_business_output(&event);
 
         let telemetry_event = session_telemetry_response_event(&event);
@@ -3895,6 +4097,21 @@ fn response_event_has_business_output(event: &ResponseEvent) -> bool {
             | ResponseEvent::ReasoningSummaryDelta { .. }
             | ResponseEvent::ReasoningContentDelta { .. }
             | ResponseEvent::ReasoningSummaryPartAdded { .. }
+    )
+}
+
+/// Whether an event proves the response body actually started. Header-derived
+/// metadata (server model, rate limits, etag, reasoning-included) does not, so
+/// a retryable failure after only those still counts as a request-level retry.
+fn response_event_is_stream_content(event: &ResponseEvent) -> bool {
+    !matches!(
+        event,
+        ResponseEvent::Created
+            | ResponseEvent::ServerModel(_)
+            | ResponseEvent::ModelVerifications(_)
+            | ResponseEvent::ServerReasoningIncluded(_)
+            | ResponseEvent::RateLimits(_)
+            | ResponseEvent::ModelsEtag(_)
     )
 }
 

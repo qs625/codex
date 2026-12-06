@@ -348,6 +348,7 @@ impl ModelTurnClientApi for LegacyTurnModelClientAdapter {
                     request.turn_metadata_header.as_deref(),
                     &request.inference_trace,
                     usage_invocation,
+                    request.request_retry_observer.clone(),
                 )
                 .await
                 .map_err(ModelRequestError::from_codex_err)?;
