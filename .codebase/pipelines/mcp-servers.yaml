@@ -1,11 +1,7 @@
 name: morpheus mcp-servers
 trigger:
   change:
-    # `push` fires only for direct ref updates. main is merge-only (merge
-    # commit via MR), and that event is `submit`, not `push` — without it main
-    # never triggers this pipeline. Keep create/push so feature-branch pushes
-    # still run, and `update` for MR source updates.
-    types: [create, push, update, submit]
+    types: [create, push, update]
     # Only the standalone MCP server workspaces and this pipeline file. These
     # workspaces are NOT part of the codex-rs Cargo workspace, so they get their
     # own pipeline and cache scope.
