@@ -5,7 +5,11 @@ trigger:
     # commit via MR), and that event is `submit`, not `push` — without it main
     # never triggers this pipeline. Keep create/push so feature-branch pushes
     # still run, and `update` for MR source updates.
-    types: [create, push, update, submit]
+    types:
+      - create
+      - push
+      - update
+      - submit
     # Run on every branch including main. main runs are what refresh the
     # date-scoped shared caches (see cache_scope below); feature branches only
     # restore from main's latest entry.
