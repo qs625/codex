@@ -1730,14 +1730,14 @@ export const McpInputRow = memo(function McpInputRow({
 
   return (
     <article
-      className="mcp-input-row tool-row tool-v3-group"
+      className="mcp-input-row tool-row"
       data-conversation-row="mcp-input"
       data-conversation-entry-ids={entry.id}
       data-mcp-input-kind={input?.source?.kind ?? "unknown"}
     >
       <div className="conversation-leading-column" aria-hidden="true" />
       <div className="message-main mcp-input-main">
-        <div className="tool-v3-header mcp-input-header">
+        <div className="mcp-input-byline">
           <strong>{tConversation("mcpInput")}</strong>
           <span
             className="mcp-input-chip"
