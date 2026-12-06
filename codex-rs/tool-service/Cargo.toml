@@ -26,6 +26,7 @@ connectors-api = { workspace = true }
 extension-api = { workspace = true }
 file-system = { workspace = true }
 hooks-api = { workspace = true }
+mcp-service = { workspace = true }
 mcp-types = { workspace = true }
 goal-service-api = { workspace = true }
 model-service-api = { workspace = true }
@@ -59,7 +60,6 @@ approval-service = { workspace = true }
 command-service = { workspace = true }
 config-service = { workspace = true, features = ["test-support"] }
 goal-service = { workspace = true }
-mcp-service = { workspace = true }
 permissions-service = { workspace = true }
 workflow = { workspace = true }
 features = { workspace = true }
