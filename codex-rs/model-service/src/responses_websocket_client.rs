@@ -528,7 +528,6 @@ impl ResponsesWebsocketClient {
             telemetry,
         ))
     }
-
 }
 
 impl ResponsesWebsocketConnectorRuntime for ResponsesWebsocketClient {
