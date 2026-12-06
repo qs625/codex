@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::Phase2JobClaimOutcome;
 
 impl StateRuntime {
     /// Enqueues or advances the global phase-2 consolidation job watermark.
