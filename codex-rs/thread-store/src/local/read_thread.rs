@@ -126,6 +126,29 @@ async fn read_thread_after_writer_miss(
                 )))
         && let Ok(head_path) = resolve_current_segment_path(metadata.rollout_path.as_path()).await
     {
+        // An archived row whose rollout is gone has no live turn behind its
+        // stored lifecycle, so a surviving `active`/`waiting` fact is stale, not
+        // authority. Report it as a typed error instead of projecting active
+        // work; the startup repair settles the persisted row, and a read of a
+        // settled archived thread still succeeds.
+        let stale_archived_active = metadata.archived_at.is_some()
+            && matches!(
+                metadata.thread_status,
+                Some(
+                    protocol::protocol::ThreadLifecycleStatus::Active { .. }
+                        | protocol::protocol::ThreadLifecycleStatus::Waiting { .. }
+                )
+            )
+            && !tokio::fs::try_exists(metadata.rollout_path.as_path())
+                .await
+                .unwrap_or(true);
+        if stale_archived_active {
+            return Err(ThreadStoreError::InvalidRequest {
+                message: format!(
+                    "archived rollout for thread id {thread_id} is missing; its stored lifecycle is stale"
+                ),
+            });
+        }
         let history = if params.include_history {
             load_verified_sqlite_history(&head_path, thread_id).await
         } else {
@@ -2788,6 +2811,58 @@ mod tests {
         assert_eq!(
             message,
             format!("no rollout found for thread id {thread_id}")
+        );
+    }
+
+    #[tokio::test]
+    async fn read_archived_thread_with_missing_rollout_rejects_stale_active() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(207);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let missing_path = home
+            .path()
+            .join(rollout_api::ARCHIVED_SESSIONS_SUBDIR)
+            .join(format!("rollout-2025-01-03T12-00-00-{uuid}.jsonl"));
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let mut builder =
+            ThreadMetadataBuilder::new(thread_id, missing_path, Utc::now(), SessionSource::Cli);
+        builder.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&builder.build(&config.default_model_provider_id))
+            .await
+            .expect("state db upsert should succeed");
+        runtime
+            .set_thread_status(
+                thread_id,
+                Some(&protocol::protocol::ThreadLifecycleStatus::Active {
+                    active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+                }),
+            )
+            .await
+            .expect("stale active status should persist");
+
+        let err = store
+            .read_thread(ReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: false,
+            })
+            .await
+            .expect_err("stale archived active must not be projected");
+
+        let ThreadStoreError::InvalidRequest { message } = err else {
+            panic!("expected invalid request error");
+        };
+        assert!(
+            message.contains("stored lifecycle is stale"),
+            "unexpected message: {message}"
         );
     }
 

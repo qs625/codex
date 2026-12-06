@@ -952,6 +952,98 @@ INSERT INTO thread_skills (
         self.upsert_thread(&metadata).await
     }
 
+    /// Settle a just-archived thread's persisted lifecycle to a terminal status.
+    ///
+    /// Archive closes the current work, so a row that is still `active`/`waiting`
+    /// (or has no lifecycle fact at all) must not keep reporting running work
+    /// after its rollout has left the live tree. Unfinished work settles as
+    /// `interrupted` (the archive teardown stopped the thread); a row with no
+    /// lifecycle fact settles as `completed` with no message. An already-terminal
+    /// status is left untouched, so a completed thread keeps its
+    /// `last_agent_message`.
+    ///
+    /// The update is a compare-and-set on the value read, so a concurrent newer
+    /// terminal write is never clobbered and repeated calls are no-ops.
+    /// `thread_status` and `last_run_status` stay in sync, matching
+    /// [`Self::set_thread_status`].
+    pub async fn settle_archived_thread_lifecycle(
+        &self,
+        thread_id: ThreadId,
+    ) -> anyhow::Result<bool> {
+        let Some(metadata) = self.get_thread(thread_id).await? else {
+            return Ok(false);
+        };
+        let Some(settled) = settled_archived_lifecycle(metadata.thread_status.as_ref()) else {
+            return Ok(false);
+        };
+        let previous = serialize_thread_lifecycle_status(metadata.thread_status.as_ref())?;
+        let settled = serialize_thread_lifecycle_status(Some(&settled))?;
+        // Compare-and-set on the value we read: a concurrent newer terminal write
+        // wins instead of being clobbered by this settle.
+        let result = sqlx::query(
+            r#"
+UPDATE threads
+SET thread_status = ?, last_run_status = ?
+WHERE id = ? AND thread_status IS ?
+            "#,
+        )
+        .bind(settled.as_deref())
+        .bind(settled.as_deref())
+        .bind(thread_id.to_string())
+        .bind(previous.as_deref())
+        .execute(self.pool.as_ref())
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Settle archived threads whose persisted lifecycle is still `active` but
+    /// whose rollout file no longer exists.
+    ///
+    /// Older archive paths moved the rollout and marked the row archived without
+    /// writing a terminal lifecycle, so a running thread could stay `active`
+    /// forever. Once the rollout is gone there is no live turn behind that
+    /// status, so it is a stale fact rather than authority; settle it as
+    /// `interrupted`, matching the archive teardown that stopped the thread.
+    ///
+    /// Only rows that are both archived and missing their rollout are touched,
+    /// so an archived thread whose file is still present (a real in-flight
+    /// archive) keeps its status, and active threads are never affected.
+    /// Idempotent: re-running finds nothing to repair.
+    pub async fn repair_archived_active_threads_without_rollout(&self) -> anyhow::Result<usize> {
+        // `thread_status` is compact `serde_json` output, so the tag has no
+        // interior whitespace. Only unfinished rows can be stale.
+        let rows = sqlx::query_as::<_, (String, String)>(
+            r#"
+SELECT id, rollout_path FROM threads
+WHERE archived = 1
+  AND (thread_status LIKE '%"type":"active"%' OR thread_status LIKE '%"type":"waiting"%')
+            "#,
+        )
+        .fetch_all(self.pool.as_ref())
+        .await?;
+
+        let mut repaired = 0;
+        for (id, rollout_path) in rows {
+            let Ok(thread_id) = ThreadId::from_string(&id) else {
+                continue;
+            };
+            // `unwrap_or(true)` treats an unreadable path as present: only a
+            // definite "file is gone" justifies rewriting the row.
+            if tokio::fs::try_exists(rollout_path).await.unwrap_or(true) {
+                continue;
+            }
+            if self.settle_archived_thread_lifecycle(thread_id).await? {
+                repaired += 1;
+            }
+        }
+        if repaired > 0 {
+            tracing::warn!(
+                "settled {repaired} archived thread(s) still active with a missing rollout"
+            );
+        }
+        Ok(repaired)
+    }
+
     /// Mark a thread as unarchived using the underlying database.
     pub async fn mark_unarchived(
         &self,
@@ -1160,6 +1252,26 @@ fn serialize_thread_lifecycle_status(
         .map_err(anyhow::Error::from)
 }
 
+/// Terminal status an archived thread should carry, or `None` when its current
+/// status is already terminal (or already settled).
+fn settled_archived_lifecycle(
+    status: Option<&ThreadLifecycleStatus>,
+) -> Option<ThreadLifecycleStatus> {
+    match status {
+        Some(ThreadLifecycleStatus::Active { .. } | ThreadLifecycleStatus::Waiting { .. }) => {
+            Some(ThreadLifecycleStatus::Final {
+                result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
+            })
+        }
+        None | Some(ThreadLifecycleStatus::NotLoaded | ThreadLifecycleStatus::Initializing) => {
+            Some(ThreadLifecycleStatus::completed(/*last_agent_message*/ None))
+        }
+        Some(
+            ThreadLifecycleStatus::Final { .. } | ThreadLifecycleStatus::SystemError { .. },
+        ) => None,
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct ThreadFilterOptions<'a> {
     pub archived_only: bool,
@@ -1327,6 +1439,7 @@ mod tests {
     use crate::DirectionalThreadSpawnEdgeStatus;
     use crate::runtime::test_support::test_thread_metadata;
     use crate::runtime::test_support::unique_temp_dir;
+    use chrono::Utc;
     use pretty_assertions::assert_eq;
     use protocol::protocol::EventMsg;
     use protocol::protocol::GitInfo;
@@ -2852,6 +2965,99 @@ END
         let loaded = runtime.get_thread(id).await.unwrap().unwrap();
         assert_eq!(loaded.title, initial.title);
         assert_eq!(loaded.thread_status, Some(initial_status));
+    }
+
+    #[tokio::test]
+    async fn repair_settles_only_archived_active_threads_with_missing_rollout() {
+        let codex_home = unique_temp_dir();
+        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
+            .await
+            .expect("state db should initialize");
+        let active = ThreadLifecycleStatus::Active {
+            active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+        };
+        let interrupted = ThreadLifecycleStatus::Final {
+            result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
+        };
+
+        // Archived + active + rollout missing: stale, must be settled.
+        let stale = ThreadId::new();
+        let mut stale_metadata = test_thread_metadata(&codex_home, stale, codex_home.clone());
+        stale_metadata.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&stale_metadata)
+            .await
+            .expect("insert stale row");
+        runtime
+            .set_thread_status(stale, Some(&active))
+            .await
+            .expect("mark stale active");
+
+        // Archived + active + rollout present: a real in-flight archive, untouched.
+        let live_archive = ThreadId::new();
+        let mut live_archive_metadata =
+            test_thread_metadata(&codex_home, live_archive, codex_home.clone());
+        tokio::fs::write(&live_archive_metadata.rollout_path, b"{}\n")
+            .await
+            .expect("write rollout");
+        live_archive_metadata.archived_at = Some(Utc::now());
+        runtime
+            .upsert_thread(&live_archive_metadata)
+            .await
+            .expect("insert archived row with rollout");
+        runtime
+            .set_thread_status(live_archive, Some(&active))
+            .await
+            .expect("mark archived row active");
+
+        // Active + active + rollout missing: not archived, must be untouched.
+        let active_thread = ThreadId::new();
+        let active_metadata = test_thread_metadata(&codex_home, active_thread, codex_home.clone());
+        runtime
+            .upsert_thread(&active_metadata)
+            .await
+            .expect("insert active row");
+        runtime
+            .set_thread_status(active_thread, Some(&active))
+            .await
+            .expect("mark active row active");
+
+        let repaired = runtime
+            .repair_archived_active_threads_without_rollout()
+            .await
+            .expect("repair should succeed");
+        assert_eq!(repaired, 1);
+        assert_eq!(
+            runtime.get_thread(stale).await.unwrap().unwrap().thread_status,
+            Some(interrupted.clone()),
+        );
+        assert_eq!(
+            runtime
+                .get_thread(live_archive)
+                .await
+                .unwrap()
+                .unwrap()
+                .thread_status,
+            Some(active.clone()),
+        );
+        assert_eq!(
+            runtime
+                .get_thread(active_thread)
+                .await
+                .unwrap()
+                .unwrap()
+                .thread_status,
+            Some(active),
+        );
+
+        // Idempotent: the settled row no longer matches the repair predicate.
+        assert_eq!(
+            runtime
+                .repair_archived_active_threads_without_rollout()
+                .await
+                .expect("second repair should succeed"),
+            0,
+        );
     }
 
     #[tokio::test]
