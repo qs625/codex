@@ -115,7 +115,7 @@ const PROJECT_TASK_INPUT_SCHEMA = {
     cwd: {
       type: "string",
       description:
-        "Project directory the task belongs to. Defaults to the current session cwd.",
+        "Project directory. Ignored when the thread has an agent path (project membership comes from the agent path); defaults to the current session cwd otherwise.",
     },
     taskId: {
       type: "string",
