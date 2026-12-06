@@ -139,6 +139,22 @@ async fn try_init_with_roots_inner(
         &backfill_gate_result,
     );
     backfill_gate_result?;
+    // Older archive paths moved the rollout and marked the row archived without
+    // writing a terminal lifecycle, leaving `active` rows whose rollout no longer
+    // exists. There is no live turn behind such a row, so settle it once at
+    // startup. Best-effort: a repair failure must not block startup.
+    match runtime
+        .repair_archived_active_threads_without_rollout()
+        .await
+    {
+        Ok(repaired) if repaired > 0 => {
+            info!("settled {repaired} stale archived thread lifecycle status(es) at startup");
+        }
+        Ok(_) => {}
+        Err(err) => {
+            warn!("failed to settle stale archived thread lifecycle statuses: {err}");
+        }
+    }
     Ok(runtime)
 }
 

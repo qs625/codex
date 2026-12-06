@@ -421,6 +421,12 @@ impl ThreadStateRuntime for StateRuntime {
         Box::pin(async move { StateRuntime::set_thread_status(self, thread_id, status).await })
     }
 
+    fn settle_archived_thread_lifecycle(&self, thread_id: ThreadId) -> StateApiFuture<'_, bool> {
+        Box::pin(async move {
+            StateRuntime::settle_archived_thread_lifecycle(self, thread_id).await
+        })
+    }
+
     fn apply_rollout_items<'a>(
         &'a self,
         builder: &'a ThreadMetadataBuilder,

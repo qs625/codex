@@ -402,4 +402,49 @@ mod tests {
         assert_eq!(updated.rollout_path, restored_path);
         assert_eq!(updated.archived_at, None);
     }
+
+    #[tokio::test]
+    async fn unarchive_missing_archived_rollout_returns_typed_invalid_request() {
+        let home = TempDir::new().expect("temp dir");
+        let config = test_config(home.path());
+        let uuid = Uuid::from_u128(214);
+        let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
+        let runtime = state::StateRuntime::init(
+            config.sqlite_home.clone(),
+            config.default_model_provider_id.clone(),
+        )
+        .await
+        .expect("state db should initialize");
+        let store = LocalThreadStore::new(config.clone(), Some(runtime.clone()));
+        let missing_path = home
+            .path()
+            .join(rollout_api::ARCHIVED_SESSIONS_SUBDIR)
+            .join(format!("rollout-2025-01-03T13-00-00-{uuid}.jsonl"));
+        let mut builder = state::ThreadMetadataBuilder::new(
+            thread_id,
+            missing_path,
+            Utc::now(),
+            SessionSource::Cli,
+        );
+        builder.model_provider = Some(config.default_model_provider_id.clone());
+        let mut metadata = builder.build(config.default_model_provider_id.as_str());
+        metadata.archived_at = Some(metadata.updated_at);
+        runtime
+            .upsert_thread(&metadata)
+            .await
+            .expect("state db upsert should succeed");
+
+        let err = store
+            .unarchive_thread(ArchiveThreadParams { thread_id })
+            .await
+            .expect_err("unarchive without rollout must fail");
+
+        let ThreadStoreError::InvalidRequest { message } = err else {
+            panic!("expected invalid request error");
+        };
+        assert_eq!(
+            message,
+            format!("no archived rollout found for thread id {thread_id}")
+        );
+    }
 }

@@ -97,3 +97,51 @@ async fn try_init_times_out_waiting_for_stuck_startup_backfill() -> anyhow::Resu
 
     Ok(())
 }
+
+#[tokio::test]
+async fn try_init_settles_archived_active_thread_without_rollout() -> anyhow::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let runtime =
+        state::StateRuntime::init(home.path().to_path_buf(), "test-provider".to_string()).await?;
+    runtime.mark_backfill_complete(/*last_watermark*/ None).await?;
+    let thread_id = ThreadId::new();
+    let mut metadata = state::ThreadMetadataBuilder::new(
+        thread_id,
+        home.path().join(format!("archived_sessions/rollout-{thread_id}.jsonl")),
+        Utc::now(),
+        protocol::protocol::SessionSource::Cli,
+    )
+    .build("test-provider");
+    metadata.archived_at = Some(Utc::now());
+    runtime.upsert_thread(&metadata).await?;
+    runtime
+        .set_thread_status(
+            thread_id,
+            Some(&protocol::protocol::ThreadLifecycleStatus::Active {
+                active_flags: vec![protocol::protocol::ThreadLifecycleActiveFlag::Running],
+            }),
+        )
+        .await?;
+    drop(runtime);
+
+    let initialized = try_init_with_roots_and_backfill_lease(
+        home.path().to_path_buf(),
+        home.path().to_path_buf(),
+        "test-provider".to_string(),
+        /*backfill_lease_seconds*/ 60,
+    )
+    .await?;
+
+    assert_eq!(
+        initialized
+            .get_thread(thread_id)
+            .await?
+            .expect("thread should exist")
+            .thread_status,
+        Some(protocol::protocol::ThreadLifecycleStatus::Final {
+            result: protocol::protocol::ThreadLifecycleFinalStatus::Interrupted,
+        }),
+    );
+
+    Ok(())
+}

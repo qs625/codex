@@ -267,6 +267,13 @@ pub trait ThreadStateRuntime: Send + Sync {
         status: Option<&'a ThreadLifecycleStatus>,
     ) -> StateApiFuture<'a, bool>;
 
+    /// Settle a just-archived thread's lifecycle to a terminal status.
+    ///
+    /// Unfinished work becomes `interrupted`; a thread with no lifecycle fact
+    /// becomes `completed` with no message; an already-terminal status is left
+    /// untouched. Returns whether a row changed.
+    fn settle_archived_thread_lifecycle(&self, thread_id: ThreadId) -> StateApiFuture<'_, bool>;
+
     fn apply_rollout_items<'a>(
         &'a self,
         builder: &'a ThreadMetadataBuilder,
