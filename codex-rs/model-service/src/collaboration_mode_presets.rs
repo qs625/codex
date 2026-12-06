@@ -1,5 +1,5 @@
-use collaboration_mode_templates::DEFAULT as COLLABORATION_MODE_DEFAULT;
-use collaboration_mode_templates::PLAN as COLLABORATION_MODE_PLAN;
+const COLLABORATION_MODE_DEFAULT: &str = include_str!("collaboration_mode_templates/default.md");
+const COLLABORATION_MODE_PLAN: &str = include_str!("collaboration_mode_templates/plan.md");
 use utils_template::Template;
 use protocol::config_types::CollaborationModeMask;
 use protocol::config_types::ModeKind;
