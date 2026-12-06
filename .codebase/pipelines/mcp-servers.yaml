@@ -1,7 +1,16 @@
 name: morpheus mcp-servers
 trigger:
   change:
-    types: [create, push, update]
+    # main is merge-only: MRs land as merge commits, and Bits delivers that
+    # merge to the target branch as a `submit` event. Without `submit` a merge
+    # into main does not start this pipeline, so the date-scoped main caches
+    # below never get refreshed. The existing create/push/update events are
+    # unchanged, so feature-branch pushes keep running.
+    types:
+      - create
+      - push
+      - update
+      - submit
     # Only the standalone MCP server workspaces and this pipeline file. These
     # workspaces are NOT part of the codex-rs Cargo workspace, so they get their
     # own pipeline and cache scope.
