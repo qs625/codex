@@ -630,9 +630,9 @@ fn validate_mcp_server_name(server_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Build the `ClientCapabilities.extensions` map for the `io.morpheus/mcp-input`
-/// extension. Returns `None` when the connection has no input sink, so servers
-/// are never told they may push inputs on a connection that cannot accept them.
+/// Build the `ClientCapabilities.extensions` map for the `mcp-input` extension.
+/// Returns `None` when the connection has no input sink, so servers are never
+/// told they may push inputs on a connection that cannot accept them.
 fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCapabilities> {
     if !has_input_sink {
         return None;
@@ -666,10 +666,9 @@ async fn start_server_task(
         thread_id,
         mcp_input_sink,
     } = params;
-    // Advertise the `io.morpheus/mcp-input` extension (with the typed capability
-    // object) so servers know they may push inputs via
-    // `notifications/io.morpheus/mcp-input`. Only advertise it when this
-    // connection actually has a sink to admit the input.
+    // Advertise the `mcp-input` extension (with the typed capability object) so
+    // servers know they may push inputs via `notifications/mcp-input`. Only
+    // advertise it when this connection actually has a sink to admit the input.
     let extensions = mcp_input_extensions(mcp_input_sink.is_some());
     // Expose the owning thread to the server so it can bind a push channel (the
     // client's GET SSE stream) to this thread. The server only ever uses it to
@@ -924,15 +923,11 @@ mod tests {
         let extensions = mcp_input_extensions(/*has_input_sink*/ true)
             .expect("sink must advertise the mcp-input extension");
         assert!(
-            extensions.contains_key("io.morpheus/mcp-input"),
-            "sink connections must declare io.morpheus/mcp-input"
-        );
-        assert!(
-            !extensions.contains_key("io.codex/mcp-input"),
-            "the legacy io.codex/mcp-input key must no longer be advertised"
+            extensions.contains_key("mcp-input"),
+            "sink connections must declare mcp-input"
         );
         assert_eq!(
-            extensions["io.morpheus/mcp-input"],
+            extensions["mcp-input"],
             serde_json::json!({
                 "version": 1,
                 "accepts": {

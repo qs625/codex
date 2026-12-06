@@ -10,7 +10,7 @@ pub type McpInputSinkResult = anyhow::Result<()>;
 
 pub type McpInputSinkFuture = Pin<Box<dyn Future<Output = McpInputSinkResult> + Send + 'static>>;
 
-/// One input pushed by an MCP server via the `io.morpheus/mcp-input` extension.
+/// One input pushed by an MCP server via the `mcp-input` extension.
 ///
 /// `server_name` is the configured connection name the input arrived on, never a
 /// value read from the payload, so it cannot be spoofed by the server. `input_id`

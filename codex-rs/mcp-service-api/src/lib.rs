@@ -331,7 +331,7 @@ pub struct McpConnectionRuntimeStartRequest {
     pub client_elicitation_support: McpClientElicitationSupport,
     pub tool_plugin_provenance: ToolPluginProvenance,
     pub elicitation_reviewer: Option<ElicitationReviewerHandle>,
-    /// Sink that admits server-pushed `io.morpheus/mcp-input` inputs into the
+    /// Sink that admits server-pushed `mcp-input` inputs into the
     /// owning thread's context. `None` for callers that do not accept pushes.
     pub mcp_input_sink: Option<mcp_types::McpInputSinkHandle>,
 }

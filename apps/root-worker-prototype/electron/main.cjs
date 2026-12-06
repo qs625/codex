@@ -1266,8 +1266,8 @@ function projectTaskDatabasePath() {
   return path.join(app.getPath("userData"), "project-tasks.sqlite");
 }
 
-// Deliver a schedule fire to the owning thread via `io.morpheus/mcp-input`. The
-// server returns true only when the thread has a live SSE stream; otherwise the
+// Deliver a schedule fire to the owning thread via `mcp-input`. The server
+// returns true only when the thread has a live SSE stream; otherwise the
 // store keeps the row pending for a later reconnect (never dropped).
 function deliverScheduleFire(entry) {
   const inputId = `schedule:${entry.subscription_id}:${entry.next_fire_at_ms}`;
