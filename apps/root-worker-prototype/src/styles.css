@@ -9645,6 +9645,129 @@ button.input-fact-content {
   cursor: pointer;
 }
 
+.mcp-input-row + .message-row,
+.mcp-input-row + .event-row,
+.mcp-input-row + .tool-row,
+.mcp-input-row + .artifact-row,
+.mcp-input-row + .compact-row,
+.mcp-input-row + .context-row,
+.mcp-input-row + .mcp-input-row,
+.message-row + .mcp-input-row,
+.event-row + .mcp-input-row,
+.tool-row + .mcp-input-row,
+.artifact-row + .mcp-input-row,
+.compact-row + .mcp-input-row,
+.context-row + .mcp-input-row {
+  margin-top: 18px;
+}
+
+.mcp-input-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-input-header {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  white-space: normal;
+}
+
+.mcp-input-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid rgba(180, 83, 9, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 247, 237, 0.9);
+  color: #9a3412;
+  font-size: 11.5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.mcp-input-chip-kind {
+  color: #b45309;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+.mcp-input-chip-label {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.mcp-input-id {
+  min-width: 0;
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+  color: #57534e;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  white-space: normal;
+}
+
+.mcp-input-time {
+  margin-left: auto;
+  color: #78716c;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.mcp-input-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(16, 24, 40, 0.08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.mcp-input-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mcp-input-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fafbfc;
+  font-size: 11.5px;
+  color: #57534e;
+}
+
+.mcp-input-detail-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mcp-input-detail-row > span:first-child {
+  color: #78716c;
+}
+
+.mcp-input-detail-row code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+@media (max-width: 720px) {
+  .mcp-input-time {
+    margin-left: 0;
+  }
+}
+
 .context-row {
   display: flex;
   align-items: flex-start;

@@ -339,6 +339,27 @@ export type ThreadItem = ThreadItemTimestamps &
         durationMs: number | null;
       }
     | {
+        type: "mcpInput";
+        id: string;
+        serverName: string;
+        inputId: string;
+        source?: {
+          kind: "client" | "agent" | "event" | "external_app";
+          label?: string;
+          ref?: string;
+        };
+        text?: string;
+        attachments?: Array<{
+          kind?: string;
+          mime?: string;
+          name?: string;
+          path?: string;
+          dataUrl?: string;
+          size?: number;
+        }>;
+        content: unknown;
+      }
+    | {
         type: "webSearch";
         id: string;
         query: string;
@@ -979,7 +1000,7 @@ export type ConversationEntry = {
   fileChange?: Extract<ThreadItem, { type: "fileChange" }>;
   id: string;
   turnId?: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";
+  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context" | "mcpInput";
   author: string;
   role: "user" | "agent" | "system";
   text: string;
@@ -1069,11 +1090,23 @@ export type ConversationEntry = {
       { type: "injectedContext" }
     >["sections"];
   };
+  mcpInput?: {
+    serverName: string;
+    inputId: string;
+    source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
+    body: string;
+    attachments: Array<{
+      kind: "image" | "file";
+      label: string;
+      url?: string;
+      path?: string;
+    }>;
+  };
 };
 
 export type ConversationCell = {
   id: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context";
+  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context" | "mcpInput";
   entries: ConversationEntry[];
 };
 

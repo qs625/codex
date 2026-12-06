@@ -694,6 +694,10 @@ function buildConversationItemEntries(
     return buildInjectedContextEntries(item, { author, timestamp });
   }
 
+  if (item.type === "mcpInput") {
+    return [buildMcpInputEntry(item, { author, timestamp })];
+  }
+
   if (item.type === "fileChange") {
     return [
       {
@@ -2519,6 +2523,66 @@ function lifecycleStatusFromUnknown(
     default:
       return null;
   }
+}
+
+/// Projects a durable MCP input into a conversation row. The row carries the
+/// provenance facts (source chip + platform input id) and the delivered body;
+/// it never re-derives them from ordering or text.
+function buildMcpInputEntry(
+  item: Extract<ThreadItem, { type: "mcpInput" }>,
+  {
+    author,
+    timestamp,
+  }: {
+    author: string;
+    timestamp: string;
+  },
+): ConversationEntry {
+  const attachments = (item.attachments ?? []).map((attachment) => {
+    const label =
+      stringOrNull(attachment.name) ??
+      stringOrNull(attachment.path) ??
+      getTranslator("conversation")("attachment");
+    const dataUrl = stringOrNull(attachment.dataUrl);
+    const path = stringOrNull(attachment.path);
+    const isImage = attachment.kind === "image";
+    if (isImage && dataUrl) {
+      return { kind: "image" as const, label, url: dataUrl };
+    }
+    if (isImage && path) {
+      return { kind: "image" as const, label, path };
+    }
+    return { kind: "file" as const, label, ...(path ? { path } : {}) };
+  });
+  const text = stringOrNull(item.text);
+  return {
+    id: item.id,
+    kind: "mcpInput",
+    author,
+    role: "system",
+    text: text ?? summarizeMcpInputContent(item.content),
+    timestamp,
+    attachments,
+    mcpInput: {
+      serverName: item.serverName,
+      inputId: item.inputId,
+      ...(item.source ? { source: item.source } : {}),
+      body: text ?? "",
+      attachments,
+    },
+  };
+}
+
+/// Compact summary of the opaque `content` fallback used when an input has no
+/// `text` body. Keeps the row readable without inlining the raw JSON envelope.
+function summarizeMcpInputContent(content: unknown) {
+  const text =
+    typeof content === "string"
+      ? content
+      : content === null || content === undefined
+        ? ""
+        : JSON.stringify(content);
+  return previewInlineText(text, 240) ?? "";
 }
 
 function buildInjectedContextEntries(

@@ -1320,11 +1320,60 @@ fn provisional_item_start_retracted_keeps_completed_item_from_earlier_attempt() 
 }
 
 /// A durable `ResponseItem::McpInput` must survive the rollout serde round-trip
-/// and be safely ignored by the display projection. The transcript UI does not
-/// render MCP inputs yet, so the projection must neither panic nor fabricate a
-/// bogus item when it encounters one.
+/// and project into a `ThreadItem::McpInput` conversation row with its
+/// provenance facts intact.
 #[test]
-fn mcp_input_response_item_round_trips_and_is_ignored_by_display_projection() {
+fn mcp_input_response_item_round_trips_and_projects_with_source() {
+    let item = RolloutItem::ResponseItem(ResponseItem::McpInput {
+        id: Some("input-item-1".to_string()),
+        input: protocol::mcp_input::McpInput {
+            kind: protocol::mcp_input::McpInputKind::McpServer,
+            server_name: "lark".to_string(),
+            input_id: "om_1".to_string(),
+            text: Some("hello from lark".to_string()),
+            attachments: Vec::new(),
+            content: serde_json::json!({"hello": "world"}),
+            source: Some(protocol::mcp_input::McpInputSource {
+                kind: protocol::mcp_input::McpInputSourceKind::ExternalApp,
+                label: Some("飞书".to_string()),
+                r#ref: Some("om_1".to_string()),
+            }),
+        },
+    });
+
+    // Serialize exactly as the rollout recorder would, then deserialize back.
+    let line = serde_json::to_string(&item).expect("mcp input should serialize");
+    let restored: RolloutItem = serde_json::from_str(&line).expect("mcp input should deserialize");
+    let RolloutItem::ResponseItem(ResponseItem::McpInput { input, .. }) = &restored else {
+        panic!("round-trip must preserve the McpInput variant");
+    };
+    assert_eq!(input.server_name, "lark");
+    assert_eq!(input.input_id, "om_1");
+    assert_eq!(input.content, serde_json::json!({"hello": "world"}));
+
+    // The display projection must surface the input as a dedicated row, not a
+    // user message, and preserve all structured facts.
+    let turns = build_turns_from_rollout_items(std::slice::from_ref(&restored));
+    let items = turns.iter().flat_map(|turn| turn.items.iter()).collect::<Vec<_>>();
+    // `ResponseItem::McpInput.id` is display-only and skipped on the wire, so
+    // the round-tripped row derives its stable id from `input_id`.
+    let [ThreadItem::McpInput { id, server_name, input_id, source, text, .. }] = items.as_slice() else {
+        panic!("expected exactly one projected McpInput item, got {items:?}");
+    };
+    assert_eq!(id, "mcp-input-om_1");
+    assert_eq!(server_name, "lark");
+    assert_eq!(input_id, "om_1");
+    assert_eq!(text.as_deref(), Some("hello from lark"));
+    let source = source.as_ref().expect("source must be preserved");
+    assert_eq!(source.kind, protocol::mcp_input::McpInputSourceKind::ExternalApp);
+    assert_eq!(source.label.as_deref(), Some("飞书"));
+    assert_eq!(source.r#ref.as_deref(), Some("om_1"));
+}
+
+/// Old rollouts have no `source` and no item id; the projection must still
+/// produce a row, deriving a stable id from `input_id`.
+#[test]
+fn mcp_input_without_source_projects_with_derived_id() {
     let item = RolloutItem::ResponseItem(ResponseItem::McpInput {
         id: None,
         input: protocol::mcp_input::McpInput {
@@ -1337,21 +1386,13 @@ fn mcp_input_response_item_round_trips_and_is_ignored_by_display_projection() {
             source: None,
         },
     });
-
-    // Serialize exactly as the rollout recorder would, then deserialize back.
-    let line = serde_json::to_string(&item).expect("mcp input should serialize");
-    let restored: RolloutItem = serde_json::from_str(&line).expect("mcp input should deserialize");
-    let RolloutItem::ResponseItem(ResponseItem::McpInput { input, .. }) = &restored else {
-        panic!("round-trip must preserve the McpInput variant");
+    let turns = build_turns_from_rollout_items(std::slice::from_ref(&item));
+    let items = turns.iter().flat_map(|turn| turn.items.iter()).collect::<Vec<_>>();
+    let [ThreadItem::McpInput { id, source, server_name, input_id, .. }] = items.as_slice() else {
+        panic!("expected exactly one projected McpInput item, got {items:?}");
     };
-    assert_eq!(input.server_name, "github");
-    assert_eq!(input.input_id, "evt-1");
-    assert_eq!(input.content, serde_json::json!({"hello": "world"}));
-
-    // The display projection must not panic and must not invent an item.
-    let turns = build_turns_from_rollout_items(std::slice::from_ref(&restored));
-    assert!(
-        turns.iter().all(|turn| turn.items.is_empty()),
-        "MCP inputs are model-only for now and must be ignored by display projection"
-    );
+    assert_eq!(id, "mcp-input-evt-1");
+    assert_eq!(*source, None);
+    assert_eq!(server_name, "github");
+    assert_eq!(input_id, "evt-1");
 }

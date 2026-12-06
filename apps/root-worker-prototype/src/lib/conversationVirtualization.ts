@@ -9,6 +9,7 @@ const DEFAULT_TOOL_ROW_HEIGHT = 112;
 const DEFAULT_ARTIFACT_ROW_HEIGHT = 420;
 const DEFAULT_COMPACT_ROW_HEIGHT = 156;
 const DEFAULT_CONTEXT_ROW_HEIGHT = 132;
+const DEFAULT_MCP_INPUT_ROW_HEIGHT = 220;
 const TEXT_LINE_HEIGHT = 22;
 const TEXT_CHARS_PER_LINE = 72;
 const TOOL_CHARS_PER_LINE = 84;
@@ -60,6 +61,10 @@ export function estimateConversationCellHeight(cell: ConversationCell): number {
 
   if (cell.kind === "context") {
     return DEFAULT_CONTEXT_ROW_HEIGHT;
+  }
+
+  if (cell.kind === "mcpInput") {
+    return estimateMcpInputCellHeight(cell.entries);
   }
 
   return estimateMessageCellHeight(cell.entries);
@@ -226,6 +231,18 @@ export function clampConversationScrollTopForLayout(
     : 0;
   const maxScrollTop = Math.max(0, layout.totalHeight - safeViewportHeight);
   return Math.min(safeScrollTop, maxScrollTop);
+}
+
+function estimateMcpInputCellHeight(entries: ConversationEntry[]) {
+  let height = DEFAULT_MCP_INPUT_ROW_HEIGHT;
+  for (const entry of entries) {
+    height += estimateWrappedTextHeight(entry.text, TEXT_CHARS_PER_LINE, 1);
+    if (entry.attachments.length > 0) {
+      height += ATTACHMENT_BLOCK_HEIGHT;
+      height += (entry.attachments.length - 1) * 18;
+    }
+  }
+  return height;
 }
 
 function estimateMessageCellHeight(entries: ConversationEntry[]) {

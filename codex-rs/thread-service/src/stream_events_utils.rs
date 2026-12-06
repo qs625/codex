@@ -265,6 +265,7 @@ pub(crate) fn project_model_stream_item_display_id(
         TurnItem::ImageGeneration(item) => item.id = display_id,
         TurnItem::FileChange(item) => item.id = display_id,
         TurnItem::McpToolCall(item) => item.id = display_id,
+        TurnItem::McpInput(item) => item.id = display_id,
         TurnItem::ContextCompaction(item) => item.id = display_id,
         // Retired/unmodeled items have no id to rewrite.
         TurnItem::Skipped => {}

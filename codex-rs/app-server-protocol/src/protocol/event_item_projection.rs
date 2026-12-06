@@ -177,18 +177,38 @@ fn project_event_msg_item_with_fallback_time(
             })
         }
         EventMsg::ResponseItemCompleted(event) => {
-            let ResponseItem::InterAgentCommunication {
-                id: Some(id),
-                communication,
-            } = &event.item
-            else {
-                return None;
-            };
-            Some(ProjectedEventItem::Completed {
-                turn_id: event.turn_id.clone(),
-                item: thread_item_from_inter_agent_communication(id.clone(), communication.clone()),
-                completed_at_ms: event.completed_at_ms,
-            })
+            match &event.item {
+                ResponseItem::InterAgentCommunication {
+                    id: Some(id),
+                    communication,
+                } => Some(ProjectedEventItem::Completed {
+                    turn_id: event.turn_id.clone(),
+                    item: thread_item_from_inter_agent_communication(
+                        id.clone(),
+                        communication.clone(),
+                    ),
+                    completed_at_ms: event.completed_at_ms,
+                }),
+                // Live MCP inputs are admitted as pending input and reach the
+                // client through `ItemCompleted`; the response-item event only
+                // needs a projection for replay parity.
+                ResponseItem::McpInput { id, input } => Some(ProjectedEventItem::Completed {
+                    turn_id: event.turn_id.clone(),
+                    item: ThreadItem::McpInput {
+                        id: id
+                            .clone()
+                            .unwrap_or_else(|| format!("mcp-input-{}", input.input_id)),
+                        server_name: input.server_name.clone(),
+                        input_id: input.input_id.clone(),
+                        source: input.source.clone(),
+                        text: input.text.clone(),
+                        attachments: input.attachments.clone(),
+                        content: input.content.clone(),
+                    },
+                    completed_at_ms: event.completed_at_ms,
+                }),
+                _ => None,
+            }
         }
         EventMsg::CommandWaitStarted(event) => Some(ProjectedEventItem::Started {
             turn_id: event.turn_id.clone(),
@@ -507,6 +527,15 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
                 created_at_ms: None,
             })
         }
+        CoreTurnItem::McpInput(input) => Some(ThreadItem::McpInput {
+            id: input.id,
+            server_name: input.server_name,
+            input_id: input.input_id,
+            source: input.source,
+            text: input.text,
+            attachments: input.attachments,
+            content: input.content,
+        }),
         CoreTurnItem::ContextCompaction(compaction) => Some(ThreadItem::ContextCompaction {
             id: compaction.id,
             summary: compaction.summary,

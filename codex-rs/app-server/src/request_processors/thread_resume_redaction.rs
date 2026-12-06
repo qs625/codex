@@ -62,7 +62,8 @@ pub(super) fn redact_thread_resume_payloads(thread: &mut Thread) {
             | ThreadItem::ImageView { .. }
             | ThreadItem::EnteredReviewMode { .. }
             | ThreadItem::ExitedReviewMode { .. }
-            | ThreadItem::ContextCompaction { .. } => true,
+            | ThreadItem::ContextCompaction { .. }
+            | ThreadItem::McpInput { .. } => true,
         });
     }
 }

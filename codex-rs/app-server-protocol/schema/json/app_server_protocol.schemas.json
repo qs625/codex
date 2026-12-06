@@ -20034,6 +20034,59 @@
         },
         {
           "properties": {
+            "attachments": {
+              "items": {
+                "$ref": "#/definitions/McpAttachment"
+              },
+              "type": "array"
+            },
+            "content": {
+              "default": null
+            },
+            "id": {
+              "type": "string"
+            },
+            "inputId": {
+              "type": "string"
+            },
+            "serverName": {
+              "type": "string"
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/McpInputSource"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "mcpInput"
+              ],
+              "title": "McpInputThreadItemType",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "inputId",
+            "serverName",
+            "type"
+          ],
+          "title": "McpInputThreadItem",
+          "type": "object"
+        },
+        {
+          "properties": {
             "arguments": true,
             "completedAtMs": {
               "format": "int64",

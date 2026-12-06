@@ -73,6 +73,10 @@ function shouldMergeConversationEntry(
     return false;
   }
 
+  if (kind === "mcpInput" || nextEntry.kind === "mcpInput") {
+    return false;
+  }
+
   if (kind === "artifact" || nextEntry.kind === "artifact") {
     return false;
   }
