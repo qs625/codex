@@ -4,14 +4,20 @@
 //! are deliberately pure so they can be unit-tested without executing the CLI.
 //! The sending identity is fixed per server process from `LARK_AS` and is never
 //! accepted from a tool argument.
+//!
+//! Message bodies are always passed via `--content` with a JSON payload, never
+//! via `--text`/`--markdown`. `lark-cli` treats those two flags as `@file`/`-`
+//! capable inputs, so a body starting with `@` would read a local file and a
+//! body equal to `-` would read the parent's stdin. JSON `--content` values
+//! start with `{` and are treated as literals, closing both holes.
 
-use std::process::Command;
+use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::Context;
 use anyhow::Result;
 use serde_json::Value;
-
-pub const DEFAULT_IDENTITY: &str = "bot";
+use serde_json::json;
 
 /// Sending identity for this server process.
 ///
@@ -60,6 +66,34 @@ pub enum MessageBody {
     Markdown(String),
 }
 
+impl MessageBody {
+    /// Render this body into `--content`/`--msg-type` arguments.
+    ///
+    /// Text is sent as `{"text": ...}` with the default `text` message type.
+    /// Markdown is sent as a `post` message whose single block is a `md` tag.
+    fn push_content_args(&self, argv: &mut Vec<String>) {
+        match self {
+            MessageBody::Text(text) => {
+                let content = json!({ "text": text }).to_string();
+                argv.push("--content".to_string());
+                argv.push(content);
+            }
+            MessageBody::Markdown(markdown) => {
+                let content = json!({
+                    "zh_cn": {
+                        "content": [[{ "tag": "md", "text": markdown }]]
+                    }
+                })
+                .to_string();
+                argv.push("--msg-type".to_string());
+                argv.push("post".to_string());
+                argv.push("--content".to_string());
+                argv.push(content);
+            }
+        }
+    }
+}
+
 /// Ordering for message listing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageOrder {
@@ -87,34 +121,24 @@ pub const DEFAULT_LIST_LIMIT: usize = 20;
 pub const MAX_LIST_LIMIT: usize = 50;
 
 /// Clamp a requested limit into `1..=MAX_LIST_LIMIT`, defaulting to
-/// `DEFAULT_LIST_LIMIT`.
+/// `DEFAULT_LIST_LIMIT`. A request of `0` (or absent) becomes the default floor
+/// of 1 for explicit values and 20 when omitted.
 pub fn clamp_limit(requested: Option<usize>) -> usize {
     requested
         .unwrap_or(DEFAULT_LIST_LIMIT)
         .clamp(1, MAX_LIST_LIMIT)
 }
 
-fn base_argv(subcommand: &[&str], identity: Identity) -> Vec<String> {
+fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) -> Vec<String> {
     let mut argv: Vec<String> = vec!["lark-cli".to_string()];
     argv.extend(subcommand.iter().map(|part| (*part).to_string()));
     argv.push("--as".to_string());
     argv.push(identity.as_str().to_string());
-    argv.push("--format".to_string());
-    argv.push("json".to_string());
-    argv
-}
-
-fn push_body(argv: &mut Vec<String>, body: &MessageBody) {
-    match body {
-        MessageBody::Text(text) => {
-            argv.push("--text".to_string());
-            argv.push(text.clone());
-        }
-        MessageBody::Markdown(markdown) => {
-            argv.push("--markdown".to_string());
-            argv.push(markdown.clone());
-        }
+    if with_json_format {
+        argv.push("--format".to_string());
+        argv.push("json".to_string());
     }
+    argv
 }
 
 /// `lark_send_message` -> `lark-cli im +messages-send`.
@@ -123,7 +147,11 @@ pub fn send_message_argv(
     recipient: &Recipient,
     body: &MessageBody,
 ) -> Vec<String> {
-    let mut argv = base_argv(&["im", "+messages-send"], identity);
+    let mut argv = base_argv(
+        &["im", "+messages-send"],
+        identity,
+        /*with_json_format*/ true,
+    );
     match recipient {
         Recipient::ChatId(chat_id) => {
             argv.push("--chat-id".to_string());
@@ -134,7 +162,7 @@ pub fn send_message_argv(
             argv.push(user_id.clone());
         }
     }
-    push_body(&mut argv, body);
+    body.push_content_args(&mut argv);
     argv
 }
 
@@ -145,13 +173,17 @@ pub fn reply_message_argv(
     body: &MessageBody,
     reply_in_thread: bool,
 ) -> Vec<String> {
-    let mut argv = base_argv(&["im", "+messages-reply"], identity);
+    let mut argv = base_argv(
+        &["im", "+messages-reply"],
+        identity,
+        /*with_json_format*/ true,
+    );
     argv.push("--message-id".to_string());
     argv.push(message_id.to_string());
     if reply_in_thread {
         argv.push("--reply-in-thread".to_string());
     }
-    push_body(&mut argv, body);
+    body.push_content_args(&mut argv);
     argv
 }
 
@@ -162,7 +194,11 @@ pub fn list_messages_argv(
     limit: usize,
     order: MessageOrder,
 ) -> Vec<String> {
-    let mut argv = base_argv(&["im", "+chat-messages-list"], identity);
+    let mut argv = base_argv(
+        &["im", "+chat-messages-list"],
+        identity,
+        /*with_json_format*/ true,
+    );
     argv.push("--chat-id".to_string());
     argv.push(chat_id.to_string());
     argv.push("--page-size".to_string());
@@ -174,7 +210,11 @@ pub fn list_messages_argv(
 
 /// `lark_search_messages` -> `lark-cli im +messages-search`.
 pub fn search_messages_argv(identity: Identity, query: &str, limit: usize) -> Vec<String> {
-    let mut argv = base_argv(&["im", "+messages-search"], identity);
+    let mut argv = base_argv(
+        &["im", "+messages-search"],
+        identity,
+        /*with_json_format*/ true,
+    );
     argv.push("--query".to_string());
     argv.push(query.to_string());
     argv.push("--page-size".to_string());
@@ -184,33 +224,51 @@ pub fn search_messages_argv(identity: Identity, query: &str, limit: usize) -> Ve
 
 /// `lark_get_chat` -> `lark-cli im chats get`.
 pub fn get_chat_argv(identity: Identity, chat_id: &str) -> Vec<String> {
-    let mut argv = base_argv(&["im", "chats", "get"], identity);
+    let mut argv = base_argv(
+        &["im", "chats", "get"],
+        identity,
+        /*with_json_format*/ true,
+    );
     argv.push("--chat-id".to_string());
     argv.push(chat_id.to_string());
     argv
 }
 
 /// Build the `lark-cli event consume` argv for the inbound push subscriber.
+///
+/// `event consume` rejects `--format`, so this builder omits it.
 pub fn event_consume_argv(identity: Identity) -> Vec<String> {
-    let mut argv = base_argv(&["event", "consume", "im.message.receive_v1"], identity);
-    // `event consume` is NDJSON by default; drop the `--format json` that the
-    // shared base adds so we never ask it to pretty-print a stream.
-    if let Some(format_idx) = argv.iter().position(|part| part == "--format") {
-        argv.drain(format_idx..format_idx + 2);
-    }
-    argv
+    base_argv(
+        &["event", "consume", "im.message.receive_v1"],
+        identity,
+        /*with_json_format*/ false,
+    )
 }
 
+/// Hard ceiling for a single `lark-cli` tool invocation.
+pub const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Execute a `lark-cli` argv and parse its JSON stdout.
+///
+/// stdin is set to null so the child can never read (and thereby steal) the
+/// MCP server's JSON-RPC stream, and the call is bounded by [`TOOL_TIMEOUT`] so
+/// a wedged CLI cannot hang the tool forever.
 pub async fn run_json(argv: &[String]) -> Result<Value> {
     let (program, args) = argv
         .split_first()
         .context("lark-cli argv must not be empty")?;
-    let output = tokio::process::Command::new(program)
+    let child = tokio::process::Command::new(program)
         .args(args)
-        .output()
-        .await
-        .with_context(|| format!("failed to run {program}"))?;
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .with_context(|| format!("failed to spawn {program}"))?;
+    let output = match tokio::time::timeout(TOOL_TIMEOUT, child.wait_with_output()).await {
+        Ok(result) => result.with_context(|| format!("failed to run {program}"))?,
+        Err(_) => anyhow::bail!("lark-cli timed out after {}s", TOOL_TIMEOUT.as_secs()),
+    };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         anyhow::bail!(
@@ -224,12 +282,65 @@ pub async fn run_json(argv: &[String]) -> Result<Value> {
         .with_context(|| format!("failed to parse lark-cli JSON output: {}", stdout.trim()))
 }
 
-/// Execute a `lark-cli` argv (used for non-JSON plumbing and tests' dry runs).
-pub fn command(argv: &[String]) -> Result<Command> {
-    let (program, args) = argv
-        .split_first()
-        .context("lark-cli argv must not be empty")?;
-    let mut command = Command::new(program);
-    command.args(args);
-    Ok(command)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_body_uses_content_not_text_flag() {
+        let argv = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Text("@probe_secret.txt".to_string()),
+        );
+        assert!(argv.iter().any(|part| part == "--content"));
+        assert!(!argv.iter().any(|part| part == "--text"));
+        assert!(!argv.iter().any(|part| part == "--markdown"));
+        let content = argv
+            .iter()
+            .position(|p| p == "--content")
+            .map(|i| &argv[i + 1])
+            .unwrap();
+        assert_eq!(content, "{\"text\":\"@probe_secret.txt\"}");
+    }
+
+    #[test]
+    fn dash_body_is_literal_in_content() {
+        let argv = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Text("-".to_string()),
+        );
+        let content = argv
+            .iter()
+            .position(|p| p == "--content")
+            .map(|i| &argv[i + 1])
+            .unwrap();
+        assert_eq!(content, "{\"text\":\"-\"}");
+    }
+
+    #[test]
+    fn markdown_body_uses_post_and_content() {
+        let argv = reply_message_argv(
+            Identity::Bot,
+            "om_1",
+            &MessageBody::Markdown("**hi** @x".to_string()),
+            false,
+        );
+        let msg_type = argv
+            .iter()
+            .position(|p| p == "--msg-type")
+            .map(|i| &argv[i + 1])
+            .unwrap();
+        assert_eq!(msg_type, "post");
+        let content = argv
+            .iter()
+            .position(|p| p == "--content")
+            .map(|i| &argv[i + 1])
+            .unwrap();
+        assert_eq!(
+            content,
+            "{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"**hi** @x\"}]]}}"
+        );
+    }
 }

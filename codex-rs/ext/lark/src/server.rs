@@ -12,7 +12,9 @@ use rmcp::handler::server::ServerHandler;
 use rmcp::model::CallToolRequestParams;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
+use rmcp::model::Implementation;
 use rmcp::model::InitializeRequestParams;
+use rmcp::model::InitializeResult;
 use rmcp::model::ListToolsResult;
 use rmcp::model::PaginatedRequestParams;
 use rmcp::model::ServerCapabilities;
@@ -149,6 +151,11 @@ impl ServerHandler for LarkMcpServer {
                     .to_string(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),
+            server_info: Implementation {
+                name: "morpheus-lark-mcp".to_string(),
+                version: env!("CARGO_PKG_VERSION").to_string(),
+                ..Implementation::default()
+            },
             ..ServerInfo::default()
         }
     }
@@ -208,8 +215,7 @@ impl ServerHandler for LarkMcpServer {
         &self,
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<rmcp::model::InitializeResult, McpError>> + Send + '_
-    {
+    ) -> impl std::future::Future<Output = Result<InitializeResult, McpError>> + Send + '_ {
         if context.peer.peer_info().is_none() {
             context.peer.set_peer_info(request);
         }
@@ -224,7 +230,6 @@ impl ServerHandler for LarkMcpServer {
             .peer
             .peer_info()
             .and_then(|info| subscriber_method(info.capabilities.extensions.as_ref()));
-        let identity = self.identity;
         async move {
             let Some(method) = method else {
                 tracing::info!(
@@ -236,15 +241,9 @@ impl ServerHandler for LarkMcpServer {
             if guard.is_some() {
                 return;
             }
-            match Subscriber::spawn(identity, method, context.peer) {
-                Ok(subscriber) => {
-                    *guard = Some(subscriber);
-                    tracing::info!("inbound Lark message push enabled");
-                }
-                Err(err) => {
-                    tracing::warn!(error = %err, "failed to start lark-cli event consumer");
-                }
-            }
+            let subscriber = Subscriber::spawn(method, context.peer);
+            *guard = Some(subscriber);
+            tracing::info!("inbound Lark message push enabled");
         }
     }
 }
@@ -385,17 +384,6 @@ fn get_chat_tool() -> Tool {
     tool
 }
 
-/// Convenience for tests and callers that only need the five tool names.
-pub fn tool_names() -> [&'static str; 5] {
-    [
-        SEND_MESSAGE_TOOL,
-        REPLY_MESSAGE_TOOL,
-        LIST_MESSAGES_TOOL,
-        SEARCH_MESSAGES_TOOL,
-        GET_CHAT_TOOL,
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,8 +404,8 @@ mod tests {
                 "json",
                 "--chat-id",
                 "oc_1",
-                "--text",
-                "hi"
+                "--content",
+                "{\"text\":\"hi\"}"
             ]
         );
     }
@@ -441,8 +429,10 @@ mod tests {
                 "json",
                 "--user-id",
                 "ou_1",
-                "--markdown",
-                "**hi**"
+                "--msg-type",
+                "post",
+                "--content",
+                "{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"**hi**\"}]]}}"
             ]
         );
     }
@@ -506,8 +496,8 @@ mod tests {
                 "--message-id",
                 "om_1",
                 "--reply-in-thread",
-                "--text",
-                "ok"
+                "--content",
+                "{\"text\":\"ok\"}"
             ]
         );
     }
@@ -569,6 +559,21 @@ mod tests {
                 "oc_1"
             ]
         );
+    }
+
+    #[test]
+    fn send_tool_passes_at_and_dash_bodies_as_literal_content() {
+        for body in ["@probe_secret.txt", "-", "@all notice"] {
+            let argv = send_argv(Identity::Bot, json!({"chat_id": "oc", "text": body})).unwrap();
+            assert!(!argv.iter().any(|p| p == "--text"));
+            let content = argv
+                .iter()
+                .position(|p| p == "--content")
+                .map(|i| &argv[i + 1])
+                .unwrap();
+            let parsed: serde_json::Value = serde_json::from_str(content).unwrap();
+            assert_eq!(parsed["text"], serde_json::Value::String(body.to_string()));
+        }
     }
 
     #[test]

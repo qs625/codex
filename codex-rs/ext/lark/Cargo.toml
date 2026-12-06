@@ -19,7 +19,6 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 rmcp = { workspace = true, default-features = false, features = [
-    "schemars",
     "server",
     "transport-async-rw",
     "transport-io",
@@ -38,6 +37,4 @@ tokio = { workspace = true, features = [
     "time",
 ] }
 tracing = { workspace = true }
-
-[dev-dependencies]
-pretty_assertions = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }

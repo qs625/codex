@@ -28,9 +28,12 @@ use crate::cli::event_consume_argv;
 use crate::events::notification_params;
 use crate::events::parse_event_line;
 
-/// Capability extension key advertised by the current kernel.
+/// New capability extension key. The in-repo kernel currently advertises the
+/// legacy `io.codex/mcp-input` key, so this branch only activates once the kernel
+/// and `rmcp-client` handler are migrated together (see `MCP_INPUT_METHOD` in
+/// `rmcp-client/src/elicitation_client_service.rs`).
 pub const MORPHEUS_MCP_INPUT_KEY: &str = "io.morpheus/mcp-input";
-/// Legacy capability extension key advertised by older kernels.
+/// Legacy capability extension key advertised by the current in-repo kernel.
 pub const CODEX_MCP_INPUT_KEY: &str = "io.codex/mcp-input";
 
 /// Which `mcp-input` notification method to emit, chosen from the extension the
@@ -69,7 +72,6 @@ pub fn subscriber_method(extensions: Option<&ExtensionCapabilities>) -> Option<S
 
 /// Handle to the running subscriber task. Dropping the server aborts the task.
 pub struct Subscriber {
-    restart_allowed: Arc<AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -80,36 +82,25 @@ impl Drop for Subscriber {
 }
 
 impl Subscriber {
-    /// Spawn the subscriber loop. The `restart_allowed` flag is shared with the
+    /// Spawn the subscriber loop. Inbound `im.message.receive_v1` is bot-only in
+    /// `lark-cli`, so the subscriber always runs as bot regardless of the
+    /// outbound sending identity. The `restart_allowed` flag is shared with the
     /// loop and guarantees at most one restart across the server lifetime.
-    pub fn spawn(
-        identity: Identity,
-        method: SubscriberMethod,
-        peer: Peer<RoleServer>,
-    ) -> std::io::Result<Self> {
+    pub fn spawn(method: SubscriberMethod, peer: Peer<RoleServer>) -> Self {
         let restart_allowed = Arc::new(AtomicBool::new(true));
-        let task_restart = Arc::clone(&restart_allowed);
         let task = tokio::spawn(async move {
-            run_supervisor(identity, method, peer, task_restart).await;
+            run_supervisor(method, peer, restart_allowed).await;
         });
-        Ok(Self {
-            restart_allowed,
-            task,
-        })
-    }
-
-    /// Exposed for tests: whether a restart is still permitted.
-    pub fn restart_pending(&self) -> bool {
-        self.restart_allowed.load(Ordering::SeqCst)
+        Self { task }
     }
 }
 
 async fn run_supervisor(
-    identity: Identity,
     method: SubscriberMethod,
     peer: Peer<RoleServer>,
     restart_allowed: Arc<AtomicBool>,
 ) {
+    let identity = Identity::Bot;
     if let Err(err) = run_once(identity, method, peer.clone()).await {
         tracing::warn!(error = %err, "lark-cli event consumer exited with error");
     }
