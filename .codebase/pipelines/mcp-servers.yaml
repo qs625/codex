@@ -1,0 +1,84 @@
+name: morpheus mcp-servers
+trigger:
+  change:
+    types: [create, push, update]
+    # Only the standalone MCP server workspaces and this pipeline file. These
+    # workspaces are NOT part of the codex-rs Cargo workspace, so they get their
+    # own pipeline and cache scope.
+    paths:
+      - "mcp-servers/**"
+      - ".codebase/pipelines/mcp-servers.yaml"
+
+jobs:
+  rust-check:
+    name: MCP servers check and tests
+    image: hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
+    timeout: 60
+    envs:
+      # Use the toolchain already baked into the image (same reason as
+      # ci.yaml's rust-check: a fresh rustup install hits the image's
+      # cross-device /root/.rustup layout).
+      RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      # The standalone workspace currently only pulls registry deps, but keep
+      # the same proxy + retry settings as codex-rs in case a git dep is added.
+      http_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      https_proxy: http://sys-proxy-rd-relay.byted.org:8118
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_NET_RETRY: "5"
+      CARGO_HTTP_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout
+        inputs:
+          depth: 1
+      - uses: actions/setup-proxy
+      - name: Install system dependencies
+        commands:
+          - apt-get update
+          - DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends pkg-config libcap-dev build-essential
+      # Cache scoping mirrors ci.yaml: main writes a per-day key, other branches
+      # write a throwaway key and restore the newest main entry. Keys use a
+      # `mcp-servers-` prefix so they never collide with the codex-rs caches.
+      - id: cache_scope
+        name: Compute cache scope
+        commands:
+          - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+      - id: cargo_checksum
+        uses: actions/checksum@v1
+        inputs:
+          paths:
+            - mcp-servers/lark/Cargo.lock
+            - mcp-servers/lark/rust-toolchain.toml
+      - name: Cache cargo registry
+        uses: actions/cache
+        inputs:
+          paths:
+            - /root/.cargo/registry
+          key: mcp-servers-registry-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cargo_checksum.Outputs.hash }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - mcp-servers-registry-main-${{ Steps.cargo_checksum.Outputs.hash }}-
+      - name: Cache rust target
+        uses: actions/cache
+        inputs:
+          paths:
+            - mcp-servers/lark/target
+          key: mcp-servers-target-${{ Steps.cache_scope.Outputs.scope }}-${{ Steps.cache_scope.Outputs.suffix }}
+          restore_keys:
+            - mcp-servers-target-main-
+      - name: Report runner resources
+        commands:
+          - echo "nproc=$(nproc) cgroup=$(cat /sys/fs/cgroup/cpu.max 2>/dev/null || echo unknown) mem=$(free -g 2>/dev/null | awk '/Mem:/{print $2"G"}' || echo unknown)"
+          - echo "rustc=$(rustc --version 2>&1 || echo missing) cargo=$(cargo --version 2>&1 || echo missing)"
+          - echo "toolchain=$(rustup show active-toolchain 2>&1 || echo unknown)"
+      - name: Workspace check
+        commands:
+          - git config --global http.proxy "$http_proxy"
+          # This workspace has its own Cargo.lock; no `--locked` yet so the
+          # first run can reconcile the lock against resolution.
+          - cd mcp-servers/lark && cargo fetch && cargo check --all-targets --offline && cargo test --offline
+      - name: Clippy
+        commands:
+          - cd mcp-servers/lark && cargo clippy --all-targets --offline -- -D warnings
+      - name: Rustfmt
+        commands:
+          - cd mcp-servers/lark && cargo fmt --check
