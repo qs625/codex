@@ -1602,7 +1602,7 @@ fn compact_prompt_control_item(compact_prompt: &str) -> ResponseItem {
     }
 }
 
-fn is_compact_prompt_control_item(item: &ResponseItem, compact_prompt: &str) -> bool {
+pub(crate) fn is_compact_prompt_control_item(item: &ResponseItem, compact_prompt: &str) -> bool {
     matches!(
         item,
         ResponseItem::Message { role, content, .. }
