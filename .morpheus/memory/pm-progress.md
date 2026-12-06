@@ -13,7 +13,30 @@ Earlier records are archived verbatim and do not override the active queue:
   — 16 entries including the cross-process aggregation errors, the retracted
   projection-cache claim, and the 1.7GB MCP V8-heap finding.
 
-## Active queue — 2026-11-26
+## Active queue — 2026-12-07
+
+### In flight 2026-12-07 (installed capsule `2e6a5913`, sourceCommit `9e19a6f699`)
+
+- **T36 审计视图设计**：`ui_design_2` 正在按 reviewer_2 的 P1（step-9 计数口径 32/9 不自洽）+ 7 条 P2 + 3 条 P3
+  原地修订 `.morpheus/design/input-source-and-reply-tool/review.html`。PM 已复核当前文件（sha256
+  `6abc58ea…`）P1 已改成「全部 32 条 · 当前过滤 32 条」且写明「无可见过滤时 M=N」，但文件仍在
+  main checkout 的未提交状态（review.html + 11 张新 PNG），需 designer 提交到分支后由 PM 合并。
+- **T32 待发送输入队列**：`0fdd4585` 仍等用户 A/B/C 决策（idle 假设在运行时不可达）。
+- **agent role body 上限** `be5d1384`：`MAX_MARKDOWN_AGENT_BODY_LEN` 8K → 32K 字符，已派 `owner_dev`，
+  分支 `fix/agent-role-body-limit`。安装态根因证据：psm-analysis 的 `perf-owner.agent.md` 11525 字符被整份忽略，
+  导致 61 个 thread 每次启动都被 `unknown_agent_role` 跳过 restart recovery，并刷 66 条 WARN。
+- **thread/list restart recovery 角色解析串行化** `c809ec8c`：已派 `owner_dev_2`，分支
+  `perf/thread-list-role-config-parallel`。安装态证据：59 个不同 cwd × `load_latest_config`（p50 9.5ms）
+  顺序执行，对应 `thread/list` handler 的 209–3543ms 尖峰（正常 p50 5ms）。
+
+### CI 结论 2026-12-07（重要，已写入 user-preferences）
+
+main 上的 `submit` 触发不可靠：`ci.yaml` 在 main 只有 1 个 submit run（`1267851132162` @ `30793287b0`，
+正是改 trigger 的那次 merge），之后 `d1c2ba4987` / `5c51845fea` / `9e19a6f699` 三次 merge 都没产生 run。
+已排除「分支过滤」与「缺 submit」两种解释。结论：不再改 trigger；分支 CI 是唯一可靠自动门禁，main 侧以
+PM 本地完整 Capsule + 安装态验收为准。
+
+## Historical active queue — 2026-11-26
 
 ### Retracted 2026-11-26: the whole 2026-11-24 debug phase table
 
@@ -2771,6 +2794,16 @@ PM 源码溯源纠正了上条「guardian 可能是真实回归」的猜测：
 - tui/src/custom_terminal.rs:458 pub fn get_cursor_position 带 #[allow(dead_code)]，但实际被 tui.rs:916（pending_viewport_area，从 tui.rs:760 draw 可达）调用；Terminal<B> 无含该方法的 trait（仅固有方法），调用确解析到它。PM 临时删该 allow 后 cargo check -p tui EXIT=0 无任何 dead_code 警告 → allow 过时。
 - 合并 e678243dd1（merge d626790237，纯删 1 行）。owner check/build -p tui exit=0 无 dead_code 警告。已同步 dev 三 checkout。
 - 状态：pending_capsule_delivery（零行为变化，随 retry UI 一起构建；installed 仍 3ee759e5/source 007323a9af）。
+
+### 2026-12-07 01:2x 功能收口 + Capsule 交付（installed effective）
+
+- canonical 收口：T31 协议 source（`ea44b99445` + `2299b782b5`）、T34 openai-backend-client 死 Cloud Tasks API（`a1d19174bf`）、T32 待发送输入设计稿（`390658dda8`）、T30 body 超限死循环（`b3ee483f94`）。全部经固定 reviewer PASS + 分支 CI 双绿后 `merge --no-ff`。
+- T30 根因：非 staged compact 失败后把 compact prompt control item 留在 history，下一次 pre-sampling compact 再追加一份 → body 每次 +2531 字节。修复=按 prompt 精确删除控制项（staged 路径排除）、所有 size 失败走 `mark_terminal_handoff`、pre-sampling 终态失败把用户消息按正常用户轮记录（`TurnAborted` 单独分支不记录）、同类终态错误 3 次熔断。
+- Capsule：`pnpm run package:root-worker-prototype:mac:capsule`（release 23m42s）→ `sha256:371497b5…`，sourceCommit `8fb6fc69c2`，288 entries，codesign `--deep --strict` exit 0，app-server 299MB。首次 `request_runtime_restart` 只重启了旧 capsule；用 `MorpheusLauncher select-candidate` 选中新 capsule 后再次 restart 才生效（教训：request_runtime_restart 只重启「已选中」的 capsule，构建后必须先 select）。
+- 安装态验收：control current=`371497b5`、externalPrevious=`2a25e137`（可回滚）；全部进程来自新 artifact；app-server 含 T31 标记（`external_app` 13、`McpInput` 20）、T34 端点零命中、T30 错误文案在位；前端 bundle 含 `retryRowState`/`RetryAttempt`/`scope`（T28）；App UI 正常（7 项目侧栏 + 目标面板）；近 30min `pre-sampling compact` 刷屏 0 条、新 ERROR 0（仅 4 条既有本地 ollama 刷新失败）。
+- CI 平台事实：main 上 push 不触发 run（普通 commit 与 merge commit 都实测过），`branches: ['!main']` 已移除也无效，`submit` 事件写法同样无效。两次试验性改动 `e3d6858472`/`34ad0c2cb6` 与探针 `8fb6fc69c2` 已全部 revert，main 树与 `b3ee483f94` 逐字节一致（`git diff b3ee483f94..HEAD` 为空）。已记入 user-preferences。
+- 在跑：T31-② 入站 MCP input 对话投影（owner_dev，分支 `chore/display-mcp-input`，head `b9389136a4`，reviewer PASS，CI `1267733656322` 双绿 + `1267761018882` 绿），owner 正在补删 reviewer 指出的死字段/CSS 增量。
+- 待用户决策：T32 队列设计稿的 idle 假设在运行时不可达（重试期 task 仍在，`handlers.rs` 先 `steer_input` 成功 → 进 `turn_state.pending_input`），已 `request_decision`（A 改投影 turn pending 并另做 storyboard / B 维持 idle-only / C 只留设计）。
 
 ### 2026-12-04 三项清理批量 Capsule 交付（已安装生效）
 
