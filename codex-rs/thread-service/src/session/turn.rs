@@ -535,8 +535,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     info!("Pre-sampling compact error: {error:#}");
                     sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
                         .await;
-                    defer_unrecorded_turn_input(sess.as_ref(), &input).await;
-                    sess.mark_current_turn_terminal_failure().await;
+                    record_unrecorded_turn_input(sess.as_ref(), turn_context.as_ref(), &input).await;
+                    sess.mark_current_turn_terminal_handoff().await;
                     return None;
                 }
                 Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
@@ -546,9 +546,9 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     );
                     // Pre-sampling compact runs before the user prompt is
                     // recorded, so a terminal failure here would otherwise drop
-                    // the message the user just sent. Keep it queued for the
-                    // next turn instead.
-                    defer_unrecorded_turn_input(sess.as_ref(), &input).await;
+                    // the message the user just sent. Record it as a normal
+                    // user turn so it stays visible and in context.
+                    record_unrecorded_turn_input(sess.as_ref(), turn_context.as_ref(), &input).await;
                     send_terminal_request_body_too_large_error(
                         sess.as_ref(),
                         turn_context.as_ref(),
@@ -560,8 +560,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 }
                 Err(err) => {
                     error!("Failed to run pre-sampling compact: {err:#}");
-                    defer_unrecorded_turn_input(sess.as_ref(), &input).await;
-                    sess.mark_current_turn_terminal_failure().await;
+                    record_unrecorded_turn_input(sess.as_ref(), turn_context.as_ref(), &input).await;
+                    sess.mark_current_turn_terminal_handoff().await;
                     return None;
                 }
             }
@@ -965,7 +965,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                     EventMsg::Error(error.to_error_event(None)),
                                 )
                                 .await;
-                                sess.mark_current_turn_terminal_failure().await;
+                                sess.mark_current_turn_terminal_handoff().await;
                                 return None;
                             }
                             Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
@@ -983,7 +983,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 return None;
                             }
                             Err(_) => {
-                                sess.mark_current_turn_terminal_failure().await;
+                                sess.mark_current_turn_terminal_handoff().await;
                                 return None;
                             }
                         }
@@ -1315,30 +1315,29 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     last_agent_message
 }
 
-/// Preserves user input that a turn failed before recording into history.
+/// Records user input that a turn failed before the normal prompt path reached.
 ///
 /// Pre-sampling compaction runs before `record_user_prompt_and_emit_turn_item`,
-/// so a terminal failure there leaves the just-submitted message neither in
-/// history nor in any pending queue. Putting it back at the front of the turn's
-/// pending input keeps it in order ahead of any steers and lets teardown return
-/// it to the next turn instead of silently dropping it.
-async fn defer_unrecorded_turn_input(sess: &Session, input: &[UserInput]) {
+/// so a terminal failure there would otherwise drop the message the user just
+/// sent from both history and the UI. Recording it exactly like a normal user
+/// turn keeps it visible and in context, matching what the user sees when a
+/// turn fails later in sampling.
+async fn record_unrecorded_turn_input(
+    sess: &Session,
+    turn_context: &TurnContext,
+    input: &[UserInput],
+) {
     if input.is_empty() {
         return;
     }
     let projected = model_input::project_user_input(input.to_vec());
-    let pending = PendingInputItem::user_message(
-        input.to_vec(),
+    sess.record_user_prompt_and_emit_turn_item(
+        turn_context,
+        input,
         ResponseItem::from(projected.response_input_item),
         projected.model_input_provenance,
-    );
-    if sess
-        .prepend_pending_input(vec![pending.clone()])
-        .await
-        .is_err()
-    {
-        sess.queue_response_items_for_next_turn(vec![pending]).await;
-    }
+    )
+    .await;
 }
 
 fn recoverable_model_context_target(

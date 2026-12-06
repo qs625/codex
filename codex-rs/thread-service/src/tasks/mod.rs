@@ -625,40 +625,6 @@ impl Session {
         }
     }
 
-    /// Returns a terminated turn's unconsumed input to the idle queue.
-    ///
-    /// The turn ended before any model response, so this input was never
-    /// admitted to history. Queueing it keeps it visible to the user and lets
-    /// the next real turn consume it, without restarting the failed turn.
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "terminal turn teardown must atomically move pending-input state"
-    )]
-    async fn defer_terminal_pending_input(
-        &self,
-        turn_state: &Arc<tokio::sync::Mutex<crate::state::TurnState>>,
-    ) {
-        let _scheduler = self.scheduler.lock().await;
-        let pending_input = {
-            let active = self.active_turn.lock().await;
-            let Some(active_turn) = active.as_ref() else {
-                return;
-            };
-            if !active_turn.tasks.is_empty() || !Arc::ptr_eq(&active_turn.turn_state, turn_state) {
-                return;
-            }
-            let mut ts = turn_state.lock().await;
-            let pending_input = ts.take_pending_input();
-            ts.defer_async_input_to_next_turn();
-            pending_input
-        };
-        if pending_input.is_empty() {
-            return;
-        }
-        self.idle_pending_input.lock().await.extend(pending_input);
-        self.note_thread_wait_event(crate::session::thread_wait::ThreadWaitSource::QueuedInput);
-    }
-
     #[expect(
         clippy::await_holding_invalid_type,
         reason = "turn teardown must atomically clear active-turn and pending-input state"
@@ -1076,20 +1042,6 @@ impl Session {
         turn_state.record_terminal_size_failure(kind)
     }
 
-    /// Ends the current turn for a terminal failure that produced no model
-    /// response (for example an unrecoverable compact error).
-    pub(crate) async fn mark_current_turn_terminal_failure(&self) {
-        let turn_state = {
-            let active = self.active_turn.lock().await;
-            active
-                .as_ref()
-                .map(|active_turn| Arc::clone(&active_turn.turn_state))
-        };
-        if let Some(turn_state) = turn_state {
-            turn_state.lock().await.mark_terminal_failure();
-        }
-    }
-
     pub(crate) async fn current_turn_has_terminal_handoff(&self) -> bool {
         let turn_state = {
             let active = self.active_turn.lock().await;
@@ -1130,7 +1082,6 @@ impl Session {
             let mut turn_tool_calls = 0_u64;
             let records_turn_token_usage_on_span;
             let mut terminal_handoff = false;
-            let mut terminal_failure = false;
             let admission = {
                 let active = self.active_turn.lock().await;
                 active.as_ref().and_then(|a| a.tasks.get(&turn_context.sub_id))
@@ -1170,7 +1121,6 @@ impl Session {
                 turn_tool_calls = ts.tool_calls;
                 token_usage_at_turn_start = Some(ts.token_usage_at_turn_start.clone());
                 terminal_handoff = ts.terminal_handoff();
-                terminal_failure = ts.terminal_failure();
             }
             // Emit token usage metrics.
             if let Some(token_usage_at_turn_start) = token_usage_at_turn_start {
@@ -1315,28 +1265,14 @@ impl Session {
                 warn!("failed to finish turn goal accounting: {err}");
             }
             let restart_for_leftover_pending_input = if should_clear_active_turn {
-                if terminal_failure {
-                    // A failed turn produced no usable model response, so its
-                    // unconsumed input must not be recorded as if the model had
-                    // seen it. Keep it queued for the next user-driven turn
-                    // instead of dropping it or restarting the dead turn.
-                    if let Some(turn_state) = turn_state.as_ref() {
-                        self.defer_terminal_pending_input(turn_state).await;
-                        // Clear the empty active turn so the session returns to
-                        // idle and a later user message can start a fresh turn.
-                        let _ = self.finalize_finished_turn_state(turn_state).await;
-                    }
-                    None
+                let preparation = if let Some(turn_state) = turn_state.as_ref() {
+                    self.prepare_finished_turn_state(turn_state).await
                 } else {
-                    let preparation = if let Some(turn_state) = turn_state.as_ref() {
-                        self.prepare_finished_turn_state(turn_state).await
-                    } else {
-                        FinishedTurnPreparation::Noop
-                    };
-                    preparation
-                        .record_leftover(self.as_ref(), turn_context.as_ref())
-                        .await
-                }
+                    FinishedTurnPreparation::Noop
+                };
+                preparation
+                    .record_leftover(self.as_ref(), turn_context.as_ref())
+                    .await
             } else {
                 None
             };

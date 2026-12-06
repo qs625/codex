@@ -50,7 +50,6 @@ pub struct TurnState {
     granted_permissions: Option<AdditionalPermissionProfile>,
     strict_auto_review_enabled: bool,
     terminal_handoff: bool,
-    terminal_failure: bool,
     terminal_size_failures: Option<(TerminalSizeFailureKind, u32)>,
     pub tool_calls: u64,
     pub has_memory_citation: bool,
@@ -71,7 +70,6 @@ impl Default for TurnState {
             granted_permissions: None,
             strict_auto_review_enabled: false,
             terminal_handoff: false,
-            terminal_failure: false,
             terminal_size_failures: None,
             tool_calls: 0,
             has_memory_citation: false,
@@ -104,12 +102,6 @@ impl TurnState {
         self.terminal_handoff
     }
 
-    /// Marks a turn that ended on a failure rather than a model response.
-    pub(crate) fn mark_terminal_failure(&mut self) {
-        self.terminal_handoff = true;
-        self.terminal_failure = true;
-    }
-
     /// Records one terminal request-size failure and reports whether it should
     /// still be surfaced to the user.
     ///
@@ -125,19 +117,12 @@ impl TurnState {
             _ => 1,
         };
         self.terminal_size_failures = Some((kind, count));
-        self.terminal_failure = true;
+        self.mark_terminal_handoff();
         if count <= MAX_CONSECUTIVE_TERMINAL_SIZE_FAILURES {
             TerminalSizeFailureReport::Report
         } else {
             TerminalSizeFailureReport::Suppress
         }
-    }
-
-    /// Whether this turn ended on a failure rather than a normal model
-    /// response. Such a turn produced no model output, so its unconsumed input
-    /// must not be recorded as if the model had seen it.
-    pub(crate) fn terminal_failure(&self) -> bool {
-        self.terminal_failure
     }
 
     pub fn insert_pending_approval(
@@ -394,7 +379,7 @@ mod tests {
             state.record_terminal_size_failure(TerminalSizeFailureKind::RequestBodyTooLarge),
             TerminalSizeFailureReport::Suppress
         );
-        assert!(state.terminal_failure());
+        assert!(state.terminal_handoff());
         // A different failure kind starts its own run of reports.
         assert_eq!(
             state.record_terminal_size_failure(TerminalSizeFailureKind::ContextWindowExceeded),

@@ -3610,15 +3610,13 @@ async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
         session.current_turn_has_terminal_handoff().await,
         "a terminal compact size failure must mark the turn terminal so it is not restarted"
     );
-    let queued = session.get_pending_input().await;
-    assert_eq!(
-        queued.len(),
-        1,
-        "the user prompt that never reached history must stay pending for the next turn"
-    );
+    let history = session.clone_history().await;
     assert!(
-        matches!(&queued[0], crate::PendingInputItem::UserMessage { .. }),
-        "the preserved pending input must be the user's message"
+        history.raw_items().iter().any(|item| matches!(
+            item,
+            protocol::models::ResponseItem::Message { role, .. } if role == "user"
+        )),
+        "the user prompt that failed before sampling must be recorded so it stays visible"
     );
 }
 
