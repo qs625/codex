@@ -10,6 +10,7 @@ mod event_processor_with_human_output;
 pub(crate) mod event_processor_with_jsonl_output;
 pub(crate) mod exec_events;
 mod oss_providers;
+pub(crate) mod sandbox_summary;
 
 use app_server_client::DEFAULT_IN_PROCESS_CHANNEL_CAPACITY;
 use app_server_client::EnvironmentManager;
