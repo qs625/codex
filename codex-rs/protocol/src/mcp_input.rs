@@ -610,4 +610,3 @@ mod tests {
         assert_eq!(parsed, capabilities);
     }
 }
-// ci trigger probe: main push must run morpheus ci
