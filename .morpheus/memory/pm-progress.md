@@ -17,17 +17,21 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ### In flight 2026-12-07 (installed capsule `2e6a5913`, sourceCommit `9e19a6f699`)
 
-- **T36 审计视图设计**：`ui_design_2` 正在按 reviewer_2 的 P1（step-9 计数口径 32/9 不自洽）+ 7 条 P2 + 3 条 P3
-  原地修订 `.morpheus/design/input-source-and-reply-tool/review.html`。PM 已复核当前文件（sha256
-  `6abc58ea…`）P1 已改成「全部 32 条 · 当前过滤 32 条」且写明「无可见过滤时 M=N」，但文件仍在
-  main checkout 的未提交状态（review.html + 11 张新 PNG），需 designer 提交到分支后由 PM 合并。
+- **T36 审计视图设计**：已收口。`ui_design_2` 提交 `727ee30ad6`，reviewer_2 两轮 FAIL→修订→最终 PASS
+  绑定 `review.html` sha256 `ba27018e…`，PM merge 为 `b907e49f32`。设计仍在等用户确认后才派实现。
+  实现前数据可行性已核实（`~/.morpheus/analysis-artifacts/t36-audit-feasibility.md`）：`input_id` 非 thread 内
+  唯一（行主键用 `entry.id`）、出站 ref 只能按 `(server, tool)` 白名单回填（`unavailable` 是常态）、
+  **时间戳只有 turn 级**（逐行精确时间需另开后端 schema 任务）。
 - **T32 待发送输入队列**：`0fdd4585` 仍等用户 A/B/C 决策（idle 假设在运行时不可达）。
-- **agent role body 上限** `be5d1384`：`MAX_MARKDOWN_AGENT_BODY_LEN` 8K → 32K 字符，已派 `owner_dev`，
-  分支 `fix/agent-role-body-limit`。安装态根因证据：psm-analysis 的 `perf-owner.agent.md` 11525 字符被整份忽略，
-  导致 61 个 thread 每次启动都被 `unknown_agent_role` 跳过 restart recovery，并刷 66 条 WARN。
-- **thread/list restart recovery 角色解析串行化** `c809ec8c`：已派 `owner_dev_2`，分支
-  `perf/thread-list-role-config-parallel`。安装态证据：59 个不同 cwd × `load_latest_config`（p50 9.5ms）
-  顺序执行，对应 `thread/list` handler 的 209–3543ms 尖峰（正常 p50 5ms）。
+- **agent role body 上限** `be5d1384`：已完成并安装生效（8K→32K 字符，commit `18c435554e`，
+  merge `5fa0cf80d1`）。安装态：`agent_roles` WARN 从每次启动 31 条降到 0；`unknown_agent_role`
+  从 66 个 thread 降到 5 个（剩下 5 个是 cp_http_api 项目里已删除的 legacy owner/reviewer 角色，
+  判定正确）；74 个 perf-owner thread 中 8 个已 active。
+- **thread/list restart recovery 角色解析串行化** `c809ec8c`：已完成并安装生效（commit `3e803af4c1`，
+  merge `accb7750a0`）。安装态：`thread/list` handler p50 5ms / p90 17ms / max 17ms（8 样本），
+  对照前 48h 204 样本 p50 5 / p90 38 / **max 1643ms**，启动尖峰消失。
+- **当前安装态 Capsule**：`sha256:2ae66e52a6d8…`，sourceCommit `accb7750a0`，288 entries，
+  codesign `--deep --strict` exit 0，directChild pid 26135，externalPrevious `2e6a5913`（可回滚）。
 
 ### CI 结论 2026-12-07（重要，已写入 user-preferences）
 
