@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>重试等待期的待发送输入</title>
+<style>
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#fff;color:#292524;font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+nav{position:fixed;inset:0 auto 0 0;width:178px;overflow:auto;padding:20px 12px;border-right:1px solid #e7e5e4;background:#fcfcfb}
+nav strong{display:block;margin:0 6px 10px;font-size:13px;letter-spacing:.02em}
+nav a{display:block;padding:5px 6px;border-radius:5px;color:#44403c;text-decoration:none;font-size:12.5px}
+nav a:hover,nav a:focus-visible{background:#f5f5f4;color:#1c1917}
+main{margin-left:178px;padding:24px 30px 80px;max-width:1520px;min-width:0}
+h1{font-size:22px;line-height:1.35;margin:0 0 8px}
+h2{font-size:18px;line-height:1.4;margin:0 0 8px}
+section{padding:22px 0 30px;border-bottom:1px solid #e7e5e4;scroll-margin-top:14px}
+p{margin:8px 0;max-width:100ch}
+.note{color:#78716c;font-size:12px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;margin-top:12px;max-width:1180px}
+figure{margin:10px 0;min-width:0;max-width:720px}
+figure.ref{max-width:100%}
+figure.narrow{max-width:410px}
+figure button{display:block;width:100%;padding:0;border:1px solid #dedbd8;border-radius:8px;background:#fff;cursor:zoom-in;overflow:hidden}
+figure button:hover{border-color:#a8a29e}
+figure img{display:block;width:100%;height:auto}
+figcaption{font-size:12px;line-height:1.5;color:#57534e;margin-top:6px}
+figcaption b{color:#292524;font-weight:600}
+a{color:#1d4ed8}
+code{font-size:12px;background:#f5f5f4;border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}
+button:focus-visible,a:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+dl{display:grid;grid-template-columns:150px minmax(0,1fr);margin:12px 0;border-top:1px solid #e7e5e4}
+dt,dd{margin:0;padding:9px 0;border-bottom:1px solid #efedeb;vertical-align:top}
+dt{font-weight:600;padding-right:14px}
+dd{overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:12.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid #e7e5e4}
+th{background:#fafaf9;font-weight:600;white-space:nowrap}
+.status{display:inline-block;padding:1px 7px;border:1px solid #d6d3d1;border-radius:999px;font-size:11px;color:#57534e}
+.gap{align-self:start;margin:10px 0;padding:12px 14px;border:1px dashed #d6d3d1;border-radius:8px;background:#fafaf9;color:#57534e;font-size:12px;line-height:1.55}
+.locked{overflow:hidden}
+.review-lightbox{max-width:96vw;max-height:94vh;padding:0;border:0;border-radius:10px;background:transparent}
+.review-lightbox::backdrop{background:#000c}
+.review-lightbox__dialog{display:flex;flex-direction:column;align-items:center;justify-content:center;width:min(96vw,1500px);height:min(94vh,1000px);padding:12px;background:#fff;border-radius:10px}
+.review-lightbox__image{display:block;flex:1;min-height:0;max-width:100%;max-height:100%;object-fit:contain}
+.review-lightbox__caption{max-width:100%;margin:8px 0 0;color:#57534e;font-size:12px;text-align:center;overflow-wrap:anywhere}
+.review-lightbox__close{align-self:flex-end;margin-bottom:6px;padding:6px 14px;border:1px solid #d6d3d1;border-radius:7px;background:#fff;cursor:pointer}
+@media(max-width:860px){
+  nav{position:static;width:auto;height:auto;padding:12px;border-right:0;border-bottom:1px solid #e7e5e4}
+  nav a{display:inline-block;margin:2px}
+  main{margin:0;padding:18px 16px 60px}
+  .pair{grid-template-columns:1fr}
+  dl{grid-template-columns:1fr}
+  dt{padding-bottom:2px}
+  dd{padding-top:0;border-bottom:1px solid #e7e5e4}
+  .review-lightbox{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border-radius:0}
+  .review-lightbox__dialog{width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border-radius:0;padding:10px}
+}
+</style>
+</head>
+<body>
+<nav aria-label="设计步骤">
+  <strong>待发送输入</strong>
+  <a href="#baseline">现状与前提</a>
+  <a href="#retry-input">1 · 重试期继续输入</a>
+  <a href="#queue-states">2 · 条数 / 长文本 / 溢出</a>
+  <a href="#consumed">3 · 重试成功后被消费</a>
+  <a href="#boundary">4 · 隐藏边界</a>
+  <a href="#narrow">5 · 窄面板</a>
+  <a href="#contract">交互 contract</a>
+  <a href="#acceptance">验收矩阵</a>
+  <a href="#review">审查状态</a>
+</nav>
+<main>
+
+<section id="baseline" data-review-id="baseline" data-review-kind="evidence">
+  <h1>重试等待期的「待发送输入」</h1>
+  <p><b>这是一个待验证假设的设计。</b>假设：用户在第 N 次重试退避期间继续输入时，消息会进入 <code>idle_pending_input</code>，等这一轮结束后按顺序发送；当前界面完全看不到它们，用户无法确认消息是否已收到、排在第几条、什么时候发。若输入实际被 <code>steer_input</code> 写入当前轮，本稿的显示条件不成立，见 <a href="#boundary">步骤 4</a> 与 <a href="#contract">范围决策</a>。</p>
+  <p>本稿只新增一条位于 composer 上方、只读的「待发送」条；重试状态行仍留在对话流内，两者不合并。<span class="note">前提：重试状态采用已通过评审的「对话内联重试行」设计。下方 baseline 截图采集于该设计落地前，只用于确认消息区、composer 与留白结构。状态图以真实 ConversationPanel/composer 素材为底，队列行为设计注入渲染；含重试行的图另拼接真实重试行素材。均不是安装态运行截图。</span></p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-conversation.png" data-source="真实 Morpheus 运行窗口截图（2026-11-27 采集）· 1429×2007（逻辑约 714×1003 @2x）" data-caption="真实对话基线：消息流之后直接是 composer，没有任何待发送提示。">
+        <img src="assets/baseline-conversation.png" alt="真实 Morpheus 对话基线：消息列表之后直接是 composer，没有待发送提示">
+      </button>
+      <figcaption><b>保留。</b>消息流、composer、usage footer 全部不动；新条只占 composer 与消息流之间原本的留白。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/baseline-retry-composer.png" data-source="真实 Morpheus 运行窗口截图（重试卡版本）· 1428×2006（逻辑 714×1003 @2x）" data-caption="基线中的重试形态（卡片版）与 composer；本稿重试部分以已通过的内联单行为准。">
+        <img src="assets/baseline-retry-composer.png" alt="基线截图：composer 上方是重试卡片，消息区没有待发送提示">
+      </button>
+      <figcaption><b>问题。</b>重试期间用户发出的消息是否可见、进入哪个队列，目前界面没有任何回执；用户只能看到输入框被清空。<b>本稿只补这一条回执，且只承诺 idle 队列假设成立时的形态。</b></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="retry-input" data-review-id="retry-input" data-review-kind="story">
+  <h2>1 · 重试等待中继续输入：消息进入待发送</h2>
+  <p><b>假设成立时</b>：重试倒计时进行时，用户在 composer 输入并发送，消息进入 idle 队列；composer 上方出现一条待发送栏：左侧 <code>待发送 1</code>，右侧 <code>按顺序发送</code>，下面一行是这条消息的摘要与相对时间 <code>now</code>。对话流里的重试行保持原位，不因这条输入变化。该状态的可达性由 <a href="#acceptance">验收 #1</a> 证明；未通过前不派发实现。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-queue.png" data-source="设计注入 · 真实 ConversationPanel + 真实重试行 + 真实 composer 素材拼接 · 1428×2006（逻辑 714×1003 @2x）" data-caption="动作：重试等待中发送一条消息。状态：对话流内保留「重试 3 · 1:52 后」，composer 上方出现「待发送 1 / 按顺序发送」。">
+        <img src="assets/story-retry-queue.png" alt="Morpheus 对话：消息后一行「重试 3 · 1:52 后 17:19」，composer 上方是「待发送 1 按顺序发送」和一条消息摘要">
+      </button>
+      <figcaption><b>动作后。</b>待发送栏紧贴 composer 上沿，与消息区之间留 8–12px；栏内不出现重试次数或倒计时，避免与对话流里的重试行重复。<b>图为假设形态</b>，不是运行验证。<br><b>下一步：</b>继续等重试，或再发一条。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-source="真实 DSH turn 详情 · 1280×720" data-caption="采用：紧凑状态行、低干扰密度。">
+        <img src="assets/reference-dsh-turn-details-live.png" alt="真实 DSH turn 详情中的紧凑状态行">
+      </button>
+      <figcaption><b>采用：</b>DSH 把「这一轮的状态」压成一条紧贴内容的次要行，不抢正文。<b>拒绝：</b>可展开的 token / 缓存用量 popover。<b>证据缺口：</b>没有外部 App 的「composer 上方待发送队列」截图，队列形态由 Morpheus 现有 composer 结构推导。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="queue-states" data-review-id="queue-states" data-review-kind="story">
+  <h2>2 · 多条、长文本、溢出：计数稳定，列表可扫</h2>
+  <p>（假设 A 成立时）每多发一条，只更新左侧计数与列表，不新增第二条容器。每条一行：序号、摘要、右侧相对时间；摘要单行省略，不换行。超过 3 条时折叠为前 3 条 + <code>还有 N 条等待中</code>，计数仍显示总数。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-queue-two.png" data-source="设计注入 · 真实 ConversationPanel/composer 素材 + 设计注入队列行 · 1428×2006" data-caption="两条待发送：计数 2，按发送顺序编号 1、2。">
+        <img src="assets/story-queue-two.png" alt="composer 上方「待发送 2 按顺序发送」，下面两条编号消息，各带 now 时间">
+      </button>
+      <figcaption><b>两条。</b>序号即发送顺序；右侧时间随排队时长从 <code>now</code> 变为 <code>12s</code> 等相对值，不显示绝对时钟。</figcaption>
+    </figure>
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-queue-long.png" data-source="设计注入 · 真实 ConversationPanel/composer 素材 + 设计注入队列行 · 1428×2006" data-caption="长文本：单行省略，行高不变。">
+        <img src="assets/story-queue-long.png" alt="一条很长的待发送消息被单行省略号截断，右侧仍是 now">
+      </button>
+      <figcaption><b>长文本。</b>摘要最多一行，尾部省略号；不提供展开或预览，避免把只读回执做成第二套消息列表。</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-queue-overflow.png" data-source="设计注入 · 真实 ConversationPanel/composer 素材 + 设计注入队列行 · 1428×2006" data-caption="六条待发送：显示前 3 条 +「还有 3 条等待中」，计数仍为 6。">
+        <img src="assets/story-queue-overflow.png" alt="待发送 6 的队列只显示三条消息，下面一行「还有 3 条等待中」">
+      </button>
+      <figcaption><b>溢出。</b>折叠不隐藏事实：总数在标题，折叠行说明剩余条数；不提供「展开全部」，避免队列面板膨胀。</figcaption>
+    </figure>
+    <figure class="ref">
+      <button type="button" data-morpheus-review-image="assets/reference-gh-actions-queued.png" data-source="真实 GitHub Actions 队列页 · 2560×1800" data-caption="弱采用：顺序、计数、折叠；拒绝其表格密度。">
+        <img src="assets/reference-gh-actions-queued.png" alt="GitHub Actions 的排队任务列表，包含状态、名称与等待时间">
+      </button>
+      <figcaption><b>弱采用：</b>「排队中」用顺序 + 计数表达，长队列折叠。<b>拒绝：</b>多列表格、每行多个操作按钮、状态 chip。<b>证据缺口：</b>没有外部 App 的「composer 上方待发送队列」参考，行形态由 Morpheus composer 结构推导。</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-retry-overflow.png" data-source="设计注入 · 真实 ConversationPanel + 真实重试行 + 真实 composer 素材拼接 · 1428×2006" data-caption="同屏：重试行 + 6 条待发送折叠。">
+        <img src="assets/story-retry-overflow.png" alt="对话流内「重试 3 · 1:52 后」，composer 上方「待发送 6」，只列三条并显示还有 3 条等待中">
+      </button>
+      <figcaption><b>同屏。</b>重试行解释「为什么还没发」，待发送栏解释「已经收了什么」；两条信息各自单行，不互相嵌套。</figcaption>
+    </figure>
+    <div class="gap" role="note"><b>同屏取舍：</b>待发送栏不与重试行合并，因为一个属于对话流、一个属于输入区；合并会让「为什么慢」和「已收到什么」混成一句，且重试行需要锚定在消息之间。</div>
+  </div>
+</section>
+
+<section id="consumed" data-review-id="consumed" data-review-kind="story">
+  <h2>3 · 重试成功：队列按序消费，待发送栏消失</h2>
+  <p>（假设 A 成立时）重试成功、当前轮结束，排队的消息按顺序作为新的用户消息进入对话，agent 依次回复。待发送栏在队列清空时整体移除，不保留「已发送」历史条；已发送内容本身就是对话消息。</p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-consumed.png" data-source="设计注入 · 真实 ConversationPanel/composer 素材 · 1428×2006" data-caption="动作：重试成功，队列被消费。状态：用户消息与回复进入对话，composer 上方不再有待发送栏。">
+        <img src="assets/story-consumed.png" alt="Morpheus 对话中用户消息「顺便把 task 面板里已完成的那条归档掉」和 agent 回复已进入消息流，composer 上方没有待发送栏">
+      </button>
+      <figcaption><b>动作后。</b>消费顺序与列表编号一致；队列为空即隐藏，不留空容器、不显示「全部已发送」toast。<br><b>下一步：</b>用户正常继续。</figcaption>
+    </figure>
+    <figure class="ref">
+      <button type="button" data-morpheus-review-image="assets/reference-dsh-turn-details-live.png" data-source="真实 DSH turn 详情 · 1280×720" data-caption="采用：完成后的结果留在正文，不另起回执。">
+        <img src="assets/reference-dsh-turn-details-live.png" alt="真实 DSH turn 详情中的紧凑状态行与时间信息">
+      </button>
+      <figcaption><b>采用：</b>DSH 把「这一轮发生了什么」并入正文附近，完成后不另留一个独立回执面板；本稿据此在队列清空时直接移除整条，不保留「已发送」历史。<b>拒绝：</b>token / 缓存用量 popover。<b>证据缺口：</b>没有外部 App 的「队列消费后回执消失」参考。</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="boundary" data-review-id="boundary" data-review-kind="story">
+  <h2>4 · 隐藏边界：只在重试等待相位出现</h2>
+  <p>待发送栏是「当前 turn 正在重试等待」与「idle 队列非空」同时成立时的投影。正常生成中、turn 空闲、thread 切换后没有重试相位，都不显示；重试耗尽或中断时，重试相位结束，待发送栏随之隐藏；队列若被后端保留（验收 #7 证明），则由下一轮消费，不额外弹提示。<span class="note">整个边界都以假设 A（输入落入 idle 队列）为前提；若验收 #1 证明走 steer，本节的隐藏态仍然成立，但「出现态」需按范围决策 B 重做。</span></p>
+  <div class="pair">
+    <figure>
+      <button type="button" data-morpheus-review-image="assets/story-entry.png" data-source="设计注入 · 真实 ConversationPanel/composer 素材 · 1428×2006" data-caption="无重试相位：即使后端仍有排队输入，也不显示待发送栏。">
+        <img src="assets/story-entry.png" alt="Morpheus 正常对话与 composer，没有重试行，也没有待发送栏">
+      </button>
+      <figcaption><b>不显示。</b>正常输入直接进入当前轮，不需要回执；空闲态下用户看得到输入框，也不该出现一条「待发送」。</figcaption>
+    </figure>
+    <div class="gap" role="note"><b>证据缺口：</b>没有外部 App 的「状态条随相位隐藏」参考。<br><b>语义风险（必须先验证）：</b><code>handlers.rs</code> 先调用 <code>steer_input</code>；只要当前 turn 还有 task，steer 就会成功并写入 <code>turn_state.pending_input</code>。而 <code>queue_user_input_for_next_turn_if_finishing</code> 要求 <code>tasks.is_empty()</code> 且当前轮不接受 async input，才会写入 <code>idle_pending_input</code>。重试退避期 task 仍在，因此本稿的显示条件在当前运行时可能不可达。设计只展示 <code>idle_pending_input</code>，不把 steer pending 混进来；实现前必须由 owner 用测试或日志证明真实触发路径，或由 PM 在 <a href="#contract">范围决策</a> 中改选投影 <code>turn pending_input</code>（runtime 变更）。</div>
+  </div>
+</section>
+
+<section id="narrow" data-review-id="narrow" data-review-kind="story">
+  <h2>5 · 窄面板：标题与计数保留，条目单行省略</h2>
+  <p>（假设 A 成立时）410 逻辑宽下，标题行保持 <code>待发送 N</code> 与 <code>按顺序发送</code> 两端对齐；条目摘要单行省略，序号与相对时间不被挤掉。整条不换行、不撑高、不横向溢出；条目多时同样折叠为 3 条。</p>
+  <div class="pair">
+    <figure class="narrow">
+      <button type="button" data-morpheus-review-image="assets/narrow-retry-queue.png" data-source="设计注入 · 真实 ConversationPanel 410px 压力宽度 · 820×2006（逻辑 410×1003 @2x）" data-caption="410px：重试行 + 一条待发送。">
+        <img src="assets/narrow-retry-queue.png" alt="410 像素宽 Morpheus 对话中的重试行与「待发送 1 按顺序发送」一条消息">
+      </button>
+      <figcaption><b>单条。</b>重试行与待发送栏都完整；composer 与 Stop 不被遮挡。</figcaption>
+    </figure>
+    <figure class="narrow">
+      <button type="button" data-morpheus-review-image="assets/narrow-retry-two.png" data-source="设计注入 · 真实 ConversationPanel 410px 压力宽度 · 820×2006（逻辑 410×1003 @2x）" data-caption="410px：两条待发送，第二条长文本省略。">
+        <img src="assets/narrow-retry-two.png" alt="410 像素宽 Morpheus 对话中「待发送 2」，第二条消息被省略号截断，右侧 now 保留">
+      </button>
+      <figcaption><b>两条。</b>长文本只省略摘要，序号 <code>2</code> 与右侧时间完整；行高与单条一致。</figcaption>
+    </figure>
+  </div>
+  <div class="pair">
+    <div class="gap" role="note"><b>隐藏态：</b>窄屏同样遵守相位条件，无重试相位时不渲染待发送栏；不因宽度变化而常驻（见 <a href="#boundary">步骤 4</a> 的宽屏隐藏态）。<br><b>证据缺口：</b>没有外部 App 的窄屏待发送队列截图；窄态由真实 Morpheus shell 推导，410px 只证明待发送栏不横向溢出，不是最低宽度断言。</div>
+  </div>
+</section>
+
+<section id="contract" data-review-id="contract" data-review-kind="implementation">
+  <h2>交互 contract 与实现 brief</h2>
+  <p>本需求只增加一条只读投影，不改发送语义、不新增队列操作。但它不是纯前端改动：当前协议没有队列事实，必须先补 typed 投影。</p>
+  <dl>
+    <dt>范围决策（阻塞实现）</dt>
+    <dd>先做 <a href="#acceptance">验收 #1</a>：确认重试等待期输入实际落在 <code>idle_pending_input</code> 还是 <code>turn_state.pending_input</code>。<b>A</b> 若确认落在 idle 队列，按本稿实现；<b>B</b> 若落在 turn pending，本稿的显示条件需改为投影 turn pending（用户可见的是「已插入当前轮、将随本轮一起被处理」），属于 runtime 语义变更，须 PM 决策后另做 storyboard，不能直接复用本稿文案。<b>在决策完成前不得派发实现。</b></dd>
+    <dt>显示条件</dt>
+    <dd>（前提 A）当前 thread 的当前 turn 处于重试等待相位（已有 <code>waiting</code> / <code>cancelFailed</code> 等带倒计时的相位），且 <code>idle_pending_input</code> 摘要非空。两个条件同时成立才渲染；任一不成立即整条移除。不在正常生成、空闲、无重试相位时显示。</dd>
+    <dt>数据来源（typed ownership 缺口）</dt>
+    <dd>当前 <code>app-server-protocol</code> 的 <code>Thread</code> 没有 <code>pendingInput</code> 字段，也没有对应通知；<code>PendingInputItem</code> 现有字段不足以支撑 UI（没有稳定 <code>id</code>、没有入队时间）。后端改动面至少包括：<br>① 给 idle 队列 item 分配稳定 <code>id</code> 并记录 <code>queuedAtMs</code>（<code>session.rs</code> / <code>pending_input.rs</code>）；<br>② 在 <code>thread/read</code> 的 thread 投影新增 <code>pendingInput</code>：<code>count</code> + 有序 items（<code>id</code>、<code>preview</code>、<code>queuedAtMs</code>），只覆盖 idle 队列中的 user message，不含 steer pending；<br>③ 队列入队 / 消费时发出 typed 变更通知（或明确的 thread 快照失效信号），否则客户端只能靠轮询；<br>④ 客户端只读展示，不持有队列状态，不新增撤回 / 编辑 / 立即发送动作。<code>pending_poll_event_counts</code> 只用于 init context，不能当 UI 队列数据源。</dd>
+    <dt>渲染落点</dt>
+    <dd>固定在 composer 上方、<code>.conversation-scroll</code> 之外，与 composer 同宽；不进入虚拟列表、不参与消息高度估算，也不占用重试行在对话流中的锚点。</dd>
+    <dt>计数与顺序</dt>
+    <dd>标题 <code>待发送 N</code> 用队列总数；条目按入队顺序编号，从 1 开始，不重排。新增一条只更新计数与列表，不重建容器、不滚动消息区。</dd>
+    <dt>条目内容</dt>
+    <dd>每条一行：序号、单行摘要（<code>preview</code>，尾部省略）、右侧相对时间（由 <code>queuedAtMs</code> 计算：&lt;60s 显示 <code>now</code> / <code>12s</code> 并每秒刷新，≥60s 显示 <code>1m</code> 并每分钟刷新）。摘要不换行、不展开、不显示附件/图片缩略图。</dd>
+    <dt>溢出</dt>
+    <dd>总数 &gt; 3 时只渲染前 3 条，末行 <code>还有 N 条等待中</code>；标题仍显示总数。不提供展开全部。</dd>
+    <dt>消费</dt>
+    <dd>队列被消费后，消息按顺序进入对话；摘要为空时整条隐藏，不保留「已发送」历史行、不弹 toast。消费顺序必须与列表编号一致。</dd>
+    <dt>重试耗尽 / 中断</dt>
+    <dd>重试相位结束即隐藏待发送栏，即使后端仍有队列；若后端保留队列（验收 #7 证明），则由下一轮消费，不新增「排队保留」提示。不把失败写成「已发送」。</dd>
+    <dt>thread 切换 / 重连</dt>
+    <dd>以最近一次 <code>thread/read</code> 快照为准；切换 thread 先清空旧投影再渲染新快照，禁止把 A thread 的队列显示到 B thread。断线重连后重读快照，不做本地增量猜测。</dd>
+    <dt>只读</dt>
+    <dd>不提供取消、撤回、编辑、拖动排序、立即发送。所有交互仍走 composer 与现有 Stop；本栏不是第二个输入区。</dd>
+    <dt>无障碍</dt>
+    <dd>可见列表 <code>role="list"</code> + <code>aria-labelledby</code> 指向标题 <code>待发送 N</code>，每条 <code>role="listitem"</code>；另设一个视觉隐藏的独立 live region（<code>role="status"</code> + <code>aria-live="polite"</code> + <code>aria-atomic="true"</code>），只承载「待发送 N 条」，仅在计数变化时更新。可见列表与相对时间不放进 live region，时间每秒 / 每分钟变化不触发播报。条目不设可聚焦控件，键盘 Tab 顺序不新增停靠点。</dd>
+    <dt>视觉</dt>
+    <dd>与重试行同一套次要文本色与 12.5–13px 字号；标题行 600 字重，条目常规字重。整条使用与 composer 同族的浅中性底（<code>#fafaf9</code>）+ 1px 上分隔，无阴影、无彩色 chip、无强调边框；计数是中性灰小徽标。</dd>
+    <dt>响应式</dt>
+    <dd>单行不换行；标题两端对齐；条目摘要 <code>min-width:0</code> + <code>text-overflow:ellipsis</code>；序号与相对时间 <code>flex:0 0 auto</code>。410px 下整条 <code>overflowX = 0</code>，行高稳定。</dd>
+    <dt>验证</dt>
+    <dd>真实触发路径（steer vs idle）、显示/隐藏边界、计数与顺序、长文本、溢出折叠、消费顺序、失败/中断、thread 切换、410px 溢出、live region 不逐秒播报。</dd>
+  </dl>
+</section>
+
+<section id="acceptance" data-review-id="acceptance" data-review-kind="acceptance">
+  <h2>验收矩阵</h2>
+  <table>
+    <thead><tr><th>#</th><th>场景</th><th>预期</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>真实触发路径</td><td>用测试或日志证明重试等待期的用户输入确实进入 <code>idle_pending_input</code>；若走 steer，需 PM 先决策是否扩展范围</td><td><a href="#boundary">边界说明</a></td></tr>
+      <tr><td>2</td><td>显示条件</td><td>重试等待相位 + idle 队列非空才显示；正常生成 / 空闲不显示</td><td><a href="#retry-input">步骤 1</a> · <a href="#boundary">步骤 4</a></td></tr>
+      <tr><td>3</td><td>计数与顺序</td><td>标题计数 = 队列总数；条目按入队顺序编号，不重排</td><td><a href="#queue-states">步骤 2</a></td></tr>
+      <tr><td>4</td><td>长文本</td><td>摘要单行省略，行高不变，不提供展开</td><td><a href="#queue-states">步骤 2</a></td></tr>
+      <tr><td>5</td><td>溢出</td><td>总数 &gt; 3 显示前 3 条 +「还有 N 条等待中」，标题仍为总数</td><td><a href="#queue-states">步骤 2</a></td></tr>
+      <tr><td>6</td><td>消费</td><td>按编号顺序进入对话；队列空后整条隐藏，不留历史行 / toast</td><td><a href="#consumed">步骤 3</a></td></tr>
+      <tr><td>7</td><td>重试耗尽 / 中断</td><td>待发送栏随相位隐藏；队列若被后端保留（需验证），下一轮消费；不新增提示</td><td><a href="#boundary">步骤 4</a></td></tr>
+      <tr><td>8</td><td>thread 切换 / 重连</td><td>切到 B thread 后、首次 <code>thread/read</code> 返回前不渲染任何待发送栏；B 的快照到达后只显示 B 的 <code>pendingInput</code>。测试断言：A 队列非空、B 为空时切到 B，任何一帧都不得出现 A 的条目；重连后以新快照替换旧投影，不叠加、不残留</td><td><a href="#contract">contract</a></td></tr>
+      <tr><td>9</td><td>只读</td><td>无取消 / 撤回 / 编辑 / 排序 / 立即发送；无新增可聚焦控件</td><td><a href="#contract">contract</a></td></tr>
+      <tr><td>10</td><td>无障碍</td><td>live region 只播报计数变化，相对时间变化不播报；列表语义正确</td><td><a href="#contract">contract</a></td></tr>
+      <tr><td>11</td><td>窄面板</td><td>410px 下标题与条目单行、摘要省略、序号与时间保留、无横向溢出</td><td><a href="#narrow">步骤 5</a></td></tr>
+      <tr><td>12</td><td>typed 事实</td><td><code>thread/read</code> 提供带稳定 <code>id</code> 与 <code>queuedAtMs</code> 的 <code>pendingInput</code> 摘要；队列变化有 typed 通知或快照失效信号；客户端不持有队列状态</td><td><a href="#contract">contract</a></td></tr>
+      <tr><td>13</td><td>范围决策</td><td>验收 #1 明确落在 idle 还是 turn pending；未决策前不派发实现</td><td><a href="#contract">范围决策</a></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="review" data-review-id="review" data-review-kind="status">
+  <h2>审查状态</h2>
+  <p><span class="status">review_pending</span> 第二稿完成，等待固定 reviewer 复审；PASS 前不向 PM 宣告完成、不派发实现。</p>
+  <p class="note"><b>非 runtime PASS：</b>状态图是真实 ConversationPanel/composer 素材与真实重试行素材的拼接，未在安装态实测。<b>已知风险：</b>重试期输入很可能走 steer 而非 idle，本稿核心状态可能不可达（验收 #1 必须先证明，否则按范围决策 B 另做设计）；当前协议未暴露 idle 队列且 item 缺稳定 id / 时间，后端改动面已列在 contract；没有外部 App 的 composer 上方队列参考。</p>
+  <p class="note"><b>自检：</b>14 个 <code>data-morpheus-review-image</code> 触发器对应 14 个 <code>img</code>，其中 13 个唯一 PNG（<code>reference-dsh-turn-details-live.png</code> 在步骤 1 与步骤 3 复用）；marker 与 <code>src</code> 一致，storyboard 图片无空 alt，无重复 id / 外部 URL，图片全部存在且可解码；恰好 1 个 <code>review-lightbox</code> dialog（其预览 <code>img</code> 的 alt 在运行时由触发器赋值）；410 视口 <code>overflowX = 0</code>。</p>
+</section>
+</main>
+
+<dialog class="review-lightbox" aria-label="设计图片预览" aria-describedby="review-lightbox-caption">
+  <div class="review-lightbox__dialog">
+    <button class="review-lightbox__close" type="button">关闭</button>
+    <img class="review-lightbox__image" alt="">
+    <p id="review-lightbox-caption" class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const dialog = document.querySelector('.review-lightbox');
+  const image = dialog.querySelector('.review-lightbox__image');
+  const caption = dialog.querySelector('.review-lightbox__caption');
+  const close = dialog.querySelector('.review-lightbox__close');
+  let origin = null;
+
+  const closeDialog = () => {
+    if (dialog.open) dialog.close();
+  };
+
+  document.querySelectorAll('[data-morpheus-review-image]').forEach((trigger) => {
+    trigger.addEventListener('morpheus-review-image-rejected', () => {
+      if (origin === trigger) closeDialog();
+    });
+    trigger.addEventListener('click', () => {
+      if (dialog.open || typeof dialog.showModal !== 'function') return;
+      if (trigger.hasAttribute('data-morpheus-review-image-error')) return;
+      const children = trigger.querySelectorAll('img');
+      if (children.length !== 1) return;
+      const child = children[0];
+      const marker = trigger.getAttribute('data-morpheus-review-image');
+      if (child.ownerDocument !== document || !child.complete || !child.naturalWidth) return;
+      if (marker !== child.getAttribute('src')) return;
+      origin = trigger;
+      image.src = child.currentSrc || child.src;
+      image.alt = child.alt;
+      caption.textContent = [trigger.dataset.caption || child.alt, trigger.dataset.source]
+        .filter(Boolean)
+        .join(' · ');
+      document.documentElement.classList.add('locked');
+      document.body.classList.add('locked');
+      dialog.showModal();
+      close.focus();
+    });
+  });
+
+  close.addEventListener('click', closeDialog);
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) closeDialog();
+  });
+  dialog.addEventListener('close', () => {
+    document.documentElement.classList.remove('locked');
+    document.body.classList.remove('locked');
+    origin?.focus();
+    origin = null;
+    image.removeAttribute('src');
+  });
+})();
+</script>
+</body>
+</html>
