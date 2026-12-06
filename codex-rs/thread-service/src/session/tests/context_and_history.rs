@@ -8523,6 +8523,7 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
         text: None,
         attachments: Vec::new(),
         content: serde_json::json!({"hello": "world"}),
+        source: None,
     })
     .await
     .expect("push should be admitted");
@@ -8532,6 +8533,7 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
         text: None,
         attachments: Vec::new(),
         content: serde_json::json!({"hello": "again"}),
+        source: None,
     })
     .await
     .expect("duplicate id push should still be admitted");
@@ -8611,6 +8613,7 @@ async fn mcp_input_sink_projects_text_and_image_attachments() {
             ..protocol::mcp_input::McpAttachment::default()
         }],
         content: serde_json::json!({"legacy": true}),
+        source: None,
     })
     .await
     .expect("push should be admitted");

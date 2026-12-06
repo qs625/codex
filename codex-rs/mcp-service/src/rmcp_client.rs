@@ -715,6 +715,7 @@ async fn start_server_task(
                     text: payload.text,
                     attachments: payload.attachments,
                     content: payload.content,
+                    source: payload.source,
                 })
                 .await
             }

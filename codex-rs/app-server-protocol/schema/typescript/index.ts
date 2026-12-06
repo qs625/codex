@@ -278,6 +278,8 @@ export type { McpAttachment } from "./McpAttachment";
 export type { McpAuthStatus } from "./McpAuthStatus";
 export type { McpInput } from "./McpInput";
 export type { McpInputKind } from "./McpInputKind";
+export type { McpInputSource } from "./McpInputSource";
+export type { McpInputSourceKind } from "./McpInputSourceKind";
 export type { McpResourceReadParams } from "./McpResourceReadParams";
 export type { McpResourceReadResponse } from "./McpResourceReadResponse";
 export type { McpServerElicitationAction } from "./McpServerElicitationAction";

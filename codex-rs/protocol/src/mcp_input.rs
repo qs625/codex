@@ -80,6 +80,11 @@ impl Default for McpInputLimits {
 ///
 /// `server_name` always comes from the connection the input arrived on, never
 /// from the payload, so it cannot be spoofed by the server.
+///
+/// `source` is a declarative provenance claim supplied by the pushing server.
+/// Unlike `server_name` it is not verified by the client and must not be
+/// treated as trusted identity. It never enters the rendered envelope or the
+/// model body; it is carried as structured fact alongside the input.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct McpInput {
@@ -100,6 +105,36 @@ pub struct McpInput {
     #[serde(default)]
     #[ts(type = "unknown")]
     pub content: serde_json::Value,
+    /// Optional structured provenance for where this input came from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<McpInputSource>,
+}
+
+/// Structured provenance claim for an inbound input.
+///
+/// This is declarative data reported by the pushing server, not a verified
+/// identity. `label` is a human-readable source name (e.g. "Feishu") and
+/// `ref` is the platform-native message id used later for reply routing.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct McpInputSource {
+    pub kind: McpInputSourceKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub r#ref: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum McpInputSourceKind {
+    Client,
+    Agent,
+    Event,
+    ExternalApp,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
@@ -133,6 +168,34 @@ pub enum McpInputKind {
 }
 
 impl McpInput {
+    /// Serializes the legacy envelope body, which is the `McpInput` fields
+    /// minus `source`. Provenance is a structured fact, never part of the
+    /// rendered model body, so this keeps rendering byte-identical whether or
+    /// not `source` is present.
+    fn legacy_envelope_body(&self) -> serde_json::Result<String> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct LegacyEnvelope<'a> {
+            kind: McpInputKind,
+            server_name: &'a str,
+            input_id: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            text: Option<&'a str>,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            attachments: &'a Vec<McpAttachment>,
+            content: &'a serde_json::Value,
+        }
+
+        serde_json::to_string(&LegacyEnvelope {
+            kind: self.kind,
+            server_name: &self.server_name,
+            input_id: &self.input_id,
+            text: self.text.as_deref(),
+            attachments: &self.attachments,
+            content: &self.content,
+        })
+    }
+
     /// Envelope line marking the provenance of a rendered MCP input.
     fn provenance_envelope(&self) -> String {
         let body = serde_json::json!({
@@ -143,10 +206,11 @@ impl McpInput {
         format!("{START_MARKER}{body}{END_MARKER}")
     }
 
-    /// Legacy rendering: the whole `McpInput` as one JSON envelope. Used for
-    /// content-only pushes so old servers keep byte-identical behavior.
+    /// Legacy rendering: the legacy `McpInput` fields (everything except
+    /// `source`) as one JSON envelope. Used for content-only pushes so old
+    /// servers keep byte-identical behavior.
     pub fn render_message_text(&self) -> String {
-        let body = serde_json::to_string(self).unwrap_or_else(|_| {
+        let body = self.legacy_envelope_body().unwrap_or_else(|_| {
             format!(
                 r#"{{"kind":"mcp_server","serverName":"{}","inputId":"{}","content":null}}"#,
                 self.server_name, self.input_id
@@ -288,6 +352,7 @@ mod tests {
             text: None,
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
+            source: None,
         }
     }
 
@@ -433,6 +498,71 @@ mod tests {
         assert_eq!(input.text, None);
         assert!(input.attachments.is_empty());
         assert_eq!(input.content, serde_json::json!({"hello": "world"}));
+        assert_eq!(input.source, None);
+        // A source-less input still serializes without a `source` key, so old
+        // payloads round-trip byte-for-byte.
+        let serialized = serde_json::to_value(&input).expect("input serializes");
+        assert!(serialized.get("source").is_none());
+    }
+
+    #[test]
+    fn source_is_preserved_without_changing_rendering() {
+        let legacy = content_only_input();
+        let mut with_source = legacy.clone();
+        with_source.source = Some(super::McpInputSource {
+            kind: super::McpInputSourceKind::ExternalApp,
+            label: Some("飞书".to_string()),
+            r#ref: Some("om_1".to_string()),
+        });
+
+        // Rendering is unaffected by provenance: `source` never enters the
+        // model body or the `<mcp_input>` envelope.
+        assert_eq!(
+            with_source.to_response_item(),
+            legacy.to_response_item()
+        );
+        assert_eq!(
+            with_source.render_message_text(),
+            legacy.render_message_text()
+        );
+        assert!(!with_source.render_message_text().contains("om_1"));
+
+        // The structured facts survive a serialize/deserialize round-trip.
+        let value = serde_json::to_value(&with_source).expect("input serializes");
+        assert_eq!(
+            value["source"],
+            serde_json::json!({
+                "kind": "external_app",
+                "label": "飞书",
+                "ref": "om_1",
+            })
+        );
+        let parsed: McpInput = serde_json::from_value(value).expect("input deserializes");
+        assert_eq!(parsed.source, with_source.source);
+    }
+
+    /// Guard for `LegacyEnvelope`: with no `source`, the rendered body must
+    /// stay identical to serializing the whole `McpInput`. If a future field is
+    /// added to `McpInput` but not to `LegacyEnvelope`, this fails instead of
+    /// silently dropping it from the rendered envelope.
+    #[test]
+    fn legacy_envelope_body_matches_full_serde_without_source() {
+        let mut with_text_and_files = content_only_input();
+        with_text_and_files.text = Some("body".to_string());
+        with_text_and_files.attachments = vec![McpAttachment {
+            kind: Some("file".to_string()),
+            name: Some("report.pdf".to_string()),
+            size: Some(2048),
+            ..McpAttachment::default()
+        }];
+
+        for input in [content_only_input(), with_text_and_files] {
+            assert_eq!(input.source, None);
+            let body = input
+                .legacy_envelope_body()
+                .expect("legacy envelope serializes");
+            assert_eq!(body, serde_json::to_string(&input).expect("input serializes"));
+        }
     }
 
     #[test]

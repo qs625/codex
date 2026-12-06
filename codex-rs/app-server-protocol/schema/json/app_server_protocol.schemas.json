@@ -11367,7 +11367,7 @@
       "type": "object"
     },
     "McpInput": {
-      "description": "A single input an MCP server pushed into the agent context out of band.\n\nThe legacy `content` blob is still carried as a fallback for old servers that do not send `text`/`attachments`. New servers should send `text` (and optional `attachments`) instead; `content` is only rendered when there is no `text`, preserving the pre-`text` rendering byte-for-byte.\n\n`server_name` always comes from the connection the input arrived on, never from the payload, so it cannot be spoofed by the server.",
+      "description": "A single input an MCP server pushed into the agent context out of band.\n\nThe legacy `content` blob is still carried as a fallback for old servers that do not send `text`/`attachments`. New servers should send `text` (and optional `attachments`) instead; `content` is only rendered when there is no `text`, preserving the pre-`text` rendering byte-for-byte.\n\n`server_name` always comes from the connection the input arrived on, never from the payload, so it cannot be spoofed by the server.\n\n`source` is a declarative provenance claim supplied by the pushing server. Unlike `server_name` it is not verified by the client and must not be treated as trusted identity. It never enters the rendered envelope or the model body; it is carried as structured fact alongside the input.",
       "properties": {
         "attachments": {
           "description": "Optional attachments (images/files). Every field is optional so partial payloads deserialize; old rollouts without this field get an empty vec.",
@@ -11388,6 +11388,17 @@
         },
         "serverName": {
           "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/McpInputSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional structured provenance for where this input came from."
         },
         "text": {
           "description": "Optional human-readable body. When present, it is rendered as the main text instead of the opaque `content` JSON.",
@@ -11414,6 +11425,39 @@
           "type": "string"
         }
       ]
+    },
+    "McpInputSource": {
+      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\") and `ref` is the platform-native message id used later for reply routing.",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/McpInputSourceKind"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "McpInputSourceKind": {
+      "enum": [
+        "client",
+        "agent",
+        "event",
+        "external_app"
+      ],
+      "type": "string"
     },
     "McpResourceReadParams": {
       "properties": {

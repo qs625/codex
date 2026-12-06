@@ -156,6 +156,11 @@ pub fn notification_params(message: &InboundMessage) -> Value {
         "inputId": message.input_id,
         "text": message.text,
         "content": message.content,
+        "source": {
+            "kind": "external_app",
+            "label": "飞书",
+            "ref": message.input_id,
+        },
     })
 }
 
@@ -193,6 +198,9 @@ mod tests {
         assert_eq!(params["inputId"], json!("om_1"));
         assert_eq!(params["text"], json!("hi"));
         assert_eq!(params["content"]["message_id"], json!("om_1"));
+        assert_eq!(params["source"]["kind"], json!("external_app"));
+        assert_eq!(params["source"]["label"], json!("飞书"));
+        assert_eq!(params["source"]["ref"], json!("om_1"));
     }
 
     #[test]

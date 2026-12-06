@@ -37,6 +37,8 @@ struct McpInputNotificationParams {
     attachments: Vec<protocol::mcp_input::McpAttachment>,
     #[serde(default)]
     content: Value,
+    #[serde(default)]
+    source: Option<protocol::mcp_input::McpInputSource>,
 }
 
 #[derive(Clone)]
@@ -164,6 +166,7 @@ impl ElicitationClientService {
             text: params.text,
             attachments: params.attachments,
             content: params.content,
+            source: params.source,
         };
         if let Err(err) = send_mcp_input(payload).await {
             tracing::warn!("failed to admit MCP input into thread context: {err}");
