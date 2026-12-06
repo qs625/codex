@@ -489,7 +489,7 @@
 
     <section id="step-9" data-review-step="9">
       <h2><span class="n">09</span>窄屏审计：表格转 stacked rows</h2>
-      <p class="sub">430px 下审计表格改为逐条 stacked card，字段名在左、值在右；方向与 server 过滤保留，搜索占满一行，不产生横向滚动。下一步：按方向筛选并跳转。
+      <p class="sub">430px 下审计表格改为逐条 stacked card，字段名在左、值在右；方向与 server 过滤保留，搜索占满一行，不产生横向滚动。下一步：按方向筛选并跳转。</p>
       <figure>
         <button type="button" class="shot narrow"
           data-morpheus-review-image="assets/story-audit-narrow.png"
@@ -513,14 +513,14 @@
       <table>
         <thead><tr><th>对象</th><th>字段 / 行为</th><th>约束</th></tr></thead>
         <tbody>
-          <tr><td>A · 输入能力</td><td><code>initialize.extensions["io.morpheus/mcp-input"]</code> 声明 <code>accepts</code>: text / markdown / image / file；<code>limits</code>: max_text_bytes / max_attachments / max_image_bytes</td><td>agent 声明能消费什么；server 自决投递形态；不支持类型不静默丢弃</td></tr>
+          <tr><td>A · 输入能力</td><td><code>initialize.extensions["mcp-input"]</code> 声明 <code>accepts</code>: text / markdown / image / file；<code>limits</code>: max_text_bytes / max_attachments / max_image_bytes</td><td>agent 声明能消费什么；server 自决投递形态；不支持类型不静默丢弃</td></tr>
           <tr><td>A · 输入信封</td><td><code>input_id</code>、<code>source.kind</code>（client / agent / external_app）、<code>source.label</code>、<code>source.ref</code>、<code>parts[]</code></td><td><code>input_id</code> 由产生方生成，durable，重放不变；text 与附件分 part</td></tr>
           <tr><td>A · 截断</td><td>超过 <code>max_text_bytes</code> 时投递截断副本，UI 显示可见标记</td><td>原文保留在 thread 历史；标记不可只靠颜色</td></tr>
           <tr><td>B · 回复工具</td><td>模型调用该 server 的原生工具，例如 <code>mcp__lark__lark_reply_message</code></td><td>Morpheus 不内置统一 reply 内容契约；工具名原样展示</td></tr>
           <tr><td>B · 归属</td><td><code>input_id ↔ tool_call</code>，通过 <code>source.ref</code> 与工具参数中的同一 ref 关联</td><td>禁止按顺序或文本猜测；无法关联时显示 <code>unavailable</code>，不猜</td></tr>
           <tr><td>B · 三态</td><td><code>delivered</code> / <code>unavailable</code> / <code>expired</code></td><td>transport 结果归一化；后两者共用未送达视图，仅文案不同；错误码映射待后端裁定</td></tr>
           <tr><td>C · 审计</td><td>过滤维度 <code>server × 方向(inbound/outbound)</code>；tool chips 仅出站出现</td><td>入站 tool 列显示 <code>—</code>，必须可见、可搜；每行「跳转」回到对话消息，键盘可达</td></tr>
-          <tr><td>D · 协议键</td><td><code>io.morpheus/mcp-input</code></td><td>扩展声明出现在 <code>initialize</code> 的 <code>extensions</code></td></tr>
+          <tr><td>D · 协议键</td><td>扩展键 <code>mcp-input</code>；方法 <code>notifications/mcp-input</code></td><td>扩展声明出现在 <code>initialize</code> 的 <code>extensions</code>；无品牌前缀、不做向后兼容</td></tr>
           <tr><td>折叠行</td><td>默认折叠，一行摘要 + 计数徽标</td><td>复用 <code>tool-v3-header</code> 语义；来源 chip 只在 byline</td></tr>
           <tr><td>a11y</td><td><code>aria-expanded</code>、可聚焦头部、文本来源标签</td><td>来源不可仅用颜色表达；焦点返回触发器</td></tr>
         </tbody>
@@ -530,7 +530,7 @@
     <section id="brief">
       <h2><span class="n">B</span>实现 brief</h2>
       <ul class="tight">
-        <li>协议：<code>initialize</code> 的 <code>extensions["io.morpheus/mcp-input"]</code> 携带 <code>accepts</code> 与 <code>limits</code>；输入信封携带 <code>input_id</code>、<code>source</code>、<code>source.ref</code> 与 <code>parts[]</code>。</li>
+        <li>协议：<code>initialize</code> 的 <code>extensions["mcp-input"]</code> 携带 <code>accepts</code> 与 <code>limits</code>；投递方法为 <code>notifications/mcp-input</code>；输入信封携带 <code>input_id</code>、<code>source</code>、<code>source.ref</code> 与 <code>parts[]</code>。</li>
         <li>server：按自身能力自决投递形态，产生 durable <code>input_id</code>，重放不生成新 id；超限只截断投递副本。</li>
         <li>agent：调用该 server 的原生 MCP 工具；Morpheus 记录 tool_call，用 <code>source.ref</code> 建立 <code>input_id</code> 索引，不做统一内容 schema。</li>
         <li>前端：输入卡片渲染 text / 附件 / 截断标记；折叠行复用 <code>tool-v3-group</code> / <code>tool-v3-header</code>；reply 卡片映射原生 tool_call 与目标 chip。</li>
@@ -553,7 +553,7 @@
           <tr><td>6</td><td>三态映射</td><td><code>delivered</code> 成功；<code>unavailable</code> / <code>expired</code> 共用未送达视图，仅文案不同</td></tr>
           <tr><td>7</td><td>失败恢复</td><td>保留内容、可重试/复制、不弹 modal、重试同 id</td></tr>
           <tr><td>8</td><td>审计方向过滤</td><td><code>server × inbound/outbound</code>；入站 tool 为 <code>—</code>；入站可搜可跳</td></tr>
-          <tr><td>9</td><td>协议键</td><td><code>io.morpheus/mcp-input</code> 出现在 <code>initialize</code> 扩展声明</td></tr>
+          <tr><td>9</td><td>协议键</td><td>扩展键 <code>mcp-input</code> 出现在 <code>initialize</code> 扩展声明；投递方法为 <code>notifications/mcp-input</code></td></tr>
           <tr><td>10</td><td>窄屏与 a11y</td><td>对话与审计均无横向溢出；来源有文本标签；<code>aria-expanded</code> 与焦点返回正确</td></tr>
         </tbody>
       </table>
