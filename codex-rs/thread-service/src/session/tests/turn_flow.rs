@@ -3504,6 +3504,9 @@ fn request_body_byte_limit_in_compact_request_surfaces_error() {
 
 async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    // `run_turn` is invoked directly here, so install the active turn that the
+    // normal task lifecycle would create before the terminal marker is set.
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
     let mut turn_context = Arc::try_unwrap(turn_context)
         .ok()
         .expect("fixture has one strong turn context owner");
@@ -3602,6 +3605,20 @@ async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
         visible_failures.errors[0].contains("byte limit"),
         "unexpected error message: {}",
         visible_failures.errors[0]
+    );
+    assert!(
+        session.current_turn_has_terminal_handoff().await,
+        "a terminal compact size failure must mark the turn terminal so it is not restarted"
+    );
+    let queued = session.get_pending_input().await;
+    assert_eq!(
+        queued.len(),
+        1,
+        "the user prompt that never reached history must stay pending for the next turn"
+    );
+    assert!(
+        matches!(&queued[0], crate::PendingInputItem::UserMessage { .. }),
+        "the preserved pending input must be the user's message"
     );
 }
 

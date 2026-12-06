@@ -145,8 +145,8 @@ pub(crate) use turn_compact::replay_turn_scoped_injections_after_auto_compact;
 use turn_compact::run_auto_compact;
 use turn_compact::run_pre_sampling_compact;
 use turn_compact::run_suffix_trimmed_context_limit_compact;
-pub(crate) use turn_compact::send_controlled_context_window_error;
-pub(crate) use turn_compact::send_request_body_too_large_error;
+pub(crate) use turn_compact::send_terminal_context_window_error;
+pub(crate) use turn_compact::send_terminal_request_body_too_large_error;
 #[cfg(test)]
 pub(crate) use turn_compact::set_auto_compact_test_hook;
 #[cfg(test)]
@@ -535,6 +535,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     info!("Pre-sampling compact error: {error:#}");
                     sess.send_event(&turn_context, EventMsg::Error(error.to_error_event(None)))
                         .await;
+                    defer_unrecorded_turn_input(sess.as_ref(), &input).await;
+                    sess.mark_current_turn_terminal_failure().await;
                     return None;
                 }
                 Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
@@ -542,7 +544,12 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                         "Failed to run pre-sampling compact: request body is {bytes} bytes over \
                          the {limit} byte limit"
                     );
-                    send_request_body_too_large_error(
+                    // Pre-sampling compact runs before the user prompt is
+                    // recorded, so a terminal failure here would otherwise drop
+                    // the message the user just sent. Keep it queued for the
+                    // next turn instead.
+                    defer_unrecorded_turn_input(sess.as_ref(), &input).await;
+                    send_terminal_request_body_too_large_error(
                         sess.as_ref(),
                         turn_context.as_ref(),
                         bytes,
@@ -553,6 +560,8 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 }
                 Err(err) => {
                     error!("Failed to run pre-sampling compact: {err:#}");
+                    defer_unrecorded_turn_input(sess.as_ref(), &input).await;
+                    sess.mark_current_turn_terminal_failure().await;
                     return None;
                 }
             }
@@ -802,7 +811,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
         }
 
         if current_turn_input_exceeds_context_window {
-            send_controlled_context_window_error(
+            send_terminal_context_window_error(
                 sess.as_ref(),
                 turn_context.as_ref(),
                 CURRENT_INPUT_CONTEXT_WINDOW_ERROR_MESSAGE,
@@ -956,6 +965,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                     EventMsg::Error(error.to_error_event(None)),
                                 )
                                 .await;
+                                sess.mark_current_turn_terminal_failure().await;
                                 return None;
                             }
                             Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
@@ -963,7 +973,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                     "Mid-turn compact error: request body is {bytes} bytes over \
                                      the {limit} byte limit"
                                 );
-                                send_request_body_too_large_error(
+                                send_terminal_request_body_too_large_error(
                                     sess.as_ref(),
                                     turn_context.as_ref(),
                                     bytes,
@@ -972,7 +982,10 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                                 .await;
                                 return None;
                             }
-                            Err(_) => return None,
+                            Err(_) => {
+                                sess.mark_current_turn_terminal_failure().await;
+                                return None;
+                            }
                         }
                     }
                     replay_turn_scoped_injections_after_auto_compact(
@@ -1217,14 +1230,14 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                     Err(err) => {
                         info!("Turn error after context-window compact retry failed: {err:#}");
                         if matches!(err, ProtocolErr::ContextWindowExceeded) {
-                            send_controlled_context_window_error(
+                            send_terminal_context_window_error(
                                 sess.as_ref(),
                                 turn_context.as_ref(),
                                 AUTO_COMPACT_CONTEXT_WINDOW_RECOVERY_FAILED_MESSAGE,
                             )
                             .await;
                         } else if let ProtocolErr::RequestBodyTooLarge { bytes, limit } = err {
-                            send_request_body_too_large_error(
+                            send_terminal_request_body_too_large_error(
                                 sess.as_ref(),
                                 turn_context.as_ref(),
                                 bytes,
@@ -1248,7 +1261,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 continue;
             }
             Err(ProtocolErr::ContextWindowExceeded) => {
-                send_controlled_context_window_error(
+                send_terminal_context_window_error(
                     sess.as_ref(),
                     turn_context.as_ref(),
                     if current_turn_input_exceeds_context_window {
@@ -1261,8 +1274,13 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 break;
             }
             Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) => {
-                send_request_body_too_large_error(sess.as_ref(), turn_context.as_ref(), bytes, limit)
-                    .await;
+                send_terminal_request_body_too_large_error(
+                    sess.as_ref(),
+                    turn_context.as_ref(),
+                    bytes,
+                    limit,
+                )
+                .await;
                 break;
             }
             Err(ProtocolErr::InvalidImageRequest()) => {
@@ -1295,6 +1313,32 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
     }
 
     last_agent_message
+}
+
+/// Preserves user input that a turn failed before recording into history.
+///
+/// Pre-sampling compaction runs before `record_user_prompt_and_emit_turn_item`,
+/// so a terminal failure there leaves the just-submitted message neither in
+/// history nor in any pending queue. Putting it back at the front of the turn's
+/// pending input keeps it in order ahead of any steers and lets teardown return
+/// it to the next turn instead of silently dropping it.
+async fn defer_unrecorded_turn_input(sess: &Session, input: &[UserInput]) {
+    if input.is_empty() {
+        return;
+    }
+    let projected = model_input::project_user_input(input.to_vec());
+    let pending = PendingInputItem::user_message(
+        input.to_vec(),
+        ResponseItem::from(projected.response_input_item),
+        projected.model_input_provenance,
+    );
+    if sess
+        .prepend_pending_input(vec![pending.clone()])
+        .await
+        .is_err()
+    {
+        sess.queue_response_items_for_next_turn(vec![pending]).await;
+    }
 }
 
 fn recoverable_model_context_target(

@@ -6,7 +6,7 @@ use super::SessionTask;
 use super::SessionTaskContext;
 use crate::session::session::Session;
 use crate::session::turn::run_turn_with_model_context_quarantine_state;
-use crate::session::turn::send_request_body_too_large_error;
+use crate::session::turn::send_terminal_request_body_too_large_error;
 use crate::session::turn::{built_tools, model_visible_tool_specs};
 use crate::session::turn_context::TurnContext;
 use crate::state::TaskKind;
@@ -153,7 +153,8 @@ impl SessionTask for CompactTask {
         )
         .await;
         if let Err(ProtocolErr::RequestBodyTooLarge { bytes, limit }) = compact_result {
-            send_request_body_too_large_error(sess.as_ref(), ctx.as_ref(), bytes, limit).await;
+            send_terminal_request_body_too_large_error(sess.as_ref(), ctx.as_ref(), bytes, limit)
+                .await;
             return None;
         }
         if compact_result.is_err() {
