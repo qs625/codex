@@ -1888,6 +1888,47 @@ async fn staged_compact_fails_cleanly_on_permanent_4xx_without_retrying() {
     assert_eq!(http_request_count.load(Ordering::SeqCst), 0);
 }
 
+/// A failed non-staged compact must not leave its prompt control item behind.
+/// Otherwise every later pre-sampling compact appends one more copy and the
+/// request body grows forever — the observed +2531 bytes per retry.
+#[tokio::test]
+async fn failed_non_staged_compact_does_not_accumulate_its_prompt_item() {
+    let (session, turn_context, _rx) = compact_test_session_with_rx().await;
+    let compact_prompt = turn_context.compact_prompt().to_string();
+    let history_before = session.clone_history().await.raw_items().len();
+
+    let (mut client, _request_count, _http, _fallback) =
+        compact_fallback_client(/*http_failures*/ 0, /*invalid_model_input*/ false);
+    client.permanent_error = Some(ProtocolErr::RequestBodyTooLarge {
+        bytes: 9_000_000,
+        limit: 8_000_000,
+    });
+
+    let result = run_test_compact(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        CompactionTrigger::Auto,
+        Vec::new(),
+        client,
+    )
+    .await;
+    assert!(matches!(result, Err(ProtocolErr::RequestBodyTooLarge { .. })));
+
+    let after_failure = session.clone_history().await;
+    assert_eq!(
+        after_failure.raw_items().len(),
+        history_before,
+        "a failed compact must restore history to its pre-attempt length"
+    );
+    assert!(
+        !after_failure
+            .raw_items()
+            .iter()
+            .any(|item| is_compact_prompt_control_item(item, &compact_prompt)),
+        "the failed compact prompt control item must be removed"
+    );
+}
+
 #[tokio::test]
 async fn staged_compact_retry_budget_survives_transport_switch_reset() {
     let (session, turn_context, _rx) = compact_test_session_with_rx().await;

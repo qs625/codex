@@ -17,6 +17,26 @@ use tokio::sync::oneshot;
 
 use crate::PendingInputItem;
 
+/// Terminal request-size failures that end a turn without a model response.
+///
+/// A turn can only be retried by `RegularTask` while it has no terminal
+/// handoff, so these failures must mark the turn terminal. The counter is a
+/// defensive cap: if a size-failure path ever fails to mark the turn terminal,
+/// the same repeated failure is still bounded instead of looping forever.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TerminalSizeFailureKind {
+    RequestBodyTooLarge,
+    ContextWindowExceeded,
+}
+
+pub(crate) const MAX_CONSECUTIVE_TERMINAL_SIZE_FAILURES: u32 = 3;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TerminalSizeFailureReport {
+    Report,
+    Suppress,
+}
+
 /// Mutable state for a single turn.
 pub struct TurnState {
     pending_approvals: HashMap<String, oneshot::Sender<ReviewDecision>>,
@@ -30,6 +50,7 @@ pub struct TurnState {
     granted_permissions: Option<AdditionalPermissionProfile>,
     strict_auto_review_enabled: bool,
     terminal_handoff: bool,
+    terminal_size_failures: Option<(TerminalSizeFailureKind, u32)>,
     pub tool_calls: u64,
     pub has_memory_citation: bool,
     pub token_usage_at_turn_start: TokenUsage,
@@ -49,6 +70,7 @@ impl Default for TurnState {
             granted_permissions: None,
             strict_auto_review_enabled: false,
             terminal_handoff: false,
+            terminal_size_failures: None,
             tool_calls: 0,
             has_memory_citation: false,
             token_usage_at_turn_start: TokenUsage::default(),
@@ -78,6 +100,29 @@ impl TurnState {
 
     pub fn terminal_handoff(&self) -> bool {
         self.terminal_handoff
+    }
+
+    /// Records one terminal request-size failure and reports whether it should
+    /// still be surfaced to the user.
+    ///
+    /// Consecutive failures of the same kind share a counter; a different kind
+    /// starts over. Past the cap the failure is suppressed, so a defensive
+    /// retry loop cannot flood the transcript with identical errors.
+    pub(crate) fn record_terminal_size_failure(
+        &mut self,
+        kind: TerminalSizeFailureKind,
+    ) -> TerminalSizeFailureReport {
+        let count = match self.terminal_size_failures {
+            Some((previous, count)) if previous == kind => count.saturating_add(1),
+            _ => 1,
+        };
+        self.terminal_size_failures = Some((kind, count));
+        self.mark_terminal_handoff();
+        if count <= MAX_CONSECUTIVE_TERMINAL_SIZE_FAILURES {
+            TerminalSizeFailureReport::Report
+        } else {
+            TerminalSizeFailureReport::Suppress
+        }
     }
 
     pub fn insert_pending_approval(
@@ -319,6 +364,27 @@ mod tests {
         let (tx, mut rx) = oneshot::channel();
         state.insert_pending_approval("turn-one", "approval".to_string(), tx);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn terminal_size_failures_report_once_and_then_suppress() {
+        let mut state = TurnState::default();
+        for _ in 0..MAX_CONSECUTIVE_TERMINAL_SIZE_FAILURES {
+            assert_eq!(
+                state.record_terminal_size_failure(TerminalSizeFailureKind::RequestBodyTooLarge),
+                TerminalSizeFailureReport::Report
+            );
+        }
+        assert_eq!(
+            state.record_terminal_size_failure(TerminalSizeFailureKind::RequestBodyTooLarge),
+            TerminalSizeFailureReport::Suppress
+        );
+        assert!(state.terminal_handoff());
+        // A different failure kind starts its own run of reports.
+        assert_eq!(
+            state.record_terminal_size_failure(TerminalSizeFailureKind::ContextWindowExceeded),
+            TerminalSizeFailureReport::Report
+        );
     }
 }
 

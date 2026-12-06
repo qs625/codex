@@ -172,6 +172,48 @@ pub(crate) async fn send_request_body_too_large_error(
     .await;
 }
 
+/// Ends the turn for an unrecoverable request-body size failure.
+///
+/// The turn is marked terminal so `RegularTask` cannot restart it, and the
+/// error is surfaced at most once per consecutive run of identical failures.
+pub(crate) async fn send_terminal_request_body_too_large_error(
+    sess: &Session,
+    turn_context: &TurnContext,
+    bytes: usize,
+    limit: usize,
+) {
+    use crate::turn_state::TerminalSizeFailureKind;
+    use crate::turn_state::TerminalSizeFailureReport;
+
+    if sess
+        .mark_current_turn_terminal_size_failure(TerminalSizeFailureKind::RequestBodyTooLarge)
+        .await
+        == TerminalSizeFailureReport::Suppress
+    {
+        return;
+    }
+    send_request_body_too_large_error(sess, turn_context, bytes, limit).await;
+}
+
+/// Ends the turn for an unrecoverable context-window failure.
+pub(crate) async fn send_terminal_context_window_error(
+    sess: &Session,
+    turn_context: &TurnContext,
+    message: &str,
+) {
+    use crate::turn_state::TerminalSizeFailureKind;
+    use crate::turn_state::TerminalSizeFailureReport;
+
+    if sess
+        .mark_current_turn_terminal_size_failure(TerminalSizeFailureKind::ContextWindowExceeded)
+        .await
+        == TerminalSizeFailureReport::Suppress
+    {
+        return;
+    }
+    send_controlled_context_window_error(sess, turn_context, message).await;
+}
+
 pub(crate) async fn replay_turn_scoped_injections_after_auto_compact(
     sess: &Session,
     turn_context: &TurnContext,

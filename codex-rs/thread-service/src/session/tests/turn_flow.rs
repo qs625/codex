@@ -3504,6 +3504,9 @@ fn request_body_byte_limit_in_compact_request_surfaces_error() {
 
 async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
     let (session, turn_context, rx) = make_session_and_context_with_rx().await;
+    // `run_turn` is invoked directly here, so install the active turn that the
+    // normal task lifecycle would create before the terminal marker is set.
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
     let mut turn_context = Arc::try_unwrap(turn_context)
         .ok()
         .expect("fixture has one strong turn context owner");
@@ -3602,6 +3605,154 @@ async fn request_body_byte_limit_in_compact_request_surfaces_error_inner() {
         visible_failures.errors[0].contains("byte limit"),
         "unexpected error message: {}",
         visible_failures.errors[0]
+    );
+    assert!(
+        session.current_turn_has_terminal_handoff().await,
+        "a terminal compact size failure must mark the turn terminal so it is not restarted"
+    );
+    let history = session.clone_history().await;
+    let texts = user_input_texts(history.raw_items());
+    assert!(
+        count_text(&texts, "current request") == 1,
+        "the prompt that failed before sampling must be recorded exactly once: {texts:?}"
+    );
+    assert_eq!(
+        history
+            .raw_items()
+            .iter()
+            .filter(|item| crate::compact::is_compact_prompt_control_item(
+                item,
+                turn_context.compact_prompt()
+            ))
+            .count(),
+        0,
+        "a failed pre-sampling compact must not leave its prompt control item in history"
+    );
+    assert!(
+        !session.has_pending_input().await,
+        "a terminal failure must not requeue the prompt into pending input"
+    );
+}
+
+/// A user Stop during pre-sampling compaction is a normal abort, not a terminal
+/// failure: the prompt must not be recorded and the turn must not be marked
+/// terminal.
+#[test]
+#[serial(auto_compact_test_hook)]
+fn pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_terminal() {
+    run_with_runtime_stack(|| async {
+        pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_terminal_inner().await;
+    });
+}
+
+async fn pre_sampling_compact_turn_aborted_does_not_record_prompt_or_mark_terminal_inner() {
+    let (session, turn_context, _rx) = make_session_and_context_with_rx().await;
+    *session.active_turn.lock().await = Some(crate::state::ActiveTurn::default());
+    let mut turn_context = Arc::try_unwrap(turn_context)
+        .ok()
+        .expect("fixture has one strong turn context owner");
+    turn_context.model_info.auto_compact_token_limit = Some(1);
+    let turn_context = Arc::new(turn_context);
+    let mut raw_session = Arc::try_unwrap(session)
+        .ok()
+        .expect("fixture has one strong owner");
+    raw_session.self_weak.take();
+    let _rollout = attach_thread_persistence(&mut raw_session).await;
+    let session = Arc::new(raw_session);
+    session
+        .record_initial_context_and_set_reference_context_item(&turn_context)
+        .await;
+    let reference_context_item = session
+        .reference_context_item_for_turn(turn_context.as_ref())
+        .await;
+    session
+        .replace_history_for_test(
+            vec![
+                test_user_message("prefix before compact"),
+                test_user_message("tail before current"),
+            ],
+            Some(reference_context_item),
+        )
+        .await;
+    session
+        .state
+        .lock()
+        .await
+        .set_token_info(Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 2,
+                ..TokenUsage::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 2,
+                ..TokenUsage::default()
+            },
+            model_context_window: turn_context.model_context_window(),
+        }));
+    let history_before = session.clone_history().await.raw_items().len();
+
+    let target_session_key = auto_compact_hook_session_key(&session);
+    let target_turn_id = turn_context.sub_id.clone();
+    let _compact_hook_guard = crate::session::turn::set_auto_compact_test_hook(Arc::new(
+        move |session, turn_context, reason, phase| {
+            if !is_auto_compact_hook_target(
+                session,
+                turn_context,
+                target_session_key,
+                &target_turn_id,
+            ) {
+                return None;
+            }
+            if matches!(reason, CompactionReason::ContextLimit)
+                && matches!(phase, CompactionPhase::PreTurn)
+            {
+                Some(Err(ProtocolErr::TurnAborted))
+            } else {
+                Some(Ok(false))
+            }
+        },
+    ));
+
+    crate::session::turn::run_turn(
+        Arc::clone(&session),
+        Arc::clone(&turn_context),
+        Arc::clone(&turn_context.extension_data),
+        vec![UserInput::Text {
+            text: "current request".to_string(),
+            text_elements: Vec::new(),
+        }],
+        /*allow_empty_input_without_pending*/ false,
+        Some(Box::new(ScriptedTurnClient {
+            responses: VecDeque::from([ScriptedTurnResponse::Completed]),
+            request_count: Arc::new(AtomicUsize::new(0)),
+            request_inputs: None,
+            request_base_instructions: None,
+            response_processed_ids: None,
+            provider: Some(turn_context.config.model_provider_id.clone()),
+        })),
+        CancellationToken::new(),
+    )
+    .await;
+
+    let history = session.clone_history().await;
+    let texts = user_input_texts(history.raw_items());
+    assert_eq!(
+        count_text(&texts, "current request"),
+        0,
+        "an aborted pre-sampling turn must not record the prompt: {texts:?}"
+    );
+    assert_eq!(
+        history.raw_items().len(),
+        history_before,
+        "an aborted pre-sampling turn must leave history unchanged"
+    );
+    assert!(
+        !session.has_pending_input().await,
+        "an aborted pre-sampling turn must not requeue the prompt"
+    );
+    assert!(
+        !session.current_turn_has_terminal_handoff().await,
+        "a user abort must not mark the turn terminal"
     );
 }
 

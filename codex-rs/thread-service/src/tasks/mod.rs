@@ -1017,6 +1017,31 @@ impl Session {
         }
     }
 
+    /// Ends the current turn for a terminal request-size failure.
+    ///
+    /// A size failure can never succeed by replaying the same history, so the
+    /// turn must not be restarted by `RegularTask`. The returned report is a
+    /// defensive cap: if a size-failure path ever forgets to terminate, the
+    /// same repeated error is still suppressed instead of flooding the
+    /// transcript on every retry.
+    pub(crate) async fn mark_current_turn_terminal_size_failure(
+        &self,
+        kind: crate::turn_state::TerminalSizeFailureKind,
+    ) -> crate::turn_state::TerminalSizeFailureReport {
+        let turn_state = {
+            let active = self.active_turn.lock().await;
+            active
+                .as_ref()
+                .map(|active_turn| Arc::clone(&active_turn.turn_state))
+        };
+        let Some(turn_state) = turn_state else {
+            return crate::turn_state::TerminalSizeFailureReport::Report;
+        };
+        let mut turn_state = turn_state.lock().await;
+        turn_state.mark_terminal_handoff();
+        turn_state.record_terminal_size_failure(kind)
+    }
+
     pub(crate) async fn current_turn_has_terminal_handoff(&self) -> bool {
         let turn_state = {
             let active = self.active_turn.lock().await;
