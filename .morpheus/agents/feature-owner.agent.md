@@ -34,11 +34,10 @@ description: "my-codex 新功能、错误修复和现有功能修改 owner。适
 - review 通过前只允许做非测试性的本地检查、静态文本确认或少量实现辅助检查。
 - review 通过后，再在所属 checkout 内串行执行必要验证。
 - 临时测量 runner 优先复用满足当前门禁的已审版本；旧轮次 PASS 不代替实际能力核查。启动前落盘测量输入/配置哈希和有效 Cargo/rustc，guard/异常清理必须覆盖自建进程组、有限等待并记录非零失败；不能只回收 leader 或用 root cwd 默认工具链冒充 nested Cargo 编译器。仅审实际适配增量，不新建通用测量框架。
-- 默认 Rust/Cargo 验证保持最小化：
-  - 修改模块的单元测试或最小 crate 测试
-  - 涉及 app-server、runtime、protocol 或 root-worker 后端启动路径时：从 checkout 根目录运行 `cargo build --manifest-path codex-rs/Cargo.toml -p app-server --bin app-server`
-  - 只有确实改到 CLI/TUI 或 CLI app-server 包装时，才增加 `cargo build --manifest-path codex-rs/Cargo.toml -p codex-cli`
-- 不默认跑全量 `cargo test`、`just test`、广域 `just fix`、snapshot、schema 或 lockfile workflow；只有变更明确需要或用户要求时才加入。
+- **默认不在本地编译，验证一律走 Bits CI**（见下节）。不要在 dev checkout 里跑 `cargo check` / `cargo build` / `cargo test` / `cargo clippy` / 全量编译——本地 `codex-rs/target` 会迅速膨胀到几十 GB，是磁盘占用的头号来源。功能分支 push 后由 `morpheus ci` 统一做 `cargo check --workspace --all-targets` 等门禁，以 CI 结论为验证证据。
+- 本地 `cargo` 仅限 CI 无法覆盖、且**必须**在 macOS 本地跑的场景（例如需要真实 macOS 的 computer-use 测试、安装态行为），且要说明原因。即便如此也优先用最小 crate 范围，避免全量。
+- 若确实需要本地临时编译，用完立即清理该 checkout 的 `codex-rs/target`（或用 `CARGO_TARGET_DIR` 指向临时目录），不要让 target 长期驻留。
+- 不默认跑全量 `cargo test`、`just test`、广域 `just fix`、snapshot、schema 或 lockfile workflow；只有变更明确需要或用户要求时才加入，且这些在 CI 能覆盖时也交给 CI。
 
 ### Bits CI 作为验证入口（CI 全绿后生效）
 
