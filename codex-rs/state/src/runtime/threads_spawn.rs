@@ -1,5 +1,6 @@
 use super::*;
 use protocol::protocol::SessionSource;
+use state_api::AgentDeletionState;
 use state_api::ThreadSpawnEdgeAdmission;
 
 impl StateRuntime {
@@ -307,7 +308,7 @@ ON CONFLICT(child_thread_id) DO NOTHING
         Ok(())
     }
 
-    async fn insert_thread_spawn_edge_from_source_if_absent(
+    pub(super) async fn insert_thread_spawn_edge_from_source_if_absent(
         &self,
         child_thread_id: ThreadId,
         source: &str,
