@@ -5,6 +5,7 @@ const {
   createThreadAutoResumeCoordinator,
   isAutoResumeTargetLifecycleStatus,
   pickAutoResumeCandidates,
+  RESTART_RECOVERY_SUBMIT_INTERVAL_MS,
 } = require("./threadAutoResume.cjs");
 const {
   RESTART_RECOVERY_PROMPTS,
@@ -81,6 +82,7 @@ test("only shutdown-interrupted lifecycle is eligible; user cancel is not", () =
 
 test("restart recovery submits one ordinary input per listed durable thread", async () => {
   const calls = [];
+  const sleeps = [];
   const coordinator = createThreadAutoResumeCoordinator({
     readThread: async () => {
       throw new Error("nonrequester recovery must not read back");
@@ -90,6 +92,9 @@ test("restart recovery submits one ordinary input per listed durable thread", as
     },
     sendResumeInput: async (thread, text) => {
       calls.push([thread.id, text]);
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
     },
     stateStore: {
       has: async () => {
@@ -116,6 +121,88 @@ test("restart recovery submits one ordinary input per listed durable thread", as
   ]);
   assert.deepEqual(result.resumedThreadIds, ["restart-a"]);
   assert.deepEqual(result.failedThreadIds, []);
+  assert.deepEqual(sleeps, []);
+});
+
+test("restart recovery spaces submissions by the submit interval", async () => {
+  const events = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: async (ms) => {
+      events.push(["sleep", ms]);
+    },
+    sendResumeInput: async (thread) => {
+      events.push(["send", thread.id]);
+    },
+  });
+
+  const result = await coordinator.resumeRestartInterruptedThreads([
+    { id: "a", lifecycleStatus: restartInterrupted, updatedAt: 3 },
+    { id: "b", lifecycleStatus: restartInterrupted, updatedAt: 2 },
+    { id: "c", lifecycleStatus: restartInterrupted, updatedAt: 1 },
+  ]);
+
+  assert.deepEqual(events, [
+    ["send", "a"],
+    ["sleep", RESTART_RECOVERY_SUBMIT_INTERVAL_MS],
+    ["send", "b"],
+    ["sleep", RESTART_RECOVERY_SUBMIT_INTERVAL_MS],
+    ["send", "c"],
+  ]);
+  assert.deepEqual(result.resumedThreadIds, ["a", "b", "c"]);
+  assert.equal(RESTART_RECOVERY_SUBMIT_INTERVAL_MS, 12_000);
+});
+
+test("a single recovery candidate never sleeps", async () => {
+  let sleeps = 0;
+  const sent = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: async () => {
+      sleeps += 1;
+    },
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+  });
+
+  const result = await coordinator.resumeRestartInterruptedThreads([
+    { id: "only", lifecycleStatus: restartInterrupted, updatedAt: 1 },
+  ]);
+
+  assert.equal(sleeps, 0);
+  assert.deepEqual(sent, ["only"]);
+  assert.deepEqual(result.resumedThreadIds, ["only"]);
+});
+
+test("a failed submission still paces and resumes every later candidate", async () => {
+  const events = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    logger: { warn() {} },
+    sleep: async (ms) => {
+      events.push(["sleep", ms]);
+    },
+    sendResumeInput: async (thread) => {
+      events.push(["send", thread.id]);
+      if (thread.id === "b") {
+        throw new Error("send failed");
+      }
+    },
+  });
+
+  const result = await coordinator.resumeRestartInterruptedThreads([
+    { id: "a", lifecycleStatus: restartInterrupted, updatedAt: 3 },
+    { id: "b", lifecycleStatus: restartInterrupted, updatedAt: 2 },
+    { id: "c", lifecycleStatus: restartInterrupted, updatedAt: 1 },
+  ]);
+
+  assert.deepEqual(events, [
+    ["send", "a"],
+    ["sleep", RESTART_RECOVERY_SUBMIT_INTERVAL_MS],
+    ["send", "b"],
+    ["sleep", RESTART_RECOVERY_SUBMIT_INTERVAL_MS],
+    ["send", "c"],
+  ]);
+  assert.deepEqual(result.resumedThreadIds, ["a", "c"]);
+  assert.deepEqual(result.failedThreadIds, ["b"]);
 });
 
 test("candidate selection deduplicates the startup snapshot by thread id", () => {

@@ -113,6 +113,7 @@ test("throwing console and diagnostic loggers preserve failed fanout semantics",
   let attempts = 0;
   const coordinator = createThreadAutoResumeCoordinator({
     logger: { warn: fail }, diagnosticLogger: { record: fail },
+    sleep: async () => {},
     sendResumeInput: async () => { attempts++; throw new Error("send failed"); },
   });
   const result = await coordinator.resumeRestartInterruptedThreads(threads);
@@ -163,6 +164,7 @@ test("zero candidates and root fanout rejection are distinguishable", async () =
   assert.ok(events.some(([stage, outcome]) => stage === "selection" && outcome === "zeroCandidates"));
   const coordinator = createThreadAutoResumeCoordinator({
     diagnosticLogger, logger: { warn() {} },
+    sleep: async () => {},
     sendResumeInput: async () => { throw Object.assign(new Error("SECRET"), { rpcCode: -32600 }); },
   });
   const bootstrap = createBootstrapRuntimeRecovery({
@@ -387,6 +389,7 @@ test("wire thread/list preserves an interrupted parent and restores typed thread
     },
   };
   const coordinator = createThreadAutoResumeCoordinator({
+    sleep: async () => {},
     sendResumeInput: async (thread, text) => {
       submitted.push([thread.id, text]);
     },
