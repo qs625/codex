@@ -1574,7 +1574,11 @@ fn prepared_fact_replaces(
         .unwrap_or(0)
 }
 
-pub(super) fn fold_prepared_fact(selected: &mut Option<RolloutItem>, item: RolloutItem, expected_id: &str) {
+pub(super) fn fold_prepared_fact(
+    selected: &mut Option<RolloutItem>,
+    item: RolloutItem,
+    expected_id: &str,
+) {
     if prepared_fact_replaces(selected, &item, expected_id) {
         *selected = Some(item);
     }

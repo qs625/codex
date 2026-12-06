@@ -424,7 +424,10 @@ impl Session {
         recorded_mcp_servers_text_in_history(state.history.raw_items())
     }
 
-    pub(super) async fn prepared_display_fact(&self, expected_id: &str) -> ProtocolResult<Option<DisplayFact>> {
+    pub(super) async fn prepared_display_fact(
+        &self,
+        expected_id: &str,
+    ) -> ProtocolResult<Option<DisplayFact>> {
         let live_candidate = {
             let live_items = self.display_rollout_items.lock().await;
             prepared_display_fact(live_items.stored_items(), expected_id)
