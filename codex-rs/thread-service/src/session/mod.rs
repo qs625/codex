@@ -231,6 +231,7 @@ mod codex_runtime;
 mod config_lock;
 mod cache_usage;
 mod events_history;
+mod events_persistence;
 mod display_history;
 
 /// Process-global monotonic source for display-item revisions.
