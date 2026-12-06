@@ -2567,8 +2567,6 @@ function buildMcpInputEntry(
       serverName: item.serverName,
       inputId: item.inputId,
       ...(item.source ? { source: item.source } : {}),
-      body: text ?? "",
-      attachments,
     },
   };
 }

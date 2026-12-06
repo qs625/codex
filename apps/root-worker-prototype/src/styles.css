@@ -9742,34 +9742,6 @@ button.input-fact-content {
   overflow-wrap: anywhere;
 }
 
-.mcp-input-details {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #fafbfc;
-  font-size: 11.5px;
-  color: #57534e;
-}
-
-.mcp-input-detail-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.mcp-input-detail-row > span:first-child {
-  color: #78716c;
-}
-
-.mcp-input-detail-row code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-all;
-}
-
 @media (max-width: 720px) {
   .mcp-input-time {
     margin-left: 0;

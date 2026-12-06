@@ -157,8 +157,6 @@ test("mcp input row shows source chip, input id, body, and attachments", () => {
           serverName: "lark",
           inputId: "om_018J8KD",
           source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
-          body: "iPad 上这个侧栏怎么收起？",
-          attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
         },
       }}
     />,
@@ -187,8 +185,6 @@ test("mcp input row without source falls back to server name", () => {
         mcpInput: {
           serverName: "github",
           inputId: "evt-1",
-          body: "legacy input",
-          attachments: [],
         },
       }}
     />,

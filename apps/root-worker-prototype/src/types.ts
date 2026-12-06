@@ -1094,13 +1094,6 @@ export type ConversationEntry = {
     serverName: string;
     inputId: string;
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
-    body: string;
-    attachments: Array<{
-      kind: "image" | "file";
-      label: string;
-      url?: string;
-      path?: string;
-    }>;
   };
 };
 
