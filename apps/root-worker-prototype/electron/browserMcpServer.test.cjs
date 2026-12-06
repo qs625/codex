@@ -573,9 +573,14 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
     assert.equal(server.isThreadReachable("thread-A"), true);
     assert.equal(connected, "thread-A");
 
-    // A push to the thread arrives as an io.codex/mcp-input notification.
+    // A push to the thread arrives as an io.morpheus/mcp-input notification.
     assert.equal(
-      server.pushMcpInput("thread-A", "evt-1", { tool: "schedule_subscribe", text: "hi" }),
+      server.pushMcpInput(
+        "thread-A",
+        "evt-1",
+        { tool: "schedule_subscribe", text: "hi" },
+        "hi",
+      ),
       true,
     );
     let buffer = "";
@@ -584,10 +589,12 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      if (buffer.includes("io.codex/mcp-input")) break;
+      if (buffer.includes("io.morpheus/mcp-input")) break;
     }
-    assert.match(buffer, /io\.codex\/mcp-input/);
+    assert.match(buffer, /io\.morpheus\/mcp-input/);
+    assert.doesNotMatch(buffer, /io\.codex\/mcp-input/);
     assert.match(buffer, /"inputId":"evt-1"/);
+    assert.match(buffer, /"text":"hi"/);
 
     // Disconnect tears the session down; the thread is no longer reachable.
     controller.abort();

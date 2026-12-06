@@ -10783,6 +10783,49 @@
       "title": "MarketplaceUpgradeResponse",
       "type": "object"
     },
+    "McpAttachment": {
+      "properties": {
+        "dataUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "McpAuthStatus": {
       "enum": [
         "unsupported",
@@ -11324,10 +11367,18 @@
       "type": "object"
     },
     "McpInput": {
-      "description": "A single input an MCP server pushed into the agent context out of band.\n\nThe content is deliberately unconstrained: the server owns its shape and the client only serializes it into the rendered message. The provenance fields (`kind`, `server_name`, `input_id`) are structured so the model and audit trail can tell where the input came from without parsing the content.\n\n`server_name` always comes from the connection the input arrived on, never from the payload, so it cannot be spoofed by the server.",
+      "description": "A single input an MCP server pushed into the agent context out of band.\n\nThe legacy `content` blob is still carried as a fallback for old servers that do not send `text`/`attachments`. New servers should send `text` (and optional `attachments`) instead; `content` is only rendered when there is no `text`, preserving the pre-`text` rendering byte-for-byte.\n\n`server_name` always comes from the connection the input arrived on, never from the payload, so it cannot be spoofed by the server.",
       "properties": {
+        "attachments": {
+          "description": "Optional attachments (images/files). Every field is optional so partial payloads deserialize; old rollouts without this field get an empty vec.",
+          "items": {
+            "$ref": "#/definitions/McpAttachment"
+          },
+          "type": "array"
+        },
         "content": {
-          "description": "Arbitrary server-provided content. Opaque to the client."
+          "default": null,
+          "description": "Legacy server-provided content. Opaque to the client; only rendered when `text` is absent, matching the original behavior."
         },
         "inputId": {
           "type": "string"
@@ -11337,10 +11388,16 @@
         },
         "serverName": {
           "type": "string"
+        },
+        "text": {
+          "description": "Optional human-readable body. When present, it is rendered as the main text instead of the opaque `content` JSON.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
-        "content",
         "inputId",
         "kind",
         "serverName"

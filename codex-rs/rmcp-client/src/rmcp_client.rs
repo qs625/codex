@@ -246,11 +246,12 @@ pub type SendElicitation = Box<
     dyn Fn(RequestId, Elicitation) -> BoxFuture<'static, Result<ElicitationResponse>> + Send + Sync,
 >;
 
-/// Interface for delivering a server-pushed `io.codex/mcp-input` input into the
-/// owning thread's context. The closure captures the connection's `server_name`,
-/// so the caller binds provenance rather than trusting the payload.
+/// Interface for delivering a server-pushed `io.morpheus/mcp-input` input into
+/// the owning thread's context. The closure captures the connection's
+/// `server_name`, so the caller binds provenance rather than trusting the
+/// payload.
 pub type SendMcpInput =
-    Box<dyn Fn(String, Value) -> BoxFuture<'static, Result<()>> + Send + Sync>;
+    Box<dyn Fn(mcp_types::McpInputPayload) -> BoxFuture<'static, Result<()>> + Send + Sync>;
 
 pub struct ToolWithConnectorId {
     pub tool: Tool,

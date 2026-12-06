@@ -274,6 +274,7 @@ export type { MarketplaceRemoveResponse } from "./MarketplaceRemoveResponse";
 export type { MarketplaceUpgradeErrorInfo } from "./MarketplaceUpgradeErrorInfo";
 export type { MarketplaceUpgradeParams } from "./MarketplaceUpgradeParams";
 export type { MarketplaceUpgradeResponse } from "./MarketplaceUpgradeResponse";
+export type { McpAttachment } from "./McpAttachment";
 export type { McpAuthStatus } from "./McpAuthStatus";
 export type { McpInput } from "./McpInput";
 export type { McpInputKind } from "./McpInputKind";

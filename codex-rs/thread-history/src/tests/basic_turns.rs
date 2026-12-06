@@ -1331,6 +1331,8 @@ fn mcp_input_response_item_round_trips_and_is_ignored_by_display_projection() {
             kind: protocol::mcp_input::McpInputKind::McpServer,
             server_name: "github".to_string(),
             input_id: "evt-1".to_string(),
+            text: None,
+            attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
         },
     });
