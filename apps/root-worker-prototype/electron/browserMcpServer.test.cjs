@@ -573,7 +573,7 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
     assert.equal(server.isThreadReachable("thread-A"), true);
     assert.equal(connected, "thread-A");
 
-    // A push to the thread arrives as an io.morpheus/mcp-input notification.
+    // A push to the thread arrives as a mcp-input notification.
     assert.equal(
       server.pushMcpInput(
         "thread-A",
@@ -589,10 +589,10 @@ test("initialize binds a thread session and GET SSE delivers mcp-input pushes", 
       const { value, done } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
-      if (buffer.includes("io.morpheus/mcp-input")) break;
+      if (buffer.includes("mcp-input")) break;
     }
-    assert.match(buffer, /io\.morpheus\/mcp-input/);
-    assert.doesNotMatch(buffer, /io\.codex\/mcp-input/);
+    assert.match(buffer, /notifications\/mcp-input/);
+    assert.doesNotMatch(buffer, /io\.codex|io\.morpheus/);
     assert.match(buffer, /"inputId":"evt-1"/);
     assert.match(buffer, /"text":"hi"/);
 

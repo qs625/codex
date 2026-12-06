@@ -24,12 +24,8 @@ use crate::rmcp_client::SendElicitation;
 
 const MCP_PROGRESS_TOKEN_META_KEY: &str = "progressToken";
 
-/// Current MCP input method. Advertised and sent by new clients.
-const MCP_INPUT_METHOD: &str = "notifications/io.morpheus/mcp-input";
-/// Pre-rename method, still accepted on the read path during the transition so
-/// older senders keep working. Never advertised; new senders use
-/// [`MCP_INPUT_METHOD`].
-const MCP_INPUT_LEGACY_METHOD: &str = "notifications/io.codex/mcp-input";
+/// MCP input method: server-pushed inputs delivered to the owning thread.
+const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,12 +130,11 @@ impl Service<RoleClient> for ElicitationClientService {
 }
 
 impl ElicitationClientService {
-    /// Dispatch an `io.morpheus/mcp-input` (or legacy `io.codex/mcp-input`) push
-    /// into the owning thread. Any other custom notification is left untouched
-    /// for the logging handler, so other servers' extensions are ignored with a
-    /// debug log rather than an error.
+    /// Dispatch a `mcp-input` push into the owning thread. Any other custom
+    /// notification is left untouched for the logging handler, so other
+    /// servers' extensions are ignored with a debug log rather than an error.
     async fn handle_custom_notification(&self, custom: &rmcp::model::CustomNotification) {
-        if custom.method != MCP_INPUT_METHOD && custom.method != MCP_INPUT_LEGACY_METHOD {
+        if custom.method != MCP_INPUT_METHOD {
             tracing::debug!(
                 method = %custom.method,
                 "ignoring unrecognized MCP custom notification"
@@ -335,23 +330,6 @@ mod tests {
         assert_eq!(captured[0].content, json!({"hello": "world"}));
         assert_eq!(captured[0].text, None);
         assert!(captured[0].attachments.is_empty());
-    }
-
-    #[tokio::test]
-    async fn legacy_codex_method_is_still_read() {
-        let (captured, sink) = capturing_sink();
-        let service = test_service(Some(sink));
-
-        let custom = rmcp::model::CustomNotification::new(
-            MCP_INPUT_LEGACY_METHOD,
-            Some(json!({"inputId": "evt-legacy", "content": {"old": true}})),
-        );
-        service.handle_custom_notification(&custom).await;
-
-        let captured = captured.lock().unwrap().clone();
-        assert_eq!(captured.len(), 1, "legacy io.codex method must still be read");
-        assert_eq!(captured[0].input_id, "evt-legacy");
-        assert_eq!(captured[0].content, json!({"old": true}));
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@ const SSE_HEARTBEAT_MS = 25_000;
 // connection. No helper, persisted configuration, or MCP session registry.
 //
 // The one stateful surface is the optional GET SSE stream used for server->client
-// push (schedule fires via `io.morpheus/mcp-input`). A thread's MCP connection sends
+// push (schedule fires via `mcp-input`). A thread's MCP connection sends
 // its thread identity on `initialize` `_meta.threadId`; the server returns an
 // `Mcp-Session-Id`, and the client's follow-up GET opens an SSE stream bound to
 // that session. That stream is the only liveness signal the server trusts for
@@ -82,15 +82,14 @@ function createBrowserMcpServer({ tools, callTool, timeoutMs = 20_000, onSseConn
     return delivered;
   }
 
-  // Push a `notifications/io.morpheus/mcp-input` input into the owning thread.
-  // `text` is the structured body new cores render; `content` is kept so older
-  // cores (which only understand the legacy `io.codex` payload) still work.
+  // Push a `notifications/mcp-input` input into the owning thread. `text` is the
+  // structured body; `content` is kept as the generic MCP payload.
   function pushMcpInput(threadId, inputId, content, text) {
     const params = { inputId, content };
     if (typeof text === "string") params.text = text;
     return pushNotification(threadId, {
       jsonrpc: "2.0",
-      method: "notifications/io.morpheus/mcp-input",
+      method: "notifications/mcp-input",
       params,
     });
   }

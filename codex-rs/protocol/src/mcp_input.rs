@@ -9,10 +9,7 @@ const START_MARKER: &str = "<mcp_input>";
 const END_MARKER: &str = "</mcp_input>";
 
 /// Canonical extension key advertised by the client for server-pushed inputs.
-pub const MCP_INPUT_EXTENSION: &str = "io.morpheus/mcp-input";
-/// Pre-rename extension key. Accepted on the read path during the transition;
-/// never advertised. New senders must use [`MCP_INPUT_EXTENSION`].
-pub const MCP_INPUT_LEGACY_EXTENSION: &str = "io.codex/mcp-input";
+pub const MCP_INPUT_EXTENSION: &str = "mcp-input";
 
 /// Typed capability object advertised under [`MCP_INPUT_EXTENSION`].
 ///
