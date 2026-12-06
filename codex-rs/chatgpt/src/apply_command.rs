@@ -1,48 +1,11 @@
 use std::path::PathBuf;
 
-use clap::Parser;
 use git_info::ApplyGitRequest;
 use git_info::apply_git_patch;
-use utils_cli::CliConfigOverrides;
-use thread_service::config::Config;
 
-use crate::ChatGptConfig;
 use crate::get_task::GetTaskResponse;
 use crate::get_task::OutputItem;
 use crate::get_task::PrOutputItem;
-use crate::get_task::get_task;
-
-/// Applies the latest diff from a Codex agent task.
-#[derive(Debug, Parser)]
-pub struct ApplyCommand {
-    pub task_id: String,
-
-    #[clap(flatten)]
-    pub config_overrides: CliConfigOverrides,
-}
-pub async fn run_apply_command(
-    apply_cli: ApplyCommand,
-    cwd: Option<PathBuf>,
-) -> anyhow::Result<()> {
-    let config = Config::load_with_cli_overrides(
-        apply_cli
-            .config_overrides
-            .parse_overrides()
-            .map_err(anyhow::Error::msg)?,
-    )
-    .await?;
-
-    let chatgpt_config = ChatGptConfig {
-        codex_home: config.codex_home.to_path_buf(),
-        cli_auth_credentials_store_mode: config.cli_auth_credentials_store_mode,
-        forced_chatgpt_workspace_id: config.forced_chatgpt_workspace_id.clone(),
-        chatgpt_base_url: config.chatgpt_base_url.clone(),
-        apps_feature_enabled: false,
-        plugins_config_input: config.plugins_config_input(),
-    };
-    let task_response = get_task(&chatgpt_config, apply_cli.task_id).await?;
-    apply_diff_from_task(task_response, cwd).await
-}
 
 pub async fn apply_diff_from_task(
     task_response: GetTaskResponse,

@@ -1,8 +1,5 @@
 use serde::Deserialize;
 
-use crate::ChatGptConfig;
-use crate::chatgpt_client::chatgpt_get_request;
-
 #[derive(Debug, Deserialize)]
 pub struct GetTaskResponse {
     pub current_diff_task_turn: Option<AssistantTurn>,
@@ -32,12 +29,4 @@ pub struct PrOutputItem {
 #[derive(Debug, Deserialize)]
 pub struct OutputDiff {
     pub diff: String,
-}
-
-pub(crate) async fn get_task(
-    config: &ChatGptConfig,
-    task_id: String,
-) -> anyhow::Result<GetTaskResponse> {
-    let path = format!("/wham/tasks/{task_id}");
-    chatgpt_get_request(config, path).await
 }

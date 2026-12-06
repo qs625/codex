@@ -16,24 +16,13 @@ workspace = true
 default = []
 # Exposes cache-hit counters to integration tests without shipping them.
 test-support = []
-remote-http = [
-    "auth-types",
-    "transport-client-types",
-    "http",
-    "model-service-api",
-    "zip",
-]
 
 [dependencies]
 anyhow = { workspace = true }
 async-utils = { workspace = true }
-auth-types = { workspace = true, optional = true }
-transport-client-types = { workspace = true, optional = true }
 skill-service-api = { workspace = true }
 config-types = { workspace = true }
 file-system = { workspace = true }
-http = { workspace = true, optional = true }
-model-service-api = { workspace = true, optional = true }
 plugin-service-api = { workspace = true }
 protocol = { workspace = true }
 skills = { workspace = true }
@@ -47,7 +36,6 @@ serde_json = { workspace = true }
 tokio = { workspace = true, features = ["fs", "macros", "rt", "sync"] }
 toml = { workspace = true }
 tracing = { workspace = true }
-zip = { workspace = true, optional = true }
 
 [dev-dependencies]
 config-service = { workspace = true }

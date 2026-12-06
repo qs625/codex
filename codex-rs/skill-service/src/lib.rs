@@ -6,8 +6,6 @@ pub mod manager;
 pub mod model {
     pub use skill_service_api::model::*;
 }
-#[cfg(feature = "remote-http")]
-pub mod remote;
 pub mod render {
     pub use skill_service_api::render::*;
 }

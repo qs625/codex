@@ -368,8 +368,6 @@ use otel::set_parent_from_w3c_trace_context;
 use sandboxing::WindowsSandboxLevelExt;
 use sandboxing_api::SharedSandboxRuntime;
 use utils_absolute_path::AbsolutePathBuf;
-use command_service_api::ExecCommandRunOutput;
-use command_service_api::ExecCommandRunRequest;
 use memory_service_api::SharedMemoryToolDeveloperInstructionsProvider;
 use metrics_api::THREAD_STARTED_METRIC;
 use permissions_service::ExecPolicyUpdateError;
@@ -1368,46 +1366,12 @@ impl Session {
             .await
     }
 
-    pub async fn allocate_unified_exec_process_id(&self) -> i32 {
-        self.services
-            .command_service_state
-            .allocate_process_id()
-            .await
-    }
-
-    pub async fn release_unified_exec_process_id(&self, process_id: i32) {
-        self.services
-            .command_service_state
-            .release_process_id(process_id)
-            .await;
-    }
-
     pub fn set_preferred_terminal_size(&self, size: thread_service_api::PreferredTerminalSize) {
         *self.preferred_terminal_size.lock().expect("mutex poisoned") = Some(size);
     }
 
     pub fn preferred_terminal_size(&self) -> Option<thread_service_api::PreferredTerminalSize> {
         *self.preferred_terminal_size.lock().expect("mutex poisoned")
-    }
-
-    pub async fn run_unified_exec_command(
-        self: &Arc<Self>,
-        turn: Arc<TurnContext>,
-        call_id: String,
-        display_item_id: String,
-        request: ExecCommandRunRequest,
-    ) -> Result<ExecCommandRunOutput, command_service_api::UnifiedExecError> {
-        self.services
-            .command_service_state
-            .run_exec_command(
-                Arc::clone(self) as Arc<dyn thread_service_api::ThreadContextCapability>,
-                Arc::clone(self) as Arc<dyn approval_service_api::ApprovalSessionCapability>,
-                turn as Arc<dyn thread_service_api::ThreadRuntimeCapability>,
-                call_id,
-                display_item_id,
-                request,
-            )
-            .await
     }
 
     pub(crate) async fn thread_config_snapshot(&self) -> ThreadConfigSnapshot {
