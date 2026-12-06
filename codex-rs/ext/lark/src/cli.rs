@@ -131,7 +131,7 @@ pub fn clamp_limit(requested: Option<usize>) -> usize {
 
 fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) -> Vec<String> {
     let mut argv: Vec<String> = vec!["lark-cli".to_string()];
-    argv.extend(subcommand.iter().map(|part| (*part).to_string()));
+    argv.extend(subcommand.iter().copied().map(str::to_string));
     argv.push("--as".to_string());
     argv.push(identity.as_str().to_string());
     if with_json_format {

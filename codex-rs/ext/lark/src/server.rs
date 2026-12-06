@@ -254,8 +254,14 @@ fn parse_args<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, McpError>
 
 fn message_body(text: Option<String>, markdown: Option<String>) -> Result<MessageBody, McpError> {
     match (text, markdown) {
-        (Some(text), None) => Ok(MessageBody::Text(text)),
-        (None, Some(markdown)) => Ok(MessageBody::Markdown(markdown)),
+        (Some(text), None) if !text.trim().is_empty() => Ok(MessageBody::Text(text)),
+        (None, Some(markdown)) if !markdown.trim().is_empty() => {
+            Ok(MessageBody::Markdown(markdown))
+        }
+        (Some(_), None) | (None, Some(_)) => Err(McpError::invalid_params(
+            "message body must not be empty",
+            None,
+        )),
         (Some(_), Some(_)) => Err(McpError::invalid_params(
             "provide exactly one of `text` or `markdown`, not both",
             None,
@@ -447,6 +453,13 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn send_tool_rejects_empty_body() {
+        assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "text": ""})).is_err());
+        assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "text": "   "})).is_err());
+        assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "markdown": ""})).is_err());
     }
 
     #[test]

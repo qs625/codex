@@ -14,6 +14,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use rmcp::model::CustomNotification;
 use rmcp::model::ExtensionCapabilities;
@@ -33,6 +34,9 @@ use crate::events::parse_event_line;
 /// and `rmcp-client` handler are migrated together (see `MCP_INPUT_METHOD` in
 /// `rmcp-client/src/elicitation_client_service.rs`).
 pub const MORPHEUS_MCP_INPUT_KEY: &str = "io.morpheus/mcp-input";
+/// How long to wait for the `[event] ready` marker before giving up.
+pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Legacy capability extension key advertised by the current in-repo kernel.
 pub const CODEX_MCP_INPUT_KEY: &str = "io.codex/mcp-input";
 
@@ -57,14 +61,17 @@ impl SubscriberMethod {
 
 /// Decide whether to start the subscriber and which method to emit.
 ///
-/// Prefers the current `io.morpheus/mcp-input` key; falls back to the legacy
-/// `io.codex/mcp-input` key. Returns `None` when neither is declared.
+/// Prefers the legacy `io.codex/mcp-input` key when it is declared, because the
+/// current in-repo kernel handler only accepts `notifications/io.codex/mcp-input`;
+/// `io.morpheus/mcp-input` is used only when the client declares it alone (i.e.
+/// after the kernel + handler have migrated together). Returns `None` when
+/// neither is declared.
 pub fn subscriber_method(extensions: Option<&ExtensionCapabilities>) -> Option<SubscriberMethod> {
     let extensions = extensions?;
-    if extensions.contains_key(MORPHEUS_MCP_INPUT_KEY) {
-        Some(SubscriberMethod::Morpheus)
-    } else if extensions.contains_key(CODEX_MCP_INPUT_KEY) {
+    if extensions.contains_key(CODEX_MCP_INPUT_KEY) {
         Some(SubscriberMethod::Codex)
+    } else if extensions.contains_key(MORPHEUS_MCP_INPUT_KEY) {
+        Some(SubscriberMethod::Morpheus)
     } else {
         None
     }
@@ -155,14 +162,30 @@ async fn run_once(
         .ok_or_else(|| anyhow::anyhow!("lark-cli event consumer has no stderr"))?;
 
     // Read stderr until the ready marker appears; log other lines at debug.
+    // Bound the wait so a wedged CLI that neither logs nor exits cannot hang the
+    // subscriber forever.
     let mut stderr_reader = tokio::io::BufReader::new(stderr).lines();
     let mut ready = false;
-    while let Some(line) = stderr_reader.next_line().await? {
-        if line.contains("[event] ready event_key=") {
-            ready = true;
-            break;
+    let ready_deadline = tokio::time::Instant::now() + READY_TIMEOUT;
+    loop {
+        let next = tokio::time::timeout_at(ready_deadline, stderr_reader.next_line()).await;
+        match next {
+            Ok(Ok(Some(line))) => {
+                if line.contains("[event] ready event_key=") {
+                    ready = true;
+                    break;
+                }
+                tracing::debug!(line = %line, "lark-cli event consumer stderr");
+            }
+            Ok(Ok(None)) => break,
+            Ok(Err(err)) => return Err(err.into()),
+            Err(_) => {
+                anyhow::bail!(
+                    "lark-cli event consumer did not become ready within {}s",
+                    READY_TIMEOUT.as_secs()
+                );
+            }
         }
-        tracing::debug!(line = %line, "lark-cli event consumer stderr");
     }
     if !ready {
         // stderr closed before ready: the process likely failed to start.
@@ -241,10 +264,10 @@ mod tests {
     }
 
     #[test]
-    fn morpheus_key_wins_when_both_declared() {
+    fn codex_key_wins_when_both_declared_for_current_handler() {
         assert_eq!(
             subscriber_method(Some(&ext(&["io.codex/mcp-input", "io.morpheus/mcp-input"]))),
-            Some(SubscriberMethod::Morpheus)
+            Some(SubscriberMethod::Codex)
         );
     }
 

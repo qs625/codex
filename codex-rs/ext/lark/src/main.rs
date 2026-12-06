@@ -13,7 +13,7 @@ async fn main() -> anyhow::Result<()> {
     // Logs must go to stderr: stdout is the MCP JSON-RPC transport.
     let fmt_layer = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_filter(EnvFilter::from_default_env());
+        .with_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")));
     let _ = tracing_subscriber::registry().with(fmt_layer).try_init();
 
     let identity = Identity::from_env();
