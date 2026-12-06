@@ -565,6 +565,25 @@ mod tests {
         }
     }
 
+    /// Compile-time guard for the same invariant: this destructuring has no
+    /// `..`, so adding or removing a `McpInput` field breaks compilation here.
+    /// It closes the blind spot of the byte-equality test above, which cannot
+    /// see a new field that is skipped when it holds its default value. Keep
+    /// `LegacyEnvelope` (everything except `source`) in sync when this fails.
+    #[test]
+    fn mcp_input_field_set_is_reviewed() {
+        let input = content_only_input();
+        let McpInput {
+            kind: _,
+            server_name: _,
+            input_id: _,
+            text: _,
+            attachments: _,
+            content: _,
+            source: _,
+        } = input;
+    }
+
     #[test]
     fn capabilities_round_trip_is_stable() {
         let capabilities = McpInputCapabilities::default();
