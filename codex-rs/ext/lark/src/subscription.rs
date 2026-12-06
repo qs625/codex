@@ -2,8 +2,8 @@
 //! decoded message into the MCP client as an `mcp-input` notification.
 //!
 //! Lifecycle contract:
-//! - Only started when the client declared an `mcp-input` capability extension
-//!   (see [`subscriber_method`]).
+//! - Only started when the client declared the `mcp-input` capability extension
+//!   (see [`mcp_input_declared`]).
 //! - stdin is held open (not dropped) so the CLI never sees EOF and shuts down.
 //! - stderr is read until the `[event] ready event_key=` marker appears; only
 //!   then do we start reading stdout. This avoids racing the handshake.
@@ -29,53 +29,19 @@ use crate::cli::event_consume_argv;
 use crate::events::notification_params;
 use crate::events::parse_event_line;
 
-/// New capability extension key. The in-repo kernel currently advertises the
-/// legacy `io.codex/mcp-input` key, so this branch only activates once the kernel
-/// and `rmcp-client` handler are migrated together (see `MCP_INPUT_METHOD` in
-/// `rmcp-client/src/elicitation_client_service.rs`).
-pub const MORPHEUS_MCP_INPUT_KEY: &str = "io.morpheus/mcp-input";
+/// Canonical capability extension key the client advertises to enable inbound
+/// server-pushed inputs.
+pub const MCP_INPUT_EXTENSION_KEY: &str = "mcp-input";
 
-/// Legacy capability extension key advertised by the current in-repo kernel.
-pub const CODEX_MCP_INPUT_KEY: &str = "io.codex/mcp-input";
+/// Canonical MCP notification method for server-pushed inputs.
+pub const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 
 /// How long to wait for the `[event] ready` marker before giving up.
 pub const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Which `mcp-input` notification method to emit, chosen from the extension the
-/// client actually declared. Emitting exactly one avoids double-delivery on
-/// kernels that accept both keys.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SubscriberMethod {
-    Morpheus,
-    Codex,
-}
-
-impl SubscriberMethod {
-    /// The MCP notification method string for this subscriber.
-    pub fn method(self) -> &'static str {
-        match self {
-            SubscriberMethod::Morpheus => "notifications/io.morpheus/mcp-input",
-            SubscriberMethod::Codex => "notifications/io.codex/mcp-input",
-        }
-    }
-}
-
-/// Decide whether to start the subscriber and which method to emit.
-///
-/// Prefers the legacy `io.codex/mcp-input` key when it is declared, because the
-/// current in-repo kernel handler only accepts `notifications/io.codex/mcp-input`;
-/// `io.morpheus/mcp-input` is used only when the client declares it alone (i.e.
-/// after the kernel + handler have migrated together). Returns `None` when
-/// neither is declared.
-pub fn subscriber_method(extensions: Option<&ExtensionCapabilities>) -> Option<SubscriberMethod> {
-    let extensions = extensions?;
-    if extensions.contains_key(CODEX_MCP_INPUT_KEY) {
-        Some(SubscriberMethod::Codex)
-    } else if extensions.contains_key(MORPHEUS_MCP_INPUT_KEY) {
-        Some(SubscriberMethod::Morpheus)
-    } else {
-        None
-    }
+/// Whether the client declared the canonical `mcp-input` capability extension.
+pub fn mcp_input_declared(extensions: Option<&ExtensionCapabilities>) -> bool {
+    extensions.is_some_and(|extensions| extensions.contains_key(MCP_INPUT_EXTENSION_KEY))
 }
 
 /// Handle to the running subscriber task. Dropping the server aborts the task.
@@ -94,29 +60,25 @@ impl Subscriber {
     /// `lark-cli`, so the subscriber always runs as bot regardless of the
     /// outbound sending identity. The `restart_allowed` flag is shared with the
     /// loop and guarantees at most one restart across the server lifetime.
-    pub fn spawn(method: SubscriberMethod, peer: Peer<RoleServer>) -> Self {
+    pub fn spawn(peer: Peer<RoleServer>) -> Self {
         let restart_allowed = Arc::new(AtomicBool::new(true));
         let task = tokio::spawn(async move {
-            run_supervisor(method, peer, restart_allowed).await;
+            run_supervisor(peer, restart_allowed).await;
         });
         Self { task }
     }
 }
 
-async fn run_supervisor(
-    method: SubscriberMethod,
-    peer: Peer<RoleServer>,
-    restart_allowed: Arc<AtomicBool>,
-) {
+async fn run_supervisor(peer: Peer<RoleServer>, restart_allowed: Arc<AtomicBool>) {
     let identity = Identity::Bot;
-    if let Err(err) = run_once(identity, method, peer.clone()).await {
+    if let Err(err) = run_once(identity, peer.clone()).await {
         tracing::warn!(error = %err, "lark-cli event consumer exited with error");
     }
 
     // Exactly one restart for the server lifetime.
     if restart_allowed.swap(false, Ordering::SeqCst) {
         tracing::info!("restarting lark-cli event consumer once after exit");
-        if let Err(err) = run_once(identity, method, peer).await {
+        if let Err(err) = run_once(identity, peer).await {
             tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
         }
     } else {
@@ -128,11 +90,7 @@ async fn run_supervisor(
 
 /// Spawn the CLI, wait for the ready marker, then stream events until the
 /// process exits.
-async fn run_once(
-    identity: Identity,
-    method: SubscriberMethod,
-    peer: Peer<RoleServer>,
-) -> anyhow::Result<()> {
+async fn run_once(identity: Identity, peer: Peer<RoleServer>) -> anyhow::Result<()> {
     let argv = event_consume_argv(identity);
     let (program, args) = argv
         .split_first()
@@ -208,7 +166,7 @@ async fn run_once(
             continue;
         };
         let params = notification_params(&message);
-        let notification = CustomNotification::new(method.method(), Some(params));
+        let notification = CustomNotification::new(MCP_INPUT_METHOD, Some(params));
         if let Err(err) = peer
             .send_notification(ServerNotification::CustomNotification(notification))
             .await
@@ -236,48 +194,28 @@ mod tests {
     }
 
     #[test]
-    fn no_extensions_means_no_subscriber() {
-        assert_eq!(subscriber_method(None), None);
+    fn extension_key_is_canonical() {
+        assert_eq!(MCP_INPUT_EXTENSION_KEY, "mcp-input");
     }
 
     #[test]
-    fn morpheus_key_selects_morpheus_method() {
-        assert_eq!(
-            subscriber_method(Some(&ext(&["io.morpheus/mcp-input"]))),
-            Some(SubscriberMethod::Morpheus)
-        );
-        assert_eq!(
-            SubscriberMethod::Morpheus.method(),
-            "notifications/io.morpheus/mcp-input"
-        );
+    fn notification_method_is_canonical() {
+        assert_eq!(MCP_INPUT_METHOD, "notifications/mcp-input");
     }
 
     #[test]
-    fn legacy_codex_key_selects_codex_method() {
-        assert_eq!(
-            subscriber_method(Some(&ext(&["io.codex/mcp-input"]))),
-            Some(SubscriberMethod::Codex)
-        );
-        assert_eq!(
-            SubscriberMethod::Codex.method(),
-            "notifications/io.codex/mcp-input"
-        );
+    fn declared_mcp_input_starts_subscriber() {
+        assert!(mcp_input_declared(Some(&ext(&["mcp-input"]))));
     }
 
     #[test]
-    fn codex_key_wins_when_both_declared_for_current_handler() {
-        assert_eq!(
-            subscriber_method(Some(&ext(&["io.codex/mcp-input", "io.morpheus/mcp-input"]))),
-            Some(SubscriberMethod::Codex)
-        );
+    fn no_extensions_does_not_start_subscriber() {
+        assert!(!mcp_input_declared(None));
     }
 
     #[test]
     fn unrelated_extension_does_not_start_subscriber() {
-        assert_eq!(
-            subscriber_method(Some(&ext(&["io.modelcontextprotocol/ui"]))),
-            None
-        );
+        assert!(!mcp_input_declared(Some(&ext(&["other-extension"]))));
     }
 
     #[test]

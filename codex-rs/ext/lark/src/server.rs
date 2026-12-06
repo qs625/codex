@@ -6,12 +6,15 @@
 
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use rmcp::ErrorData as McpError;
 use rmcp::handler::server::ServerHandler;
 use rmcp::model::CallToolRequestParams;
 use rmcp::model::CallToolResult;
 use rmcp::model::Content;
+use rmcp::model::ExtensionCapabilities;
 use rmcp::model::Implementation;
 use rmcp::model::InitializeRequestParams;
 use rmcp::model::InitializeResult;
@@ -42,7 +45,7 @@ use crate::cli::search_messages_argv;
 use crate::cli::send_message_argv;
 use crate::schema;
 use crate::subscription::Subscriber;
-use crate::subscription::subscriber_method;
+use crate::subscription::mcp_input_declared;
 
 pub const SEND_MESSAGE_TOOL: &str = "lark_send_message";
 pub const REPLY_MESSAGE_TOOL: &str = "lark_reply_message";
@@ -124,6 +127,10 @@ pub struct LarkMcpServer {
     identity: Identity,
     tools: Arc<Vec<Tool>>,
     subscriber: Mutex<Option<Subscriber>>,
+    /// Whether the client declared the `mcp-input` capability. Captured during
+    /// `initialize` (where the client capabilities are authoritative) so that
+    /// `on_initialized` does not depend on peer-info timing.
+    mcp_input_declared: AtomicBool,
 }
 
 impl LarkMcpServer {
@@ -138,7 +145,21 @@ impl LarkMcpServer {
                 get_chat_tool(),
             ]),
             subscriber: Mutex::new(None),
+            mcp_input_declared: AtomicBool::new(false),
         }
+    }
+
+    /// Record the client's `mcp-input` capability from the initialize request.
+    /// Returns the declared flag. Kept as a method so the capture path can be
+    /// unit-tested without a live peer.
+    fn record_initialize_capabilities(&self, extensions: Option<&ExtensionCapabilities>) -> bool {
+        let declared = mcp_input_declared(extensions);
+        self.mcp_input_declared.store(declared, Ordering::SeqCst);
+        declared
+    }
+
+    fn mcp_input_declared_cached(&self) -> bool {
+        self.mcp_input_declared.load(Ordering::SeqCst)
     }
 }
 
@@ -216,6 +237,9 @@ impl ServerHandler for LarkMcpServer {
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
     ) -> impl std::future::Future<Output = Result<InitializeResult, McpError>> + Send + '_ {
+        // Capture the client capabilities here: `initialize` is the authoritative
+        // source, and `on_initialized` may fire before peer info is readable.
+        self.record_initialize_capabilities(request.capabilities.extensions.as_ref());
         if context.peer.peer_info().is_none() {
             context.peer.set_peer_info(request);
         }
@@ -226,22 +250,19 @@ impl ServerHandler for LarkMcpServer {
         &self,
         context: NotificationContext<RoleServer>,
     ) -> impl std::future::Future<Output = ()> + Send + '_ {
-        let method = context
-            .peer
-            .peer_info()
-            .and_then(|info| subscriber_method(info.capabilities.extensions.as_ref()));
+        let declared = self.mcp_input_declared_cached();
         async move {
-            let Some(method) = method else {
+            if !declared {
                 tracing::info!(
                     "client declared no mcp-input capability; inbound Lark push disabled"
                 );
                 return;
-            };
+            }
             let mut guard = self.subscriber.lock().await;
             if guard.is_some() {
                 return;
             }
-            let subscriber = Subscriber::spawn(method, context.peer);
+            let subscriber = Subscriber::spawn(context.peer);
             *guard = Some(subscriber);
             tracing::info!("inbound Lark message push enabled");
         }
@@ -596,6 +617,40 @@ mod tests {
             let parsed: serde_json::Value = serde_json::from_str(content).unwrap();
             assert_eq!(parsed["text"], serde_json::Value::String(body.to_string()));
         }
+    }
+
+    #[test]
+    fn capabilities_are_captured_from_initialize_not_on_initialized() {
+        use std::collections::BTreeMap;
+        let server = LarkMcpServer::new(Identity::Bot);
+        assert!(!server.mcp_input_declared_cached());
+
+        let mut extensions: ExtensionCapabilities = BTreeMap::new();
+        extensions.insert("mcp-input".to_string(), serde_json::Map::new());
+        let declared = server.record_initialize_capabilities(Some(&extensions));
+        assert!(declared);
+        // The cached flag is what on_initialized consumes; it must survive even
+        // though no peer_info is involved here.
+        assert!(server.mcp_input_declared_cached());
+    }
+
+    #[test]
+    fn capabilities_absent_leave_subscriber_disabled() {
+        let server = LarkMcpServer::new(Identity::Bot);
+        let declared = server.record_initialize_capabilities(None);
+        assert!(!declared);
+        assert!(!server.mcp_input_declared_cached());
+    }
+
+    #[test]
+    fn unrelated_capabilities_leave_subscriber_disabled() {
+        use std::collections::BTreeMap;
+        let server = LarkMcpServer::new(Identity::Bot);
+        let mut extensions: ExtensionCapabilities = BTreeMap::new();
+        extensions.insert("other-extension".to_string(), serde_json::Map::new());
+        let declared = server.record_initialize_capabilities(Some(&extensions));
+        assert!(!declared);
+        assert!(!server.mcp_input_declared_cached());
     }
 
     #[test]
