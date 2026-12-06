@@ -628,6 +628,39 @@ test("a generated chat path keeps explicit cwd precedence", () => {
     store.getSnapshot("/chat_ba20222c082f4358a403314236a876f1").tasks.length,
     0,
   );
+
+  // A whitespace-padded chat path must still be recognised as a chat root
+  // (this is the only reason the trimmed-path helper exists).
+  const padded = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Padded chat", idempotencyKey: "k2", cwd: "/explicit-padded" },
+      {
+        store,
+        defaultCwd: "/work/chat",
+        agentPath: "  /chat_ba20222c082f4358a403314236a876f1  ",
+      },
+    ),
+  );
+  assert.equal(padded.ok, true);
+  assert.equal(store.getSnapshot("/explicit-padded").tasks.length, 1);
+  assert.equal(
+    store.getSnapshot("/chat_ba20222c082f4358a403314236a876f1").tasks.length,
+    0,
+  );
+  store.close();
+});
+
+test("a non-string agent path falls back to explicit cwd", () => {
+  const store = makeStore();
+  const created = parse(
+    executeProjectTaskTool(
+      { action: "create", title: "Numeric path", idempotencyKey: "k", cwd: "/explicit" },
+      { store, defaultCwd: "/work/plain", agentPath: 42 },
+    ),
+  );
+  assert.equal(created.ok, true);
+  assert.equal(store.getSnapshot("/explicit").tasks.length, 1);
+  assert.equal(store.getSnapshot("/work/plain").tasks.length, 0);
   store.close();
 });
 
@@ -741,4 +774,11 @@ test("tool copy states append_progress attribution is automatic, not model-suppl
   // author is not a schema requirement; the copy must not pretend otherwise.
   assert.doesNotMatch(authorDescription, /\bRequired\b/);
   assert.deepEqual(tool.inputSchema.required, ["action"]);
+
+  // The cwd copy must describe the real precedence: ignored for agent paths,
+  // still honoured by generated chat threads, session cwd as the last resort.
+  const cwdDescription = tool.inputSchema.properties.cwd.description;
+  assert.match(cwdDescription, /Ignored/i);
+  assert.match(cwdDescription, /agent path/i);
+  assert.match(cwdDescription, /chat/i);
 });
