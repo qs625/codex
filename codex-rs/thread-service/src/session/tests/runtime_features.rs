@@ -2172,7 +2172,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
     let (tx_event, _rx_event) = async_channel::unbounded();
     let (agent_status_tx, _agent_status_rx) = watch::channel(AgentStatus::PendingInit);
     let plugins_manager = Arc::new(PluginsManager::new(config.codex_home.to_path_buf()));
-    let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
+    let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
     let skill_service = Arc::new(SkillService::new(
@@ -3521,7 +3521,7 @@ async fn make_session_with_shared_plugin_runtime(
         Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
-    let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
+    let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
     let session = Session::new(
@@ -3725,7 +3725,7 @@ async fn make_session_with_history_source_agent_control_and_timings(
         Arc::clone(&model_transport_state),
     );
     let command_service = Arc::new(command_service::CommandService::new());
-    let mcp_service: Arc<dyn mcp_service_api::McpServiceApi> = Arc::new(
+    let mcp_service: Arc<dyn mcp_service::McpServiceApi> = Arc::new(
         mcp_service::McpService::new(Arc::new(approval_service::ApprovalService)),
     );
     let session = Session::new(

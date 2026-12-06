@@ -6943,24 +6943,14 @@ name = "mcp-service-api"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "approval-service-api",
  "async-channel",
- "auth-types",
- "config-service",
  "config-types",
- "connectors-api",
  "exec-server-api",
  "http 1.4.0",
  "mcp-types",
- "openai-files-api",
- "plugin-service-api",
  "protocol",
  "serde_json",
- "skill-service-api",
- "thread-service-api",
  "tokio-util",
- "tool-config",
- "tool-service-api",
 ]
 
 [[package]]
@@ -12147,7 +12137,6 @@ dependencies = [
  "goal-service-api",
  "hooks-api",
  "mcp-service",
- "mcp-service-api",
  "mcp-types",
  "model-service-api",
  "network-proxy-api",

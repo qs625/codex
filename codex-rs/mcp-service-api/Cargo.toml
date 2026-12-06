@@ -15,20 +15,10 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 async-channel = { workspace = true }
-approval-service-api = { workspace = true }
-auth-types = { workspace = true }
-config-service = { workspace = true }
 config-types = { workspace = true }
-connectors-api = { workspace = true }
-skill-service-api = { workspace = true }
-tool-config = { workspace = true }
 exec-server-api = { workspace = true }
 mcp-types = { workspace = true }
-openai-files-api = { workspace = true }
 protocol = { workspace = true }
-plugin-service-api = { workspace = true }
-thread-service-api = { workspace = true }
-tool-service-api = { workspace = true }
 http = { workspace = true }
 serde_json = { workspace = true }
 tokio-util = { workspace = true, features = ["rt"] }

@@ -97,7 +97,7 @@ use hooks_api::SharedHookRuntimeFactory;
 use mcp_service_api::McpAuthRuntime;
 use mcp_service_api::McpConnectionRuntimeFactory;
 use mcp_service_api::McpIdleReleasePolicy;
-use mcp_service_api::McpServiceApi;
+use mcp_service::McpServiceApi;
 use mcp_types::McpClientElicitationSupport;
 use model_service::AttestationProvider;
 use model_service::ModelService;

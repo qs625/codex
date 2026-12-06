@@ -13,7 +13,7 @@ use approval_service_api::ApprovalServiceApi;
 use workflow_api::WorkflowApi;
 use command_service_api::CommandServiceApi;
 use goal_service_api::GoalServiceApi;
-use mcp_service_api::McpServiceApi;
+use mcp_service::McpServiceApi;
 use permissions_service_api::PermissionsServiceApi;
 use tool_service_api::ErasedToolArgumentDiffConsumer;
 use tool_service_api::FunctionCallError;
