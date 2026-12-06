@@ -15,7 +15,6 @@ anyhow = { workspace = true }
 base64 = { workspace = true }
 agent-roles = { workspace = true }
 auth-types = { workspace = true }
-compact-service-api = { workspace = true }
 command-service-api = { workspace = true }
 config-permissions = { workspace = true }
 config-requirements = { workspace = true }
