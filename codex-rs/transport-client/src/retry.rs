@@ -103,14 +103,23 @@ pub fn backoff(base: Duration, attempt: u64, max_delay: Option<Duration>) -> Dur
     }
 }
 
-pub async fn run_with_retry<T, F, Fut>(
+pub use transport_client_types::transport_error_class;
+
+/// Retry loop with an optional pre-sleep observer.
+///
+/// `on_retry` is invoked immediately before each backoff sleep with the 1-based
+/// retry ordinal, the planned delay, and the failed attempt's error. Callers
+/// that do not observe retries use [`run_with_retry`], which passes a no-op.
+pub async fn run_with_retry_observed<T, F, Fut, R>(
     policy: RetryPolicy,
     mut make_req: impl FnMut() -> Request,
     op: F,
+    mut on_retry: R,
 ) -> Result<T, TransportError>
 where
     F: Fn(Request, u64) -> Fut,
     Fut: Future<Output = Result<T, TransportError>>,
+    R: FnMut(u64, Duration, &TransportError),
 {
     let rate_limit_max_delay = policy.rate_limit_max_delay.unwrap_or(MAX_RATE_LIMIT_DELAY);
     let mut attempt: u64 = 0;
@@ -142,12 +151,35 @@ where
                 } else {
                     backoff(policy.base_delay, attempt + 1, policy.max_delay)
                 };
+                let retry_ordinal = attempt.saturating_add(1);
+                tracing::warn!(
+                    retry_ordinal,
+                    delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+                    error_class = transport_error_class(&err),
+                    error = %err,
+                    "transport request failed; retrying after backoff"
+                );
+                on_retry(retry_ordinal, delay, &err);
                 sleep(delay).await;
                 attempt = attempt.saturating_add(1);
             }
             Err(err) => return Err(err),
         }
     }
+}
+
+/// Retry loop without retry observation. Behavior is identical to
+/// [`run_with_retry_observed`] with a no-op observer.
+pub async fn run_with_retry<T, F, Fut>(
+    policy: RetryPolicy,
+    make_req: impl FnMut() -> Request,
+    op: F,
+) -> Result<T, TransportError>
+where
+    F: Fn(Request, u64) -> Fut,
+    Fut: Future<Output = Result<T, TransportError>>,
+{
+    run_with_retry_observed(policy, make_req, op, |_, _, _| {}).await
 }
 
 #[cfg(test)]
@@ -664,5 +696,107 @@ mod tests {
         assert!(result.is_ok());
         // Server asked for 3600s but the wait is clamped to the 600s ceiling.
         assert_eq!(started.elapsed(), Duration::from_secs(600));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn observed_retry_reports_ordinal_delay_and_class_before_sleep() {
+        let mut observed = Vec::new();
+        let started = tokio::time::Instant::now();
+        let result = run_with_retry_observed(
+            policy(true, Some(1)),
+            request,
+            |_, attempt| async move {
+                if attempt == 0 {
+                    Err(error(StatusCode::BAD_GATEWAY, None, "temporary"))
+                } else {
+                    Ok(())
+                }
+            },
+            |retry_ordinal, delay, err| {
+                observed.push((
+                    retry_ordinal,
+                    delay,
+                    transport_error_class(err),
+                    started.elapsed(),
+                ));
+            },
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(observed.len(), 1);
+        let (retry_ordinal, delay, class, elapsed_at_callback) = observed[0];
+        assert_eq!(retry_ordinal, 1);
+        assert!(class == "http_5xx", "unexpected class {class}");
+        // The callback fires before the sleep, so no simulated time has elapsed.
+        assert_eq!(elapsed_at_callback, Duration::ZERO);
+        assert!(
+            (Duration::from_millis(180)..=Duration::from_millis(221)).contains(&delay),
+            "unexpected delay {delay:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unobserved_retry_keeps_identical_schedule() {
+        // Default path must not change behavior: same call count and elapsed
+        // wait as the observed path with a no-op observer.
+        let unobserved_calls = AtomicUsize::new(0);
+        let unobserved_started = tokio::time::Instant::now();
+        let unobserved: Result<(), _> = run_with_retry(policy(true, Some(3)), request, |_, _| {
+            unobserved_calls.fetch_add(1, Ordering::SeqCst);
+            async { Err(error(StatusCode::BAD_GATEWAY, None, "transient")) }
+        })
+        .await;
+        assert!(unobserved.is_err());
+        assert_eq!(unobserved_calls.load(Ordering::SeqCst), 4);
+        let unobserved_elapsed = unobserved_started.elapsed();
+
+        let observed_calls = AtomicUsize::new(0);
+        let observed_started = tokio::time::Instant::now();
+        let observed: Result<(), _> =
+            run_with_retry_observed(policy(true, Some(3)), request, |_, _| {
+                observed_calls.fetch_add(1, Ordering::SeqCst);
+                async { Err(error(StatusCode::BAD_GATEWAY, None, "transient")) }
+            }, |_, _, _| {})
+            .await;
+        assert!(observed.is_err());
+        assert_eq!(observed_calls.load(Ordering::SeqCst), 4);
+        // Both schedules use the same 30/60/120ms-equivalent doubling with
+        // jitter; the two elapsed totals differ only by jitter, so compare the
+        // call count (the deterministic part) and that both are bounded.
+        assert_eq!(
+            unobserved_calls.load(Ordering::SeqCst),
+            observed_calls.load(Ordering::SeqCst)
+        );
+        assert!(unobserved_elapsed > Duration::ZERO);
+        assert!(observed_started.elapsed() > Duration::ZERO);
+    }
+
+    #[test]
+    fn transport_error_class_covers_each_variant() {
+        assert_eq!(
+            transport_error_class(&error(StatusCode::TOO_MANY_REQUESTS, None, "")),
+            "http_429"
+        );
+        assert_eq!(
+            transport_error_class(&error(StatusCode::BAD_GATEWAY, None, "")),
+            "http_5xx"
+        );
+        assert_eq!(
+            transport_error_class(&error(StatusCode::BAD_REQUEST, None, "")),
+            "http_4xx"
+        );
+        assert_eq!(transport_error_class(&TransportError::Timeout), "timeout");
+        assert_eq!(
+            transport_error_class(&TransportError::Network("reset".into())),
+            "network"
+        );
+        assert_eq!(
+            transport_error_class(&TransportError::Build("bad".into())),
+            "build"
+        );
+        assert_eq!(
+            transport_error_class(&TransportError::RetryLimit),
+            "retry_limit"
+        );
     }
 }

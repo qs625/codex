@@ -60,6 +60,23 @@ test("waiting backoff shows retry count + countdown, no fabricated limit", () =>
   assert.equal(model.tone, "backoff");
 });
 
+test("request scope uses connection-retry wording", () => {
+  const model = buildRetryRowModel(
+    { phase: "waiting", attempt: 2, source: "backoff", scope: "request", nextAttemptAtMs: 0 },
+    112_000,
+  );
+  assert.equal(model.lead, "连接重试 ");
+  assert.equal(model.count, "2");
+});
+
+test("stream scope keeps the existing retry wording", () => {
+  const model = buildRetryRowModel(
+    { phase: "waiting", attempt: 2, source: "backoff", scope: "stream", nextAttemptAtMs: 0 },
+    112_000,
+  );
+  assert.equal(model.lead, "重试 ");
+});
+
 test("waiting with a positive limit shows N/M", () => {
   const model = buildRetryRowModel(
     { phase: "waiting", attempt: 3, limit: 5, source: "backoff" },

@@ -926,6 +926,42 @@ fn retry_after_delay_is_not_clamped_to_local_cap() {
 }
 
 #[test]
+fn transport_retry_source_prefers_retry_after_for_429() {
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::RETRY_AFTER,
+        http::HeaderValue::from_static("42"),
+    );
+    let err = transport_client_types::TransportError::Http {
+        status: http::StatusCode::TOO_MANY_REQUESTS,
+        url: None,
+        headers: Some(headers),
+        body: None,
+    };
+    let (source, retry_after) = transport_retry_source(&err);
+    assert_eq!(source, RetryAttemptSource::RetryAfter);
+    assert_eq!(retry_after, Some(std::time::Duration::from_secs(42)));
+}
+
+#[test]
+fn transport_retry_source_is_backoff_without_retry_after() {
+    let err = transport_client_types::TransportError::Timeout;
+    let (source, retry_after) = transport_retry_source(&err);
+    assert_eq!(source, RetryAttemptSource::Backoff);
+    assert_eq!(retry_after, None);
+
+    let err = transport_client_types::TransportError::Http {
+        status: http::StatusCode::BAD_GATEWAY,
+        url: None,
+        headers: None,
+        body: None,
+    };
+    let (source, retry_after) = transport_retry_source(&err);
+    assert_eq!(source, RetryAttemptSource::Backoff);
+    assert_eq!(retry_after, None);
+}
+
+#[test]
 fn backoff_delay_is_capped_and_jittered() {
     let err = ProtocolErr::Fatal("boom".to_string());
     let (source, retry_after) = retry_source(&err);

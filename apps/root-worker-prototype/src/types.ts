@@ -892,6 +892,8 @@ export type AppServerErrorNotification = {
 export type AppServerRetryAttemptNotification = {
   threadId: string;
   turnId: string;
+  /** `request` = transport retry before the stream started; `stream` = retry after it started. Absent means `stream`. */
+  scope?: "request" | "stream";
   attempt: number;
   delayMs: number;
   nextAttemptAtMs: number;

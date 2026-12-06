@@ -9,6 +9,12 @@
  */
 export type RetryAttemptNotification = { threadId: string, turnId: string,
 /**
+ * `request` (transport retry before the stream started) or `stream`
+ * (retry after the stream started). Absent defaults to `stream` so old
+ * senders keep their previous meaning.
+ */
+scope: string,
+/**
  * 1-based ordinal of the upcoming retry.
  */
 attempt: bigint,

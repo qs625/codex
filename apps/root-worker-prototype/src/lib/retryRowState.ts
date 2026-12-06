@@ -39,6 +39,7 @@ export function applyRetryAttempt(
         attempt: notification.attempt,
         limit: notification.limit ?? existing!.limit ?? null,
         source: notification.source,
+        scope: notification.scope ?? "stream",
         nextAttemptAtMs: notification.nextAttemptAtMs,
       },
     };
@@ -61,6 +62,7 @@ export function applyRetryAttempt(
       turnId: notification.turnId,
       limit: notification.limit ?? null,
       source: notification.source,
+      scope: notification.scope ?? "stream",
       nextAttemptAtMs: notification.nextAttemptAtMs,
       startedAtMs,
       endedAtMs: null,

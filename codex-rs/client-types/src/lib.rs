@@ -42,6 +42,26 @@ impl fmt::Display for TransportError {
 
 impl std::error::Error for TransportError {}
 
+/// Coarse, payload-free classification of a transport failure, used only for
+/// logging and retry-card facts.
+pub fn transport_error_class(err: &TransportError) -> &'static str {
+    match err {
+        TransportError::Http { status, .. } => {
+            if *status == StatusCode::TOO_MANY_REQUESTS {
+                "http_429"
+            } else if status.is_server_error() {
+                "http_5xx"
+            } else {
+                "http_4xx"
+            }
+        }
+        TransportError::Timeout => "timeout",
+        TransportError::Network(_) => "network",
+        TransportError::Build(_) => "build",
+        TransportError::RetryLimit => "retry_limit",
+    }
+}
+
 /// API request telemetry callback used by higher-level clients.
 pub trait RequestTelemetry: Send + Sync {
     /// Called immediately before each concrete transport send.  The transport
@@ -67,6 +87,17 @@ pub trait RequestTelemetry: Send + Sync {
     /// Installs a per-send body-size probe. Default: no probe, so callers that
     /// do not opt in pay no measurement cost.
     fn attach_body_size_probe(&self, _attempt: u64, _request: &mut Request) {}
+
+    /// Observes an upcoming transport-level retry, called immediately before
+    /// the backoff sleep. `retry_ordinal` is 1-based. Default: no-op, so callers
+    /// that do not observe retries keep the previous behavior exactly.
+    fn on_retry_scheduled(
+        &self,
+        _retry_ordinal: u64,
+        _delay: Duration,
+        _error: &TransportError,
+    ) {
+    }
 }
 
 /// Payload-size facts for one request body.

@@ -252,6 +252,7 @@ pub(super) struct ApiTelemetry {
         ProviderAttemptTiming,
         Option<Arc<dyn model_service_api::ModelUsageAttempt>>,
     )>>,
+    request_retry_observer: Mutex<Option<model_service_api::SharedRequestRetryObserver>>,
 }
 
 impl ApiTelemetry {
@@ -282,7 +283,18 @@ impl ApiTelemetry {
             prepared_http_attempt: Mutex::new(None),
             http_attempts: Mutex::new(HashMap::new()),
             latest_http_attempt: Mutex::new(None),
+            request_retry_observer: Mutex::new(None),
         }
+    }
+
+    pub(super) fn with_request_retry_observer(
+        self,
+        observer: Option<model_service_api::SharedRequestRetryObserver>,
+    ) -> Self {
+        if let Ok(mut slot) = self.request_retry_observer.lock() {
+            *slot = observer;
+        }
+        self
     }
 
     pub(super) fn latest_http_attempt_context(&self) -> Option<ProviderAttemptTiming> {
@@ -389,6 +401,22 @@ impl RequestTelemetry for ApiTelemetry {
                 emit_body_size_facts(logical_request_id, send_ordinal, facts);
             },
         ));
+    }
+
+    fn on_retry_scheduled(
+        &self,
+        retry_ordinal: u64,
+        delay: Duration,
+        error: &TransportError,
+    ) {
+        let observer = self
+            .request_retry_observer
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone());
+        if let Some(observer) = observer {
+            observer.on_request_retry_scheduled(retry_ordinal, delay, error);
+        }
     }
 
     fn on_request(
