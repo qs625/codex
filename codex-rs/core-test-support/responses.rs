@@ -1257,7 +1257,6 @@ pub async fn start_websocket_server_with_headers(
                 Ok(value) => value,
                 Err(_) => return,
             };
-            let mut stream = stream;
             let connection = {
                 let mut pending = connections.lock().unwrap();
                 pending.pop_front()
@@ -1404,10 +1403,6 @@ pub async fn start_websocket_server_with_headers(
         shutdown: shutdown_tx,
         task,
     }
-}
-
-fn find_header_end(buffer: &[u8]) -> Option<usize> {
-    buffer.windows(4).position(|window| window == b"\r\n\r\n")
 }
 
 fn parse_ws_request_body(message: Message) -> Option<Value> {
