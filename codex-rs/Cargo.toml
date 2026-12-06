@@ -61,6 +61,7 @@ members = [
     "exec-server",
     "ext/extension-api",
     "ext/guardian",
+    "ext/lark",
     "file-subscription",
     "external-agent-migration",
     "external-agent-sessions",
