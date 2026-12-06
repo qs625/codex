@@ -533,6 +533,23 @@ debug = "limited"
 inherits = "test"
 opt-level = 0
 
+# The tokio-tungstenite/tungstenite forks are intentionally kept instead of
+# switching to registry 0.30.0, which lacks both features we rely on:
+#   1. WebSocket proxy support (`proxy`): the fork's `connect_socket` resolves
+#      HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY for ws/wss. This is roughly the
+#      env-var proxy semantics reqwest's default system proxy uses, but not
+#      identical: wss additionally falls back to HTTP_PROXY, and NO_PROXY only
+#      matches exact hosts / suffixes (no CIDR), no OS-level system proxy.
+#      Registry connects directly with no proxy, which regresses WS
+#      connectivity in proxied environments. Introduced in #9409, reverted in
+#      #9693, then relanded in #9719.
+#   2. permessage-deflate (`deflate` + ExtensionsConfig/DeflateConfig), enabled in
+#      #10966 for WS compression.
+# Registry 0.30.0 ships neither the `deflate`/`proxy` features nor the
+# `extensions` module or `WebSocketConfig::extensions` field our code sets, so a
+# straight switch fails to resolve ("does not have that feature") and would not
+# compile even if only the features were added. Do not remove this patch until
+# upstream ships these features or the WS proxy dependency is deliberately dropped.
 [patch.crates-io]
 tokio-tungstenite = { git = "https://github.com/openai-oss-forks/tokio-tungstenite", rev = "132f5b39c862e3a970f731d709608b3e6276d5f6" }
 tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "9200079d3b54a1ff51072e24d81fd354f085156f" }
