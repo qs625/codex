@@ -7042,21 +7042,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "memories-extension"
-version = "0.0.0"
-dependencies = [
- "extension-api",
- "features",
- "memory-service",
- "pretty_assertions",
- "serde_json",
- "tempfile",
- "thread-service",
- "tokio",
- "utils-absolute-path",
-]
-
-[[package]]
 name = "memory-service"
 version = "0.0.0"
 dependencies = [

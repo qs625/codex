@@ -63,7 +63,6 @@ members = [
     "exec-server",
     "ext/extension-api",
     "ext/guardian",
-    "ext/memories",
     "file-subscription",
     "external-agent-migration",
     "external-agent-sessions",
@@ -513,7 +512,6 @@ unwrap_used = "warn"
 # silence the false positive here instead of deleting a real dependency.
 [workspace.metadata.cargo-shear]
 ignored = [
-    "memories-extension",
     "icu_provider",
     "openssl-sys",
 ]
