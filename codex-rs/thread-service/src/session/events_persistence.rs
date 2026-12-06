@@ -5,10 +5,19 @@ use protocol::items::InjectedContextSection;
 use protocol::protocol::InitContextSnapshot;
 use protocol::protocol::InitContextStructured;
 
+fn completed_injected_context_id(item: &RolloutItem) -> Option<&str> {
+    match item {
+        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
+            TurnItem::InjectedContext(context) => Some(context.id.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 impl Session {
     /// Atomically installs one canonical prepared-context fact in live display
     /// state, removing any same-ID variants left by an older runtime.
-    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across installing the prepared fact so display state stays consistent")]
     #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across installing the prepared fact so display state stays consistent")]
     pub(super) async fn install_canonical_prepared_display_fact(
         &self,
@@ -207,7 +216,6 @@ impl Session {
         Ok(())
     }
 
-    #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     pub(super) async fn append_display_rollout_items_owned(&self, items: Vec<RolloutItem>) {
         let mut display_items = self.display_rollout_items.lock().await;

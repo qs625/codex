@@ -1319,8 +1319,8 @@ impl InitialContextBuildLaps {
 
 #[derive(Clone, Debug)]
 pub(super) struct AgentRoleDeveloperInstructions {
-    pub(super) role_name: String,
-    pub(super) source: Option<String>,
+    role_name: String,
+    source: Option<String>,
     pub(super) instructions: String,
 }
 
@@ -1683,16 +1683,6 @@ fn prepared_display_fact_rank(item: &RolloutItem, expected_id: &str) -> Option<u
     }
 }
 
-pub(super) fn completed_injected_context_id(item: &RolloutItem) -> Option<&str> {
-    match item {
-        RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => match &event.item {
-            TurnItem::InjectedContext(context) => Some(context.id.as_str()),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 fn compaction_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
     items.iter().rev().find_map(|item| {
@@ -1765,7 +1755,7 @@ fn sibling_compaction_display_fact<'a>(
 }
 
 #[cfg(test)]
-pub(super) fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
+fn canonical_tools_display_fact(items: &[RolloutItem]) -> Option<RolloutItem> {
     items.iter().rev().find_map(|item| {
         matches!(
             item,
@@ -1981,7 +1971,6 @@ impl Session {
             .collect::<Vec<_>>();
         McpServersInstructions::from_servers(entries)
     }
-
 
     /// Record the `MCP Servers` initialization-context message once per thread.
     ///
@@ -2289,7 +2278,6 @@ impl Session {
         item
     }
 
-
     /// Compatibility wrapper for the child-notification delivery point.
     pub(crate) async fn maybe_notify_parent_of_final_status(&self, turn_context: &TurnContext) {
         self.maybe_notify_parent_of_child_status_for_source(
@@ -2524,13 +2512,6 @@ impl Session {
             > 0
     }
 
-
-
-
-
-
-
-
     pub(crate) async fn turn_context_for_sub_id(&self, sub_id: &str) -> Option<Arc<TurnContext>> {
         let active = self.active_turn.lock().await;
         active
@@ -2549,9 +2530,6 @@ impl Session {
             task.cancellation_token.child_token(),
         ))
     }
-
-
-
 
     /// Emit an exec approval request event and await the user's decision.
     ///
@@ -2989,7 +2967,6 @@ impl Session {
         }
     }
 
-
     #[cfg(test)]
     #[expect(
         clippy::await_holding_invalid_type,
@@ -3157,8 +3134,6 @@ impl Session {
         }
     }
 
-
-
     /// Retracts provisional display items only after the typed retraction has crossed the
     /// durability barrier. This keeps live state and cold replay aligned before recovery or a
     /// tool failure path continues.
@@ -3259,7 +3234,6 @@ impl Session {
             .await;
     }
 
-
     pub(crate) async fn maybe_warn_on_server_model_mismatch(
         self: &Arc<Self>,
         turn_context: &Arc<TurnContext>,
@@ -3298,7 +3272,6 @@ impl Session {
         .await;
         true
     }
-
 
     #[cfg(test)]
     pub(crate) async fn replace_compacted_history(
@@ -3457,7 +3430,6 @@ impl Session {
         Ok(())
     }
 
-
     #[cfg(test)]
     async fn compaction_display_fact(&self) -> Option<DisplayFact> {
         if let Some(item) =
@@ -3541,7 +3513,6 @@ impl Session {
         }
         None
     }
-
 
     /// Recover both pre-append facts in one complete lineage pass. Retain only
     /// selected facts, never all parsed segments. This result belongs to this
@@ -3763,7 +3734,6 @@ impl Session {
         Ok(merged)
     }
 
-
     pub fn enabled(&self, feature: Feature) -> bool {
         self.features.enabled(feature)
     }
@@ -3772,7 +3742,6 @@ impl Session {
         let state = self.state.lock().await;
         state.session_configuration.collaboration_mode.clone()
     }
-
 
     pub(crate) async fn queue_model_observed_display_event(
         &self,
@@ -3786,9 +3755,6 @@ impl Session {
             .or_default()
             .push(event);
     }
-
-
-
 
     #[cfg(test)]
     pub(crate) async fn build_initial_context(
@@ -4471,10 +4437,6 @@ impl Session {
         })
     }
 
-
-
-
-
     #[expect(clippy::await_holding_invalid_type, reason = "the display-items lock is held across the display append so readers see a consistent snapshot")]
     pub(crate) async fn append_display_rollout_items(&self, items: &[RolloutItem]) {
         let mut display_items = self.display_rollout_items.lock().await;
@@ -4518,8 +4480,6 @@ impl Session {
         );
         presentation.updated_at = Utc::now().timestamp();
     }
-
-
 
     #[expect(clippy::await_holding_invalid_type, reason = "the state and display-items locks are held in fixed order so replacing display items is atomic")]
     pub(crate) async fn replace_display_rollout_items(&self, items: Vec<RolloutItem>) {
@@ -4673,13 +4633,6 @@ impl Session {
         state.reference_context_item()
     }
 
-
-
-
-
-
-
-
     pub(crate) async fn recompute_token_usage(&self, turn_context: &TurnContext) {
         if !self.recompute_token_usage_state(turn_context).await {
             return;
@@ -4729,12 +4682,10 @@ impl Session {
         self.send_token_count_event(turn_context).await;
     }
 
-
     pub(crate) async fn mcp_dependency_prompted(&self) -> HashSet<String> {
         let state = self.state.lock().await;
         state.mcp_dependency_prompted()
     }
-
 
     pub async fn dependency_env(&self) -> HashMap<String, String> {
         let state = self.state.lock().await;
@@ -4803,7 +4754,6 @@ impl Session {
         }
         self.send_token_count_event(turn_context).await;
     }
-
 
     pub(crate) async fn record_user_prompt_and_emit_turn_item(
         &self,
