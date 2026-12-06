@@ -11,10 +11,9 @@
 //!   single-line placeholder).
 //! - `content` = the raw event JSON (truncated) as the compatibility fallback.
 //!
-//! Both `text` and `content` are always emitted: the current in-repo kernel only
-//! reads `content` (which still carries the human-readable body inside the raw
-//! event), while `text` is forward-compatible for kernels that adopt the
-//! parallel field.
+//! Both `text` and `content` are always emitted. The kernel renders `text`
+//! first when present (falling back to the raw `content` envelope only when
+//! `text` is absent), so emitting both keeps current and older kernels working.
 
 use serde_json::Value;
 use serde_json::json;
