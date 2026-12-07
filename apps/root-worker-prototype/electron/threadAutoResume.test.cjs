@@ -7,7 +7,8 @@ const {
   observeThreadAutoResumeNotification,
   pickAutoResumeCandidates,
   DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT,
-  DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS,
+  DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS,
+  DEFAULT_RESTART_RECOVERY_INTERRUPT_TIMEOUT_MS,
 } = require("./threadAutoResume.cjs");
 const {
   RESTART_RECOVERY_PROMPTS,
@@ -125,12 +126,12 @@ test("restart recovery submits one ordinary input per listed durable thread", as
   ]);
   assert.deepEqual(result.resumedThreadIds, ["restart-a"]);
   assert.deepEqual(result.failedThreadIds, []);
-  // No pacing sleep: the only timer is the stall watchdog.
-  assert.deepEqual(sleeps, [DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS]);
+  // No pacing sleep: the only timer is the turn budget.
+  assert.deepEqual(sleeps, [DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS]);
 });
 
 // Manual clock: every injected sleep registers a resolver so a test decides
-// when (and whether) the slot watchdog fires.
+// when (and whether) the turn budget or the interrupt guard fires.
 function manualClock() {
   const pending = [];
   return {
@@ -160,9 +161,10 @@ function candidates(count) {
   }));
 }
 
-test("defaults are a concurrency bound plus a stall watchdog, not an interval", () => {
+test("defaults are a concurrency bound plus a turn budget, not an interval", () => {
   assert.equal(DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT, 3);
-  assert.equal(DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS, 600_000);
+  assert.equal(DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS, 300_000);
+  assert.equal(DEFAULT_RESTART_RECOVERY_INTERRUPT_TIMEOUT_MS, 30_000);
   assert.equal(
     require("./threadAutoResume.cjs").RESTART_RECOVERY_SUBMIT_INTERVAL_MS,
     undefined,
@@ -214,8 +216,8 @@ test("B: first assistant output releases the slot immediately, no 12s gap", asyn
   const done = coordinator.resumeRestartInterruptedThreads(candidates(5));
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3"]);
-  // The only sleeps are the 10min stall watchdogs; nothing paces submissions.
-  assert.deepEqual(clock.pending.map((entry) => entry.ms), [600_000, 600_000, 600_000]);
+  // The only sleeps are the 5min turn budgets; nothing paces submissions.
+  assert.deepEqual(clock.pending.map((entry) => entry.ms), [300_000, 300_000, 300_000]);
 
   observeThreadAutoResumeNotification(coordinator, {
     method: "item/started",
@@ -352,7 +354,7 @@ test("B3: an assistant item from a different turn does not release the slot", as
   await done;
 });
 
-test("C: a lost notification is caught by the stall watchdog", async () => {
+test("C: a send that never produced a turn is freed by the budget", async () => {
   const clock = manualClock();
   const sent = [];
   const coordinator = createThreadAutoResumeCoordinator({
@@ -366,7 +368,7 @@ test("C: a lost notification is caught by the stall watchdog", async () => {
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3"]);
 
-  assert.equal(clock.fire(0), 600_000);
+  assert.equal(clock.fire(0), 300_000);
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3", "t4"]);
 
@@ -402,7 +404,7 @@ test("C2: settle releases the slot without waiting for the timeout", async () =>
   await done;
 });
 
-test("C3: a settle that cannot be attributed to the resumed turn falls back to the timeout", async () => {
+test("C3: a settle that cannot be attributed to the resumed turn falls back to the budget", async () => {
   const clock = manualClock();
   const sent = [];
   const coordinator = createThreadAutoResumeCoordinator({
@@ -422,12 +424,200 @@ test("C3: a settle that cannot be attributed to the resumed turn falls back to t
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3"]);
 
-  assert.equal(clock.fire(0), 600_000);
+  assert.equal(clock.fire(0), 300_000);
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3", "t4"]);
 
   coordinator.dispose();
   await done;
+});
+
+test("G: budget expiry interrupts the turn once, then frees the slot", async () => {
+  const clock = manualClock();
+  const sent = [];
+  const interrupts = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    maxConcurrent: 1,
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+    interruptTurn: async (threadId, turnId) => {
+      interrupts.push([threadId, turnId]);
+    },
+  });
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(2));
+  await flush();
+  observeThreadAutoResumeNotification(coordinator, {
+    method: "turn/started",
+    params: { threadId: "t1", turn: { id: "turn-1" } },
+  });
+  assert.deepEqual(sent, ["t1"]);
+
+  // Budget expiry must interrupt before it submits the next candidate.
+  assert.equal(clock.fire(0), 300_000);
+  await flush();
+  assert.deepEqual(interrupts, [["t1", "turn-1"]]);
+  assert.deepEqual(sent, ["t1", "t2"]);
+
+  coordinator.dispose();
+  await done;
+});
+
+test("G2: budget expiry never submits beyond K while interrupting", async () => {
+  const clock = manualClock();
+  const sent = [];
+  let interrupts = 0;
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+    // Interrupt that only settles when the test lets it.
+    interruptTurn: () => {
+      interrupts += 1;
+      return new Promise(() => {});
+    },
+  });
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(6));
+  await flush();
+  for (const threadId of ["t1", "t2", "t3"]) {
+    observeThreadAutoResumeNotification(coordinator, {
+      method: "turn/started",
+      params: { threadId, turn: { id: `turn-${threadId}` } },
+    });
+  }
+  assert.deepEqual(sent, ["t1", "t2", "t3"]);
+
+  for (let index = 0; index < 3; index += 1) {
+    clock.fire(0);
+  }
+  await flush();
+  assert.equal(interrupts, 3);
+  // Slots are still held: the interrupt guard has not expired yet.
+  assert.deepEqual(sent, ["t1", "t2", "t3"]);
+
+  // Guard expiry frees each slot, still one candidate per freed slot.
+  for (let index = 0; index < 3; index += 1) {
+    clock.fire(0);
+  }
+  await flush();
+  assert.deepEqual(sent, ["t1", "t2", "t3", "t4", "t5", "t6"]);
+
+  coordinator.dispose();
+  await done;
+});
+
+test("H: a failing or hanging interrupt still frees the slot", async () => {
+  const clock = manualClock();
+  const sent = [];
+  const warnings = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    maxConcurrent: 1,
+    logger: { warn: (...args) => warnings.push(args) },
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+    interruptTurn: async () => {
+      throw new Error("interrupt rejected");
+    },
+  });
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(2));
+  await flush();
+  observeThreadAutoResumeNotification(coordinator, {
+    method: "turn/started",
+    params: { threadId: "t1", turn: { id: "turn-1" } },
+  });
+  assert.equal(clock.fire(0), 300_000);
+  await flush();
+  assert.deepEqual(sent, ["t1", "t2"]);
+  assert.equal(warnings.length, 1);
+
+  coordinator.dispose();
+  await done;
+});
+
+test("H2: a hanging interrupt is bounded by the interrupt guard", async () => {
+  const clock = manualClock();
+  const sent = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    maxConcurrent: 1,
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+    interruptTurn: () => new Promise(() => {}),
+  });
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(2));
+  await flush();
+  observeThreadAutoResumeNotification(coordinator, {
+    method: "turn/started",
+    params: { threadId: "t1", turn: { id: "turn-1" } },
+  });
+  clock.fire(0);
+  await flush();
+  assert.deepEqual(sent, ["t1"]);
+
+  assert.equal(clock.fire(0), 30_000);
+  await flush();
+  assert.deepEqual(sent, ["t1", "t2"]);
+
+  coordinator.dispose();
+  await done;
+});
+
+test("I: 16 turns that never produce are all submitted and each interrupted once", async () => {
+  const clock = manualClock();
+  const sent = [];
+  const interrupts = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+    },
+    interruptTurn: async (threadId, turnId) => {
+      interrupts.push([threadId, turnId]);
+      inFlight -= 1;
+    },
+  });
+
+  // Fire only the turn-budget timer (300s); interrupt guards (30s) are left
+  // pending, exactly as a real interrupt that settles via TurnAborted would be.
+  const fireBudget = () => {
+    const index = clock.pending.findIndex((entry) => entry.ms === 300_000);
+    assert.ok(index >= 0, "expected a pending turn budget");
+    return clock.fire(index);
+  };
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(16));
+  await flush();
+
+  while (interrupts.length < 16) {
+    const next = sent.find(
+      (threadId) => !interrupts.some(([id]) => id === threadId),
+    );
+    assert.ok(next, "every submitted turn must eventually be interrupted");
+    coordinator.noteTurnStarted(next, `turn-${next}`);
+    assert.equal(fireBudget(), 300_000);
+    await flush();
+  }
+  const result = await done;
+
+  assert.equal(sent.length, 16);
+  assert.equal(maxInFlight, 3);
+  assert.deepEqual(interrupts.map(([id]) => id), candidates(16).map((thread) => thread.id));
+  assert.equal(new Set(interrupts.map(([id]) => id)).size, 16);
+  assert.deepEqual(result.resumedThreadIds, candidates(16).map((thread) => thread.id));
+  assert.deepEqual(result.failedThreadIds, []);
 });
 
 test("D: a failed send frees its slot and keeps the other candidates going", async () => {
@@ -499,6 +689,34 @@ test("E2: dispose during a pending send resolves the fanout without waiting for 
   coordinator.dispose();
   const result = await done;
   assert.deepEqual(result.resumedThreadIds, []);
+});
+
+test("E3: turn/start response binds the turn so a settle releases without turn/started", async () => {
+  const clock = manualClock();
+  const sent = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    maxConcurrent: 1,
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+      return { turn: { id: `turn-${thread.id}` } };
+    },
+  });
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(2));
+  await flush();
+  assert.deepEqual(sent, ["t1"]);
+
+  // No turn/started notification at all: the response binding must suffice.
+  observeThreadAutoResumeNotification(coordinator, {
+    method: "turn/completed",
+    params: { threadId: "t1", turn: { id: "turn-t1", status: "failed" } },
+  });
+  await flush();
+  assert.deepEqual(sent, ["t1", "t2"]);
+
+  coordinator.dispose();
+  await done;
 });
 
 test("F: submissions follow the existing candidate order", async () => {
@@ -625,7 +843,7 @@ test("a duplicate fanout call joins the running one instead of corrupting slots"
   assert.deepEqual(firstResult.resumedThreadIds, ["t1", "t2", "t3"]);
 });
 
-test("main.cjs routes slot signals from app-server notifications and stops on quit", () => {
+test("main.cjs routes slot signals and only disposes on fatal shutdown", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const source = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
@@ -634,6 +852,12 @@ test("main.cjs routes slot signals from app-server notifications and stops on qu
     /observeThreadAutoResumeNotification\(autoResumeCoordinator, normalizedNotification\)/,
   );
   assert.match(source, /autoResumeCoordinator\?\.dispose\?\.\(\)/);
+  // before-quit can be cancelled (will-prevent-unload), so a cancelable quit
+  // must not permanently stop recovery; only the fatal latch disposes.
+  const beforeQuit = source.slice(source.indexOf('app.on("before-quit"'));
+  const nextHandler = beforeQuit.indexOf('app.on("', 10);
+  const beforeQuitBody = beforeQuit.slice(0, nextHandler < 0 ? undefined : nextHandler);
+  assert.doesNotMatch(beforeQuitBody, /autoResumeCoordinator\?\.dispose/);
 });
 
 test("candidate selection deduplicates the startup snapshot by thread id", () => {

@@ -2637,7 +2637,6 @@ app.on("before-quit", (event) => {
   }
   appServerSupervisor.dispose();
   bootstrapRuntimeRecovery?.dispose?.();
-  autoResumeCoordinator?.dispose?.();
   freezeBrowserNavigationForQuit();
   quittingAfterAppServerStop = true;
   computerUseQuitInFlight = Promise.resolve()
@@ -4926,6 +4925,7 @@ function getAutoResumeCoordinator() {
   if (!autoResumeCoordinator) {
     autoResumeCoordinator = createThreadAutoResumeCoordinator({
       sendResumeInput: sendAutoResumeInput,
+      interruptTurn: interruptAutoResumeTurn,
       logger: console,
       diagnosticLogger: bootstrapRecoveryLogger,
     });
@@ -4962,6 +4962,12 @@ async function sendAutoResumeInput(thread, text) {
     skills: [],
     images: [],
   });
+}
+
+// Same RPC the Stop button uses. Kept as a thin wrapper so the coordinator can
+// be unit-tested with an injected interrupt instead of app-server.
+async function interruptAutoResumeTurn(threadId, turnId) {
+  return appServerClient.request("turn/interrupt", { threadId, turnId });
 }
 
 async function listThreads() {

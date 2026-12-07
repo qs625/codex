@@ -14,23 +14,30 @@ const {
 // baseline, 10 turns with no output after 13 minutes).
 //
 // The fanout is therefore bounded by concurrency, not by time: at most K turns
-// may be submitted but not yet producing output. A slot is released when the
-// turn emits its first assistant item, or when the turn settles (completed /
-// interrupted / failed). `turn/started` deliberately does NOT release a slot:
+// may be in flight at once. A slot is released when the turn emits its first
+// assistant item, when it settles (completed / interrupted / failed), or when
+// its turn budget expires. `turn/started` deliberately does NOT release a slot:
 // it arrives with the send acknowledgement, before generation, so releasing
 // there reproduces the exact unbounded fanout this replaces.
 //
-// Releasing a slot does NOT stop that turn's retries: `stream_max_retries = 0`
-// means a turn that hits a 429 keeps retrying with a backoff that reaches 600s
-// (observed retry_ordinal 11). A short "first output" deadline would therefore
-// only resume submitting while the abandoned turn keeps occupying provider
-// concurrency - the same mistake as the fixed gap. The watchdog below is only
-// a stall guard so a lost notification cannot wedge the queue forever; it must
-// stay far above any normal turn duration. Serialising 16 candidates through
-// K=3 is expected to take many minutes and is acceptable: recovery is
-// background work, and a 429 tail slows the threads the user is actually using.
+// A turn budget alone is not enough: `stream_max_retries = 0` means a turn that
+// hits a 429 keeps retrying forever (28s -> 58s -> 120s ... capped at 600s;
+// retry_ordinal 11 observed). Merely releasing the slot would let those turns
+// accumulate in the background until all 16 are in flight again - the same
+// mistake as the fixed gap. So on budget expiry the coordinator interrupts the
+// turn and only then frees the slot, which keeps the number of infinitely
+// retrying turns at K. The interrupt itself is bounded: if it fails or hangs,
+// the slot is still released so the queue cannot wedge.
+//
+// 429 throughput is (turns in flight) x (per-turn retry rate), so holding the
+// fanout at K=3 puts the recovery burst back at the same order of magnitude as
+// the 1-6/min steady-state baseline. Serialising 16 candidates is expected to
+// take many minutes; that is acceptable for background recovery.
 const DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT = 3;
-const DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS = 600_000;
+// Time a recovered turn may run before it is interrupted and its slot freed.
+const DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS = 300_000;
+// How long to wait for `turn/interrupt` before freeing the slot anyway.
+const DEFAULT_RESTART_RECOVERY_INTERRUPT_TIMEOUT_MS = 30_000;
 
 const defaultSleep = (ms) =>
   new Promise((resolve) => {
@@ -42,18 +49,20 @@ const defaultSleep = (ms) =>
 
 function createThreadAutoResumeCoordinator({
   sendResumeInput,
+  interruptTurn = null,
   logger = console,
   diagnosticLogger = null,
   sleep = defaultSleep,
   maxConcurrent = DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT,
-  slotWatchdogTimeoutMs = DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS,
+  turnBudgetMs = DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS,
+  interruptTimeoutMs = DEFAULT_RESTART_RECOVERY_INTERRUPT_TIMEOUT_MS,
 } = {}) {
   function record(...args) {
     try { diagnosticLogger?.record?.(...args); } catch {}
   }
 
-  // threadId -> { slotReleased, releaseSlot, turnId }. Present only while a
-  // submitted turn holds a concurrency slot.
+  // threadId -> { slotReleased, releaseSlot, turnId, interruptIssued }.
+  // Present only while a submitted turn holds a concurrency slot.
   const awaiting = new Map();
   let disposed = false;
   let activeRun = null;
@@ -79,6 +88,42 @@ function createThreadAutoResumeCoordinator({
     return entry.turnId === turnId;
   }
 
+  function bindTurnId(threadId, turnId) {
+    const entry = awaiting.get(threadId);
+    if (entry && turnId != null && entry.turnId == null) {
+      entry.turnId = turnId;
+    }
+  }
+
+  // Turn budget expired. Interrupt first, then free the slot: freeing without
+  // stopping the turn would let it keep retrying forever in the background and
+  // drift back to an unbounded in-flight count.
+  function expireSlot(threadId, entry) {
+    if (awaiting.get(threadId) !== entry || entry.interruptIssued) {
+      return;
+    }
+    if (entry.turnId == null || typeof interruptTurn !== "function") {
+      // No turn to interrupt (the send never produced one). This is the stall
+      // guard: free the slot rather than wedge the queue.
+      release(threadId, "budget_no_turn");
+      return;
+    }
+    entry.interruptIssued = true;
+    const interrupted = Promise.resolve()
+      .then(() => interruptTurn(threadId, entry.turnId))
+      .catch((error) => {
+        try {
+          logger.warn?.(
+            "[prototype] failed to interrupt stalled restart recovery turn",
+            JSON.stringify({ threadId, turnId: entry.turnId, message: errorMessage(error) }),
+          );
+        } catch { /* the slot is released regardless */ }
+      });
+    // A hanging interrupt must not hold the queue either.
+    Promise.race([interrupted, Promise.resolve(sleep(interruptTimeoutMs))])
+      .then(() => release(threadId, "interrupted"));
+  }
+
   return {
     async resumeRestartInterruptedThreads(threads = []) {
       // Slots are keyed by thread id, so a second concurrent fanout would
@@ -100,10 +145,7 @@ function createThreadAutoResumeCoordinator({
     // cannot release it. It deliberately does not release: `turn/started`
     // arrives with the send acknowledgement, before any generation.
     noteTurnStarted(threadId, turnId = null) {
-      const entry = awaiting.get(threadId);
-      if (entry && turnId != null && entry.turnId == null) {
-        entry.turnId = turnId;
-      }
+      bindTurnId(threadId, turnId);
     },
     noteTurnSettled(threadId, turnId = null) {
       const entry = awaiting.get(threadId);
@@ -148,8 +190,9 @@ function createThreadAutoResumeCoordinator({
         }
         const facts = { attempt_index: attemptIndex++, is_self: thread.agentPath === "/self" };
         record("attempt", "begin", facts);
+        let response;
         try {
-          await sendResumeInput(
+          response = await sendResumeInput(
             thread,
             RESTART_RECOVERY_PROMPTS.projectRootFanout,
           );
@@ -168,6 +211,10 @@ function createThreadAutoResumeCoordinator({
           return;
         }
         outcomes[index] = { ok: true };
+        // `turn/start` returns the turn it created. Binding it here means a
+        // lost `turn/started` notification cannot strand the slot until the
+        // budget expires: a settle still matches the resumed turn.
+        bindTurnId(thread.id, response?.turn?.id ?? null);
         record("attempt", "end", facts);
         await released;
       })().finally(() => {
@@ -185,13 +232,16 @@ function createThreadAutoResumeCoordinator({
         const slotReleased = new Promise((slotResolve) => {
           releaseSlot = slotResolve;
         });
-        const entry = { slotReleased, releaseSlot, turnId: null };
+        const entry = {
+          slotReleased,
+          releaseSlot,
+          turnId: null,
+          interruptIssued: false,
+        };
         awaiting.set(threadId, entry);
         slotReleased.then(resolve);
-        Promise.resolve(sleep(slotWatchdogTimeoutMs)).then(() => {
-          if (awaiting.get(threadId) === entry) {
-            release(threadId, "timeout");
-          }
+        Promise.resolve(sleep(turnBudgetMs)).then(() => {
+          expireSlot(threadId, entry);
         });
       });
     }
@@ -321,5 +371,6 @@ module.exports = {
   observeThreadAutoResumeNotification,
   pickAutoResumeCandidates,
   DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT,
-  DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS,
+  DEFAULT_RESTART_RECOVERY_TURN_BUDGET_MS,
+  DEFAULT_RESTART_RECOVERY_INTERRUPT_TIMEOUT_MS,
 };
