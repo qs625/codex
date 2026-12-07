@@ -2026,6 +2026,10 @@ export function mergeThreadSnapshot(existing: Thread | null, next: Thread) {
         ? normalizedNext.cacheUsage ?? null
         : existing.cacheUsage ?? null,
       stats: mergeThreadStats(existing.stats, normalizedNext.stats),
+      // `pendingInput` is an authoritative live snapshot fact: a read that
+      // omits it means the queue is empty (or the thread is cold), so never
+      // carry the previous queue forward.
+      pendingInput: normalizedNext.pendingInput ?? null,
       turns,
       activeCommandItems: mergeActiveCommandItemsForSnapshot(
         existing,
@@ -2934,6 +2938,27 @@ export function acceptAuthoritativeThreadSnapshot(
 ) {
   pendingUpdates.delete(thread.id);
   return mergeThreadSnapshot(existing, thread);
+}
+
+/// Structural equality for the live queued-input projection. Used to skip a
+/// state update when a post-turn snapshot reports the same queue.
+export function pendingInputEqual(
+  left: Thread["pendingInput"] | null | undefined,
+  right: Thread["pendingInput"] | null | undefined,
+): boolean {
+  const a = left ?? null;
+  const b = right ?? null;
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.count !== b.count || a.items.length !== b.items.length) return false;
+  return a.items.every((item, index) => {
+    const other = b.items[index];
+    return (
+      item.id === other.id &&
+      item.preview === other.preview &&
+      item.queuedAtMs === other.queuedAtMs
+    );
+  });
 }
 
 export function applyInitializedThreadUpdate(

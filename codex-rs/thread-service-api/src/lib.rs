@@ -171,6 +171,18 @@ pub struct LiveThreadSnapshot {
     pub config_snapshot: ThreadConfigSnapshot,
 }
 
+/// One user input that is still waiting in the live thread's next-turn queue.
+///
+/// This is a runtime projection of `Session::idle_pending_input`, not durable
+/// state: it is only available while the thread is loaded and is empty after a
+/// cold read or a runtime restart. It never carries durable schema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingInputSummary {
+    pub id: String,
+    pub preview: String,
+    pub queued_at_ms: i64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct LiveThreadUsageSnapshot {
     pub cache_usage: Option<protocol::protocol::CacheUsageSnapshot>,
@@ -466,6 +478,21 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
 /// thread owner. Consumers should use this trait when they only need feature
 /// flags, configuration, or the loaded live thread set.
 pub trait LiveThreadInspectionRuntime: Send + Sync {
+    /// Ordered user messages still waiting for the next turn of a loaded
+    /// thread.
+    ///
+    /// Reads only the session-owned idle next-turn queue; input already steered
+    /// into an active turn is not reported. Defaults to empty so runtimes that
+    /// never queue next-turn input need no implementation. The value is a live
+    /// runtime projection and is intentionally empty for cold or restarted
+    /// threads (no durable schema backs it).
+    fn live_thread_pending_input(
+        &self,
+        _thread_id: ThreadId,
+    ) -> ThreadServiceFuture<'_, Vec<PendingInputSummary>> {
+        Box::pin(async { Vec::new() })
+    }
+
     /// Process ids of commands that are still running for this thread right now.
     ///
     /// This is the authoritative liveness source for persisted command display

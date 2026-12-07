@@ -92,6 +92,7 @@ function stableHandlers() {
     onRunSlashCommand: noop,
     onUpdateRunConfig: noop,
     onSendMessage: noop,
+    onQueueMessage: noop,
     onSelectInjectedContext: noop,
     onSelectToolTransaction: noop,
     onStopInjectedContext: noop,

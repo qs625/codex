@@ -45,6 +45,8 @@ export async function submitThreadMessage({
   sendMessage,
   applyTurn,
   consumeDraft,
+  queueForNextTurn,
+  expectedTurnId,
 }: {
   attempt: ThreadMessageSubmissionAttempt;
   thread: Thread | null;
@@ -53,6 +55,8 @@ export async function submitThreadMessage({
   sendMessage: (payload: SendMessagePayload) => Promise<{ turn?: Turn | null }>;
   applyTurn: (threadId: string, turn: Turn) => void;
   consumeDraft: (threadId: string, draft: ComposerDraft) => void;
+  queueForNextTurn?: boolean;
+  expectedTurnId?: string | null;
 }) {
   if (submissionGate.pendingAttempt !== attempt) {
     throw new Error("Thread message submission attempt is not active.");
@@ -68,6 +72,8 @@ export async function submitThreadMessage({
         thread,
         threadId,
         files,
+        queueForNextTurn,
+        expectedTurnId,
       }),
     );
     submissionGate.acceptedDrafts.add(draft);

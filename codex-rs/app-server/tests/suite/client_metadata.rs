@@ -189,6 +189,7 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
             }],
             responsesapi_client_metadata: Some(steer_metadata.clone()),
             expected_turn_id: turn_id.clone(),
+            queue_for_next_turn: false,
         },
     )
     .await?;

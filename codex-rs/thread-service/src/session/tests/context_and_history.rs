@@ -3984,6 +3984,146 @@ impl SessionTask for GuardianDeniedApprovalTask {
     }
 }
 
+/// Finishes on its own so `on_task_finished` runs (the `completed` path).
+struct CompletesImmediatelyTask;
+
+impl SessionTask for CompletesImmediatelyTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+
+    fn span_name(&self) -> &'static str {
+        "session_task.completes_immediately"
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        _session: Arc<SessionTaskContext>,
+        _ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        _cancellation_token: CancellationToken,
+    ) -> Option<String> {
+        Some("done".to_string())
+    }
+}
+
+async fn wait_for_new_active_turn(sess: &Arc<Session>, finished_turn_id: &str) {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let active_turn_id = sess
+                .active_turn_context_and_cancellation_token()
+                .await
+                .map(|(turn, _)| turn.sub_id.clone());
+            if active_turn_id.as_deref().is_some_and(|id| id != finished_turn_id) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("queued input should start the next turn");
+}
+
+#[tokio::test]
+async fn queued_input_is_consumed_once_after_completed_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        CompletesImmediatelyTask,
+    )
+    .await;
+    sess.queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+
+    wait_for_new_active_turn(&sess, &tc.sub_id).await;
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "queue must be empty once the next turn consumes it"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
+async fn queued_input_is_consumed_once_after_cancelled_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: true,
+        },
+    )
+    .await;
+    sess.queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
+    wait_for_new_active_turn(&sess, &tc.sub_id).await;
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "cancelling the turn must still consume the queued input exactly once"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+/// Fails immediately so the turn's terminal `failed` path runs.
+struct FailsImmediatelyTask;
+
+impl SessionTask for FailsImmediatelyTask {
+    fn kind(&self) -> TaskKind {
+        TaskKind::Regular
+    }
+
+    fn span_name(&self) -> &'static str {
+        "session_task.fails_immediately"
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        session: Arc<SessionTaskContext>,
+        ctx: Arc<TurnContext>,
+        _input: Vec<UserInput>,
+        _cancellation_token: CancellationToken,
+    ) -> Option<String> {
+        session
+            .clone_session()
+            .send_event(
+                ctx.as_ref(),
+                EventMsg::Error(protocol::protocol::ErrorEvent {
+                    message: "forced failure".to_string(),
+                    codex_error_info: Some(protocol::protocol::ErrorInfo::BadRequest),
+                }),
+            )
+            .await;
+        None
+    }
+}
+
+#[tokio::test]
+async fn queued_input_is_consumed_once_after_failed_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        FailsImmediatelyTask,
+    )
+    .await;
+    sess.queue_user_input_for_next_turn(queued_text("queued"), None)
+        .await
+        .expect("queue user input");
+
+    wait_for_new_active_turn(&sess, &tc.sub_id).await;
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "failed turn must still consume the queued input exactly once"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn guardian_auto_review_interrupts_after_three_consecutive_denials() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
@@ -4992,6 +5132,113 @@ async fn steer_input_returns_active_turn_id() {
     assert!(sess.has_pending_input().await);
 }
 
+fn queued_text(text: &str) -> Vec<UserInput> {
+    vec![UserInput::Text {
+        text: text.to_string(),
+        text_elements: Vec::new(),
+    }]
+}
+
+#[tokio::test]
+async fn queue_user_input_for_next_turn_projects_id_preview_and_time() {
+    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock after epoch")
+        .as_millis() as i64;
+
+    sess.queue_user_input_for_next_turn(queued_text("first line\nsecond line"), None)
+        .await
+        .expect("queue user input");
+
+    let summaries = sess.queued_user_input_summaries().await;
+    assert_eq!(summaries.len(), 1, "one queued user message");
+    let summary = &summaries[0];
+    assert!(!summary.id.is_empty(), "queued input needs a stable id");
+    assert_eq!(summary.preview, "first line", "preview is the first line");
+    assert!(
+        summary.queued_at_ms >= before,
+        "queued_at_ms must be the enqueue time"
+    );
+}
+
+#[tokio::test]
+async fn queue_user_input_preview_is_capped_by_backend() {
+    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    let long = "x".repeat(500);
+    sess.queue_user_input_for_next_turn(queued_text(&long), None)
+        .await
+        .expect("queue user input");
+
+    let summaries = sess.queued_user_input_summaries().await;
+    assert_eq!(summaries[0].preview.chars().count(), 200);
+}
+
+#[tokio::test]
+async fn queue_user_input_rejects_a_stale_expected_turn() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+
+    let error = sess
+        .queue_user_input_for_next_turn(queued_text("queued"), Some("stale-turn"))
+        .await
+        .expect_err("a stale expected turn must be rejected");
+    assert!(matches!(error, SteerInputError::ExpectedTurnMismatch { .. }));
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "rejected queueing must not add an item"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
+}
+
+#[tokio::test]
+async fn queue_user_input_without_active_turn_starts_one_and_consumes_queue() {
+    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    sess.queue_user_input_for_next_turn(queued_text("queued while idle"), None)
+        .await
+        .expect("queue user input");
+
+    assert!(
+        sess.active_turn.lock().await.is_some(),
+        "idle queueing must admit a turn immediately"
+    );
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "the new turn must consume the queued input"
+    );
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
+}
+
+#[tokio::test]
+async fn queued_user_input_projection_never_reports_steered_input() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial request"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
+    sess.steer_input(queued_text("steered"), Some(&tc.sub_id), None)
+        .await
+        .expect("steer the active turn");
+
+    assert!(
+        sess.queued_user_input_summaries().await.is_empty(),
+        "steered input belongs to the active turn, not the next-turn queue"
+    );
+}
+
 #[tokio::test]
 async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
@@ -5027,6 +5274,7 @@ async fn steer_input_keeps_typed_annotation_with_model_visible_prompt() {
             content,
             response_item,
             model_input_provenance,
+            ..
         },
     ] = pending.as_slice()
     else {

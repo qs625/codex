@@ -68,6 +68,7 @@ async fn turn_steer_requires_active_turn() -> Result<()> {
             }],
             responsesapi_client_metadata: None,
             expected_turn_id: "turn-does-not-exist".to_string(),
+            queue_for_next_turn: false,
         })
         .await?;
     let steer_err: JSONRPCError = timeout(
@@ -177,6 +178,7 @@ async fn turn_steer_rejects_oversized_text_input() -> Result<()> {
             }],
             responsesapi_client_metadata: None,
             expected_turn_id: turn.id.clone(),
+            queue_for_next_turn: false,
         })
         .await?;
     let steer_err: JSONRPCError = timeout(
@@ -285,6 +287,7 @@ async fn turn_steer_returns_active_turn_id() -> Result<()> {
             }],
             responsesapi_client_metadata: None,
             expected_turn_id: turn.id.clone(),
+            queue_for_next_turn: false,
         })
         .await?;
     let steer_resp: JSONRPCResponse = timeout(

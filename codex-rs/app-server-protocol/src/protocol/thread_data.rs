@@ -350,6 +350,35 @@ pub struct ThreadStats {
     pub compaction_count: u32,
 }
 
+/// One unconsumed user input waiting for the next turn of a live thread.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadPendingInputItem {
+    /// Stable identity of the queued input.
+    pub id: String,
+    /// Backend-truncated single-line preview (first line, max 200 chars).
+    pub preview: String,
+    /// When the input entered the queue, in Unix milliseconds.
+    #[cfg_attr(feature = "schema-export", ts(type = "number"))]
+    pub queued_at_ms: i64,
+}
+
+/// Unconsumed user input queued for the next turn of a live thread.
+///
+/// This is a live runtime projection of the session's next-turn queue, not
+/// durable state: it is empty for cold threads and after a runtime restart, and
+/// no durable schema backs it.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadPendingInput {
+    pub count: usize,
+    pub items: Vec<ThreadPendingInputItem>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Thread {
     pub id: String,
@@ -418,6 +447,9 @@ pub struct Thread {
     /// These are intentionally kept out of `turns`, which represents ordinary
     /// conversation history.
     pub active_command_items: Option<Vec<ThreadItem>>,
+    /// Live-only projection of user input still waiting for the next turn.
+    /// Empty/absent for cold or restarted threads; never backed by durable state.
+    pub pending_input: Option<ThreadPendingInput>,
 }
 
 #[cfg(feature = "schema-export")]
@@ -509,6 +541,10 @@ struct ThreadExport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     active_command_items: Option<Vec<ThreadItem>>,
+    /// Live-only projection of user input still waiting for the next turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pending_input: Option<ThreadPendingInput>,
 }
 
 #[cfg(feature = "schema-export")]
@@ -606,6 +642,8 @@ struct ThreadWire {
     active_subscription_items: Option<Vec<ThreadItem>>,
     #[serde(default)]
     active_command_items: Option<Vec<ThreadItem>>,
+    #[serde(default)]
+    pending_input: Option<ThreadPendingInput>,
 }
 
 impl<'de> Deserialize<'de> for Thread {
@@ -652,6 +690,7 @@ impl<'de> Deserialize<'de> for Thread {
             turns: wire.turns,
             active_subscription_items: wire.active_subscription_items,
             active_command_items: wire.active_command_items,
+            pending_input: wire.pending_input,
         })
     }
 }
@@ -681,7 +720,7 @@ impl Serialize for Thread {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("Thread", 39)?;
+        let mut state = serializer.serialize_struct("Thread", 40)?;
         state.serialize_field("id", &self.id)?;
         state.serialize_field("threadId", &self.id)?;
         state.serialize_field("sessionId", &self.session_id)?;
@@ -720,6 +759,9 @@ impl Serialize for Thread {
         }
         if let Some(items) = &self.active_command_items {
             state.serialize_field("activeCommandItems", items)?;
+        }
+        if let Some(pending_input) = &self.pending_input {
+            state.serialize_field("pendingInput", pending_input)?;
         }
         state.end()
     }
@@ -830,5 +872,68 @@ mod context_usage_knownness_tests {
         let legacy = serde_json::to_value(ThreadContextUsage::from(core)).unwrap();
         assert!(legacy.get("budgetTokens").is_none());
         assert!(legacy.get("budgetContextWindow").is_none());
+    }
+
+    fn sample_thread() -> Thread {
+        Thread {
+            id: "thread-1".to_string(),
+            session_id: "session-1".to_string(),
+            forked_from_id: None,
+            preview: String::new(),
+            ephemeral: false,
+            model_provider: "openai".to_string(),
+            model: None,
+            reasoning_effort: None,
+            created_at: 1,
+            updated_at: 1,
+            lifecycle_status: ThreadLifecycleStatus::NotLoaded,
+            path: None,
+            cwd: utils_absolute_path::test_support::test_path_buf("/tmp").abs(),
+            cli_version: "test".to_string(),
+            source: ThreadOrigin::Cli,
+            thread_source: None,
+            agent_nickname: None,
+            agent_role: None,
+            agent_path: None,
+            git_info: None,
+            name: None,
+            skills: Vec::new(),
+            token_usage: None,
+            context_usage: None,
+            cache_usage: None,
+            stats: None,
+            turns: Vec::new(),
+            active_subscription_items: None,
+            active_command_items: None,
+            pending_input: None,
+        }
+    }
+
+    #[test]
+    fn pending_input_round_trips_and_omits_when_absent() {
+        let mut thread = sample_thread();
+        thread.pending_input = Some(ThreadPendingInput {
+            count: 1,
+            items: vec![ThreadPendingInputItem {
+                id: "q-1".to_string(),
+                preview: "queued".to_string(),
+                queued_at_ms: 1_700_000_000_000,
+            }],
+        });
+        let wire = serde_json::to_value(&thread).unwrap();
+        assert_eq!(wire["pendingInput"]["count"], 1);
+        assert_eq!(
+            wire["pendingInput"]["items"][0]["queuedAtMs"],
+            1_700_000_000_000_i64
+        );
+        let restored: Thread = serde_json::from_value(wire).unwrap();
+        assert_eq!(restored, thread);
+
+        // Absent field must stay absent on the wire and deserialize to `None`,
+        // so older snapshots keep reading back unchanged.
+        let wire = serde_json::to_value(sample_thread()).unwrap();
+        assert!(wire.get("pendingInput").is_none());
+        let restored: Thread = serde_json::from_value(wire).unwrap();
+        assert_eq!(restored.pending_input, None);
     }
 }

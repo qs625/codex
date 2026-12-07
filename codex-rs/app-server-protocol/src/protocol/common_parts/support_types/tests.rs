@@ -641,6 +641,7 @@ fn serialize_client_response() -> Result<()> {
                 turns: Vec::new(),
                 active_subscription_items: None,
                 active_command_items: None,
+                pending_input: None,
             },
             model: "gpt-5".to_string(),
             model_provider: "openai".to_string(),

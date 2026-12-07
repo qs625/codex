@@ -1,7 +1,7 @@
 const { buildTurnInput } = require("./turnInput.cjs");
 
 function buildSteerRequest(payload) {
-  if (!payload.expectedTurnId) {
+  if (!payload.expectedTurnId && !payload.queueForNextTurn) {
     return null;
   }
 
@@ -9,8 +9,9 @@ function buildSteerRequest(payload) {
     method: "turn/steer",
     params: {
       threadId: payload.threadId,
-      expectedTurnId: payload.expectedTurnId,
+      expectedTurnId: payload.expectedTurnId ?? "",
       input: buildTurnInput(payload),
+      ...(payload.queueForNextTurn ? { queueForNextTurn: true } : {}),
     },
   };
 }

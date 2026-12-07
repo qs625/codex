@@ -881,6 +881,7 @@ pub(crate) fn thread_from_stored_thread(
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
         stats: None,
     };
     if let Some(history) = history.as_ref() {
@@ -939,6 +940,7 @@ mod stored_agent_metadata_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -1086,6 +1088,7 @@ pub(crate) fn build_thread_from_snapshot(
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
         stats: None,
     }
 }

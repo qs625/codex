@@ -1812,6 +1812,7 @@ mod restore_persisted_injected_context_turns_tests {
             turns,
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -6308,6 +6309,7 @@ mod turns_projection_cost_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         };
         let mut f_total = std::time::Duration::ZERO;
         let mut f_clone_thread = std::time::Duration::ZERO;
@@ -6590,6 +6592,7 @@ mod turns_projection_cost_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         };
 
         let mut f_total = std::time::Duration::ZERO;
@@ -6965,6 +6968,7 @@ mod cold_display_offload_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 

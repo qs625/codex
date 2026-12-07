@@ -78,6 +78,7 @@ function stableHandlers() {
     onRunSlashCommand: () => {},
     onUpdateRunConfig: () => {},
     onSendMessage: () => {},
+      onQueueMessage: () => {},
     onSelectInjectedContext: () => {},
     onSelectToolTransaction: () => {},
     onStopTurn: () => {},

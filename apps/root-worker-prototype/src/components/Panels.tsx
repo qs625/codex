@@ -26,6 +26,7 @@ import { ConversationVirtualList } from "./ConversationVirtualList";
 import type { OpenRecordedPatch } from "./FileChangeRow";
 import { RunConfigPicker } from "./RunConfigPicker";
 import { ComposerUsageFooter } from "./ComposerUsageFooter";
+import { QueuePendingInput } from "./QueuePendingInput";
 import {
   RETRY_ROW_HEIGHT,
   RetryStatusCard,
@@ -97,6 +98,7 @@ import type {
   ThreadProviderDescriptor,
   ThreadProviderListResponse,
   ThreadGoal,
+  ThreadPendingInput,
   ThreadSkill,
   TreeMenuState,
   TreeNode,
@@ -1449,6 +1451,7 @@ function ConversationPanelImpl({
   isSending,
   isStoppingTurn,
   retryRow,
+  pendingInput,
   runModels,
   runModelsError,
   runModelsLoading,
@@ -1483,6 +1486,7 @@ function ConversationPanelImpl({
   inspectableToolTransactionIds,
   isToolInspectorOpen,
   onStopTurn,
+  onQueueMessage,
   selectedThread,
   selectedThreadId,
   selectedInjectedContextItemId,
@@ -1505,6 +1509,7 @@ function ConversationPanelImpl({
   isSending: boolean;
   isStoppingTurn: boolean;
   retryRow?: RetryRowState | null;
+  pendingInput?: ThreadPendingInput | null;
   runModels: RunModel[];
   runModelsError: string | null;
   runModelsLoading: boolean;
@@ -1549,6 +1554,7 @@ function ConversationPanelImpl({
   inspectableToolTransactionIds: ReadonlySet<string>;
   isToolInspectorOpen: boolean;
   onStopTurn: () => void;
+  onQueueMessage: () => void;
   selectedThread: Thread | null;
   selectedThreadId: string | null;
   selectedInjectedContextItemId: string | null;
@@ -1563,6 +1569,9 @@ function ConversationPanelImpl({
     annotations: draftAnnotations = [],
   } = composerDraft;
   const activeTurnId = getInterruptibleTurn(selectedThread)?.id ?? null;
+  const isRetryWaiting =
+    retryRow?.phase === "waiting" || retryRow?.phase === "cancelFailed";
+  const canQueueMessage = activeTurnId != null && isRetryWaiting;
   const isThinking = isThreadThinking(selectedThread, {
     isLoadingThread,
     isSending,
@@ -2043,6 +2052,8 @@ function ConversationPanelImpl({
         {isThinking ? <ThinkingIndicator /> : null}
       </div>
 
+      {isRetryWaiting ? <QueuePendingInput pending={pendingInput ?? null} /> : null}
+
       <footer className="composer-shell" ref={composerRef} style={{
         "--composer-max-height": `${Math.min(440, paneHeight * 0.45)}px`,
         "--composer-materials-max-height": `${Math.min(200, paneHeight * 0.2)}px`,
@@ -2356,7 +2367,11 @@ function ConversationPanelImpl({
               if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                 event.preventDefault();
                 if (!isApplyingRunConfig) {
-                  onSendMessage();
+                  if (canQueueMessage) {
+                    onQueueMessage();
+                  } else {
+                    onSendMessage();
+                  }
                 }
               }
             }}
@@ -2486,12 +2501,34 @@ function ConversationPanelImpl({
                         draftSkills.length === 0 &&
                         draftAnnotations.length === 0)
                 }
-                aria-label={activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")}
+                aria-label={
+                  activeTurnId ? tComposer("stopTurn") : tComposer("sendMessage")
+                }
                 aria-busy={activeTurnId ? isStoppingTurn : undefined}
                 onClick={activeTurnId ? onStopTurn : onSendMessage}
               >
                 {activeTurnId ? <StopIcon /> : <SendIcon />}
               </button>
+              {canQueueMessage ? (
+                <button
+                  type="button"
+                  className="queue-send-button"
+                  disabled={
+                    isSending ||
+                    isApplyingRunConfig ||
+                    (!draft.trim() &&
+                      draftImages.length === 0 &&
+                      draftFiles.length === 0 &&
+                      draftSkills.length === 0 &&
+                      draftAnnotations.length === 0)
+                  }
+                  aria-label={tComposer("queueSend")}
+                  title={tComposer("queueSend")}
+                  onClick={onQueueMessage}
+                >
+                  <SendIcon />
+                </button>
+              ) : null}
             </div>
           </div>
         </div>

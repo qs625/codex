@@ -458,6 +458,7 @@ where
             content,
             response_item,
             model_input_provenance,
+            ..
         } => {
             let user_prompt_submit_outcome = if let Some(TurnItem::UserMessage(user_message)) =
                 turn_items::parse_turn_item(&response_item)

@@ -1063,8 +1063,16 @@ impl ThreadService {
         input: Vec<UserInput>,
         expected_turn_id: Option<&str>,
         responsesapi_client_metadata: Option<HashMap<String, String>>,
+        queue_for_next_turn: bool,
     ) -> ProtocolResult<Result<String, SteerInputError>> {
         let thread = self.state.get_thread(thread_id).await?;
+        if queue_for_next_turn {
+            return Ok(thread
+                .codex
+                .session
+                .queue_user_input_for_next_turn(input, expected_turn_id)
+                .await);
+        }
         Ok(thread
             .steer_input(input, expected_turn_id, responsesapi_client_metadata)
             .await)
@@ -3090,6 +3098,19 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
 }
 
 impl thread_service_api::LiveThreadInspectionRuntime for ThreadServiceState {
+    fn live_thread_pending_input(
+        &self,
+        thread_id: ThreadId,
+    ) -> thread_service_api::ThreadServiceFuture<'_, Vec<thread_service_api::PendingInputSummary>>
+    {
+        Box::pin(async move {
+            let Ok(thread) = self.get_thread(thread_id).await else {
+                return Vec::new();
+            };
+            thread.codex.session.queued_user_input_summaries().await
+        })
+    }
+
     fn live_running_command_process_ids(
         &self,
         thread_id: ThreadId,
@@ -3523,6 +3544,10 @@ delegate_thread_service_state_runtime! {
 
 delegate_thread_service_state_runtime! {
     thread_service_api::LiveThreadInspectionRuntime {
+        fn live_thread_pending_input(
+            thread_id: ThreadId,
+        ) -> thread_service_api::ThreadServiceFuture<'_, Vec<thread_service_api::PendingInputSummary>>;
+
         fn native_admission_revision() -> usize;
 
         fn has_live_turn_or_pending_input(thread_id: ThreadId)

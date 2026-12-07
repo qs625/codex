@@ -100,6 +100,9 @@ test("live notifications hydrate only through compact convergence", () => {
 
   assert.match(turnNotificationSource, /updateThreadTurnNotification/);
   assert.doesNotMatch(turnNotificationSource, /loadThread\(/);
+  // The queued-input strip refreshes from a metadata-only read after a turn
+  // ends; it must not rehydrate the whole conversation.
+  assert.match(turnNotificationSource, /refreshQueuedInputSnapshot\(/);
   assert.match(itemNotificationSource, /updateThreadItem/);
   assert.match(
     itemNotificationSource,

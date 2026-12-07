@@ -751,6 +751,7 @@ declare global {
         }>;
         annotations?: import("./lib/sendMessagePayload").ConversationAnnotationPayload[];
         expectedTurnId?: string | null;
+        queueForNextTurn?: boolean;
       }) => Promise<unknown>;
       interruptTurn: (payload: {
         threadId: string;
