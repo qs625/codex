@@ -237,6 +237,7 @@ const {
 const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
 const {
   createThreadAutoResumeCoordinator,
+  observeThreadAutoResumeNotification,
 } = require("./threadAutoResume.cjs");
 const {
   createBootstrapRuntimeRecovery,
@@ -633,6 +634,7 @@ require("./mainEntryGuard.cjs").setMainFatalShutdown(() => {
   fatalPayloadExitRequested = true;
   quittingAfterAppServerStop = true;
   bootstrapRuntimeRecovery?.dispose?.();
+  autoResumeCoordinator?.dispose?.();
   return stopRootWorkerDirectChildren("fatal Electron Main error");
 });
 const defaultWorkspace = resolveDefaultWorkspace();
@@ -1182,6 +1184,7 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
+  observeThreadAutoResumeNotification(autoResumeCoordinator, normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
   // in Electron main-process state rather than exposing it to renderer IPC.
@@ -2634,6 +2637,7 @@ app.on("before-quit", (event) => {
   }
   appServerSupervisor.dispose();
   bootstrapRuntimeRecovery?.dispose?.();
+  autoResumeCoordinator?.dispose?.();
   freezeBrowserNavigationForQuit();
   quittingAfterAppServerStop = true;
   computerUseQuitInFlight = Promise.resolve()
