@@ -23,6 +23,7 @@
 - i18n 使用自然中文，关键专业名词和产品名保留原文，不为全中文逐词硬译；Agent、Thread、Skill、Tool、Provider、MCP、API、TTFT 等按统一术语表使用，模型/工具标识、配置键与原始内容不翻译。
 - 已批准的 UI 设计文档含图片链接时，开发 owner 直接按文档实现，不另安排 designer 交接、图片协调或例行放行；仅文档无法回答的具体歧义再协调。代码审查与必要安装验收仍由既有流程负责。
 - 直接复用既有 UI 交互的简单修复，不要一律另走设计稿/审批；用户明确要求连续 patch 像 tool 一样合成 group 时直接实现，不新增设计，逐条 patch 和原 diff 交互完整保留（2026-11-18）。
+- 只有**大的 UI 改动**才走 ui_design / 权威 review.html / reviewer PASS 门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + 独立 code review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户明确纠正：把 apply_patch 与 tool 合并成一组不需要 UI 设计）。
 - Runtime restart 必须可靠完成；发生失败把具体报错作为正常后续输入送到发起的 self 线程，不能只弹错误后留下不可用会话。prepare 只完成退出前必须的状态稳定与持久化，不等待整套 teardown，也不把它搬到 stop 阶段；普通连接、内存等资源交进程退出后系统回收。本次修复不得以升级 Launcher 或新增 closed-writer 机制为前提（2026-11-18）。
 - Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
 - 请求缓存命中率参考dsh放在composer，与composer整体布局一起设计，不放右侧Thread Analysis面板；保持输入区与usage入口一体化。
