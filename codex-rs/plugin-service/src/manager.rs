@@ -206,6 +206,10 @@ pub struct PluginsManager {
     configured_marketplace_upgrade_state: RwLock<ConfiguredMarketplaceUpgradeState>,
     non_curated_cache_refresh_state: RwLock<NonCuratedCacheRefreshState>,
     cached_enabled_outcomes: RwLock<EnabledOutcomeCache>,
+    // `tool_suggest` recomputes its discoverable plugin list on every turn, and
+    // each entry re-reads the plugin's skill directories. Key it on everything
+    // that can change the answer so a repeated turn reuses one scan.
+    cached_tool_suggest_discoverables: RwLock<ToolSuggestDiscoverableCache>,
     // Coalesces concurrent cold loads for the same (config_version,
     // plugin_hooks_enabled) so parallel first-time readers share one load
     // instead of each running the full layer stack.
@@ -222,6 +226,10 @@ pub struct PluginsManager {
     // coalescing deterministically. Test-only; no production cost.
     #[cfg(test)]
     test_load_gate: RwLock<Option<tokio::sync::watch::Receiver<bool>>>,
+    // Counts real `read_plugin_detail_for_marketplace_plugin` calls so tests
+    // can prove the discoverable cache short-circuits the disk scan.
+    #[cfg(test)]
+    plugin_detail_read_count: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// Receives plugin lifecycle analytics events from `PluginsManager`.
@@ -300,6 +308,77 @@ impl EnabledOutcomeCache {
     }
 }
 
+/// Identity of one `tool_suggest` discoverable scan.
+///
+/// Everything that can change the returned list participates: the plugin
+/// config fingerprint (covers config edits plus install/uninstall writes to
+/// user config), the two caller-provided id sets (sorted so a `HashSet`
+/// iteration order cannot split one logical key into many), and the
+/// `plugins_enabled` switch.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ToolSuggestDiscoverableKey {
+    config_version: String,
+    configured_plugin_ids: Vec<String>,
+    disabled_plugin_ids: Vec<String>,
+    plugins_enabled: bool,
+}
+
+/// Small LRU of `tool_suggest` discoverable plugin lists.
+struct ToolSuggestDiscoverableCache {
+    entries: Vec<(
+        ToolSuggestDiscoverableKey,
+        Arc<Vec<ToolSuggestDiscoverablePlugin>>,
+    )>,
+}
+
+impl ToolSuggestDiscoverableCache {
+    /// Bounded so alternating configs do not pin unbounded result clones.
+    const CAPACITY: usize = 8;
+
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    fn get(
+        &mut self,
+        key: &ToolSuggestDiscoverableKey,
+    ) -> Option<Arc<Vec<ToolSuggestDiscoverablePlugin>>> {
+        let index = self.entries.iter().position(|(cached, _)| cached == key)?;
+        // Move to the back so eviction order tracks recency.
+        let entry = self.entries.remove(index);
+        let plugins = Arc::clone(&entry.1);
+        self.entries.push(entry);
+        Some(plugins)
+    }
+
+    fn insert(
+        &mut self,
+        key: ToolSuggestDiscoverableKey,
+        plugins: Arc<Vec<ToolSuggestDiscoverablePlugin>>,
+    ) {
+        if let Some(index) = self.entries.iter().position(|(cached, _)| *cached == key) {
+            self.entries.remove(index);
+        }
+        self.entries.push((key, plugins));
+        if self.entries.len() > Self::CAPACITY {
+            self.entries.remove(0);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+/// Sorts a caller-provided id set into a stable vector for cache keying.
+fn sorted_ids(ids: &HashSet<String>) -> Vec<String> {
+    let mut sorted = ids.iter().cloned().collect::<Vec<_>>();
+    sorted.sort_unstable();
+    sorted
+}
+
 impl PluginsManager {
     pub fn new(codex_home: PathBuf) -> Self {
         Self::new_with_restriction_product(codex_home, Some(Product::Codex))
@@ -324,6 +403,7 @@ impl PluginsManager {
             ),
             non_curated_cache_refresh_state: RwLock::new(NonCuratedCacheRefreshState::default()),
             cached_enabled_outcomes: RwLock::new(EnabledOutcomeCache::new()),
+            cached_tool_suggest_discoverables: RwLock::new(ToolSuggestDiscoverableCache::new()),
             in_flight_enabled_loads: SingleFlight::default(),
             remote_installed_plugins_cache: RwLock::new(None),
             restriction_product,
@@ -332,6 +412,8 @@ impl PluginsManager {
             load_enabled_outcome_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             test_load_gate: RwLock::new(None),
+            #[cfg(test)]
+            plugin_detail_read_count: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
     }
 
@@ -515,12 +597,56 @@ impl PluginsManager {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    #[cfg(test)]
+    pub(crate) fn plugin_detail_read_count(&self) -> usize {
+        self.plugin_detail_read_count
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn clear_enabled_outcome_cache(&self) {
         let mut cache = match self.cached_enabled_outcomes.write() {
             Ok(cache) => cache,
             Err(err) => err.into_inner(),
         };
         cache.clear();
+        // The discoverable list embeds the same plugin/skill content, so any
+        // install/uninstall/refresh that clears the outcome cache must drop it
+        // too. This keeps the invalidation path single-entry.
+        self.clear_tool_suggest_discoverable_cache();
+    }
+
+    fn clear_tool_suggest_discoverable_cache(&self) {
+        let mut cache = match self.cached_tool_suggest_discoverables.write() {
+            Ok(cache) => cache,
+            Err(err) => err.into_inner(),
+        };
+        cache.clear();
+    }
+
+    fn cached_tool_suggest_discoverables(
+        &self,
+        key: &ToolSuggestDiscoverableKey,
+    ) -> Option<Arc<Vec<ToolSuggestDiscoverablePlugin>>> {
+        // `get` mutates recency order, so this takes the write lock. The
+        // caller clones the returned list after the guard is dropped.
+        let mut cache = match self.cached_tool_suggest_discoverables.write() {
+            Ok(cache) => cache,
+            Err(err) => err.into_inner(),
+        };
+        cache.get(key)
+    }
+
+    fn cache_tool_suggest_discoverables(
+        &self,
+        key: ToolSuggestDiscoverableKey,
+        plugins: &[ToolSuggestDiscoverablePlugin],
+    ) {
+        let plugins = Arc::new(plugins.to_vec());
+        let mut cache = match self.cached_tool_suggest_discoverables.write() {
+            Ok(cache) => cache,
+            Err(err) => err.into_inner(),
+        };
+        cache.insert(key, plugins);
     }
 
     /// Load plugins for a config layer stack without touching the plugins cache.
@@ -895,6 +1021,9 @@ impl PluginsManager {
         marketplace_name: &str,
         plugin: ConfiguredMarketplacePlugin,
     ) -> Result<PluginDetail, MarketplaceError> {
+        #[cfg(test)]
+        self.plugin_detail_read_count
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if !self.restriction_product_matches(plugin.policy.products.as_deref()) {
             return Err(MarketplaceError::PluginNotFound {
                 plugin_name: plugin.name,
@@ -1347,12 +1476,35 @@ impl PluginRuntime for PluginsManager {
                 OPENAI_CURATED_MARKETPLACE_NAME,
             ];
 
-            let marketplaces = self
+            // Key on every input that can change the answer. `config_version`
+            // covers config edits plus the user-config writes install/uninstall
+            // perform; the id sets are sorted so a `HashSet` iteration order
+            // cannot split one logical key into several. `plugins_enabled`
+            // short-circuits to an empty list, so it is part of the key too.
+            let cache_key = ToolSuggestDiscoverableKey {
+                config_version: version_for_toml(&plugin_outcome_config_projection(
+                    &config.config_layer_stack,
+                )),
+                configured_plugin_ids: sorted_ids(configured_plugin_ids),
+                disabled_plugin_ids: sorted_ids(disabled_plugin_ids),
+                plugins_enabled: config.plugins_enabled,
+            };
+            if let Some(cached) = self.cached_tool_suggest_discoverables(&cache_key) {
+                return Ok((*cached).clone());
+            }
+
+            let marketplace_outcome = self
                 .list_marketplaces_for_config(config, &[])
                 .map_err(|err| {
                     format!("failed to list plugin marketplaces for tool suggestions: {err:#}")
-                })?
-                .marketplaces;
+                })?;
+            // A marketplace that failed to load leaves its plugins out of the
+            // list, so the scan is incomplete. Like a per-plugin read failure,
+            // an incomplete scan must not be cached: a later turn could not
+            // retry, and the missing entries would persist for the process
+            // lifetime.
+            let mut had_plugin_error = !marketplace_outcome.errors.is_empty();
+            let marketplaces = marketplace_outcome.marketplaces;
             let mut discoverable_plugins = Vec::<ToolSuggestDiscoverablePlugin>::new();
             for marketplace in marketplaces {
                 let marketplace_name = marketplace.name;
@@ -1395,6 +1547,7 @@ impl PluginRuntime for PluginsManager {
                             });
                         }
                         Err(err) => {
+                            had_plugin_error = true;
                             warn!(
                                 "failed to load discoverable plugin suggestion {plugin_id}: {err:#}"
                             )
@@ -1407,6 +1560,9 @@ impl PluginRuntime for PluginsManager {
                     .cmp(&right.name)
                     .then_with(|| left.id.cmp(&right.id))
             });
+            if !had_plugin_error {
+                self.cache_tool_suggest_discoverables(cache_key, &discoverable_plugins);
+            }
             Ok(discoverable_plugins)
         })
     }

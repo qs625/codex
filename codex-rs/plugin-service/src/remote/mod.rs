@@ -653,10 +653,14 @@ fn start_curated_repo_sync(manager: Arc<PluginsManager>, http_client: SharedHttp
                         &curated_plugin_version,
                         &configured_curated_plugin_ids,
                     ) {
-                        Ok(cache_refreshed) => {
-                            if cache_refreshed {
-                                manager.clear_cache();
-                            }
+                        // A successful sync rewrote `.tmp/plugins`, which is what
+                        // marketplace listing and tool_suggest scan. The store
+                        // refresh can legitimately be a no-op (no configured
+                        // curated plugins, or already at this version), so clear
+                        // unconditionally: otherwise a cached discoverable list
+                        // would keep the pre-sync content.
+                        Ok(_cache_refreshed) => {
+                            manager.clear_cache();
                         }
                         Err(err) => {
                             manager.clear_cache();

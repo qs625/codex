@@ -9,7 +9,6 @@ use crate::test_support::write_curated_plugin;
 use crate::test_support::write_curated_plugin_sha_with as write_curated_plugin_sha;
 use crate::test_support::write_file;
 use crate::test_support::write_openai_curated_marketplace;
-use utils_absolute_path::AbsolutePathBuf;
 use plugin_service_api::TOOL_SUGGEST_DISCOVERABLE_PLUGIN_ALLOWLIST;
 use pretty_assertions::assert_eq;
 use tempfile::tempdir;
@@ -17,6 +16,7 @@ use tool_service_api::DiscoverablePluginInfo;
 use tracing::Level;
 use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_test::internal::MockWriter;
+use utils_absolute_path::AbsolutePathBuf;
 
 async fn list_discoverable_plugins_for_test(
     codex_home: &std::path::Path,
@@ -432,4 +432,252 @@ plugins = true
             .count(),
         1
     );
+}
+
+/// Repeated turns reuse one scan: the manager is the only piece that holds
+/// state across calls, so calling twice on the same config must hit the cache
+/// and skip the per-plugin disk reads the second time.
+#[tokio::test]
+async fn list_tool_suggest_discoverable_plugins_reuses_scan_for_same_key() {
+    let codex_home = tempdir().expect("tempdir should succeed");
+    let curated_root = curated_plugins_repo_path(codex_home.path());
+    write_openai_curated_marketplace(&curated_root, &["slack", "github"]);
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = true
+"#,
+    );
+
+    let plugins_manager = PluginsManager::new(codex_home.path().to_path_buf());
+    let config = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let (configured_plugin_ids, disabled_plugin_ids) =
+        load_tool_suggest_plugin_ids(codex_home.path(), codex_home.path()).await;
+
+    let first = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+    let reads_after_first = plugins_manager.plugin_detail_read_count();
+    assert_eq!(
+        reads_after_first, 2,
+        "both allowlisted plugins are scanned once"
+    );
+    assert_eq!(first.len(), 2);
+
+    let second = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(second, first);
+    assert_eq!(
+        plugins_manager.plugin_detail_read_count(),
+        reads_after_first,
+        "a cache hit must not re-read plugin details"
+    );
+}
+
+/// A config edit changes the fingerprint, so the cached list must be dropped
+/// and the new candidate set returned.
+#[tokio::test]
+async fn list_tool_suggest_discoverable_plugins_rescans_after_config_change() {
+    let codex_home = tempdir().expect("tempdir should succeed");
+    let curated_root = curated_plugins_repo_path(codex_home.path());
+    write_openai_curated_marketplace(&curated_root, &["slack"]);
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = true
+"#,
+    );
+
+    let plugins_manager = PluginsManager::new(codex_home.path().to_path_buf());
+    let config = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let (configured_plugin_ids, disabled_plugin_ids) =
+        load_tool_suggest_plugin_ids(codex_home.path(), codex_home.path()).await;
+    let first = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.len(), 1);
+    let reads_after_first = plugins_manager.plugin_detail_read_count();
+
+    // Disabling plugins in config flips `plugins_enabled`, which must miss.
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = false
+"#,
+    );
+    let config_after = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let second = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config_after,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+
+    assert!(second.is_empty(), "plugins disabled returns an empty list");
+    assert!(config_after.plugins_enabled != config.plugins_enabled);
+    assert_eq!(
+        plugins_manager.plugin_detail_read_count(),
+        reads_after_first,
+        "plugins_enabled=false short-circuits before any plugin scan"
+    );
+}
+
+/// Changing `disabled_plugin_ids` changes the answer, so the cache key must
+/// include it even when the config fingerprint is unchanged.
+#[tokio::test]
+async fn list_tool_suggest_discoverable_plugins_rescans_after_id_set_change() {
+    let codex_home = tempdir().expect("tempdir should succeed");
+    let curated_root = curated_plugins_repo_path(codex_home.path());
+    write_openai_curated_marketplace(&curated_root, &["slack", "github"]);
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = true
+"#,
+    );
+
+    let plugins_manager = PluginsManager::new(codex_home.path().to_path_buf());
+    let config = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let configured_plugin_ids = std::collections::HashSet::new();
+    let disabled_plugin_ids = std::collections::HashSet::new();
+    let first = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.len(), 2);
+
+    let disabled_plugin_ids = std::collections::HashSet::from(["slack@openai-curated".to_string()]);
+    let second = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].id, "github@openai-curated");
+}
+
+/// A failed scan is not cached: the next call retries and can succeed.
+#[tokio::test]
+async fn list_tool_suggest_discoverable_plugins_retries_after_failure() {
+    let codex_home = tempdir().expect("tempdir should succeed");
+    let curated_root = curated_plugins_repo_path(codex_home.path());
+    write_openai_curated_marketplace(&curated_root, &["slack"]);
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = true
+"#,
+    );
+
+    let plugins_manager = PluginsManager::new(codex_home.path().to_path_buf());
+    let config = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let (configured_plugin_ids, disabled_plugin_ids) =
+        load_tool_suggest_plugin_ids(codex_home.path(), codex_home.path()).await;
+
+    // Break the plugin manifest so the detail read fails for this turn.
+    let manifest = curated_root.join("plugins/slack/.codex-plugin/plugin.json");
+    let good_manifest = std::fs::read_to_string(&manifest).unwrap();
+    write_file(&manifest, "not json");
+    let failed = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+    assert!(failed.is_empty(), "a broken manifest yields no suggestion");
+
+    // Repair it: a cached empty list would keep returning empty forever.
+    write_file(&manifest, &good_manifest);
+    let retried = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(retried.len(), 1);
+    assert_eq!(retried[0].id, "slack@openai-curated");
+}
+
+/// A marketplace that fails to load leaves its plugins out of the scan, so the
+/// partial list must not be cached: once the marketplace is fixed the very
+/// next call has to see the new plugin.
+#[tokio::test]
+async fn list_tool_suggest_discoverable_plugins_does_not_cache_partial_marketplace_scan() {
+    let codex_home = tempdir().expect("tempdir should succeed");
+    let curated_root = curated_plugins_repo_path(codex_home.path());
+    write_openai_curated_marketplace(&curated_root, &["slack"]);
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = true
+"#,
+    );
+
+    let plugins_manager = PluginsManager::new(codex_home.path().to_path_buf());
+    let config = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let (configured_plugin_ids, disabled_plugin_ids) =
+        load_tool_suggest_plugin_ids(codex_home.path(), codex_home.path()).await;
+
+    // A broken marketplace manifest makes listing report an error while still
+    // returning the other marketplaces, i.e. a partial scan.
+    let marketplace_manifest = curated_root.join(".agents/plugins/marketplace.json");
+    let good_marketplace = std::fs::read_to_string(&marketplace_manifest).unwrap();
+    write_file(&marketplace_manifest, "not json");
+    let partial = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+    assert!(
+        partial.is_empty(),
+        "a broken marketplace contributes nothing"
+    );
+
+    write_file(&marketplace_manifest, &good_marketplace);
+    let retried = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(retried.len(), 1);
+    assert_eq!(retried[0].id, "slack@openai-curated");
 }
