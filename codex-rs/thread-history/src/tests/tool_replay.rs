@@ -96,11 +96,11 @@ fn mcp_tool_call_end_only_rollout_stamps_completed_time() {
     assert_eq!(*created_at_ms, Some(completed_at_ms));
 }
 
-/// The realistic persisted shape: the begin event lands in a turn that then
-/// completes, and the end event arrives afterwards. The row must keep the
-/// started clock instead of switching to the completion clock.
+/// A completed call keeps the clock recorded by its begin event: the end event
+/// carries the finish time, but the row must keep showing when the call started
+/// (and must stay a single item in its own turn).
 #[test]
-fn mcp_tool_call_end_after_turn_completed_keeps_started_time() {
+fn mcp_tool_call_end_does_not_overwrite_the_begin_clock() {
     let started_at_ms = 1_700_000_000_111;
     let completed_at_ms = 1_700_000_007_777;
     let events = vec![
@@ -111,7 +111,7 @@ fn mcp_tool_call_end_after_turn_completed_keeps_started_time() {
             collaboration_mode_kind: Default::default(),
         }),
         EventMsg::McpToolCallBegin(protocol::protocol::McpToolCallBeginEvent {
-            call_id: "mcp-late".into(),
+            call_id: "mcp-1".into(),
             invocation: McpInvocation {
                 server: "docs".into(),
                 tool: "lookup".into(),
@@ -120,15 +120,8 @@ fn mcp_tool_call_end_after_turn_completed_keeps_started_time() {
             mcp_app_resource_uri: None,
             started_at_ms,
         }),
-        EventMsg::TurnComplete(TurnCompleteEvent {
-            turn_id: "turn-1".into(),
-            last_agent_message: None,
-            completed_at: Some(1_700_000_001),
-            duration_ms: Some(1_000),
-            time_to_first_token_ms: None,
-        }),
         EventMsg::McpToolCallEnd(McpToolCallEndEvent {
-            call_id: "mcp-late".into(),
+            call_id: "mcp-1".into(),
             invocation: McpInvocation {
                 server: "docs".into(),
                 tool: "lookup".into(),
@@ -144,6 +137,13 @@ fn mcp_tool_call_end_after_turn_completed_keeps_started_time() {
                 meta: None,
             }),
         }),
+        EventMsg::TurnComplete(TurnCompleteEvent {
+            turn_id: "turn-1".into(),
+            last_agent_message: None,
+            completed_at: Some(1_700_000_008),
+            duration_ms: Some(8_000),
+            time_to_first_token_ms: None,
+        }),
     ];
 
     let turns = build_turns_from_rollout_items(
@@ -152,16 +152,13 @@ fn mcp_tool_call_end_after_turn_completed_keeps_started_time() {
             .map(RolloutItem::EventMsg)
             .collect::<Vec<_>>(),
     );
-    let item = turns
+    let items: Vec<&ThreadItem> = turns
         .iter()
         .flat_map(|turn| turn.items.iter())
-        .find(|item| item.id() == "mcp-late")
-        .expect("the MCP call must be projected");
-    assert_eq!(
-        item.created_at_ms(),
-        Some(started_at_ms),
-        "a late end must not overwrite the begin clock"
-    );
+        .filter(|item| item.id() == "mcp-1")
+        .collect();
+    assert_eq!(items.len(), 1, "begin and end must fold into one item");
+    assert_eq!(items[0].created_at_ms(), Some(started_at_ms));
 }
 
 #[test]

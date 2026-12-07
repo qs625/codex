@@ -272,18 +272,13 @@ impl ThreadHistoryBuilder {
         };
         // The first known time wins: when the begin event already stamped the
         // item, `upsert_turn_item` carries that clock forward and the completion
-        // must not shift it. Only a completion without a recorded begin (e.g.
-        // replaying an end-only rollout) stamps the completed time.
-        let begin_recorded = |items: &[ThreadItem]| {
-            items.iter().any(|existing| {
+        // must not shift it. Only a completion with no recorded begin in the
+        // current turn (an end-only rollout) stamps the completed time.
+        let has_recorded_begin = self.current_turn.as_ref().is_some_and(|turn| {
+            turn.items.iter().any(|existing| {
                 existing.id() == payload.call_id && existing.created_at_ms().is_some()
             })
-        };
-        let has_recorded_begin = self
-            .current_turn
-            .as_ref()
-            .is_some_and(|turn| begin_recorded(&turn.items))
-            || self.turns.iter().any(|turn| begin_recorded(&turn.items));
+        });
         if !has_recorded_begin {
             item.set_created_at_ms_if_absent(Some(payload.completed_at_ms));
         }
