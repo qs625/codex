@@ -192,7 +192,7 @@ impl Session {
                     ..
                 } => {
                     let queue_id = queue_id.as_ref()?;
-                    let queued_at_ms = *queued_at_ms?;
+                    let queued_at_ms = (*queued_at_ms)?;
                     Some(thread_service_api::PendingInputSummary {
                         id: queue_id.clone(),
                         preview: user_input_preview(content),

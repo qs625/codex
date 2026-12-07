@@ -159,7 +159,6 @@ pub struct TurnSteerParams {
     /// turn starts (and starts one immediately when the thread is idle).
     /// Defaults to `false`, preserving the existing steer behavior.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "schema-export", ts(optional))]
     pub queue_for_next_turn: bool,
 }
 
