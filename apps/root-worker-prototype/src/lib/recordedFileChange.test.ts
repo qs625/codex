@@ -156,6 +156,10 @@ test("patch keeps every existing tool-group exception", () => {
     { ...patch("unknown-a"), turnId: undefined },
     { ...patch("unknown-b"), turnId: undefined },
   ]), [["unknown-a"], ["unknown-b"]]);
+  assert.deepEqual(ids([
+    { ...tool("unknown-tool"), turnId: undefined },
+    { ...patch("unknown-patch"), turnId: undefined },
+  ]), [["unknown-tool"], ["unknown-patch"]]);
 });
 
 test("patches merge with tools inside a known turn and retain each record", () => {

@@ -113,8 +113,10 @@ test("a patch merged with ordinary tools renders inside the collapsed group and 
   // One group cell, three entries, order preserved.
   assert.match(markup, /data-conversation-entry-count="3"/);
   assert.match(markup, /data-tool-group-entry-ids="before patch after"/);
-  // Header aria-label wording is unchanged.
+  // The group body's aria-label wording is unchanged.
   assert.match(markup, /aria-label="Tool transactions"/);
+  // The patch still renders through GroupedFileChangeRow's per-file list.
+  assert.match(markup, /data-patch-file-path="a.ts"/);
   // The group is collapsed by default (the nested list is `hidden`), while the
   // patch row keeps `GroupedFileChangeRow`'s existing default of expanded —
   // identical to today's consecutive-patch grouping. Pin both so a status or
