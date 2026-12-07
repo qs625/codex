@@ -29,7 +29,16 @@ import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
 import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { ZoomableImage } from "./ZoomableImage";
-import { FileChangeRow, type OpenRecordedPatch } from "./FileChangeRow";
+import {
+  Counts,
+  FileChangeRow,
+  PatchFileRows,
+  patchStatus,
+  patchStatusClass,
+  patchStatusLabel,
+  patchTotals,
+  type OpenRecordedPatch,
+} from "./FileChangeRow";
 import {
   CodeIcon,
   DocumentIcon,
@@ -880,9 +889,10 @@ export const ToolRow = memo(function ToolRow({
           {entries.map((entry) => {
             if (entry.fileChange) {
               return (
-                <GroupedFileChangeRow
+                <GroupedPatchRow
                   key={entry.id}
                   item={entry.fileChange}
+                  timestamp={entry.timestamp}
                   onOpenRecordedPatch={onOpenRecordedPatch}
                 />
               );
@@ -945,21 +955,117 @@ export const ToolRow = memo(function ToolRow({
   );
 }, areToolRowPropsEqual);
 
-function GroupedFileChangeRow({
+/**
+ * A patch inside a tool group is one row, peer to the other tool rows, not a
+ * second collapsible group. It keeps its own disclosure and file list.
+ */
+function GroupedPatchRow({
   item,
+  timestamp,
   onOpenRecordedPatch,
 }: {
   item: NonNullable<ConversationEntry["fileChange"]>;
+  timestamp?: string;
   onOpenRecordedPatch?: OpenRecordedPatch;
 }) {
-  const [isOpen, setIsOpen] = useState(true);
+  const { t } = useI18n("conversation");
+  const listId = `grouped-patch-${useId()}`;
+  const rowRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const previousStatus = useRef(item.status);
+  const announced = useRef(false);
+  const [isOpen, setIsOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const status = patchStatus(item);
+  const statusClass = patchStatusClass(status);
+  const label = patchStatusLabel(t, status);
+  const { total } = patchTotals(item);
+  const hasFiles = item.changes.length > 0;
+  useEffect(() => {
+    if (
+      previousStatus.current === "inProgress" &&
+      ["completed", "failed", "declined"].includes(item.status) &&
+      !announced.current
+    ) {
+      announced.current = true;
+      setAnnouncement(`apply_patch · ${label}`);
+    }
+    previousStatus.current = item.status;
+  }, [item.status, label]);
   return (
-    <FileChangeRow
-      item={item}
-      isOpen={isOpen}
-      onToggleOpen={setIsOpen}
-      onOpenRecordedPatch={onOpenRecordedPatch}
-    />
+    <div
+      className="tool-v3-patch"
+      data-conversation-entry-ids={item.id}
+      onKeyDown={(event) => {
+        // Escape closes only this patch row and returns focus to it, never the
+        // enclosing group.
+        if (event.key !== "Escape" || !isOpen) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setIsOpen(false);
+        rowRef.current?.focus();
+      }}
+    >
+      <button
+        ref={rowRef}
+        type="button"
+        className={`tool-v3-row tool-v3-row-ordinary tool-v3-patch-row ${statusClass}`}
+        aria-expanded={hasFiles ? isOpen : undefined}
+        aria-controls={hasFiles ? listId : undefined}
+        onClick={() => {
+          if (!hasFiles) return;
+          if (isOpen && listRef.current?.contains(document.activeElement)) {
+            rowRef.current?.focus();
+          }
+          setIsOpen(!isOpen);
+        }}
+      >
+        <span
+          className={`tool-v3-status-dot ${statusClass}`}
+          aria-hidden="true"
+        />
+        <span className="tool-v3-row-main">
+          {hasFiles ? (
+            <span className="tool-v3-disclosure" aria-hidden="true">
+              {isOpen ? "⌄" : "›"}
+            </span>
+          ) : null}
+          <strong>apply_patch</strong>
+          <span>
+            {hasFiles ? t("patchFiles", { count: item.changes.length }) : t("patchNoFiles")}
+          </span>
+        </span>
+        <span className="tool-v3-row-meta">
+          <span>
+            {label}
+            {status !== "completed" ? ` · ${t("patchProposal")}` : ""}
+          </span>
+          {hasFiles ? (
+            total ? (
+              <Counts value={total} />
+            ) : (
+              <span className="patch-state">{t("patchIncomplete")}</span>
+            )
+          ) : null}
+          {timestamp ? <time>{timestamp}</time> : null}
+        </span>
+      </button>
+      {hasFiles ? (
+        <div
+          ref={listRef}
+          id={listId}
+          className="tool-v3-list"
+          role="group"
+          aria-label={t("patchFilesLabel")}
+          hidden={!isOpen}
+        >
+          <PatchFileRows item={item} onOpenRecordedPatch={onOpenRecordedPatch} />
+        </div>
+      ) : null}
+      <span className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </span>
+    </div>
   );
 }
 

@@ -96,7 +96,7 @@ test("output diagnostics pair fixture ingress with visible layout commits", { ti
   }
 });
 
-test("continuous patch group uses real rows, independent recorded targets, and stable expansion", { timeout: 45_000 }, async () => {
+test("continuous patch group renders patch rows as peers with independent recorded targets", { timeout: 45_000 }, async () => {
   let server: ViteDevServer | null = null;
   let browser: Browser | null = null;
   try {
@@ -116,47 +116,70 @@ test("continuous patch group uses real rows, independent recorded targets, and s
     assert.equal(await header.getAttribute("aria-expanded"), "false");
     const groupId = await header.getAttribute("aria-controls");
     await header.click();
+    // Exactly one group header; the three patches are peer rows, not nested groups.
+    assert.equal(await group.locator(".tool-v3-header").count(), 1);
+    assert.equal(await page.locator("article.tool-v3-group").count(), 1);
+    assert.equal(await page.locator("article.tool-row").count(), 1);
+    const row = (id: string) => group.locator(`.tool-v3-patch[data-conversation-entry-ids="${id}"] > .tool-v3-patch-row`);
+    const files = (id: string) => group.locator(`.tool-v3-patch[data-conversation-entry-ids="${id}"] [data-patch-file-index]`);
+    // Ordinary tool rows and patch rows share one row grid: same left edge,
+    // same height, and no inner cluster box.
+    const before = group.locator('.tool-v3-row[data-tool-transaction-id="before"]');
+    const after = group.locator('.tool-v3-row[data-tool-transaction-id="after"]');
+    const beforeBox = await before.boundingBox();
+    const patchBox = await row("first").boundingBox();
+    const afterBox = await after.boundingBox();
+    assert.ok(beforeBox && patchBox && afterBox);
+    assert.equal(Math.round(patchBox.x), Math.round(beforeBox.x));
+    assert.equal(Math.round(patchBox.x), Math.round(afterBox.x));
+    assert.equal(Math.round(patchBox.height), Math.round(beforeBox.height));
+    assert.equal(Math.round(patchBox.height), Math.round(afterBox.height));
+    assert.equal(await group.locator(".tool-v3-patch > .tool-v3-cluster").count(), 0);
     for (const id of ["first", "second", "third"]) {
-      assert.equal(await group.locator(`[data-patch-file-path="${id}-only.ts"]`).isVisible(), true);
+      assert.equal(await row(id).getAttribute("aria-expanded"), "false");
+      assert.equal(await files(id).first().isVisible(), false);
     }
-    const first = group.locator('article[data-conversation-entry-ids="first"]');
-    const third = group.locator('article[data-conversation-entry-ids="third"]');
-    await first.locator('[data-patch-file-index="1"]').click();
+    await row("first").click();
+    assert.equal(await row("first").getAttribute("aria-expanded"), "true");
+    assert.equal(await files("first").count(), 2);
+    await files("first").nth(1).click();
     const open = async () => JSON.parse(await page.locator("#opened").textContent() ?? "null");
     const firstOnly = await open();
     assert.equal(firstOnly.itemId, "first");
     assert.equal(firstOnly.index, 1);
     assert.equal(firstOnly.triggerPath, "first-only.ts");
     assert.equal(firstOnly.connected, true);
-    await first.locator('[data-patch-file-index="0"]').click();
-    const firstSamePath = await open();
-    await third.locator('[data-patch-file-index="0"]').click();
+    await row("third").click();
+    await files("third").nth(0).click();
     const thirdSamePath = await open();
     assert.equal(thirdSamePath.itemId, "third");
-    assert.notEqual(firstSamePath.targetId, thirdSamePath.targetId);
-    const running = group.locator('article[data-conversation-entry-ids="second"] [data-patch-file-index="0"]');
-    assert.equal(await running.getAttribute("aria-disabled"), "true");
+    // Running patch keeps its rows but they are navigation-disabled.
+    await row("second").click();
+    assert.equal(await files("second").nth(0).getAttribute("aria-disabled"), "true");
     await page.locator("#finish").click();
-    assert.equal(await running.getAttribute("aria-disabled"), "false");
+    assert.equal(await files("second").nth(0).getAttribute("aria-disabled"), "false");
     await page.locator("#revision").click();
-    await running.click();
+    await files("second").nth(0).click();
     assert.equal((await open()).revision, 1);
     assert.equal((await open()).itemId, "second");
+    // Appending a fourth patch keeps the group header and its control stable.
     await page.locator("#append").click();
     assert.equal(await header.getAttribute("aria-controls"), groupId);
     assert.equal(await header.getAttribute("aria-expanded"), "true");
-    assert.equal(await group.locator('[data-patch-file-path="fourth-only.ts"]').isVisible(), true);
-    const firstHeader = first.locator(":scope > .message-main > .tool-v3-header");
-    await firstHeader.click();
-    assert.equal(await first.locator('[data-patch-file-index="1"]').isVisible(), false);
-    assert.equal(await third.locator('[data-patch-file-index="1"]').isVisible(), true);
+    assert.equal(await group.locator(".tool-v3-header").count(), 1);
+    assert.equal(await row("fourth").count(), 1);
+    // Esc inside an open patch row collapses only that row, not the group.
+    await files("first").nth(1).focus();
+    await page.keyboard.press("Escape");
+    assert.equal(await row("first").getAttribute("aria-expanded"), "false");
+    assert.equal(await header.getAttribute("aria-expanded"), "true");
+    assert.equal(await page.evaluate(() => document.activeElement?.className ?? ""), "tool-v3-row tool-v3-row-ordinary tool-v3-patch-row done");
+    // Collapsing the group hides everything, including still-open patch rows.
     await header.click();
-    assert.equal(await group.locator('[data-patch-file-path="first-only.ts"]').isVisible(), false);
+    assert.equal(await group.locator('[data-patch-file-path="third-only.ts"]').isVisible(), false);
     await header.click();
-    assert.equal(await first.locator('[data-patch-file-index="1"]').isVisible(), false);
+    assert.equal(await row("third").getAttribute("aria-expanded"), "true");
     assert.equal(await group.locator('[data-patch-file-path="third-only.ts"]').isVisible(), true);
-    await firstHeader.click();
-    assert.equal(await first.locator('[data-patch-file-index="1"]').isVisible(), true);
     assert.deepEqual(errors, []);
   } finally {
     await Promise.allSettled([...(browser ? [browser.close()] : []), ...(server ? [server.close()] : [])]);

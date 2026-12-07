@@ -21,10 +21,18 @@ function patch(id: string, status: string): ConversationEntry {
   };
 }
 
+function tool(id: string): ConversationEntry {
+  return {
+    id, turnId: "turn", kind: "tool", author: "Agent", role: "agent",
+    text: `ran ${id}`, timestamp: "", attachments: [], toolStatus: "completed",
+  };
+}
+
 function Harness() {
   const container = useRef<HTMLDivElement>(null);
   const [entries, setEntries] = useState(() => [
-    patch("first", "completed"), patch("second", "inProgress"), patch("third", "failed"),
+    tool("before"), patch("first", "completed"), patch("second", "inProgress"),
+    patch("third", "failed"), tool("after"),
   ]);
   const cells = useMemo(() => buildConversationCells(entries), [entries]);
   const [revision, setRevision] = useState(0);
