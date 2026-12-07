@@ -55,6 +55,11 @@ pub enum PendingInputItem {
         content: Vec<UserInput>,
         response_item: ResponseItem,
         model_input_provenance: ModelInputProvenance,
+        /// Stable identity of a user input that is waiting for a later turn.
+        /// `None` for input injected straight into the current turn.
+        queue_id: Option<String>,
+        /// When the input entered the next-turn queue, in Unix milliseconds.
+        queued_at_ms: Option<i64>,
     },
     HookInspectable(ResponseItem),
     /// A goal producer's contextual input. It keeps model/hook semantics while
@@ -95,6 +100,26 @@ impl PendingInputItem {
             content,
             response_item,
             model_input_provenance,
+            queue_id: None,
+            queued_at_ms: None,
+        }
+    }
+
+    /// A user input admitted to the next-turn queue, carrying the stable id and
+    /// enqueue time the client projects while it is still unconsumed.
+    pub fn queued_user_message(
+        content: Vec<UserInput>,
+        response_item: ResponseItem,
+        model_input_provenance: ModelInputProvenance,
+        queue_id: String,
+        queued_at_ms: i64,
+    ) -> Self {
+        Self::UserMessage {
+            content,
+            response_item,
+            model_input_provenance,
+            queue_id: Some(queue_id),
+            queued_at_ms: Some(queued_at_ms),
         }
     }
 }

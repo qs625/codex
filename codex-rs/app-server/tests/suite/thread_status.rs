@@ -915,6 +915,7 @@ async fn in_progress_poll_event_turn_reads_active_status() -> Result<()> {
             }],
             responsesapi_client_metadata: None,
             expected_turn_id: turn.turn.id,
+            queue_for_next_turn: false,
         })
         .await?;
     let steer_resp: JSONRPCResponse = timeout(

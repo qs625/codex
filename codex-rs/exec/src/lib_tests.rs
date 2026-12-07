@@ -363,6 +363,7 @@ fn turn_items_for_thread_returns_matching_turn_items() {
         ],
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
     };
 
     assert_eq!(
@@ -590,6 +591,7 @@ fn sample_thread_start_response() -> ThreadStartResponse {
             turns: vec![],
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         },
         model: "gpt-5.4".to_string(),
         model_provider: "openai".to_string(),

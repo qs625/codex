@@ -1025,6 +1025,25 @@ impl ThreadRequestProcessor {
         if let Some(started) = reconcile_started {
             timings.view_reconcile_commands = Some(started.elapsed());
         }
+        // Live-only: reads the session's idle next-turn queue. Cold threads
+        // report an empty list, so the field is omitted entirely.
+        let pending_input = self
+            .live_thread_inspection
+            .live_thread_pending_input(thread_id)
+            .await;
+        if !pending_input.is_empty() {
+            view.thread.pending_input = Some(app_server_protocol::ThreadPendingInput {
+                count: pending_input.len(),
+                items: pending_input
+                    .into_iter()
+                    .map(|item| app_server_protocol::ThreadPendingInputItem {
+                        id: item.id,
+                        preview: item.preview,
+                        queued_at_ms: item.queued_at_ms,
+                    })
+                    .collect(),
+            });
+        }
         Ok(view)
     }
 
@@ -2731,6 +2750,7 @@ mod tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
         }
     }
 
@@ -5553,6 +5573,7 @@ mod live_restart_history_cache_tests {
             turns: Vec::new(),
             active_subscription_items: None,
             active_command_items: Some(items),
+            pending_input: None,
         }
     }
 

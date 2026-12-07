@@ -240,6 +240,30 @@ test("submitThreadMessage sends to the selected thread without subscribing", asy
   assert.deepEqual(clearedDrafts, ["cp-http-api-root"]);
 });
 
+test("submitThreadMessage forwards queueForNextTurn to the IPC payload", async () => {
+  const submissionGate = createThreadMessageSubmissionGate();
+  const draft = makeDraft();
+  const attempt = beginThreadMessageSubmission(submissionGate, draft);
+  assert.ok(attempt);
+  const sentPayloads: SendMessagePayload[] = [];
+
+  await submitThreadMessage({
+    attempt,
+    thread: makeThread(),
+    threadId: "cp-http-api-root",
+    submissionGate,
+    sendMessage: async (payload) => {
+      sentPayloads.push(payload);
+      return {};
+    },
+    applyTurn: () => {},
+    consumeDraft: () => {},
+    queueForNextTurn: true,
+  });
+
+  assert.equal(sentPayloads[0]?.queueForNextTurn, true);
+});
+
 test("submitThreadMessage leaves draft and images intact when send fails", async () => {
   const calls: string[] = [];
   const submissionGate = createThreadMessageSubmissionGate();

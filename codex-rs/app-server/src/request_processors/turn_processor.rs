@@ -1033,12 +1033,16 @@ impl TurnRequestProcessor {
                 self.track_error_response(request_id, error, /*error_type*/ None);
             })?;
 
-        if params.expected_turn_id.is_empty() {
+        // The queue path validates the precondition only when an active turn
+        // exists, so an idle queue request may omit it.
+        if params.expected_turn_id.is_empty() && !params.queue_for_next_turn {
             return Err(invalid_request("expectedTurnId must not be empty"));
         }
-        self.outgoing
-            .record_request_turn_id(request_id, &params.expected_turn_id)
-            .await;
+        if !params.expected_turn_id.is_empty() {
+            self.outgoing
+                .record_request_turn_id(request_id, &params.expected_turn_id)
+                .await;
+        }
         if let Err(error) = Self::validate_v2_input_limit(&params.input) {
             self.track_error_response(
                 request_id,
@@ -1059,8 +1063,10 @@ impl TurnRequestProcessor {
             .steer_live_thread_input(
                 thread_id,
                 mapped_items,
-                Some(params.expected_turn_id.clone()),
+                (!params.expected_turn_id.is_empty())
+                    .then(|| params.expected_turn_id.clone()),
                 params.responsesapi_client_metadata,
+                params.queue_for_next_turn,
             )
             .await
             .map_err(|err| match err {

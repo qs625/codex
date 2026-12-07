@@ -160,6 +160,7 @@ mod tests {
             turns,
             active_subscription_items: None,
             active_command_items: None,
+            pending_input: None,
             stats: None,
         }
     }

@@ -191,6 +191,7 @@ fn sample_thread_with_metadata(
         turns: Vec::new(),
         active_subscription_items: None,
         active_command_items: None,
+        pending_input: None,
     }
 }
 
@@ -413,6 +414,7 @@ fn sample_turn_steer_request(
                 },
             ],
             responsesapi_client_metadata: None,
+            queue_for_next_turn: false,
         },
     }
 }

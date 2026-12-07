@@ -5521,6 +5521,121 @@ button.input-fact-content {
   box-shadow: none;
 }
 
+/* Queue-while-retrying secondary send action. Same footprint as the send
+   button, neutral fill so it never competes with Stop. */
+.queue-send-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: 1px solid rgba(16, 24, 40, 0.12);
+  background: #fafaf9;
+  color: #57534e;
+}
+
+.queue-send-button:disabled {
+  opacity: 0.5;
+}
+
+/* Read-only "queued input" strip above the composer. Lives outside
+   `.conversation-scroll`, so it never participates in message virtualization. */
+.queue-pending {
+  flex: 0 0 auto;
+  margin: 0 14px;
+  padding: 8px 4px 10px;
+  border-top: 1px solid rgba(16, 24, 40, 0.08);
+  background: #fafaf9;
+  color: #78716c;
+  font-size: 13px;
+  line-height: 19px;
+  min-width: 0;
+}
+
+.queue-pending__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.queue-pending__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: #57534e;
+}
+
+.queue-pending__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(16, 24, 40, 0.06);
+  color: #57534e;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-pending__order {
+  flex: 0 0 auto;
+  color: #a8a29e;
+  font-size: 12.5px;
+}
+
+.queue-pending__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.queue-pending__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.queue-pending__ordinal {
+  flex: 0 0 auto;
+  min-width: 14px;
+  color: #a8a29e;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-pending__preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #57534e;
+}
+
+.queue-pending__age {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #a8a29e;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-pending__more {
+  margin-top: 4px;
+  padding-left: 22px;
+  color: #a8a29e;
+  font-size: 12.5px;
+}
+
 .right-panel {
   min-width: 0;
   background: rgba(252, 251, 249, 0.62);

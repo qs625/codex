@@ -126,7 +126,7 @@ function Harness() {
           setThread((current) => ({ ...current, model: selection.model, modelProvider: selection.modelProvider,
             reasoningEffort: selection.reasoningEffort, serviceTier: selection.serviceTier }));
         }}
-        onSendMessage={() => setSent((count) => count + 1)} onSelectInjectedContext={noop}
+        onSendMessage={() => setSent((count) => count + 1)} onQueueMessage={() => setSent((count) => count + 1)} onSelectInjectedContext={noop}
         onSelectToolTransaction={noop} inspectableToolTransactionIds={new Set()} isToolInspectorOpen={false}
         onStopTurn={() => setStopped((count) => count + 1)}
         selectedThread={thread} selectedThreadId={thread.id} selectedInjectedContextItemId={null}

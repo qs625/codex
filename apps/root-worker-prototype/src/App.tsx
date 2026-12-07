@@ -209,6 +209,7 @@ import {
   orderSidebarProjectsStable,
   pickBootstrapInitialProjectThread,
   pickInitialProjectThread,
+  pendingInputEqual,
   queuePendingThreadUpdate,
   reclaimThreadTurns,
   retractThreadItems,
@@ -1747,6 +1748,37 @@ function App() {
     );
   }
 
+  /// Refresh only the live queued-input projection from a metadata read.
+  ///
+  /// Deliberately not `loadThread`: that path hydrates the whole conversation
+  /// and is reserved for selection/compaction. This runs after a turn ends or
+  /// after queueing one message, and never polls.
+  async function refreshQueuedInputSnapshot(threadId: string, force = false) {
+    // Only threads that currently project a queue can change it after a turn
+    // ends; a normal turn with no queue costs no extra `thread/read`. Queueing
+    // a message forces the read because the first item may not be projected yet.
+    if (!force) {
+      const current = threadsRef.current.find((thread) => thread.id === threadId);
+      if (!current?.pendingInput) {
+        return;
+      }
+    }
+    try {
+      const payload = (await window.codexDesktop.readThread(threadId, false)) as {
+        thread: Thread;
+      };
+      const nextPendingInput = payload.thread?.pendingInput ?? null;
+      updateInitializedThreadLocally(threadId, (thread) =>
+        pendingInputEqual(thread.pendingInput ?? null, nextPendingInput)
+          ? thread
+          : { ...thread, pendingInput: nextPendingInput },
+      );
+    } catch {
+      // A failed refresh leaves the last snapshot in place; the next turn end
+      // retries it.
+    }
+  }
+
   function readOutputItem(thread: Thread, turnId: string, itemId: string) {
     const item = thread.turns.find((turn) => turn.id === turnId)?.items.find((candidate) => candidate.id === itemId);
     return item?.type === "agentMessage" ? item as typeof item & { [outputWitness]?: OutputWitness } : null;
@@ -2354,6 +2386,21 @@ function App() {
   }
 
   async function sendMessage() {
+    await sendComposerMessage({ queueForNextTurn: false });
+  }
+
+  /// Queue the composer draft for the next turn instead of steering/starting.
+  /// Used while the active turn is in a retry wait; the backend keeps the item
+  /// in the idle next-turn queue and the composer shows it as "queued".
+  async function queueMessageForNextTurn() {
+    await sendComposerMessage({ queueForNextTurn: true });
+  }
+
+  async function sendComposerMessage({
+    queueForNextTurn,
+  }: {
+    queueForNextTurn: boolean;
+  }) {
     const threadId = selectedThreadId;
     const draftToSend = getComposerDraft(composerDraftsRef.current, threadId);
     if (
@@ -2404,6 +2451,12 @@ function App() {
       thread: selectedThread,
       threadId,
       consumeDraft: consumeSubmittedComposerDraftForThread,
+      queueForNextTurn,
+      // turn/steer requires a non-empty precondition; the queue path validates
+      // it against the active turn like the steer path does.
+      expectedTurnId: queueForNextTurn
+        ? getInterruptibleTurn(selectedThread)?.id ?? null
+        : null,
     });
     if (!submission.accepted) {
       return;
@@ -2412,6 +2465,11 @@ function App() {
     setError(null);
     try {
       await submission.completion;
+      if (queueForNextTurn) {
+        // Re-read once so the composer's queued strip reflects the backend
+        // snapshot (stable ids + enqueue time). No polling.
+        void refreshQueuedInputSnapshot(threadId, /*force*/ true);
+      }
     } catch (sendError) {
       setError(sendError instanceof UiError ? sendError : toErrorMessage(sendError));
     } finally {
@@ -2424,11 +2482,15 @@ function App() {
     thread,
     threadId,
     consumeDraft,
+    queueForNextTurn,
+    expectedTurnId,
   }: {
     draft: ComposerDraft;
     thread: Thread | null;
     threadId: string;
     consumeDraft: (threadId: string, draft: ComposerDraft) => void;
+    queueForNextTurn?: boolean;
+    expectedTurnId?: string | null;
   }) {
     const submissionGate = threadMessageSubmissionGateRef.current;
     const attempt = beginThreadMessageSubmission(submissionGate, draft);
@@ -2452,6 +2514,8 @@ function App() {
         );
       },
       consumeDraft,
+      queueForNextTurn,
+      expectedTurnId,
     }).finally(() => {
       setPendingComposerSubmission((current) =>
         current?.draft === draft ? null : current,
@@ -3248,6 +3312,12 @@ function App() {
           updateInitializedThreadLocally(notification.threadId, (thread) =>
             updateThreadTurnNotification(thread, method, notification.turn),
           );
+          if (method === "turn/completed") {
+            // A finished turn consumes (or fails to consume) queued input and
+            // may start the next turn. Re-read once so the queued strip matches
+            // the backend snapshot; there is no polling.
+            void refreshQueuedInputSnapshot(notification.threadId);
+          }
           break;
         }
         case "item/started":
@@ -4512,6 +4582,7 @@ function App() {
     runSlashCommand: runComposerSlashCommand,
     updateRunConfig: updateSelectedThreadRunConfig,
     sendMessage,
+    queueMessageForNextTurn,
     selectInjectedContext,
     selectToolTransaction,
     inspectAnnotation: inspectAnnotationInput,
@@ -4541,6 +4612,7 @@ function App() {
     runSlashCommand: runComposerSlashCommand,
     updateRunConfig: updateSelectedThreadRunConfig,
     sendMessage,
+    queueMessageForNextTurn,
     selectInjectedContext,
     selectToolTransaction,
     inspectAnnotation: inspectAnnotationInput,
@@ -4660,6 +4732,10 @@ function App() {
   );
   const onSendMessageStable = useCallback(
     () => void conversationHandlersRef.current.sendMessage(),
+    [],
+  );
+  const onQueueMessageStable = useCallback(
+    () => void conversationHandlersRef.current.queueMessageForNextTurn(),
     [],
   );
   const onSelectInjectedContextStable = useCallback<
@@ -4996,6 +5072,7 @@ function App() {
                 retryRow={
                   selectedThreadId ? (retryByThread[selectedThreadId] ?? null) : null
                 }
+                pendingInput={selectedThread?.pendingInput ?? null}
                 runModels={runModels}
                 runModelsError={runModelsError}
                 runModelsLoading={runModelsLoading}
@@ -5026,6 +5103,7 @@ function App() {
                 onRunSlashCommand={onRunSlashCommandStable}
                 onUpdateRunConfig={onUpdateRunConfigStable}
                 onSendMessage={onSendMessageStable}
+                onQueueMessage={onQueueMessageStable}
                 onSelectInjectedContext={onSelectInjectedContextStable}
                 onSelectToolTransaction={onSelectToolTransactionStable}
                 onInspectAnnotation={onInspectAnnotationStable}

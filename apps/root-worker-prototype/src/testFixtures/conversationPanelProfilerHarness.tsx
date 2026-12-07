@@ -80,6 +80,7 @@ function useStableHandlers() {
       onRunSlashCommand: () => {},
       onUpdateRunConfig: () => {},
       onSendMessage: () => {},
+      onQueueMessage: () => {},
       onSelectInjectedContext: () => {},
       onSelectToolTransaction: () => {},
       onStopTurn: () => {},

@@ -699,6 +699,23 @@ export type Thread = {
     id: string;
     effectiveFromTurnId: string;
   } | null;
+  /**
+   * Live-only projection of user input still waiting for the next turn.
+   * Absent for cold threads and after a runtime restart; never durable.
+   */
+  pendingInput?: ThreadPendingInput | null;
+};
+
+export type ThreadPendingInputItem = {
+  id: string;
+  /** Backend-truncated single-line preview; render verbatim, never re-truncate. */
+  preview: string;
+  queuedAtMs: number;
+};
+
+export type ThreadPendingInput = {
+  count: number;
+  items: ThreadPendingInputItem[];
 };
 
 export type BootstrapResponse = {

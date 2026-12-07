@@ -75,3 +75,24 @@ test("active-turn app annotation stays typed through the IPC request boundary", 
     },
   });
 });
+
+test("queueForNextTurn is forwarded and omitted when unset", () => {
+  const queued = buildSteerRequest({
+    threadId: "thread-1",
+    expectedTurnId: "turn-1",
+    queueForNextTurn: true,
+    text: "queued while retrying",
+    skills: [],
+    images: [],
+  });
+  assert.equal(queued.params.queueForNextTurn, true);
+
+  const plain = buildSteerRequest({
+    threadId: "thread-1",
+    expectedTurnId: "turn-1",
+    text: "steer",
+    skills: [],
+    images: [],
+  });
+  assert.equal(Object.hasOwn(plain.params, "queueForNextTurn"), false);
+});
