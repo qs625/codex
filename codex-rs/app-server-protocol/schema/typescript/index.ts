@@ -505,6 +505,8 @@ export type { ThreadMetadataUpdateResponse } from "./ThreadMetadataUpdateRespons
 export type { ThreadMode } from "./ThreadMode";
 export type { ThreadNameUpdatedNotification } from "./ThreadNameUpdatedNotification";
 export type { ThreadOrigin } from "./ThreadOrigin";
+export type { ThreadPendingInput } from "./ThreadPendingInput";
+export type { ThreadPendingInputItem } from "./ThreadPendingInputItem";
 export type { ThreadProviderCapabilities } from "./ThreadProviderCapabilities";
 export type { ThreadProviderDescriptor } from "./ThreadProviderDescriptor";
 export type { ThreadProviderKind } from "./ThreadProviderKind";
