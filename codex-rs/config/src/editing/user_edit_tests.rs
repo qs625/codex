@@ -790,37 +790,6 @@ existing = "value"
 }
 
 #[test]
-fn blocking_record_model_migration_seen_preserves_table() {
-    let tmp = tempdir().expect("tmpdir");
-    let codex_home = tmp.path();
-    std::fs::write(
-        codex_home.join(CONFIG_TOML_FILE),
-        r#"[notice]
-existing = "value"
-"#,
-    )
-    .expect("seed");
-    apply_blocking(
-        codex_home,
-        /*profile*/ None,
-        &[ConfigEdit::RecordModelMigrationSeen {
-            from: "gpt-5.2".to_string(),
-            to: "gpt-5.4".to_string(),
-        }],
-    )
-    .expect("persist");
-
-    let contents = std::fs::read_to_string(codex_home.join(CONFIG_TOML_FILE)).expect("read config");
-    let expected = r#"[notice]
-existing = "value"
-
-[notice.model_migrations]
-"gpt-5.2" = "gpt-5.4"
-"#;
-    assert_eq!(contents, expected);
-}
-
-#[test]
 fn blocking_set_hide_external_config_migration_prompt_home_preserves_table() {
     let tmp = tempdir().expect("tmpdir");
     let codex_home = tmp.path();

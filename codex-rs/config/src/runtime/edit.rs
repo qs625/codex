@@ -127,11 +127,6 @@ impl ConfigEditsBuilder {
         self
     }
 
-    pub fn record_model_migration_seen(mut self, from: &str, to: &str) -> Self {
-        self.inner = self.inner.record_model_migration_seen(from, to);
-        self
-    }
-
     pub fn set_model_availability_nux_count(mut self, shown_count: &HashMap<String, u32>) -> Self {
         self.inner = self.inner.set_model_availability_nux_count(shown_count);
         self
