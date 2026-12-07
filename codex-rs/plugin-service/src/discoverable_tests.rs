@@ -534,7 +534,11 @@ plugins = false
 
     assert!(second.is_empty(), "plugins disabled returns an empty list");
     assert!(config_after.plugins_enabled != config.plugins_enabled);
-    let _ = reads_after_first;
+    assert_eq!(
+        plugins_manager.plugin_detail_read_count(),
+        reads_after_first,
+        "plugins_enabled=false short-circuits before any plugin scan"
+    );
 }
 
 /// Changing `disabled_plugin_ids` changes the answer, so the cache key must
@@ -613,6 +617,58 @@ plugins = true
 
     // Repair it: a cached empty list would keep returning empty forever.
     write_file(&manifest, &good_manifest);
+    let retried = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(retried.len(), 1);
+    assert_eq!(retried[0].id, "slack@openai-curated");
+}
+
+/// A marketplace that fails to load leaves its plugins out of the scan, so the
+/// partial list must not be cached: once the marketplace is fixed the very
+/// next call has to see the new plugin.
+#[tokio::test]
+async fn list_tool_suggest_discoverable_plugins_does_not_cache_partial_marketplace_scan() {
+    let codex_home = tempdir().expect("tempdir should succeed");
+    let curated_root = curated_plugins_repo_path(codex_home.path());
+    write_openai_curated_marketplace(&curated_root, &["slack"]);
+    write_file(
+        &codex_home.path().join("config.toml"),
+        r#"[features]
+plugins = true
+"#,
+    );
+
+    let plugins_manager = PluginsManager::new(codex_home.path().to_path_buf());
+    let config = load_plugins_config(codex_home.path(), codex_home.path()).await;
+    let (configured_plugin_ids, disabled_plugin_ids) =
+        load_tool_suggest_plugin_ids(codex_home.path(), codex_home.path()).await;
+
+    // A broken marketplace manifest makes listing report an error while still
+    // returning the other marketplaces, i.e. a partial scan.
+    let marketplace_manifest = curated_root.join(".agents/plugins/marketplace.json");
+    let good_marketplace = std::fs::read_to_string(&marketplace_manifest).unwrap();
+    write_file(&marketplace_manifest, "not json");
+    let partial = list_tool_suggest_discoverable_plugins(
+        &plugins_manager,
+        &config,
+        &configured_plugin_ids,
+        &disabled_plugin_ids,
+    )
+    .await
+    .unwrap();
+    assert!(
+        partial.is_empty(),
+        "a broken marketplace contributes nothing"
+    );
+
+    write_file(&marketplace_manifest, &good_marketplace);
     let retried = list_tool_suggest_discoverable_plugins(
         &plugins_manager,
         &config,

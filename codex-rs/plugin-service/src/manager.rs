@@ -1493,17 +1493,19 @@ impl PluginRuntime for PluginsManager {
                 return Ok((*cached).clone());
             }
 
-            let marketplaces = self
+            let marketplace_outcome = self
                 .list_marketplaces_for_config(config, &[])
                 .map_err(|err| {
                     format!("failed to list plugin marketplaces for tool suggestions: {err:#}")
-                })?
-                .marketplaces;
+                })?;
+            // A marketplace that failed to load leaves its plugins out of the
+            // list, so the scan is incomplete. Like a per-plugin read failure,
+            // an incomplete scan must not be cached: a later turn could not
+            // retry, and the missing entries would persist for the process
+            // lifetime.
+            let mut had_plugin_error = !marketplace_outcome.errors.is_empty();
+            let marketplaces = marketplace_outcome.marketplaces;
             let mut discoverable_plugins = Vec::<ToolSuggestDiscoverablePlugin>::new();
-            // A per-plugin read failure still yields a partial list (as before),
-            // but caching it would freeze the failure: a later turn could not
-            // retry. Skip the insert when anything failed.
-            let mut had_plugin_error = false;
             for marketplace in marketplaces {
                 let marketplace_name = marketplace.name;
                 if !MARKETPLACE_ALLOWLIST.contains(&marketplace_name.as_str()) {
