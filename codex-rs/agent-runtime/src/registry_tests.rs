@@ -636,7 +636,8 @@ fn active_path_reservation_blocks_thread_scoped_reservation() {
 
     let error = registry
         .reserve_agent_path_registration_for_thread(&path, Some(ThreadId::new()))
-        .expect_err("an active reservation must not be taken over");
+        .err()
+        .expect("an active reservation must not be taken over");
     assert!(error.to_string().contains("already exists"));
     drop(first);
 }
@@ -683,7 +684,8 @@ fn different_thread_leftover_still_blocks_reservation() {
 
     let error = registry
         .reserve_agent_path_registration_for_thread(&path, Some(ThreadId::new()))
-        .expect_err("a different thread's path must stay reserved");
+        .err()
+        .expect("a different thread's path must stay reserved");
     assert!(error.to_string().contains("already exists"));
     assert_eq!(
         registry.agent_id_for_path(&path),
@@ -707,7 +709,8 @@ fn counted_same_thread_metadata_still_blocks_reservation() {
 
     let error = registry
         .reserve_agent_path_registration_for_thread(&path, Some(thread_id))
-        .expect_err("counted metadata must not be silently replaced");
+        .err()
+        .expect("counted metadata must not be silently replaced");
     assert!(error.to_string().contains("already exists"));
 }
 
