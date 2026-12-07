@@ -16,7 +16,10 @@
 //! ```
 //!
 //! `cold_load_bench_matches_per_key_reference` is not ignored: it is the
-//! equivalence guard for the shared-root path and runs in CI.
+//! equivalence guard for the shared-root path and runs in the default suite
+//! (`cargo test -p skill-service --lib`, also `just test`). The Bits CI rust
+//! job only does `cargo check --all-targets`, so it compiles the guard but does
+//! not execute it.
 //!
 //! All data is synthetic under `tempfile::TempDir`; the real `~/.agents/skills`
 //! is pinned away by `install_test_home_dir`.
