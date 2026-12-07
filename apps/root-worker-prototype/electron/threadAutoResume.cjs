@@ -67,19 +67,26 @@ function createThreadAutoResumeCoordinator({
     // Every candidate is submitted; only the moment of submission is spaced
     // out. Sends run concurrently, so one slow send never holds back the rest.
     const tasks = candidates.map(async (thread, index) => {
-      if (index > 0 && staggerMs > 0) {
-        await Promise.race([
-          Promise.resolve(sleep(staggerMs * index)),
-          disposedSignal,
-        ]);
-      }
-      if (disposed) {
-        return;
-      }
       const facts = {
         attempt_index: index,
         is_self: thread.agentPath === "/self",
       };
+      if (index > 0 && staggerMs > 0) {
+        try {
+          await Promise.race([
+            Promise.resolve(sleep(staggerMs * index)),
+            disposedSignal,
+          ]);
+        } catch (error) {
+          // A broken stagger clock must not silently drop a candidate.
+          outcomes[index] = { ok: false, message: errorMessage(error) };
+          record("attempt", "error", facts, error);
+          return;
+        }
+      }
+      if (disposed) {
+        return;
+      }
       record("attempt", "begin", facts);
       try {
         // A hung send must not block shutdown: quit stops waiting for it.

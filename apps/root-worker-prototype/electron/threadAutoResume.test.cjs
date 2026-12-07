@@ -243,6 +243,65 @@ test("a slow send does not hold back the next candidate", async () => {
   assert.deepEqual(result.resumedThreadIds, ["t1", "t2", "t3"]);
 });
 
+test("a non-positive or non-finite stagger submits every candidate at once", async () => {
+  for (const submitStaggerMs of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const sleeps = [];
+    const sent = [];
+    const coordinator = createThreadAutoResumeCoordinator({
+      submitStaggerMs,
+      sleep: (ms) => {
+        sleeps.push(ms);
+        return new Promise(() => {});
+      },
+      sendResumeInput: async (thread) => {
+        sent.push(thread.id);
+      },
+    });
+
+    const result = await coordinator.resumeRestartInterruptedThreads(candidates(4));
+    assert.deepEqual(sleeps, [], `stagger ${submitStaggerMs} must not sleep`);
+    assert.deepEqual(sent, ["t1", "t2", "t3", "t4"]);
+    assert.deepEqual(result.resumedThreadIds, ["t1", "t2", "t3", "t4"]);
+    assert.deepEqual(result.failedThreadIds, []);
+  }
+});
+
+test("a broken stagger clock reports the candidate instead of dropping it", async () => {
+  const sent = [];
+  const events = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: () => {
+      throw new Error("clock failed");
+    },
+    diagnosticLogger: {
+      record: (stage, outcome, facts) =>
+        events.push([stage, outcome, facts?.attempt_index]),
+    },
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+  });
+
+  const result = await coordinator.resumeRestartInterruptedThreads(candidates(3));
+  assert.deepEqual(sent, ["t1"]);
+  assert.deepEqual(result.resumedThreadIds, ["t1"]);
+  assert.deepEqual(result.failedThreadIds, ["t2", "t3"]);
+  assert.deepEqual(
+    result.errors.map(({ threadId, message }) => [threadId, message]),
+    [["t2", "clock failed"], ["t3", "clock failed"]],
+  );
+  // t1's send is async, so its end record can land after the two clock errors.
+  assert.deepEqual(
+    [...events].sort((left, right) => left[2] - right[2] || left[1].localeCompare(right[1])),
+    [
+      ["attempt", "begin", 0],
+      ["attempt", "end", 0],
+      ["attempt", "error", 1],
+      ["attempt", "error", 2],
+    ],
+  );
+});
+
 test("is_self is submitted first, then most-recently-updated", async () => {
   const clock = manualClock();
   const sent = [];
