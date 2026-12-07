@@ -7,7 +7,6 @@ use protocol::protocol::SubAgentSource;
 use rand::prelude::IndexedRandom;
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
@@ -122,7 +121,21 @@ impl AgentRegistry {
         self: &Arc<Self>,
         agent_path: &AgentPath,
     ) -> Result<AgentPathReservation> {
-        let reservation_id = self.reserve_agent_path(agent_path)?;
+        self.reserve_agent_path_registration_for_thread(agent_path, /*expected_thread_id*/ None)
+    }
+
+    /// Reserve a path registration for a known thread.
+    ///
+    /// A resume may find leftover metadata for the same thread (an uncounted
+    /// placeholder) or a bare placeholder without an owner. Those can be
+    /// reclaimed because the caller is re-establishing the same path. A
+    /// different thread's entry, or a counted entry, is still a real conflict.
+    pub fn reserve_agent_path_registration_for_thread(
+        self: &Arc<Self>,
+        agent_path: &AgentPath,
+        expected_thread_id: Option<ThreadId>,
+    ) -> Result<AgentPathReservation> {
+        let reservation_id = self.reserve_agent_path(agent_path, expected_thread_id)?;
         Ok(AgentPathReservation {
             state: Arc::clone(self),
             active: true,
@@ -649,30 +662,46 @@ impl AgentRegistry {
         Some(agent_nickname)
     }
 
-    fn reserve_agent_path(&self, agent_path: &AgentPath) -> Result<u64> {
+    fn reserve_agent_path(
+        &self,
+        agent_path: &AgentPath,
+        expected_thread_id: Option<ThreadId>,
+    ) -> Result<u64> {
         let mut active_agents = self
             .active_agents
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match active_agents.agent_tree.entry(agent_path.to_string()) {
-            Entry::Occupied(_) => Err(ProtocolErr::UnsupportedOperation(format!(
+        if active_agents.path_reservations.contains_key(agent_path.as_str()) {
+            return Err(ProtocolErr::UnsupportedOperation(format!(
                 "agent path `{agent_path}` already exists"
-            ))),
-            Entry::Vacant(entry) => {
-                let reservation_id = self
-                    .next_path_reservation_id
-                    .fetch_add(1, Ordering::Relaxed)
-                    .wrapping_add(1);
-                entry.insert(AgentMetadata {
-                    agent_path: Some(agent_path.clone()),
-                    ..Default::default()
-                });
-                active_agents
-                    .path_reservations
-                    .insert(agent_path.to_string(), reservation_id);
-                Ok(reservation_id)
+            )));
+        }
+        if let Some(existing) = active_agents.agent_tree.get(agent_path.as_str()) {
+            let reclaimable_placeholder = existing.agent_id.is_none();
+            let reclaimable_same_thread = expected_thread_id.is_some()
+                && existing.agent_id == expected_thread_id
+                && !existing.counted;
+            if !reclaimable_placeholder && !reclaimable_same_thread {
+                return Err(ProtocolErr::UnsupportedOperation(format!(
+                    "agent path `{agent_path}` already exists"
+                )));
             }
         }
+        let reservation_id = self
+            .next_path_reservation_id
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        active_agents.agent_tree.insert(
+            agent_path.to_string(),
+            AgentMetadata {
+                agent_path: Some(agent_path.clone()),
+                ..Default::default()
+            },
+        );
+        active_agents
+            .path_reservations
+            .insert(agent_path.to_string(), reservation_id);
+        Ok(reservation_id)
     }
 
     fn release_reserved_agent_path(&self, agent_path: &AgentPath, reservation_id: u64) {
@@ -886,7 +915,9 @@ impl SpawnReservation {
                 )))
             };
         }
-        let reservation_id = self.state.reserve_agent_path(agent_path)?;
+        let reservation_id = self
+            .state
+            .reserve_agent_path(agent_path, /*expected_thread_id*/ None)?;
         self.reserved_agent_path = Some((agent_path.clone(), reservation_id));
         Ok(())
     }

@@ -1301,8 +1301,13 @@ impl ThreadService {
             .as_ref()
             .and_then(|metadata| metadata.agent_path.as_ref())
             .map(|agent_path| {
-                self.agent_control()
-                    .reserve_root_scope_agent_path(agent_path)
+                if let Some(expected_thread_id) = expected_thread_id {
+                    self.agent_control()
+                        .reserve_root_scope_agent_path_for_thread(agent_path, expected_thread_id)
+                } else {
+                    self.agent_control()
+                        .reserve_root_scope_agent_path(agent_path)
+                }
             })
             .transpose()?;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), prepare_started) {
@@ -1969,6 +1974,10 @@ impl ThreadServiceState {
             }
             threads.remove(&resumed.conversation_id)
         };
+        if stale_thread.is_some() {
+            self.root_agent_registry
+                .release_uncounted_thread_metadata(resumed.conversation_id);
+        }
         if let Some(stale_thread) = stale_thread {
             // The shutdown op is already submitted inside `shutdown_and_wait`;
             // only the termination confirmation is bounded here. A stale
