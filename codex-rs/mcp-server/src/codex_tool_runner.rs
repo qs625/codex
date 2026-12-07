@@ -273,8 +273,24 @@ async fn run_codex_tool_session_inner(
                     EventMsg::GuardianAssessment(_) => {
                         continue;
                     }
-                    EventMsg::ElicitationRequest(_) => {
-                        // TODO: forward elicitation requests to the client?
+                    EventMsg::ElicitationRequest(event) => {
+                        // This server never forwards elicitation requests to
+                        // its MCP client, so the core session would otherwise
+                        // wait forever on the pending responder. Decline
+                        // explicitly, which matches the pre-`never`-change
+                        // behavior for clients that cannot answer prompts.
+                        if let Err(err) = thread
+                            .submit(Op::ResolveElicitation {
+                                server_name: event.server_name,
+                                request_id: event.id,
+                                decision: protocol::approvals::ElicitationAction::Decline,
+                                content: None,
+                                meta: None,
+                            })
+                            .await
+                        {
+                            tracing::warn!("failed to decline MCP elicitation: {err}");
+                        }
                         continue;
                     }
                     EventMsg::ApplyPatchApprovalRequest(ApplyPatchApprovalRequestEvent {

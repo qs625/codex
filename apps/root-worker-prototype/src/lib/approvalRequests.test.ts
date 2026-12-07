@@ -267,4 +267,28 @@ test("ignores form elicitations and malformed URL elicitations", () => {
     }),
     null,
   );
+  for (const unsafeUrl of [
+    "file:///etc/passwd",
+    "/etc/passwd",
+    "./secrets.txt",
+    "smb://server/share",
+    "x-apple.systempreferences:com.apple.preference",
+  ]) {
+    assert.equal(
+      normalizeApprovalRequest({
+        id: `unsafe-${unsafeUrl}`,
+        method: "mcpServer/elicitation/request",
+        params: {
+          threadId: "thread-1",
+          serverName: "server",
+          mode: "url",
+          message: "Authorize",
+          url: unsafeUrl,
+          elicitationId: "id-1",
+        },
+      }),
+      null,
+      `unsafe URL ${unsafeUrl} must be rejected`,
+    );
+  }
 });

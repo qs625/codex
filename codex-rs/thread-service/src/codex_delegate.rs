@@ -309,6 +309,28 @@ async fn forward_events(
                         msg: EventMsg::SessionConfigured(_),
                     } => {}
                     Event {
+                        id: _,
+                        msg: EventMsg::ElicitationRequest(event),
+                    } => {
+                        // The pending responder lives in the child session's
+                        // turn state, so forwarding this event to the parent
+                        // would surface a prompt that can never be resolved
+                        // here. Decline on the child so the MCP call returns
+                        // instead of hanging.
+                        if let Err(err) = codex
+                            .submit(Op::ResolveElicitation {
+                                server_name: event.server_name,
+                                request_id: event.id,
+                                decision: protocol::approvals::ElicitationAction::Decline,
+                                content: None,
+                                meta: None,
+                            })
+                            .await
+                        {
+                            tracing::warn!("failed to decline delegated MCP elicitation: {err}");
+                        }
+                    }
+                    Event {
                         id,
                         msg: EventMsg::ExecApprovalRequest(event),
                     } => {

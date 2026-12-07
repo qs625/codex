@@ -111,6 +111,12 @@ function buildUrlElicitationRequest({
   if (params.mode !== "url" || !url || !threadId) {
     return null;
   }
+  // The URL comes from an untrusted MCP server. Only http(s) may reach the
+  // system browser: anything else could open local files or arbitrary
+  // protocol handlers. Rejected URLs are declined by the controller.
+  if (!isExternalHttpUrl(url)) {
+    return null;
+  }
   const turnId = stringValue(params.turnId);
   return {
     requestId: request.id,
@@ -139,6 +145,15 @@ function buildUrlElicitationResponse(decision: ApprovalDecision) {
     return { action: "accept", content: null, _meta: null };
   }
   return { action: "decline" };
+}
+
+export function isExternalHttpUrl(value: string) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function buildCommandApprovalRequest({

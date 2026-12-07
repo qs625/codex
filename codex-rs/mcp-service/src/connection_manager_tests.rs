@@ -293,6 +293,67 @@ async fn never_policy_surfaces_elicitation_with_requested_fields() {
 }
 
 #[tokio::test]
+async fn never_policy_never_auto_accepts_url_elicitation() {
+    // `PermissionProfile::Disabled` + `Never` auto-approves empty form
+    // elicitations, but a URL elicitation must never be accepted on the
+    // user's behalf: accept means "authorization completed".
+    let manager = ElicitationRequestManager::new(
+        AskForApproval::Never,
+        PermissionProfile::Disabled,
+        /*reviewer*/ None,
+    );
+    let (tx_event, rx_event) = async_channel::bounded(1);
+    let sender = manager.make_sender("server".to_string(), tx_event);
+
+    let pending = tokio::spawn(async move {
+        sender(
+            NumberOrString::String("auth-1".into()),
+            CreateElicitationRequestParams::UrlElicitationParams {
+                meta: None,
+                message: "Authorize".to_string(),
+                url: "https://example.test/oauth".to_string(),
+                elicitation_id: "auth-1".to_string(),
+            },
+        )
+        .await
+        .expect("elicitation response should resolve")
+    });
+
+    let event = tokio::time::timeout(std::time::Duration::from_secs(1), rx_event.recv())
+        .await
+        .expect("elicitation event timed out")
+        .expect("expected elicitation event");
+    let EventMsg::ElicitationRequest(request) = event.msg else {
+        panic!("expected elicitation request event");
+    };
+    assert!(matches!(
+        request.request,
+        protocol::approvals::ElicitationRequest::Url { .. }
+    ));
+
+    let expected_response = ElicitationResponse {
+        action: ElicitationAction::Accept,
+        content: None,
+        meta: None,
+    };
+    manager
+        .resolve(
+            "server".to_string(),
+            RequestId::String("auth-1".to_string()),
+            expected_response.clone(),
+        )
+        .await
+        .expect("resolve surfaced elicitation");
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+            .await
+            .expect("pending elicitation task timed out")
+            .expect("pending elicitation task panicked"),
+        expected_response
+    );
+}
+
+#[tokio::test]
 async fn elicitation_resolves_waiting_request_by_protocol_request_id() {
     let manager = ElicitationRequestManager::new(
         AskForApproval::OnRequest,

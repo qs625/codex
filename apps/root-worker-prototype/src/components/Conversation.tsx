@@ -27,6 +27,7 @@ import type {
 } from "../types";
 import { contextSectionsCapturedBytes } from "../lib/contextInspector";
 import { annotationDisplayContent } from "../lib/conversationUserInput";
+import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { ZoomableImage } from "./ZoomableImage";
 import { FileChangeRow, type OpenRecordedPatch } from "./FileChangeRow";
 import {
@@ -461,7 +462,7 @@ function UrlElicitationCard({
           <span>{approvalRequestStatusLabel(request)}</span>
         </div>
         <p>{request.detail}</p>
-        {url ? (
+        {url && isExternalHttpUrl(url) ? (
           <p>
             <button
               type="button"

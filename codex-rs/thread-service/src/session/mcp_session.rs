@@ -121,9 +121,20 @@ impl Session {
             .await
             .elicitations_auto_deny()
         {
+            // Auto-deny exists for clients that cannot answer prompts. For
+            // form elicitations that previously meant "accept the confirm",
+            // but for URL elicitations `accept` tells the server the user
+            // finished an authorization they never saw, so decline instead.
+            let action = match params.request {
+                mcp_types::McpServerElicitationRequest::Url { .. } => {
+                    ElicitationAction::Decline
+                }
+                mcp_types::McpServerElicitationRequest::Form { .. } => ElicitationAction::Accept,
+            };
             return Some(ElicitationResponse {
-                action: ElicitationAction::Accept,
-                content: Some(serde_json::json!({})),
+                action,
+                content: (action == ElicitationAction::Accept)
+                    .then_some(serde_json::json!({})),
                 meta: None,
             });
         }

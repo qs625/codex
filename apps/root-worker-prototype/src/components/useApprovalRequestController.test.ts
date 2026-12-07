@@ -210,6 +210,50 @@ test("unsupported requests report before reject and reject failures overwrite", 
   assert.equal(harness.events.at(-1), "global-error:reject failed");
 });
 
+test("form and unsafe elicitations are declined quietly instead of reported", async () => {
+  const calls: Array<{ requestId: JsonRpcRequestId; result: unknown }> = [];
+  const harness = createHarness({
+    respondServerRequest: (request) => {
+      calls.push(request);
+      return Promise.resolve({});
+    },
+  });
+
+  const formResult = harness.controller.handleServerRequest({
+    id: "form-1",
+    method: "mcpServer/elicitation/request",
+    params: {
+      threadId: "thread-a",
+      serverName: "server",
+      mode: "form",
+      message: "What is your name?",
+      requestedSchema: { type: "object", properties: {} },
+    },
+  });
+  const unsafeResult = harness.controller.handleServerRequest({
+    id: "unsafe-1",
+    method: "mcpServer/elicitation/request",
+    params: {
+      threadId: "thread-a",
+      serverName: "server",
+      mode: "url",
+      message: "Authorize",
+      url: "file:///etc/passwd",
+      elicitationId: "id-1",
+    },
+  });
+
+  assert.equal(formResult, null);
+  assert.equal(unsafeResult, null);
+  assert.deepEqual(harness.getRequests(), {});
+  assert.deepEqual(harness.events, []);
+  await Promise.resolve();
+  assert.deepEqual(calls, [
+    { requestId: "form-1", result: { action: "decline" } },
+    { requestId: "unsafe-1", result: { action: "decline" } },
+  ]);
+});
+
 test("respond publishes submitting, clears global error, and removes on success", async () => {
   const response = deferred<unknown>();
   const calls: Array<{
