@@ -15,13 +15,22 @@ const {
 //
 // The fanout is therefore bounded by concurrency, not by time: at most K turns
 // may be submitted but not yet producing output. A slot is released when the
-// turn emits its first assistant item, when the turn settles (completed /
-// interrupted / failed), or when a timeout fires because no notification ever
-// arrived. `turn/started` deliberately does NOT release a slot: it arrives with
-// the send acknowledgement, before generation, so releasing there reproduces
-// the exact unbounded fanout this replaces.
+// turn emits its first assistant item, or when the turn settles (completed /
+// interrupted / failed). `turn/started` deliberately does NOT release a slot:
+// it arrives with the send acknowledgement, before generation, so releasing
+// there reproduces the exact unbounded fanout this replaces.
+//
+// Releasing a slot does NOT stop that turn's retries: `stream_max_retries = 0`
+// means a turn that hits a 429 keeps retrying with a backoff that reaches 600s
+// (observed retry_ordinal 11). A short "first output" deadline would therefore
+// only resume submitting while the abandoned turn keeps occupying provider
+// concurrency - the same mistake as the fixed gap. The watchdog below is only
+// a stall guard so a lost notification cannot wedge the queue forever; it must
+// stay far above any normal turn duration. Serialising 16 candidates through
+// K=3 is expected to take many minutes and is acceptable: recovery is
+// background work, and a 429 tail slows the threads the user is actually using.
 const DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT = 3;
-const DEFAULT_RESTART_RECOVERY_FIRST_OUTPUT_TIMEOUT_MS = 90_000;
+const DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS = 600_000;
 
 const defaultSleep = (ms) =>
   new Promise((resolve) => {
@@ -37,7 +46,7 @@ function createThreadAutoResumeCoordinator({
   diagnosticLogger = null,
   sleep = defaultSleep,
   maxConcurrent = DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT,
-  firstOutputTimeoutMs = DEFAULT_RESTART_RECOVERY_FIRST_OUTPUT_TIMEOUT_MS,
+  slotWatchdogTimeoutMs = DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS,
 } = {}) {
   function record(...args) {
     try { diagnosticLogger?.record?.(...args); } catch {}
@@ -179,7 +188,7 @@ function createThreadAutoResumeCoordinator({
         const entry = { slotReleased, releaseSlot, turnId: null };
         awaiting.set(threadId, entry);
         slotReleased.then(resolve);
-        Promise.resolve(sleep(firstOutputTimeoutMs)).then(() => {
+        Promise.resolve(sleep(slotWatchdogTimeoutMs)).then(() => {
           if (awaiting.get(threadId) === entry) {
             release(threadId, "timeout");
           }
@@ -312,5 +321,5 @@ module.exports = {
   observeThreadAutoResumeNotification,
   pickAutoResumeCandidates,
   DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT,
-  DEFAULT_RESTART_RECOVERY_FIRST_OUTPUT_TIMEOUT_MS,
+  DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS,
 };

@@ -7,7 +7,7 @@ const {
   observeThreadAutoResumeNotification,
   pickAutoResumeCandidates,
   DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT,
-  DEFAULT_RESTART_RECOVERY_FIRST_OUTPUT_TIMEOUT_MS,
+  DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS,
 } = require("./threadAutoResume.cjs");
 const {
   RESTART_RECOVERY_PROMPTS,
@@ -125,12 +125,12 @@ test("restart recovery submits one ordinary input per listed durable thread", as
   ]);
   assert.deepEqual(result.resumedThreadIds, ["restart-a"]);
   assert.deepEqual(result.failedThreadIds, []);
-  // No pacing sleep: the only timer is the first-output slot timeout.
-  assert.deepEqual(sleeps, [DEFAULT_RESTART_RECOVERY_FIRST_OUTPUT_TIMEOUT_MS]);
+  // No pacing sleep: the only timer is the stall watchdog.
+  assert.deepEqual(sleeps, [DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS]);
 });
 
 // Manual clock: every injected sleep registers a resolver so a test decides
-// when (and whether) the first-output timeout fires.
+// when (and whether) the slot watchdog fires.
 function manualClock() {
   const pending = [];
   return {
@@ -160,9 +160,9 @@ function candidates(count) {
   }));
 }
 
-test("defaults are a concurrency bound plus a first-output timeout, not an interval", () => {
+test("defaults are a concurrency bound plus a stall watchdog, not an interval", () => {
   assert.equal(DEFAULT_RESTART_RECOVERY_MAX_CONCURRENT, 3);
-  assert.equal(DEFAULT_RESTART_RECOVERY_FIRST_OUTPUT_TIMEOUT_MS, 90_000);
+  assert.equal(DEFAULT_RESTART_RECOVERY_SLOT_WATCHDOG_TIMEOUT_MS, 600_000);
   assert.equal(
     require("./threadAutoResume.cjs").RESTART_RECOVERY_SUBMIT_INTERVAL_MS,
     undefined,
@@ -214,8 +214,8 @@ test("B: first assistant output releases the slot immediately, no 12s gap", asyn
   const done = coordinator.resumeRestartInterruptedThreads(candidates(5));
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3"]);
-  // The only sleeps are the 90s slot timeouts; nothing paces submissions.
-  assert.deepEqual(clock.pending.map((entry) => entry.ms), [90_000, 90_000, 90_000]);
+  // The only sleeps are the 10min stall watchdogs; nothing paces submissions.
+  assert.deepEqual(clock.pending.map((entry) => entry.ms), [600_000, 600_000, 600_000]);
 
   observeThreadAutoResumeNotification(coordinator, {
     method: "item/started",
@@ -223,6 +223,42 @@ test("B: first assistant output releases the slot immediately, no 12s gap", asyn
   });
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3", "t4"]);
+
+  coordinator.dispose();
+  await done;
+});
+
+test("B5: a retrying turn keeps its slot - releasing early would not stop its retries", async () => {
+  const clock = manualClock();
+  const sent = [];
+  const coordinator = createThreadAutoResumeCoordinator({
+    sleep: clock.sleep,
+    maxConcurrent: 1,
+    sendResumeInput: async (thread) => {
+      sent.push(thread.id);
+    },
+  });
+
+  const done = coordinator.resumeRestartInterruptedThreads(candidates(2));
+  await flush();
+  assert.deepEqual(sent, ["t1"]);
+
+  // turn/started arrives with the ack; the turn is now retrying 429s with no
+  // output. It must keep its only slot, so t2 stays unsubmitted.
+  observeThreadAutoResumeNotification(coordinator, {
+    method: "turn/started",
+    params: { threadId: "t1", turn: { id: "turn-1" } },
+  });
+  await flush();
+  assert.deepEqual(sent, ["t1"]);
+
+  // Only a real settle frees it.
+  observeThreadAutoResumeNotification(coordinator, {
+    method: "turn/completed",
+    params: { threadId: "t1", turn: { id: "turn-1", status: "failed" } },
+  });
+  await flush();
+  assert.deepEqual(sent, ["t1", "t2"]);
 
   coordinator.dispose();
   await done;
@@ -316,7 +352,7 @@ test("B3: an assistant item from a different turn does not release the slot", as
   await done;
 });
 
-test("C: a turn that never produces output releases its slot on timeout", async () => {
+test("C: a lost notification is caught by the stall watchdog", async () => {
   const clock = manualClock();
   const sent = [];
   const coordinator = createThreadAutoResumeCoordinator({
@@ -330,7 +366,7 @@ test("C: a turn that never produces output releases its slot on timeout", async 
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3"]);
 
-  assert.equal(clock.fire(0), 90_000);
+  assert.equal(clock.fire(0), 600_000);
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3", "t4"]);
 
@@ -386,7 +422,7 @@ test("C3: a settle that cannot be attributed to the resumed turn falls back to t
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3"]);
 
-  assert.equal(clock.fire(0), 90_000);
+  assert.equal(clock.fire(0), 600_000);
   await flush();
   assert.deepEqual(sent, ["t1", "t2", "t3", "t4"]);
 
