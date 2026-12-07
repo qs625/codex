@@ -336,7 +336,7 @@ test("terminal routing caches before filtering panels and preserves global deliv
   assert.match(requestSource, /isArtifactToolCall\(request\)/);
   assert.match(requestSource, /isApprovalServerRequest\(request\)/);
   assert.match(
-    requestSource,
+    mainSource,
     /request\?\.method === "mcpServer\/elicitation\/request"/,
   );
   assert.ok(
