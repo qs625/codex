@@ -9,6 +9,7 @@ import type { ThreadContextUsage } from "./ThreadContextUsage";
 import type { ThreadItem } from "./ThreadItem";
 import type { ThreadLifecycleStatus } from "./ThreadLifecycleStatus";
 import type { ThreadOrigin } from "./ThreadOrigin";
+import type { ThreadPendingInput } from "./ThreadPendingInput";
 import type { ThreadSkill } from "./ThreadSkill";
 import type { ThreadSource } from "./ThreadSource";
 import type { ThreadStats } from "./ThreadStats";
@@ -142,4 +143,8 @@ activeSubscriptionItems?: Array<ThreadItem>,
  * These are intentionally kept out of `turns`, which represents ordinary
  * conversation history.
  */
-activeCommandItems?: Array<ThreadItem>, };
+activeCommandItems?: Array<ThreadItem>,
+/**
+ * Live-only projection of user input still waiting for the next turn.
+ */
+pendingInput?: ThreadPendingInput, };

@@ -252,7 +252,9 @@ impl FileChangeItem {
 }
 
 impl McpToolCallItem {
-    pub fn as_legacy_begin_event(&self) -> EventMsg {
+    /// `started_at_ms` comes from the typed `ItemStartedEvent`; the legacy
+    /// alias must carry the same clock so history replay is not time-less.
+    pub fn as_legacy_begin_event(&self, started_at_ms: i64) -> EventMsg {
         EventMsg::McpToolCallBegin(McpToolCallBeginEvent {
             call_id: self.id.clone(),
             invocation: McpInvocation {
@@ -261,10 +263,11 @@ impl McpToolCallItem {
                 arguments: (!self.arguments.is_null()).then(|| self.arguments.clone()),
             },
             mcp_app_resource_uri: self.mcp_app_resource_uri.clone(),
+            started_at_ms,
         })
     }
 
-    pub fn as_legacy_end_event(&self) -> Option<EventMsg> {
+    pub fn as_legacy_end_event(&self, completed_at_ms: i64) -> Option<EventMsg> {
         let result: Result<CallToolResult, String> = match (&self.result, &self.error) {
             (Some(result), _) => Ok(result.clone()),
             (None, Some(error)) => Err(error.message.clone()),
@@ -280,6 +283,7 @@ impl McpToolCallItem {
             },
             mcp_app_resource_uri: self.mcp_app_resource_uri.clone(),
             duration: self.duration?,
+            completed_at_ms,
             result,
         }))
     }
@@ -331,7 +335,8 @@ impl TurnItem {
                 .as_legacy_end_event(String::new())
                 .into_iter()
                 .collect(),
-            TurnItem::McpToolCall(item) => item.as_legacy_end_event().into_iter().collect(),
+            // ItemCompletedEvent overrides this with its own completion clock.
+            TurnItem::McpToolCall(item) => item.as_legacy_end_event(0).into_iter().collect(),
             TurnItem::McpInput(_) => Vec::new(),
             TurnItem::Reasoning(item) => item.as_legacy_events(show_raw_agent_reasoning),
             TurnItem::ContextCompaction(item) => vec![item.as_legacy_event()],

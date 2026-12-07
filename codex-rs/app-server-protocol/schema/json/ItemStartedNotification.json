@@ -2409,6 +2409,13 @@
             "content": {
               "default": null
             },
+            "createdAtMs": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },

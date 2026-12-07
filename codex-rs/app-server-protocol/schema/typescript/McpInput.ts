@@ -40,4 +40,10 @@ content: unknown,
 /**
  * Optional structured provenance for where this input came from.
  */
-source?: McpInputSource, };
+source?: McpInputSource,
+/**
+ * Wall-clock time the input was pushed, in Unix milliseconds. Durable so
+ * replay can show the input's own clock instead of the consuming turn's.
+ * Old rollouts predate the field and deserialize as `None`.
+ */
+createdAtMs?: number, };

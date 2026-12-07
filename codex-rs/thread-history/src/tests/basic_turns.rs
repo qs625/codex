@@ -1338,6 +1338,7 @@ fn mcp_input_response_item_round_trips_and_projects_with_source() {
                 label: Some("飞书".to_string()),
                 r#ref: Some("om_1".to_string()),
             }),
+            created_at_ms: Some(1_700_000_000_000),
         },
     });
 
@@ -1357,7 +1358,7 @@ fn mcp_input_response_item_round_trips_and_projects_with_source() {
     let items = turns.iter().flat_map(|turn| turn.items.iter()).collect::<Vec<_>>();
     // `ResponseItem::McpInput.id` is display-only and skipped on the wire, so
     // the round-tripped row derives its stable id from `input_id`.
-    let [ThreadItem::McpInput { id, server_name, input_id, source, text, .. }] = items.as_slice() else {
+    let [ThreadItem::McpInput { id, server_name, input_id, source, text, created_at_ms, .. }] = items.as_slice() else {
         panic!("expected exactly one projected McpInput item, got {items:?}");
     };
     assert_eq!(id, "mcp-input-om_1");
@@ -1368,6 +1369,7 @@ fn mcp_input_response_item_round_trips_and_projects_with_source() {
     assert_eq!(source.kind, protocol::mcp_input::McpInputSourceKind::ExternalApp);
     assert_eq!(source.label.as_deref(), Some("飞书"));
     assert_eq!(source.r#ref.as_deref(), Some("om_1"));
+    assert_eq!(*created_at_ms, Some(1_700_000_000_000));
 }
 
 /// Old rollouts have no `source` and no item id; the projection must still
@@ -1384,6 +1386,7 @@ fn mcp_input_without_source_projects_with_derived_id() {
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
             source: None,
+            created_at_ms: None,
         },
     });
     let turns = build_turns_from_rollout_items(std::slice::from_ref(&item));

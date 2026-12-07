@@ -707,6 +707,14 @@
           "default": null,
           "description": "Legacy server-provided content. Opaque to the client; only rendered when `text` is absent, matching the original behavior."
         },
+        "createdAtMs": {
+          "description": "Wall-clock time the input was pushed, in Unix milliseconds. Durable so replay can show the input's own clock instead of the consuming turn's. Old rollouts predate the field and deserialize as `None`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "inputId": {
           "type": "string"
         },

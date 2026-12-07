@@ -67,6 +67,7 @@ impl McpInputSink for SessionMcpInputSink {
                     attachments: input.attachments,
                     content: input.content,
                     source: input.source,
+                    created_at_ms: Some(crate::turn_timing::now_unix_timestamp_ms()),
                 },
             };
             // Enqueue through the normal pending-input path (durable + hooks +

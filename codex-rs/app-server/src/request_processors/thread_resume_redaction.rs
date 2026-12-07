@@ -299,10 +299,12 @@ mod tests {
             text,
             attachments,
             content,
+            created_at_ms,
         } = &thread.turns[0].items[0]
         else {
             panic!("expected MCP input item");
         };
+        assert_eq!(*created_at_ms, Some(1_700_000_000_000));
 
         // Provenance facts drive the remote source chip and must survive.
         assert_eq!(id, "mcp-input-1");
@@ -451,6 +453,7 @@ mod tests {
             text,
             attachments,
             content,
+            created_at_ms: Some(1_700_000_000_000),
         }
     }
 

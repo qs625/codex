@@ -49,7 +49,9 @@ impl HasLegacyEvent for ItemStartedEvent {
                 })]
             }
             TurnItem::FileChange(item) => vec![item.as_legacy_begin_event(self.turn_id.clone())],
-            TurnItem::McpToolCall(item) => vec![item.as_legacy_begin_event()],
+            TurnItem::McpToolCall(item) => {
+                vec![item.as_legacy_begin_event(self.started_at_ms)]
+            }
             _ => Vec::new(),
         }
     }
@@ -286,6 +288,10 @@ impl HasLegacyEvent for ItemCompletedEvent {
         match &self.item {
             TurnItem::FileChange(item) => item
                 .as_legacy_end_event(self.turn_id.clone())
+                .into_iter()
+                .collect(),
+            TurnItem::McpToolCall(item) => item
+                .as_legacy_end_event(self.completed_at_ms)
                 .into_iter()
                 .collect(),
             _ => self.item.as_legacy_events(show_raw_agent_reasoning),

@@ -125,7 +125,7 @@ test("mcp input without text falls back to a content summary", () => {
   }
 });
 
-test("legacy tools do not borrow the turn clock or change adjacent item order", () => {
+test("tool rows without their own time fall back to the turn clock", () => {
   const thread = makeThread([
     { type: "agentMessage", id: "before", text: "before", phase: null, memoryCitation: null },
     { type: "builtinToolCall", id: "legacy", tool: "poll_event",
@@ -133,12 +133,57 @@ test("legacy tools do not borrow the turn clock or change adjacent item order", 
     { type: "agentMessage", id: "after", text: "after", phase: null, memoryCitation: null },
   ]);
   assert.deepEqual(buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]), [
-    ["before", formatClockTime(1)], ["legacy", ""], ["after", formatClockTime(1)],
+    ["before", formatClockTime(1)], ["legacy", formatClockTime(1)], ["after", formatClockTime(1)],
   ]);
   const other = makeThread([{ type: "builtinToolCall", id: "legacy", tool: "poll_event",
     arguments: {}, status: "completed", output: null, completedAtMs: 120000 }]);
   assert.equal(buildConversationEntries(other)[0]!.timestamp, formatClockTime(120));
-  assert.equal(buildConversationEntries(thread)[1]!.timestamp, "");
+  assert.equal(buildConversationEntries(thread)[1]!.timestamp, formatClockTime(1));
+});
+
+test("mcp tool rows keep the started clock after completion", () => {
+  // Live merge keeps startedAtMs and adds completedAtMs; the row must not jump
+  // from the start clock to the finish clock the moment the call settles.
+  const thread = makeThread([
+    {
+      type: "mcpToolCall",
+      id: "mcp-1",
+      server: "docs",
+      tool: "lookup",
+      status: "completed",
+      arguments: {},
+      result: null,
+      error: null,
+      durationMs: 8,
+      startedAtMs: 1_700_000_000_000,
+      completedAtMs: 1_700_000_600_000,
+    },
+  ]);
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [["mcp-1", formatClockTime(1_700_000_000)]],
+  );
+});
+
+test("mcp tool rows render their own created time in HH:MM", () => {
+  const thread = makeThread([
+    {
+      type: "mcpToolCall",
+      id: "mcp-1",
+      server: "docs",
+      tool: "lookup",
+      status: "completed",
+      arguments: {},
+      result: null,
+      error: null,
+      durationMs: 8,
+      createdAtMs: 1_700_000_000_000,
+    },
+  ]);
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [["mcp-1", formatClockTime(1_700_000_000)]],
+  );
 });
 
 test("message items render their own creation time instead of the turn clock", () => {

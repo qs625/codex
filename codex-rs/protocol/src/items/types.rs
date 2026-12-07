@@ -317,6 +317,11 @@ pub struct McpInputItem {
     #[serde(default)]
     #[ts(type = "unknown")]
     pub content: serde_json::Value,
+    /// Wall-clock time the input was pushed, in Unix milliseconds. `None` for
+    /// old rollouts; display falls back to the turn clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub created_at_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq)]

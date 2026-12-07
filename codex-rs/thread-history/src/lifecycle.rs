@@ -42,6 +42,7 @@ impl ThreadHistoryBuilder {
                 text: input.text.clone(),
                 attachments: input.attachments.clone(),
                 content: input.content.clone(),
+                created_at_ms: input.created_at_ms,
             });
             return;
         }
