@@ -1472,7 +1472,14 @@ function formatItemTimestamp(
     return formatClockTime(item.occurredAtMs / 1000);
   }
 
-  const timestampMs = item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs;
+  // An MCP tool call keeps its *start* clock for the whole life of the row:
+  // the begin event stamps it, and thread/read replays the same first-known
+  // time. Falling back to `completedAtMs` first made the live row jump from
+  // start to finish the moment the call settled, which disagreed with replay.
+  const timestampMs =
+    item.type === "mcpToolCall"
+      ? (item.createdAtMs ?? item.startedAtMs ?? item.completedAtMs)
+      : (item.createdAtMs ?? item.completedAtMs ?? item.startedAtMs);
   return timestampMs === null || timestampMs === undefined
     ? null
     : formatClockTime(timestampMs / 1000);

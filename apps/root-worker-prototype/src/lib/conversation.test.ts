@@ -141,6 +141,30 @@ test("tool rows without their own time fall back to the turn clock", () => {
   assert.equal(buildConversationEntries(thread)[1]!.timestamp, formatClockTime(1));
 });
 
+test("mcp tool rows keep the started clock after completion", () => {
+  // Live merge keeps startedAtMs and adds completedAtMs; the row must not jump
+  // from the start clock to the finish clock the moment the call settles.
+  const thread = makeThread([
+    {
+      type: "mcpToolCall",
+      id: "mcp-1",
+      server: "docs",
+      tool: "lookup",
+      status: "completed",
+      arguments: {},
+      result: null,
+      error: null,
+      durationMs: 8,
+      startedAtMs: 1_700_000_000_000,
+      completedAtMs: 1_700_000_600_000,
+    },
+  ]);
+  assert.deepEqual(
+    buildConversationEntries(thread).map((entry) => [entry.id, entry.timestamp]),
+    [["mcp-1", formatClockTime(1_700_000_000)]],
+  );
+});
+
 test("mcp tool rows render their own created time in HH:MM", () => {
   const thread = makeThread([
     {
