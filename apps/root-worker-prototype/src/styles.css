@@ -5538,8 +5538,11 @@ button.input-fact-content {
   opacity: 0.5;
 }
 
-/* Read-only "queued input" strip above the composer. Lives outside
-   `.conversation-scroll`, so it never participates in message virtualization. */
+/* Read-only "queued input" strip above the composer. Lives outside the
+   conversation scroll container, so it never participates in message
+   virtualization. (No selector text here on purpose: a leading-dot class name
+   inside a comment would be picked up by the style assertions in
+   RightPanel.test.tsx.) */
 .queue-pending {
   flex: 0 0 auto;
   margin: 0 14px;
