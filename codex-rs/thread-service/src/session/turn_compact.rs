@@ -124,9 +124,16 @@ pub(in crate::session) fn estimate_user_input_tokens(input: &[UserInput]) -> Opt
     if input.is_empty() {
         return Some(0);
     }
+    // The prompt projection compresses inline images, so estimate that same
+    // form: build the real projection (which also turns `LocalImage` into an
+    // inline image) and compress it exactly like `ContextManager::for_prompt`
+    // does. This is a throwaway in-memory projection; the raw `UserInput` is
+    // what gets recorded into the rollout, so nothing here changes durable
+    // bytes.
     let input_item: ResponseInputItem =
         model_input::response_input_item_from_user_input(input.to_vec());
-    let response_item: ResponseItem = input_item.into();
+    let mut response_item: ResponseItem = input_item.into();
+    context_manager::compress_inline_images(std::slice::from_mut(&mut response_item));
     estimate_response_item_tokens(&response_item)
 }
 
@@ -1334,9 +1341,14 @@ pub(crate) fn recovery_trim_for_byte_budget(
     // `suffix_end` retreats together, so scan the trim value that first fits.
     // A prefix sum of wire bytes keeps each candidate O(1) instead of
     // re-serializing the whole body per step.
+    // Inline images are compressed when the prompt is projected, so measure the
+    // compressed form here too; otherwise a screenshot-heavy history would be
+    // trimmed as if it still carried the original multi-megabyte payloads.
+    let mut wire_items = history.items.clone();
+    context_manager::compress_inline_images(&mut wire_items);
     let mut wire_prefix_sum = Vec::with_capacity(total_items + 1);
     wire_prefix_sum.push(0i64);
-    for item in &history.items {
+    for item in &wire_items {
         let next = wire_prefix_sum
             .last()
             .copied()

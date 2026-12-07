@@ -10841,3 +10841,106 @@ async fn prepared_dispatch_prefix_cache_benchmark() {
         ms(&after[2]),
     );
 }
+
+#[test]
+fn user_input_token_estimate_uses_the_compressed_image_projection() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+
+    let mut png = image::RgbaImage::from_pixel(2048, 1286, image::Rgba([250, 250, 250, 255]));
+    for (x, y, pixel) in png.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            image::Rgba([16, 16, 16, 255])
+        } else {
+            image::Rgba([
+                (x % 251) as u8,
+                (y % 241) as u8,
+                ((x ^ y) % 233) as u8,
+                255,
+            ])
+        };
+    }
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(png)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("encode png");
+    let raw = encoded.into_inner();
+    let input = vec![UserInput::Image {
+        image_url: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&raw)),
+        attachment_id: Some("img-large".to_string()),
+    }];
+
+    let compressed_url = utils_image::compress_inline_image_data_url(
+        match &input[0] {
+            UserInput::Image { image_url, .. } => image_url,
+            _ => unreachable!(),
+        },
+        utils_image::INLINE_IMAGE_TARGET_BYTES,
+    );
+    let compressed_tokens = crate::session::turn::estimate_user_input_tokens(&[UserInput::Image {
+        image_url: compressed_url,
+        attachment_id: Some("img-large".to_string()),
+    }])
+    .expect("estimate");
+    let raw_tokens = crate::session::turn::estimate_user_input_tokens(&input).expect("estimate");
+
+    assert_eq!(
+        raw_tokens, compressed_tokens,
+        "estimating the raw input must count the same compressed projection the prompt sends"
+    );
+}
+
+#[test]
+fn local_image_token_estimate_uses_the_compressed_image_projection() {
+    let mut png = image::RgbaImage::from_pixel(2048, 1286, image::Rgba([250, 250, 250, 255]));
+    for (x, y, pixel) in png.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            image::Rgba([16, 16, 16, 255])
+        } else {
+            image::Rgba([
+                (x % 251) as u8,
+                (y % 241) as u8,
+                ((x ^ y) % 233) as u8,
+                255,
+            ])
+        };
+    }
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(png)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("encode png");
+    let raw = encoded.into_inner();
+
+    let temp_dir = tempfile::tempdir().expect("create temp dir");
+    let path = temp_dir.path().join("large.png");
+    std::fs::write(&path, &raw).expect("write png");
+
+    let input = vec![UserInput::LocalImage {
+        path: path.clone(),
+        attachment_id: Some("img-local".to_string()),
+    }];
+
+    // The uncompressed wire form: the prompt-mode local image bytes, verbatim.
+    let uncompressed_items = model_input::local_image_content_items_with_label_number(
+        &path,
+        raw.clone(),
+        Some(1),
+        Some("img-local".to_string()),
+        utils_image::PromptImageMode::ResizeToFit,
+    );
+    let uncompressed_tokens = crate::session::turn::estimate_response_item_tokens(
+        &protocol::models::ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: uncompressed_items,
+            phase: None,
+        },
+    )
+    .expect("estimate uncompressed");
+    let estimated = crate::session::turn::estimate_user_input_tokens(&input).expect("estimate");
+
+    assert!(
+        estimated < uncompressed_tokens,
+        "a large LocalImage must be estimated on its compressed projection: {estimated} vs {uncompressed_tokens}"
+    );
+}

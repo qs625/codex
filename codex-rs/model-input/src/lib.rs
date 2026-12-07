@@ -46,6 +46,9 @@ pub fn project_user_input(items: Vec<UserInput>) -> ProjectedUserInput {
             } => {
                 image_index += 1;
                 let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
+                // Deliberately uncompressed: this projection is recorded into
+                // the rollout, which must keep the original bytes. The model
+                // request is budgeted later in `ContextManager::for_prompt`.
                 image_content_items(image_url, &attachment_id)
             }
             UserInput::LocalImage {
@@ -285,6 +288,76 @@ mod tests {
             other => panic!("expected message response but got {other:?}"),
         }
 
+        Ok(())
+    }
+
+    fn detail_rich_png(width: u32, height: u32) -> Vec<u8> {
+        use image::ImageBuffer;
+        use image::Rgba;
+        let mut buffer = ImageBuffer::from_pixel(width, height, Rgba([250u8, 250, 250, 255]));
+        for (x, y, pixel) in buffer.enumerate_pixels_mut() {
+            *pixel = if (x / 3 + y / 3) % 2 == 0 {
+                Rgba([16, 16, 16, 255])
+            } else {
+                Rgba([(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 233) as u8, 255])
+            };
+        }
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(buffer)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .expect("encode png");
+        bytes.into_inner()
+    }
+
+    fn png_data_url(bytes: &[u8]) -> String {
+        use base64::Engine;
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )
+    }
+
+    /// The projection is recorded verbatim into the rollout, so it must keep the
+    /// exact image bytes the user supplied. Compression belongs to
+    /// `ContextManager::for_prompt`, never here.
+    #[test]
+    fn user_input_projection_preserves_original_image_bytes() -> Result<()> {
+        let original = detail_rich_png(2048, 1286);
+        let url = png_data_url(&original);
+        let item = response_input_item_from_user_input(vec![UserInput::Image {
+            image_url: url.clone(),
+            attachment_id: Some("img-large".to_string()),
+        }]);
+        let ResponseInputItem::Message { content, .. } = item else {
+            panic!("expected message");
+        };
+        let ContentItem::InputImage { image_url, .. } = &content[1] else {
+            panic!("expected image");
+        };
+        assert_eq!(image_url, &url, "rollout projection must not rewrite image bytes");
+        Ok(())
+    }
+
+    #[test]
+    fn local_image_projection_preserves_decoded_bytes() -> Result<()> {
+        let original = detail_rich_png(1024, 768);
+        let dir = tempdir()?;
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, &original)?;
+        let item = response_input_item_from_user_input(vec![UserInput::LocalImage {
+            path,
+            attachment_id: Some("img-local".to_string()),
+        }]);
+        let ResponseInputItem::Message { content, .. } = item else {
+            panic!("expected message");
+        };
+        let Some(ContentItem::InputImage { image_url, .. }) = content
+            .iter()
+            .find(|item| matches!(item, ContentItem::InputImage { .. }))
+        else {
+            panic!("expected image");
+        };
+        assert!(image_url.starts_with("data:image/"));
         Ok(())
     }
 

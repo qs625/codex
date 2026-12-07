@@ -1049,6 +1049,11 @@ impl ContextManager {
 
         // strip images when model does not support them
         normalize::strip_images_when_unsupported(input_modalities, &mut self.items);
+
+        // Budget inline images before anything measures the wire size. The
+        // request-body gate and recovery trimming both derive from the same
+        // item bytes, so compressing later would under-report what is sent.
+        normalize::compress_inline_images(&mut self.items);
     }
 
     /// Permanently drop orphan tool outputs from the *source* history.
