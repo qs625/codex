@@ -184,6 +184,67 @@ pub struct SkillService {
     // Test-only.
     #[cfg(test)]
     test_root_scan_gated_waiters: std::sync::atomic::AtomicUsize,
+    // Pins `$HOME` for the measurement harness so a run never touches the real
+    // `~/.agents/skills`. Test-only.
+    #[cfg(test)]
+    test_home_dir: RwLock<Option<AbsolutePathBuf>>,
+    // Cold-load breakdown counters used by the measurement harness. Compiled
+    // only for tests, so production pays nothing.
+    #[cfg(test)]
+    scan_perf: SkillScanPerf,
+}
+
+/// Test-only cold-load breakdown.
+///
+/// Splits a cold config-keyed load into the four candidate cost centres so a
+/// harness can attribute wall-clock time instead of guessing:
+/// directory walk, semaphore queueing, assembly (assemble + product filter +
+/// disabled paths + finalize), and the config-cache write lock.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct SkillScanPerf {
+    pub(crate) walks: std::sync::atomic::AtomicUsize,
+    pub(crate) walk_nanos: std::sync::atomic::AtomicU64,
+    pub(crate) semaphore_wait_nanos: std::sync::atomic::AtomicU64,
+    pub(crate) assembly_nanos: std::sync::atomic::AtomicU64,
+    pub(crate) assembled_skills: std::sync::atomic::AtomicUsize,
+    pub(crate) cache_write_wait_nanos: std::sync::atomic::AtomicU64,
+    pub(crate) cache_writes: std::sync::atomic::AtomicUsize,
+    /// Wall time each load spent in the scan phase (the root-walk `collect`),
+    /// including semaphore queueing. Per-load values let a harness separate the
+    /// walk critical path from CPU-bound assembly contention.
+    pub(crate) load_scan_phase_nanos: std::sync::Mutex<Vec<u64>>,
+    /// `(path, nanos)` for every walk, so a harness can find the straggler root.
+    pub(crate) walk_durations: std::sync::Mutex<Vec<(std::path::PathBuf, u64)>>,
+}
+
+#[cfg(test)]
+impl SkillScanPerf {
+    fn add_nanos(counter: &std::sync::atomic::AtomicU64, elapsed: std::time::Duration) {
+        counter.fetch_add(
+            elapsed.as_nanos().min(u64::MAX as u128) as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    pub(crate) fn reset(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.walks.store(0, Relaxed);
+        self.walk_nanos.store(0, Relaxed);
+        self.semaphore_wait_nanos.store(0, Relaxed);
+        self.assembly_nanos.store(0, Relaxed);
+        self.assembled_skills.store(0, Relaxed);
+        self.cache_write_wait_nanos.store(0, Relaxed);
+        self.cache_writes.store(0, Relaxed);
+        self.load_scan_phase_nanos
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.walk_durations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
 }
 
 /// A cwd-keyed cached load plus the roots it scanned.
@@ -229,6 +290,10 @@ impl SkillService {
             test_root_scan_gate: RwLock::new(None),
             #[cfg(test)]
             test_root_scan_gated_waiters: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            test_home_dir: RwLock::new(None),
+            #[cfg(test)]
+            scan_perf: SkillScanPerf::default(),
         };
         if !bundled_skills_enabled {
             // The loader caches bundled skills under `skills/.system`. Clearing that directory is
@@ -326,10 +391,22 @@ impl SkillService {
             // scans already cached for the roots it shares with earlier loads.
             .scan_skill_outcome(roots, skill_config_rules, /*refresh_roots*/ false)
             .await;
+        #[cfg(test)]
+        let cache_write_started = std::time::Instant::now();
         let mut cache = self
             .cache_by_config
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        #[cfg(test)]
+        {
+            SkillScanPerf::add_nanos(
+                &self.scan_perf.cache_write_wait_nanos,
+                cache_write_started.elapsed(),
+            );
+            self.scan_perf
+                .cache_writes
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         cache.insert(cache_key, outcome.clone());
         outcome
     }
@@ -340,14 +417,15 @@ impl SkillService {
         fs: Option<Arc<dyn ExecutorFileSystem>>,
     ) -> Vec<SkillRoot> {
         let stack = input.discovery_layer_stack();
-        let mut roots = skill_roots_for_scope(
-            fs,
-            &stack,
-            &input.cwd,
-            input.effective_skill_roots.clone(),
-            input.include_project_sources,
-        )
-        .await;
+        let mut roots = self
+            .resolve_skill_roots(
+                fs,
+                &stack,
+                &input.cwd,
+                input.effective_skill_roots.clone(),
+                input.include_project_sources,
+            )
+            .await;
         let bundled = if input.include_project_sources {
             input.bundled_skills_enabled
         } else {
@@ -357,6 +435,46 @@ impl SkillService {
             roots.retain(|root| root.scope != SkillScope::System);
         }
         roots
+    }
+
+    /// Resolve skill roots, honoring the test-only pinned `$HOME`.
+    ///
+    /// Production always uses the real home directory; only the cold-load
+    /// measurement harness pins a synthetic home, so this never diverges.
+    async fn resolve_skill_roots(
+        &self,
+        fs: Option<Arc<dyn ExecutorFileSystem>>,
+        stack: &skill_service_api::SkillConfigLayerStack,
+        cwd: &AbsolutePathBuf,
+        effective_skill_roots: Vec<plugin_service_api::PluginSkillRoot>,
+        include_project_sources: bool,
+    ) -> Vec<SkillRoot> {
+        #[cfg(test)]
+        let pinned_home = self
+            .test_home_dir
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        #[cfg(test)]
+        if let Some(home) = pinned_home {
+            return crate::loader::skill_roots_for_scope_with_home(
+                fs,
+                stack,
+                cwd,
+                Some(&home),
+                effective_skill_roots,
+                include_project_sources,
+            )
+            .await;
+        }
+        skill_roots_for_scope(
+            fs,
+            stack,
+            cwd,
+            effective_skill_roots,
+            include_project_sources,
+        )
+        .await
     }
 
     pub async fn skills_for_cwd(
@@ -450,6 +568,8 @@ impl SkillService {
         //   multiply the per-root bound into N × bound walks.
         // `buffered` is kept for ordering; it is no longer the effective
         // concurrency ceiling.
+        #[cfg(test)]
+        let scan_phase_started = std::time::Instant::now();
         let scanned: Vec<(SkillRoot, Arc<RootSkillScan>)> = futures::stream::iter(roots)
             .map(|root| async move {
                 let key = RootScanCacheKey::cacheable(&root);
@@ -483,12 +603,36 @@ impl SkillService {
             .buffered(ROOT_SCAN_GLOBAL_CONCURRENCY)
             .collect()
             .await;
+        #[cfg(test)]
+        self.scan_perf
+            .load_scan_phase_nanos
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(
+                scan_phase_started
+                    .elapsed()
+                    .as_nanos()
+                    .min(u64::MAX as u128) as u64,
+            );
+        #[cfg(test)]
+        let assembly_started = std::time::Instant::now();
         let outcome = crate::filter_skill_load_outcome_for_product(
             assemble_skill_outcome(scanned),
             self.restriction_product,
         );
         let disabled_paths = resolve_disabled_skill_paths(&outcome.skills, skill_config_rules);
-        finalize_skill_outcome(outcome, disabled_paths)
+        let finalized = finalize_skill_outcome(outcome, disabled_paths);
+        #[cfg(test)]
+        {
+            SkillScanPerf::add_nanos(
+                &self.scan_perf.assembly_nanos,
+                assembly_started.elapsed(),
+            );
+            self.scan_perf
+                .assembled_skills
+                .fetch_add(finalized.skills.len(), std::sync::atomic::Ordering::Relaxed);
+        }
+        finalized
     }
 
     fn cached_root_scan(&self, key: &RootScanCacheKey) -> Option<Arc<RootSkillScan>> {
@@ -556,16 +700,41 @@ impl SkillService {
                     .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             }
         }
+        #[cfg(test)]
+        let permit_wait_started = std::time::Instant::now();
         let _permit = root_scan_semaphore()
             .acquire()
             .await
             .expect("root scan semaphore is never closed");
+        #[cfg(test)]
+        SkillScanPerf::add_nanos(
+            &self.scan_perf.semaphore_wait_nanos,
+            permit_wait_started.elapsed(),
+        );
+        #[cfg(test)]
+        let walk_started = std::time::Instant::now();
         // Counted after the permit is held so the peak reflects concurrent
         // walks; the guard decrements on drop, so a panic mid-walk cannot leak
         // the counter (test-only observation).
         #[cfg(any(test, feature = "test-support"))]
         let _in_flight = self.begin_root_scan_in_flight();
         let scan = Arc::new(scan_skill_root(root).await);
+        #[cfg(test)]
+        {
+            let elapsed = walk_started.elapsed();
+            SkillScanPerf::add_nanos(&self.scan_perf.walk_nanos, elapsed);
+            self.scan_perf
+                .walks
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.scan_perf
+                .walk_durations
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((
+                    root.path.to_path_buf(),
+                    elapsed.as_nanos().min(u64::MAX as u128) as u64,
+                ));
+        }
         #[cfg(any(test, feature = "test-support"))]
         self.root_scan_count
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -708,6 +877,20 @@ impl SkillService {
         tx
     }
 
+    /// Pin `$HOME` for this service so the measurement harness uses a synthetic
+    /// `~/.agents/skills` instead of the real one. Test-only.
+    ///
+    /// Only `skills_for_config` honors this (via `resolve_skill_roots`);
+    /// `skills_for_cwd` still resolves the real home. The cold-load harness only
+    /// drives `skills_for_config`, so it never reads the real `~/.agents/skills`.
+    #[cfg(test)]
+    pub(crate) fn install_test_home_dir(&self, home: AbsolutePathBuf) {
+        *self
+            .test_home_dir
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(home);
+    }
+
     /// Real cold config-keyed loads performed so far. Test-only; lets a caller
     /// prove a cache hit instead of only comparing results.
     #[cfg(any(test, feature = "test-support"))]
@@ -730,6 +913,12 @@ impl SkillService {
     pub fn root_scan_peak(&self) -> usize {
         self.root_scan_peak
             .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Test-only cold-load breakdown used by the measurement harness.
+    #[cfg(test)]
+    pub(crate) fn scan_perf(&self) -> &SkillScanPerf {
+        &self.scan_perf
     }
 
     /// Increment the in-flight walk counter and return a guard that decrements

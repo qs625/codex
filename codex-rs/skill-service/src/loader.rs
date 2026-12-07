@@ -377,6 +377,30 @@ pub(crate) async fn skill_roots(
     skill_roots_for_scope(fs, config_layer_stack, cwd, plugin_skill_roots, true).await
 }
 
+/// Resolve skill roots with an explicit `$HOME`.
+///
+/// Production passes the real home directory; the cold-load measurement harness
+/// pins a synthetic one so a run never reads the real `~/.agents/skills`.
+#[cfg(test)]
+pub(crate) async fn skill_roots_for_scope_with_home(
+    fs: Option<Arc<dyn ExecutorFileSystem>>,
+    config_layer_stack: &SkillConfigLayerStack,
+    cwd: &AbsolutePathBuf,
+    home_dir: Option<&AbsolutePathBuf>,
+    plugin_skill_roots: Vec<PluginSkillRoot>,
+    include_project_sources: bool,
+) -> Vec<SkillRoot> {
+    skill_roots_with_home_dir(
+        fs,
+        config_layer_stack,
+        cwd,
+        home_dir,
+        plugin_skill_roots,
+        include_project_sources,
+    )
+    .await
+}
+
 pub(crate) async fn skill_roots_for_scope(
     fs: Option<Arc<dyn ExecutorFileSystem>>,
     config_layer_stack: &SkillConfigLayerStack,
