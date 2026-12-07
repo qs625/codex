@@ -16,10 +16,9 @@ export type RetryRowPhase =
 /// Session-only state for the inline retry row. `attempt`/`limit`/`source`
 /// describe the retry fact; `nextAttemptAtMs` drives the countdown; the span
 /// (`startedAtMs`→`endedAtMs`) is captured when the turn settles so the
-/// recovered/exhausted row can show how long the retry took. `anchorCellId` is
-/// the id of the last conversation cell at retry time — the row is inserted
-/// right after it so it stays between the pre-retry item and any recovered
-/// content.
+/// recovered/exhausted row can show how long the retry took. `anchor` is the
+/// last cell/entry at retry time — the row is inserted right after it so it
+/// stays between the pre-retry item and any recovered content.
 export type RetryRowState = {
   phase: RetryRowPhase;
   attempt: number;
@@ -31,7 +30,10 @@ export type RetryRowState = {
   nextAttemptAtMs?: number | null;
   startedAtMs?: number | null;
   endedAtMs?: number | null;
-  anchorCellId?: string | null;
+  /** Wall clock when the user pressed Stop, shown in the `stopping` phase. */
+  stoppingAtMs?: number | null;
+  /** Insertion point captured when the retry started (see `applyRetryAttempt`). */
+  anchor?: { cellId: string; entryId: string } | null;
 };
 
 /// Fixed height of the single-line retry row (matches the 19px design line
@@ -142,7 +144,10 @@ export function buildRetryRowModel(
       count: `${attempt}`,
       tail: " 次重试",
       countdown: null,
-      time: null,
+      time:
+        state.stoppingAtMs != null
+          ? formatRetryClock(state.stoppingAtMs)
+          : null,
       tone: "neutral",
       accessible: retryLead(state.scope, `正在停止，第 ${attempt} 次重试`),
     };
@@ -201,14 +206,18 @@ export function buildRetryRowModel(
   // phase === "waiting": either the local backoff or the server-requested wait.
   const retryAfter = source === "retryAfter";
   if (remainingMs <= 0) {
-    // Countdown elapsed, attempt in flight: no time, no countdown.
+    // Countdown elapsed, attempt in flight: keep the attempt's clock (the same
+    // `nextAttemptAt` the countdown was pointing at) but drop the countdown.
     return {
       prefix: null,
       lead: retryLead(state.scope, "正在重试 · 第 "),
       count: `${attempt}`,
       tail: " 次",
       countdown: null,
-      time: null,
+      time:
+        state.nextAttemptAtMs != null
+          ? formatRetryClock(state.nextAttemptAtMs)
+          : null,
       tone: retryAfter ? "retryAfter" : "backoff",
       accessible: retryLead(state.scope, `正在重试，第 ${attempt} 次`),
     };

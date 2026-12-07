@@ -175,7 +175,7 @@ import {
   type ThreadReadEpochRetryState,
 } from "./lib/threadSelectionPolicy";
 import { createThreadSubscriptionCoordinator } from "./lib/threadHydrationGate";
-import { applyRetryAttempt } from "./lib/retryRowState";
+import { applyRetryAttempt, type RetryRowAnchor } from "./lib/retryRowState";
 import {
   appendAgentDelta,
   appendCommandExecutionDelta,
@@ -2619,7 +2619,11 @@ function App() {
       if (!card) return current;
       return {
         ...current,
-        [stoppingThreadId]: { ...card, phase: "stopping" },
+        [stoppingThreadId]: {
+          ...card,
+          phase: "stopping",
+          stoppingAtMs: Date.now(),
+        },
       };
     });
     setIsStoppingTurn(true);
@@ -2929,15 +2933,21 @@ function App() {
     }
   }
 
-  // Anchor the inline retry row to the last displayed cell of the selected
-  // thread at retry time, so it lands between the pre-retry item and any
-  // recovered content. Non-selected threads have no visible cells to anchor to.
-  function currentConversationAnchorCellId(threadId: string): string | null {
+  // Anchor the inline retry row to the last displayed cell AND entry of the
+  // selected thread at retry time, so it lands between the pre-retry item and
+  // any recovered content. The entry id is required because the anchor cell
+  // keeps absorbing later entries (consecutive tools of one turn merge into it).
+  // Non-selected threads have no visible cells to anchor to.
+  function currentConversationAnchor(threadId: string): RetryRowAnchor | null {
     if (threadId !== selectedThreadIdRef.current) {
       return null;
     }
     const cells = conversationCellsRef.current;
-    return cells.length > 0 ? cells[cells.length - 1]!.id : null;
+    const lastCell = cells[cells.length - 1];
+    const lastEntry = lastCell?.entries[lastCell.entries.length - 1];
+    return lastCell && lastEntry
+      ? { cellId: lastCell.id, entryId: lastEntry.id }
+      : null;
   }
 
   function handleStreamEvent(payload: NotificationEnvelope) {
@@ -3157,7 +3167,7 @@ function App() {
             applyRetryAttempt(
               current,
               notification,
-              currentConversationAnchorCellId(notification.threadId),
+              currentConversationAnchor(notification.threadId),
             ),
           );
           break;

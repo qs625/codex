@@ -1,5 +1,8 @@
 import type { RetryRowState } from "../components/RetryStatusCard";
-import type { AppServerRetryAttemptNotification } from "../types";
+import type {
+  AppServerRetryAttemptNotification,
+  ConversationCell,
+} from "../types";
 
 /// Phases that already represent a finished outcome for the turn. A retry fact
 /// that arrives after one of these (e.g. a stale event landing just after the
@@ -10,14 +13,20 @@ const TERMINAL_PHASES = new Set<RetryRowState["phase"]>([
   "interrupted",
 ]);
 
-/// Fold a `retry/attempt` fact into the per-thread retry-row map. `anchorCellId`
-/// is the last displayed cell at retry time; it is only consulted when a new
+/// Where the retry row was inserted: the last conversation cell and the last
+/// entry of that cell at retry time. The entry id matters because the cell can
+/// keep absorbing later entries (consecutive tools of one turn merge into the
+/// cell that already exists), so the cell alone cannot mark the insertion point.
+export type RetryRowAnchor = { cellId: string; entryId: string };
+
+/// Fold a `retry/attempt` fact into the per-thread retry-row map. `anchor` is
+/// the last displayed cell/entry at retry time; it is only consulted when a new
 /// turn starts retrying, so the row stays anchored to its original insertion
 /// point across subsequent attempts of the same turn.
 export function applyRetryAttempt(
   current: Record<string, RetryRowState>,
   notification: AppServerRetryAttemptNotification,
-  anchorCellId: string | null,
+  anchorAtRetry: RetryRowAnchor | null,
 ): Record<string, RetryRowState> {
   const existing = current[notification.threadId];
   const sameTurn = existing?.turnId === notification.turnId;
@@ -49,8 +58,8 @@ export function applyRetryAttempt(
   // attempt of this turn so the row stays put and the span starts at the
   // original failure.
   const anchor = sameTurn
-    ? (existing!.anchorCellId ?? null)
-    : anchorCellId;
+    ? (existing!.anchor ?? null)
+    : anchorAtRetry;
   const startedAtMs = sameTurn
     ? (existing!.startedAtMs ?? null)
     : notification.nextAttemptAtMs - notification.delayMs;
@@ -66,7 +75,76 @@ export function applyRetryAttempt(
       nextAttemptAtMs: notification.nextAttemptAtMs,
       startedAtMs,
       endedAtMs: null,
-      anchorCellId: anchor,
+      anchor,
     },
   };
+}
+
+/// Suffix for the synthetic cell that holds the entries appended to the anchor
+/// cell after the retry row was inserted. Kept stable so the virtual list's
+/// height measurements and tool-open overrides survive re-renders.
+const RETRY_TAIL_CELL_SUFFIX = "::retry-tail";
+
+export function retryTailCellId(cellId: string): string {
+  return `${cellId}${RETRY_TAIL_CELL_SUFFIX}`;
+}
+
+export type RetryRowPlacement = {
+  /// Cells to render: identical to the input unless the anchor cell absorbed
+  /// entries after the retry, in which case it is split in two at the anchor.
+  cells: ConversationCell[];
+  /// Index of the cell the retry row follows, or null when there is no cell to
+  /// anchor to.
+  extraRowIndex: number | null;
+};
+
+/// Place the inline retry row immediately after the last entry that existed
+/// when the retry started. The anchor cell keeps growing while the retry is in
+/// flight (consecutive tools of the same turn merge into it), so the row is
+/// pinned to the anchor entry rather than to the end of the cell; the entries
+/// that arrived later move into a synthetic tail cell behind the row.
+export function placeRetryRowAfterAnchor(
+  cells: ConversationCell[],
+  anchor: RetryRowAnchor | null | undefined,
+): RetryRowPlacement {
+  if (cells.length === 0) {
+    return { cells, extraRowIndex: null };
+  }
+  if (!anchor) {
+    return { cells, extraRowIndex: cells.length - 1 };
+  }
+
+  const anchoredCellIndex = cells.findIndex((cell) =>
+    cell.entries.some((entry) => entry.id === anchor.entryId),
+  );
+  if (anchoredCellIndex === -1) {
+    // The anchor entry is gone (e.g. the cell was rebuilt under a new id);
+    // fall back to the cell id, then to the end of the transcript.
+    const cellIndex = cells.findIndex((cell) => cell.id === anchor.cellId);
+    return {
+      cells,
+      extraRowIndex: cellIndex >= 0 ? cellIndex : cells.length - 1,
+    };
+  }
+
+  const cell = cells[anchoredCellIndex]!;
+  const entryIndex = cell.entries.findIndex(
+    (entry) => entry.id === anchor.entryId,
+  );
+  if (entryIndex === cell.entries.length - 1) {
+    return { cells, extraRowIndex: anchoredCellIndex };
+  }
+
+  const head: ConversationCell = {
+    ...cell,
+    entries: cell.entries.slice(0, entryIndex + 1),
+  };
+  const tail: ConversationCell = {
+    ...cell,
+    id: retryTailCellId(cell.id),
+    entries: cell.entries.slice(entryIndex + 1),
+  };
+  const next = cells.slice();
+  next.splice(anchoredCellIndex, 1, head, tail);
+  return { cells: next, extraRowIndex: anchoredCellIndex };
 }
