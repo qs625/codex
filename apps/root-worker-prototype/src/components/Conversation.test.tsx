@@ -139,7 +139,7 @@ test("virtual list renders every grouped patch with its own file/status controls
   assert.match(single, /aria-expanded="false"/);
 });
 
-test("a patch merged with ordinary tools renders inside the collapsed group and keeps its own default open state", () => {
+test("a patch merged with ordinary tools renders as one peer row inside the group, not a nested group", () => {
   const patch: ConversationEntry = {
     id: "patch", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
     text: "apply_patch · completed · a.ts", timestamp: "", attachments: [],
@@ -168,16 +168,60 @@ test("a patch merged with ordinary tools renders inside the collapsed group and 
   assert.match(markup, /data-tool-group-entry-ids="before patch after"/);
   // The group body's aria-label wording is unchanged.
   assert.match(markup, /aria-label="Tool transactions"/);
-  // The patch still renders through GroupedFileChangeRow's per-file list.
+  // The patch still renders its per-file list (one row per recorded file).
   assert.match(markup, /data-patch-file-path="a.ts"/);
-  // The group is collapsed by default (the nested list is `hidden`), while the
-  // patch row keeps `GroupedFileChangeRow`'s existing default of expanded —
-  // identical to today's consecutive-patch grouping. Pin both so a status or
-  // default flip cannot silently make a failed patch "claim collapsed but show
-  // expanded".
-  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 1);
-  assert.equal((markup.match(/aria-expanded="true"/g) ?? []).length, 1);
+  assert.equal((markup.match(/data-patch-file-path=/g) ?? []).length, 1);
+  // No nested group: exactly one article and one group header. The patch is a
+  // peer `tool-v3-row` with its own single disclosure.
+  assert.equal((markup.match(/<article\b/g) ?? []).length, 1);
+  assert.equal((markup.match(/class="tool-v3-header"/g) ?? []).length, 1);
+  assert.match(markup, /class="tool-v3-row tool-v3-row-ordinary tool-v3-patch-row blocked"/);
+  // The patch row is a direct child of the group body, not wrapped in a
+  // cluster/second group, so it sits on the same row grid as its peers.
+  assert.match(
+    markup,
+    /aria-label="Tool transactions" hidden=""><button type="button" class="tool-v3-row tool-v3-row-ordinary done"[^>]*>[\s\S]*?<div class="tool-v3-patch" data-conversation-entry-ids="patch">/,
+  );
+  // Only the group header and the patch row carry aria-expanded, both closed
+  // by default: opening a group must not spill a full screen of file rows.
+  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 2);
+  assert.equal((markup.match(/aria-expanded="true"/g) ?? []).length, 0);
+  // Failed patch maps to the blocked status and the failure label.
+  assert.match(markup, /tool-v3-status-dot blocked/);
+  assert.match(markup, /Failed/);
+  // Both lists exist but are hidden until opened.
+  assert.match(markup, /class="tool-v3-list" role="group" aria-label="Files in this patch" hidden=""/);
   assert.match(markup, /class="tool-v3-list" role="group" aria-label="Tool transactions" hidden=""/);
+});
+
+test("a patch with no files inside a group has no disclosure and cannot expand", () => {
+  const patch: ConversationEntry = {
+    id: "empty-patch", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: "", timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id: "empty-patch", status: "completed", changes: [] },
+  };
+  const tool: ConversationEntry = {
+    id: "tool", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: "tool", timestamp: "", attachments: [], toolStatus: "completed",
+  };
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={buildConversationCells([tool, patch])}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      onOpenRecordedPatch={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  assert.match(markup, /File information unavailable/);
+  // Only the group header exposes aria-expanded; the empty patch row does not.
+  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 1);
+  assert.doesNotMatch(markup, /data-patch-file-path=/);
+  assert.doesNotMatch(markup, /aria-label="Files in this patch"/);
+  assert.doesNotMatch(markup, /tool-v3-patch-row[^"]*"[^>]*aria-expanded/);
 });
 
 test("annotation input inspector renders typed input, captured model input, and provenance warning", () => {

@@ -1,15 +1,70 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n/react";
+import type { Translator } from "../i18n";
 import "../i18n/catalogs/conversation";
 import { patchFileCounts, patchFileKind, patchFilePath, type RecordedFileChange, type PatchCounts } from "../lib/recordedFileChange";
 
 export type OpenRecordedPatch = (item: RecordedFileChange, index: number, trigger: HTMLElement) => void;
 
-function Counts({ value }: { value: PatchCounts | null }) {
+export type PatchStatus = "inProgress" | "completed" | "failed" | "declined" | "unknown";
+
+export function patchStatus(item: RecordedFileChange): PatchStatus {
+  return ["inProgress", "completed", "failed", "declined"].includes(item.status)
+    ? (item.status as PatchStatus)
+    : "unknown";
+}
+
+export function patchStatusClass(status: PatchStatus) {
+  return status === "inProgress" ? "doing" : status === "completed" ? "done" : status === "failed" ? "blocked" : "";
+}
+
+export function patchStatusLabel(
+  t: Translator<"conversation">,
+  status: PatchStatus,
+) {
+  return t(status === "inProgress" ? "patchRunning" : status === "completed" ? "patchCompleted" : status === "failed" ? "patchFailed" : status === "declined" ? "patchDeclined" : "statusUnknown");
+}
+
+export function patchTotals(item: RecordedFileChange) {
+  const values = item.changes.map(patchFileCounts);
+  const total = values.every(value => value !== null)
+    ? values.reduce<PatchCounts>((sum, value) => ({ added: sum.added + value!.added, removed: sum.removed + value!.removed }), { added: 0, removed: 0 })
+    : null;
+  return { values, total };
+}
+
+export function Counts({ value }: { value: PatchCounts | null }) {
   return <span className="patch-counts">{value ? <>
     <span className="patch-plus">+{value.added}</span>
     <span className="patch-minus">−{value.removed}</span>
   </> : "—"}</span>;
+}
+
+/** The per-file rows of a patch. Shared by the standalone patch cell and the
+ *  in-group patch row so both keep the same navigation and a11y contract. */
+export function PatchFileRows({
+  item,
+  onOpenRecordedPatch,
+}: {
+  item: RecordedFileChange;
+  onOpenRecordedPatch?: OpenRecordedPatch;
+}) {
+  const { t } = useI18n("conversation");
+  const status = patchStatus(item);
+  const statusClass = patchStatusClass(status);
+  const label = patchStatusLabel(t, status);
+  const { values } = patchTotals(item);
+  return <>{item.changes.map((file, index) => {
+    const path = patchFilePath(file);
+    const count = values[index];
+    const available = ["completed", "failed", "declined"].includes(status) && count !== null && Boolean(onOpenRecordedPatch);
+    const reason = status === "inProgress" ? t("patchRunningDisabled") : !count ? t("patchMissing") : !available ? t("patchUnavailable") : t("patchOpen");
+    return <button key={`${index}:${file.path}`} type="button" className={`tool-v3-row patch-row${available ? "" : " unavailable"}`} aria-disabled={!available} title={`${path}\n${label} · ${reason}`} aria-label={`${patchFileKind(file)} ${path} · ${label}${status !== "completed" ? ` · ${t("patchProposal")}` : ""} · ${count ? `+${count.added} −${count.removed}` : "—"} · ${reason}`} data-patch-file-index={index} data-patch-file-path={file.path} onClick={event => { if (available) onOpenRecordedPatch?.(item, index, event.currentTarget); }}>
+      <span className={`tool-v3-status-dot ${statusClass}`} aria-hidden="true" />
+      <span className="tool-v3-row-main"><span className="patch-kind">{patchFileKind(file)}</span><span className="patch-path">{path}</span></span>
+      <Counts value={count} />
+    </button>;
+  })}</>;
 }
 
 type FileChangeRowProps = {
@@ -27,11 +82,10 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
   const previousStatus = useRef(item.status);
   const announced = useRef(false);
   const [announcement, setAnnouncement] = useState("");
-  const status = ["inProgress", "completed", "failed", "declined"].includes(item.status) ? item.status : "unknown";
-  const statusClass = status === "inProgress" ? "doing" : status === "completed" ? "done" : status === "failed" ? "blocked" : "";
-  const label = t(status === "inProgress" ? "patchRunning" : status === "completed" ? "patchCompleted" : status === "failed" ? "patchFailed" : status === "declined" ? "patchDeclined" : "statusUnknown");
-  const values = item.changes.map(patchFileCounts);
-  const total = values.every(value => value !== null) ? values.reduce<PatchCounts>((sum, value) => ({ added: sum.added + value!.added, removed: sum.removed + value!.removed }), { added: 0, removed: 0 }) : null;
+  const status = patchStatus(item);
+  const statusClass = patchStatusClass(status);
+  const label = patchStatusLabel(t, status);
+  const { total } = patchTotals(item);
   useEffect(() => {
     if (previousStatus.current === "inProgress" && ["completed", "failed", "declined"].includes(item.status) && !announced.current) {
       announced.current = true;
@@ -55,17 +109,7 @@ export const FileChangeRow = memo(function FileChangeRow({ item, isOpen = false,
         </span>
       </button>
       {item.changes.length ? <div ref={listRef} id={id} className="tool-v3-list" role="group" aria-label={t("patchFilesLabel")} hidden={!isOpen}>
-        {item.changes.map((file, index) => {
-          const path = patchFilePath(file);
-          const count = values[index];
-          const available = ["completed", "failed", "declined"].includes(status) && count !== null && Boolean(onOpenRecordedPatch);
-          const reason = status === "inProgress" ? t("patchRunningDisabled") : !count ? t("patchMissing") : !available ? t("patchUnavailable") : t("patchOpen");
-          return <button key={`${index}:${file.path}`} type="button" className={`tool-v3-row patch-row${available ? "" : " unavailable"}`} aria-disabled={!available} title={`${path}\n${label} · ${reason}`} aria-label={`${patchFileKind(file)} ${path} · ${label}${status !== "completed" ? ` · ${t("patchProposal")}` : ""} · ${count ? `+${count.added} −${count.removed}` : "—"} · ${reason}`} data-patch-file-index={index} data-patch-file-path={file.path} onClick={event => { if (available) onOpenRecordedPatch?.(item, index, event.currentTarget); }}>
-            <span className={`tool-v3-status-dot ${statusClass}`} aria-hidden="true" />
-            <span className="tool-v3-row-main"><span className="patch-kind">{patchFileKind(file)}</span><span className="patch-path">{path}</span></span>
-            <Counts value={count} />
-          </button>;
-        })}
+        <PatchFileRows item={item} onOpenRecordedPatch={onOpenRecordedPatch} />
       </div> : null}
     </div>
     <span className="sr-only" role="status" aria-live="polite">{announcement}</span>

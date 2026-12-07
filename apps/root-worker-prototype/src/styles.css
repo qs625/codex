@@ -5777,6 +5777,18 @@ button.input-fact-content {
 
 .patch-group .tool-v3-summary { flex-wrap: wrap; justify-content: flex-end; }
 .patch-group .tool-v3-header { flex-wrap: wrap; }
+.tool-v3-patch-row .tool-v3-row-main { gap: 6px; }
+.tool-v3-patch-row .tool-v3-disclosure { flex: none; width: 12px; color: #747980; font-size: 13px; }
+.tool-v3-patch-row .tool-v3-row-meta .patch-state { color: #737982; font-size: 11.5px; }
+.tool-v3-patch-row .patch-counts { font-size: 11.5px; }
+/* The patch row is wrapped so its file list can sit under it; keep the same
+   row separators the sibling `button + button` rule gives ordinary rows. */
+.tool-v3-row + .tool-v3-patch,
+.tool-v3-patch + .tool-v3-patch,
+.tool-v3-patch + .tool-v3-row {
+  border-top: 1px solid #eceef1;
+}
+.tool-v3-patch .tool-v3-list > .patch-row:first-child { border-top: 1px solid #eceef1; }
 .patch-row .tool-v3-row-main { gap: 8px; }
 .patch-row .tool-v3-row-main .patch-kind { flex: none; width: 14px; font-size: 12px; font-weight: 620; }
 .patch-row .tool-v3-row-main .patch-path { min-width: 0; color: #30343a; font-size: 12.5px; }
