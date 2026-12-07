@@ -109,6 +109,12 @@ pub struct McpInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source: Option<McpInputSource>,
+    /// Wall-clock time the input was pushed, in Unix milliseconds. Durable so
+    /// replay can show the input's own clock instead of the consuming turn's.
+    /// Old rollouts predate the field and deserialize as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub created_at_ms: Option<i64>,
 }
 
 /// Structured provenance claim for an inbound input.
@@ -353,6 +359,7 @@ mod tests {
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
             source: None,
+            created_at_ms: None,
         }
     }
 
@@ -499,10 +506,38 @@ mod tests {
         assert!(input.attachments.is_empty());
         assert_eq!(input.content, serde_json::json!({"hello": "world"}));
         assert_eq!(input.source, None);
+        assert_eq!(input.created_at_ms, None);
         // A source-less input still serializes without a `source` key, so old
         // payloads round-trip byte-for-byte.
         let serialized = serde_json::to_value(&input).expect("input serializes");
         assert!(serialized.get("source").is_none());
+    }
+
+    #[test]
+    fn created_at_ms_is_carried_and_skipped_when_absent() {
+        let mut input = content_only_input();
+        input.created_at_ms = Some(1_700_000_000_000);
+        let value = serde_json::to_value(&input).expect("input serializes");
+        assert_eq!(value["createdAtMs"], serde_json::json!(1_700_000_000_000i64));
+
+        input.created_at_ms = None;
+        let value = serde_json::to_value(&input).expect("input serializes");
+        assert!(
+            value.get("createdAtMs").is_none(),
+            "absent time must not change the legacy wire shape"
+        );
+    }
+
+    /// The timestamp is display/audit-only: it must never enter the model body
+    /// or the rendered `<mcp_input>` envelope.
+    #[test]
+    fn created_at_ms_does_not_change_rendering() {
+        let legacy = content_only_input();
+        let mut timed = legacy.clone();
+        timed.created_at_ms = Some(1_700_000_000_000);
+        assert_eq!(timed.to_response_item(), legacy.to_response_item());
+        assert_eq!(timed.render_message_text(), legacy.render_message_text());
+        assert!(!timed.render_message_text().contains("1700000000000"));
     }
 
     #[test]
@@ -581,6 +616,7 @@ mod tests {
             attachments: _,
             content: _,
             source: _,
+            created_at_ms: _,
         } = input;
     }
 

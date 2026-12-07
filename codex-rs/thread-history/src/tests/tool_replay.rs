@@ -1,5 +1,101 @@
 use super::*;
 
+/// Begin and end events must stamp the real call clock: begin writes the
+/// started time, end keeps the first known time (begin ≤ end) instead of
+/// leaving the item time-less and falling back to the turn clock.
+#[test]
+fn mcp_tool_call_begin_and_end_carry_real_timestamps() {
+    let started_at_ms = 1_700_000_000_123;
+    let completed_at_ms = 1_700_000_005_456;
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "turn-1".into(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::McpToolCallBegin(protocol::protocol::McpToolCallBeginEvent {
+            call_id: "mcp-1".into(),
+            invocation: McpInvocation {
+                server: "docs".into(),
+                tool: "lookup".into(),
+                arguments: Some(serde_json::json!({"id": "123"})),
+            },
+            mcp_app_resource_uri: None,
+            started_at_ms,
+        }),
+        EventMsg::McpToolCallEnd(McpToolCallEndEvent {
+            call_id: "mcp-1".into(),
+            invocation: McpInvocation {
+                server: "docs".into(),
+                tool: "lookup".into(),
+                arguments: Some(serde_json::json!({"id": "123"})),
+            },
+            mcp_app_resource_uri: None,
+            duration: Duration::from_millis(8),
+            completed_at_ms,
+            result: Ok(CallToolResult {
+                content: vec![serde_json::json!({"type": "text", "text": "ok"})],
+                structured_content: None,
+                is_error: Some(false),
+                meta: None,
+            }),
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(
+        &events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    let [ThreadItem::McpToolCall { created_at_ms, status, .. }] = turns[0].items.as_slice()
+    else {
+        panic!("expected one MCP tool call item, got {:?}", turns[0].items);
+    };
+    assert_eq!(*status, McpToolCallStatus::Completed);
+    assert_eq!(*created_at_ms, Some(started_at_ms));
+    assert!(started_at_ms <= completed_at_ms);
+}
+
+/// An end-only rollout (no begin event persisted) still gets the completion
+/// clock rather than a missing one.
+#[test]
+fn mcp_tool_call_end_only_rollout_stamps_completed_time() {
+    let completed_at_ms = 1_700_000_009_999;
+    let events = vec![
+        EventMsg::TurnStarted(TurnStartedEvent {
+            turn_id: "turn-1".into(),
+            started_at: None,
+            model_context_window: None,
+            collaboration_mode_kind: Default::default(),
+        }),
+        EventMsg::McpToolCallEnd(McpToolCallEndEvent {
+            call_id: "mcp-end-only".into(),
+            invocation: McpInvocation {
+                server: "docs".into(),
+                tool: "lookup".into(),
+                arguments: None,
+            },
+            mcp_app_resource_uri: None,
+            duration: Duration::from_millis(8),
+            completed_at_ms,
+            result: Err("boom".into()),
+        }),
+    ];
+
+    let turns = build_turns_from_rollout_items(
+        &events
+            .into_iter()
+            .map(RolloutItem::EventMsg)
+            .collect::<Vec<_>>(),
+    );
+    let [ThreadItem::McpToolCall { created_at_ms, .. }] = turns[0].items.as_slice() else {
+        panic!("expected one MCP tool call item, got {:?}", turns[0].items);
+    };
+    assert_eq!(*created_at_ms, Some(completed_at_ms));
+}
+
 #[test]
 fn reconstructs_tool_items_from_persisted_completion_events() {
     let events = vec![
@@ -54,6 +150,7 @@ fn reconstructs_tool_items_from_persisted_completion_events() {
             },
             mcp_app_resource_uri: None,
             duration: Duration::from_millis(8),
+            completed_at_ms: 0,
             result: Err("boom".into()),
         }),
     ];
@@ -493,6 +590,7 @@ fn reconstructs_mcp_tool_result_meta_from_persisted_completion_events() {
             },
             mcp_app_resource_uri: Some("ui://widget/lookup.html".into()),
             duration: Duration::from_millis(8),
+            completed_at_ms: 0,
             result: Ok(CallToolResult {
                 content: vec![serde_json::json!({
                     "type": "text",
@@ -984,6 +1082,7 @@ fn events_without_persisted_timestamp_keep_created_at_none() {
             },
             mcp_app_resource_uri: None,
             duration: Duration::from_millis(8),
+            completed_at_ms: 0,
             result: Err("boom".into()),
         }),
         EventMsg::WebSearchEnd(WebSearchEndEvent {

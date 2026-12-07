@@ -959,6 +959,7 @@ mod tests {
                 attachments: Vec::new(),
                 content: serde_json::json!({"hello": "world"}),
                 source: None,
+                created_at_ms: Some(1_700_000_000_000),
             },
         };
         assert!(

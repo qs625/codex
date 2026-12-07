@@ -404,6 +404,9 @@ pub enum ThreadItem {
         #[serde(default)]
         #[cfg_attr(feature = "schema-export", ts(type = "unknown"))]
         content: JsonValue,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "schema-export", ts(optional, type = "number"))]
+        created_at_ms: Option<i64>,
     },
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(feature = "schema-export", ts(rename_all = "camelCase"))]
@@ -804,7 +807,8 @@ impl ThreadItem {
             | ThreadItem::McpToolCall { created_at_ms, .. }
             | ThreadItem::DynamicToolCall { created_at_ms, .. }
             | ThreadItem::CollabAgentMessage { created_at_ms, .. }
-            | ThreadItem::ContextCompaction { created_at_ms, .. } => *created_at_ms,
+            | ThreadItem::ContextCompaction { created_at_ms, .. }
+            | ThreadItem::McpInput { created_at_ms, .. } => *created_at_ms,
             _ => None,
         }
     }
@@ -830,7 +834,8 @@ impl ThreadItem {
             | ThreadItem::McpToolCall { created_at_ms, .. }
             | ThreadItem::DynamicToolCall { created_at_ms, .. }
             | ThreadItem::CollabAgentMessage { created_at_ms, .. }
-            | ThreadItem::ContextCompaction { created_at_ms, .. } => created_at_ms,
+            | ThreadItem::ContextCompaction { created_at_ms, .. }
+            | ThreadItem::McpInput { created_at_ms, .. } => created_at_ms,
             _ => return,
         };
         if slot.is_none() {

@@ -211,7 +211,7 @@ impl ThreadHistoryBuilder {
     }
 
     pub(super) fn handle_mcp_tool_call_begin(&mut self, payload: &McpToolCallBeginEvent) {
-        let item = ThreadItem::McpToolCall {
+        let mut item = ThreadItem::McpToolCall {
             id: payload.call_id.clone(),
             server: payload.invocation.server.clone(),
             tool: payload.invocation.tool.clone(),
@@ -227,12 +227,11 @@ impl ThreadHistoryBuilder {
             duration_ms: None,
             created_at_ms: None,
         };
+        item.set_created_at_ms_if_absent(Some(payload.started_at_ms));
         self.upsert_item_in_current_turn(item);
     }
 
     pub(super) fn handle_mcp_tool_call_end(&mut self, payload: &McpToolCallEndEvent) {
-        // McpToolCallEndEvent only carries a duration, no absolute time; keep
-        // created_at_ms = None so replay falls back to the turn clock.
         let status = if payload.is_success() {
             McpToolCallStatus::Completed
         } else {
@@ -255,7 +254,7 @@ impl ThreadHistoryBuilder {
                 }),
             ),
         };
-        let item = ThreadItem::McpToolCall {
+        let mut item = ThreadItem::McpToolCall {
             id: payload.call_id.clone(),
             server: payload.invocation.server.clone(),
             tool: payload.invocation.tool.clone(),
@@ -271,6 +270,23 @@ impl ThreadHistoryBuilder {
             duration_ms,
             created_at_ms: None,
         };
+        // The first known time wins: when the begin event already stamped the
+        // item, `upsert_turn_item` carries that clock forward and the completion
+        // must not shift it. Only a completion without a recorded begin (e.g.
+        // replaying an end-only rollout) stamps the completed time.
+        let begin_recorded = |items: &[ThreadItem]| {
+            items.iter().any(|existing| {
+                existing.id() == payload.call_id && existing.created_at_ms().is_some()
+            })
+        };
+        let has_recorded_begin = self
+            .current_turn
+            .as_ref()
+            .is_some_and(|turn| begin_recorded(&turn.items))
+            || self.turns.iter().any(|turn| begin_recorded(&turn.items));
+        if !has_recorded_begin {
+            item.set_created_at_ms_if_absent(Some(payload.completed_at_ms));
+        }
         self.upsert_item_in_current_turn(item);
     }
 

@@ -74,6 +74,10 @@ pub struct McpToolCallBeginEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mcp_app_resource_uri: Option<String>,
+    /// Wall-clock time the call started. Older rollouts predate the field and
+    /// deserialize as `0` (unknown), so replay falls back to the turn clock.
+    #[serde(default)]
+    pub started_at_ms: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema, TS, PartialEq)]
@@ -86,6 +90,9 @@ pub struct McpToolCallEndEvent {
     pub mcp_app_resource_uri: Option<String>,
     #[ts(type = "string")]
     pub duration: Duration,
+    /// Wall-clock time the call finished. Older rollouts deserialize as `0`.
+    #[serde(default)]
+    pub completed_at_ms: i64,
     /// Result of the tool call. Note this could be an error.
     pub result: Result<CallToolResult, String>,
 }

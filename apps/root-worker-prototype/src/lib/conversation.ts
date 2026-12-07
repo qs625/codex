@@ -241,10 +241,11 @@ export function buildConversationState(
       }
       const displayItem = liveCommandDisplayItem(item, activeCommandItemsById);
       const itemTimestamp = formatItemTimestamp(displayItem, formatClockTime);
-      const timestamp = itemTimestamp ?? (
-        ["builtinToolCall", "dynamicToolCall", "mcpToolCall", "eventDrivenToolCall"]
-          .includes(displayItem.type) ? "" : turnTimestamp
-      );
+      // Every item falls back to the turn clock when it has no own time. Tool
+      // rows used to stay blank, which made a tool call look like it had no
+      // start time at all; the fallback keeps the row readable without
+      // fabricating a per-call clock.
+      const timestamp = itemTimestamp ?? turnTimestamp;
       const orderKeyMs =
         itemOrderKeyMs(displayItem) ?? turnOrderKeyMs ?? flatItemSequence;
       const previousFlatItem = canReusePrevious

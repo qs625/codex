@@ -209,6 +209,7 @@ pub fn parse_turn_item(item: &ResponseItem) -> Option<TurnItem> {
                 text: input.text.clone(),
                 attachments: input.attachments.clone(),
                 content: input.content.clone(),
+                created_at_ms: input.created_at_ms,
             }))
         }
         ResponseItem::Message {

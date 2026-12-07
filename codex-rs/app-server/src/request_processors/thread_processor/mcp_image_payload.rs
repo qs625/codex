@@ -398,6 +398,7 @@ mod tests {
                 },
                 mcp_app_resource_uri: None,
                 duration: Duration::from_millis(5),
+                completed_at_ms: 0,
                 result: Ok(CallToolResult {
                     content: vec![
                         json!({ "type": "text", "text": "captured" }),

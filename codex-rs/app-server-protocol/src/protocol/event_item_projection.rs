@@ -204,6 +204,7 @@ fn project_event_msg_item_with_fallback_time(
                         text: input.text.clone(),
                         attachments: input.attachments.clone(),
                         content: input.content.clone(),
+                        created_at_ms: input.created_at_ms,
                     },
                     completed_at_ms: event.completed_at_ms,
                 }),
@@ -535,6 +536,7 @@ fn thread_item_from_turn_item(value: CoreTurnItem) -> Option<ThreadItem> {
             text: input.text,
             attachments: input.attachments,
             content: input.content,
+            created_at_ms: input.created_at_ms,
         }),
         CoreTurnItem::ContextCompaction(compaction) => Some(ThreadItem::ContextCompaction {
             id: compaction.id,

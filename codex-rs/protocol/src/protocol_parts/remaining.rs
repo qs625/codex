@@ -987,7 +987,7 @@ mod tests {
         let event = ItemStartedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            started_at_ms: 0,
+            started_at_ms: 1_700_000_000_123,
             item: TurnItem::FileChange(FileChangeItem {
                 id: "patch-1".into(),
                 changes: [(
@@ -1023,7 +1023,7 @@ mod tests {
         let event = ItemStartedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            started_at_ms: 0,
+            started_at_ms: 1_700_000_000_123,
             item: TurnItem::McpToolCall(McpToolCallItem {
                 id: "mcp-1".into(),
                 server: "server".into(),
@@ -1044,6 +1044,7 @@ mod tests {
                 assert_eq!(event.call_id, "mcp-1");
                 assert_eq!(event.invocation.server, "server");
                 assert_eq!(event.invocation.tool, "tool");
+                assert_eq!(event.started_at_ms, 1_700_000_000_123);
                 assert_eq!(
                     event.mcp_app_resource_uri.as_deref(),
                     Some("app://connector")
@@ -1090,7 +1091,7 @@ mod tests {
         let event = ItemCompletedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            completed_at_ms: 0,
+            completed_at_ms: 1_700_000_000_456,
             item: TurnItem::FileChange(FileChangeItem {
                 id: "patch-1".into(),
                 changes: [(
@@ -1128,7 +1129,7 @@ mod tests {
         let event = ItemCompletedEvent {
             thread_id: ThreadId::new(),
             turn_id: "turn-1".into(),
-            completed_at_ms: 0,
+            completed_at_ms: 1_700_000_000_456,
             item: TurnItem::McpToolCall(McpToolCallItem {
                 id: "mcp-1".into(),
                 server: "server".into(),
@@ -1154,6 +1155,7 @@ mod tests {
                 assert_eq!(event.call_id, "mcp-1");
                 assert_eq!(event.invocation.server, "server");
                 assert_eq!(event.invocation.tool, "tool");
+                assert_eq!(event.completed_at_ms, 1_700_000_000_456);
                 assert_eq!(
                     event.mcp_app_resource_uri.as_deref(),
                     Some("app://connector")
