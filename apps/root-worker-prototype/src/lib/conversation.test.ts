@@ -1393,10 +1393,9 @@ test("ordinary markdown assistant messages stay on the message path", () => {
 // Client-side artifacts are appended after durable entries, so history
 // compaction cannot delete them. Pin that so a future refactor does not
 // accidentally route them through the compaction path.
-// A successful `publish_artifact` dynamic tool call renders as an artifact
-// card built from the item's own persisted `arguments`, so it survives a
-// restart with no client-side store.
-test("renders an artifact card from a successful publish_artifact dynamic tool call", () => {
+// Legacy `publish_artifact` dynamic tool calls still render read-only as
+// artifact cards built from the item's own persisted `arguments`.
+test("renders an artifact card from a legacy publish_artifact dynamic tool call", () => {
   const entries = buildConversationEntries(
     makeThread([
       {
@@ -1432,7 +1431,95 @@ test("renders an artifact card from a successful publish_artifact dynamic tool c
   );
 });
 
-test("a failed publish_artifact call stays an ordinary tool row, not an artifact card", () => {
+test("renders an artifact card from a successful publish_artifact MCP tool call", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "mcp-artifact-1",
+        server: "morpheus_browser",
+        tool: "publish_artifact",
+        status: "completed",
+        arguments: {
+          title: "MCP chart",
+          source: {
+            type: "inline",
+            content: "<svg><rect /></svg>",
+            mimeType: "image/svg+xml",
+          },
+        },
+        result: { content: [{ type: "text", text: '{"ok":true}' }], structuredContent: null, meta: null },
+        error: null,
+        durationMs: 3,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.kind, "artifact");
+  assert.equal(entries[0]!.artifact?.title, "MCP chart");
+  assert.equal(
+    entries[0]!.artifact?.source.type === "inline"
+      ? entries[0]!.artifact.source.content
+      : null,
+    "<svg><rect /></svg>",
+  );
+});
+
+test("renders an artifact card from a reply MCP tool call carrying artifact content", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "mcp-reply-1",
+        server: "morpheus_browser",
+        tool: "reply",
+        status: "completed",
+        arguments: {
+          input_id: "om_1",
+          content: {
+            type: "artifact",
+            title: "Reply card",
+            mimeType: "text/markdown",
+            content: "# hi",
+          },
+        },
+        result: { content: [{ type: "text", text: '{"ok":true}' }], structuredContent: null, meta: null },
+        error: null,
+        durationMs: 3,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.kind, "artifact");
+  assert.equal(entries[0]!.artifact?.title, "Reply card");
+});
+
+test("a failed publish_artifact MCP call stays an ordinary tool row, not an artifact card", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "mcp-artifact-failed",
+        server: "morpheus_browser",
+        tool: "publish_artifact",
+        status: "failed",
+        arguments: { title: "x", source: { type: "inline", content: "y", mimeType: "text/html" } },
+        result: null,
+        error: { message: "bad input" },
+        durationMs: 3,
+      },
+    ]),
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]!.kind, "tool");
+  assert.equal(entries[0]!.artifact, undefined);
+  assert.equal(entries[0]!.toolName, "publish_artifact");
+});
+
+test("a failed legacy dynamic publish_artifact call stays an ordinary tool row, not an artifact card", () => {
   const entries = buildConversationEntries(
     makeThread([
       {

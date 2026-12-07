@@ -19,6 +19,7 @@ import { buildConversationCells } from "./conversationCompact";
 import {
   ARTIFACT_TOOL_NAME,
   normalizeArtifactArguments,
+  normalizeReplyArtifactArguments,
 } from "../../electron/artifactTool.cjs";
 import {
   createClockTimeFormatter,
@@ -968,11 +969,21 @@ function buildConversationItemEntries(
     item.type === "mcpToolCall" ||
     item.type === "eventDrivenToolCall"
   ) {
-    // A successful `publish_artifact` call renders as an artifact card. The
-    // data comes from the persisted item's own `arguments`, so it survives a
-    // restart with no client-side store.
+    // A successful `publish_artifact` MCP call (or a `reply` carrying an
+    // artifact) renders as an artifact card. The data comes from the persisted
+    // item's own `arguments`, so it survives a restart with no client-side
+    // store. Legacy `dynamicToolCall` items keep rendering read-only.
     if (item.type === "dynamicToolCall") {
       const artifactEntry = buildArtifactEntryFromDynamicToolCall(
+        item,
+        author,
+        timestamp,
+      );
+      if (artifactEntry) {
+        return [artifactEntry];
+      }
+    } else if (item.type === "mcpToolCall") {
+      const artifactEntry = buildArtifactEntryFromMcpToolCall(
         item,
         author,
         timestamp,
@@ -1382,9 +1393,57 @@ function buildArtifactEntryFromDynamicToolCall(
   if (!normalized.artifact) {
     return null;
   }
-  const artifact = normalized.artifact;
+  return artifactConversationEntry(item.id, normalized.artifact, author, timestamp);
+}
+
+/**
+ * Project a successful `publish_artifact` MCP call into an artifact card.
+ *
+ * `reply` with artifact content is the same persisted shape, so it reuses the
+ * arguments as well; only `publish_artifact` is accepted here, and the server
+ * is the one that decided the source and payload.
+ */
+function buildArtifactEntryFromMcpToolCall(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+): ConversationEntry | null {
+  if (item.status !== "completed" || item.error != null) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  if (!args) {
+    return null;
+  }
+  if (item.tool === ARTIFACT_TOOL_NAME) {
+    const normalized = normalizeArtifactArguments(item.arguments);
+    return normalized.artifact
+      ? artifactConversationEntry(item.id, normalized.artifact, author, timestamp)
+      : null;
+  }
+  // `reply` with artifact content: the persisted arguments carry
+  // `{input_id, content: {type:"artifact", ...}}`.
+  if (item.tool !== "reply") {
+    return null;
+  }
+  const content = objectOrNull(args.content);
+  if (content?.type !== "artifact") {
+    return null;
+  }
+  const normalized = normalizeReplyArtifactArguments(content);
+  return normalized.artifact
+    ? artifactConversationEntry(item.id, normalized.artifact, author, timestamp)
+    : null;
+}
+
+function artifactConversationEntry(
+  id: string,
+  artifact: NonNullable<ReturnType<typeof normalizeArtifactArguments>["artifact"]>,
+  author: string,
+  timestamp: string,
+): ConversationEntry {
   return {
-    id: item.id,
+    id,
     kind: "artifact" as const,
     author,
     role: "agent" as const,

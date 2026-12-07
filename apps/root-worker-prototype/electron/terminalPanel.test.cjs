@@ -333,15 +333,13 @@ test("terminal routing caches before filtering panels and preserves global deliv
   assert.match(listenerSource, /broadcast\("codex:notification"/);
   assert.doesNotMatch(listenerSource, /isTerminalRelevantNotification/);
   assert.doesNotMatch(requestSource, /isClientRelaunchNotification\(request\)/);
-  assert.match(requestSource, /isArtifactToolCall\(request\)/);
+  // Client tools now ship through the morpheus_browser MCP server, so the
+  // request listener no longer intercepts item/tool/call for artifacts.
+  assert.doesNotMatch(requestSource, /isArtifactToolCall\(request\)/);
   assert.match(requestSource, /isApprovalServerRequest\(request\)/);
   assert.match(
     mainSource,
     /request\?\.method === "mcpServer\/elicitation\/request"/,
-  );
-  assert.ok(
-    requestSource.indexOf("isArtifactToolCall(request)") <
-      requestSource.indexOf("isApprovalServerRequest(request)"),
   );
   assert.ok(
     requestSource.indexOf("isApprovalServerRequest(request)") <

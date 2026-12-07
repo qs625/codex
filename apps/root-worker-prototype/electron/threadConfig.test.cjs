@@ -113,24 +113,21 @@ test("buildCreateThreadStartParams preserves project thread sandbox behavior", (
   assert.equal(params.config.features.unified_exec, true);
 });
 
-test("buildCreateThreadStartParams declares only the artifact dynamic tool for native threads", () => {
+test("buildCreateThreadStartParams declares no dynamic tools for any provider", () => {
   const params = buildCreateThreadStartParams({
     threadMode: "project",
     cwd: "/work/project",
   });
-  // Project tasks now ship through the morpheus_browser MCP server, not a
-  // dynamic tool, so only publish_artifact remains here.
-  assert.deepEqual(
-    params.dynamicTools.map((tool) => tool.name),
-    ["publish_artifact"],
-  );
+  // Client-owned tools ship through the morpheus_browser MCP server, so no
+  // per-thread dynamic tool declaration remains.
+  assert.equal(params.dynamicTools, undefined);
 
   const explicitNative = buildCreateThreadStartParams({
     threadMode: "project",
     cwd: "/work/project",
     threadProvider: "native",
   });
-  assert.equal(explicitNative.dynamicTools.length, 1);
+  assert.equal(explicitNative.dynamicTools, undefined);
 });
 
 

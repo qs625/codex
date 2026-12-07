@@ -3,15 +3,13 @@ const assert = require("node:assert/strict");
 
 const {
   ARTIFACT_TOOL_NAME,
-  buildArtifactDynamicTool,
-  buildArtifactErrorResponse,
-  buildArtifactSuccessResponse,
-  isArtifactToolCall,
+  buildArtifactMcpTool,
   normalizeArtifactArguments,
+  normalizeReplyArtifactArguments,
 } = require("./artifactTool.cjs");
 
-test("declares a publish_artifact dynamic tool with a required title and source", () => {
-  const tool = buildArtifactDynamicTool();
+test("declares a publish_artifact MCP tool with a required title and source", () => {
+  const tool = buildArtifactMcpTool();
   assert.equal(tool.name, ARTIFACT_TOOL_NAME);
   assert.equal(tool.name, "publish_artifact");
   assert.equal(tool.inputSchema.type, "object");
@@ -19,34 +17,23 @@ test("declares a publish_artifact dynamic tool with a required title and source"
   assert.equal(tool.inputSchema.properties.source.anyOf.length, 2);
 });
 
-test("recognizes only unnamespaced item/tool/call requests for publish_artifact", () => {
-  assert.equal(
-    isArtifactToolCall({
-      method: "item/tool/call",
-      params: { tool: "publish_artifact", namespace: null },
-    }),
-    true,
-  );
-  assert.equal(
-    isArtifactToolCall({
-      method: "item/tool/call",
-      params: { tool: "publish_artifact" },
-    }),
-    true,
-  );
-  assert.equal(
-    isArtifactToolCall({
-      method: "item/tool/call",
-      params: { tool: "publish_artifact", namespace: "other" },
-    }),
-    false,
-  );
-  assert.equal(
-    isArtifactToolCall({
-      method: "item/commandExecution/requestApproval",
-      params: { tool: "publish_artifact" },
-    }),
-    false,
+test("normalizes reply artifact content through the publish_artifact bounds", () => {
+  const result = normalizeReplyArtifactArguments({
+    type: "artifact",
+    title: "Chart",
+    mimeType: "image/svg+xml",
+    content: "<svg/>",
+  });
+  assert.equal(result.artifact.title, "Chart");
+  assert.equal(result.artifact.mimeType, "image/svg+xml");
+  assert.deepEqual(result.artifact.source, {
+    type: "inline",
+    content: "<svg/>",
+    mimeType: "image/svg+xml",
+  });
+  assert.match(
+    normalizeReplyArtifactArguments({ title: "x" }).error,
+    /requires string content/,
   );
 });
 
@@ -91,15 +78,6 @@ test("rejects malformed artifact arguments with typed errors", () => {
     normalizeArtifactArguments({ title: "t", source: { type: "bogus" } }).error,
     /inline.*or.*url/,
   );
-});
-
-test("failure responses stay typed so a turn cannot stall on a silent error", () => {
-  const response = buildArtifactErrorResponse("bad input");
-  assert.equal(response.success, false);
-  assert.deepEqual(response.contentItems, [
-    { type: "inputText", text: "bad input" },
-  ]);
-  assert.equal(buildArtifactSuccessResponse().success, true);
 });
 
 test("inline content is capped at 256KB and marked truncated", () => {

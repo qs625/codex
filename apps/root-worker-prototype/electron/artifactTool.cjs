@@ -1,11 +1,10 @@
-// Client-side `publish_artifact` dynamic tool.
+// Client-side `publish_artifact` MCP tool.
 //
-// Artifact publishing is no longer a server tool: the client declares this
-// tool on `thread/start`, the model calls it, and the renderer displays the
-// result. Durability is owned by the app-server: the
-// `dynamic_tool_call_response` event is persisted in limited history mode, and
-// the renderer rebuilds the artifact card from that `dynamicToolCall` item, so
-// artifacts survive a restart without any client-side store.
+// The tool is published by the in-process `morpheus_browser` MCP server
+// (`browserMcpTools.cjs`), so it reaches both new and existing threads through
+// `tools/list` instead of a per-thread `dynamicTools` declaration. The renderer
+// rebuilds the artifact card from the persisted `mcpToolCall` item's
+// `arguments`, so artifacts survive a restart without any client-side store.
 
 // This module is imported by both the Electron main process and the renderer
 // bundle, so it must not depend on Node-only globals. In particular the
@@ -14,9 +13,9 @@
 // both Node and Chromium provide.
 //
 // Durability note: the renderer rebuilds the artifact card from
-// `item.arguments`, so a persisted `dynamic_tool_call_response` MUST retain the
-// original call arguments. If upstream trimming ever strips `arguments`, the
-// artifact card silently disappears after a restart.
+// `item.arguments`, so a persisted `mcpToolCall` item MUST retain the original
+// call arguments. If upstream trimming ever strips `arguments`, the artifact
+// card silently disappears after a restart.
 
 const ARTIFACT_TOOL_NAME = "publish_artifact";
 
@@ -85,20 +84,12 @@ const ARTIFACT_INPUT_SCHEMA = {
   },
 };
 
-function buildArtifactDynamicTool() {
+function buildArtifactMcpTool() {
   return {
     name: ARTIFACT_TOOL_NAME,
     description: ARTIFACT_TOOL_DESCRIPTION,
     inputSchema: ARTIFACT_INPUT_SCHEMA,
   };
-}
-
-function isArtifactToolCall(request) {
-  return (
-    request?.method === "item/tool/call" &&
-    request?.params?.tool === ARTIFACT_TOOL_NAME &&
-    (request?.params?.namespace ?? null) === null
-  );
 }
 
 function boundedString(value, maxChars) {
@@ -240,33 +231,25 @@ function normalizeArtifactArguments(args) {
 }
 
 /**
- * Build the DynamicToolResponse body for a failed artifact call. The model
- * gets a typed, non-empty failure so the turn cannot stall on a silent error.
+ * Normalize the artifact shape carried by a `reply` call
+ * (`{type:"artifact", title, mimeType, content, language?}`) through the same
+ * bounds and MIME handling as `publish_artifact`.
  */
-function buildArtifactErrorResponse(message) {
-  return {
-    success: false,
-    contentItems: [{ type: "inputText", text: message }],
-  };
-}
-
-function buildArtifactSuccessResponse() {
-  return {
-    success: true,
-    contentItems: [
-      {
-        type: "inputText",
-        text: "Artifact displayed to the user.",
-      },
-    ],
-  };
+function normalizeReplyArtifactArguments(content) {
+  return normalizeArtifactArguments({
+    title: content?.title,
+    source: {
+      type: "inline",
+      content: content?.content,
+      mimeType: content?.mimeType,
+      language: content?.language,
+    },
+  });
 }
 
 module.exports = {
   ARTIFACT_TOOL_NAME,
-  buildArtifactDynamicTool,
-  buildArtifactErrorResponse,
-  buildArtifactSuccessResponse,
-  isArtifactToolCall,
+  buildArtifactMcpTool,
   normalizeArtifactArguments,
+  normalizeReplyArtifactArguments,
 };

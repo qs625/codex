@@ -282,7 +282,7 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
-test("tools/list publishes browser, manage_project_tasks, schedule, and runtime restart tools", async () => {
+test("tools/list publishes browser, manage_project_tasks, publish_artifact, reply, schedule, and runtime restart tools", async () => {
   const { tools, store } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
@@ -291,6 +291,8 @@ test("tools/list publishes browser, manage_project_tasks, schedule, and runtime 
     assert.deepEqual(listed.map((tool) => tool.name), [
       "browser",
       "manage_project_tasks",
+      "publish_artifact",
+      "reply",
       "schedule_subscribe",
       "schedule_unsubscribe",
       "schedule_list",
@@ -697,6 +699,194 @@ test("runtime restart reply is written before the shutdown it schedules can fini
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(order, ["shutdown-begin", "shutdown-end", "exit"]);
+  } finally {
+    await server.stop();
+  }
+});
+
+function makeClientToolTools(overrides = {}) {
+  const replies = [];
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    lookupInput: (threadId, inputId) =>
+      overrides.inputs?.[`${threadId}:${inputId}`] ?? null,
+    sendExternalReply: async (payload) => {
+      replies.push(payload);
+      return overrides.sendResult ?? { ok: true };
+    },
+    ...overrides.adapter,
+  });
+  return { tools, replies };
+}
+
+test("tools/call publish_artifact returns the normalized artifact as a typed result", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "publish_artifact",
+        arguments: {
+          title: "Inline chart",
+          source: { type: "inline", content: "<svg/>", mimeType: "image/svg+xml" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.ok, true);
+    assert.equal(reply.result.structuredContent.artifact.title, "Inline chart");
+    assert.equal(reply.result.structuredContent.artifact.mimeType, "image/svg+xml");
+    assert.equal(
+      reply.result.structuredContent.artifact.source.content,
+      "<svg/>",
+    );
+  } finally {
+    await server.stop();
+  }
+});
+
+test("tools/call publish_artifact reports invalid arguments as a typed tool error", async () => {
+  const { tools } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: { name: "publish_artifact", arguments: { title: "" }, _meta: { threadId: "A" } },
+    });
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply sends external app text through the source transport", async () => {
+  const { tools, replies } = makeClientToolTools({
+    inputs: {
+      "A:om_1": { source: { kind: "external_app", label: "飞书", ref: "om_1" }, ref: "om_1" },
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { input_id: "om_1", content: { type: "text", text: "收到" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.delivered, true);
+    assert.deepEqual(replies, [
+      { source: { kind: "external_app", label: "飞书", ref: "om_1" }, ref: "om_1", text: "收到" },
+    ]);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply rejects artifact content for lark without pretending success", async () => {
+  const { tools, replies } = makeClientToolTools({
+    inputs: {
+      "A:om_1": { source: { kind: "external_app", label: "飞书", ref: "om_1" }, ref: "om_1" },
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          input_id: "om_1",
+          content: { type: "artifact", title: "T", mimeType: "text/html", content: "<p>x</p>" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "unsupported_content");
+    assert.deepEqual(replies, []);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply on client input never duplicates a bubble but returns artifact content", async () => {
+  const { tools, replies } = makeClientToolTools({
+    inputs: {
+      "A:client-1": { source: { kind: "client", label: "Morpheus" }, ref: null },
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const text = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { input_id: "client-1", content: { type: "text", text: "hi" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(text.result.isError, false);
+    assert.equal(text.result.structuredContent.ok, true);
+    assert.equal(text.result.structuredContent.artifact, undefined);
+    assert.deepEqual(replies, []);
+
+    const artifact = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          input_id: "client-1",
+          content: { type: "artifact", title: "Card", mimeType: "text/markdown", content: "# hi" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(artifact.result.isError, false);
+    assert.equal(artifact.result.structuredContent.artifact.title, "Card");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply rejects agent/event sources and unknown input ids with typed errors", async () => {
+  const { tools } = makeClientToolTools({
+    inputs: {
+      "A:agent-1": { source: { kind: "agent", label: "agent" }, ref: null },
+      "A:evt-1": { source: { kind: "event", label: "event" }, ref: null },
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    for (const [inputId, code] of [
+      ["agent-1", "unsupported_source"],
+      ["evt-1", "unsupported_source"],
+      ["missing", "input_not_found"],
+    ]) {
+      const reply = await post(endpoint, {
+        id: inputId, method: "tools/call",
+        params: {
+          name: "reply",
+          arguments: { input_id: inputId, content: { type: "text", text: "hi" } },
+          _meta: { threadId: "A" },
+        },
+      });
+      assert.equal(reply.error, undefined, inputId);
+      assert.equal(reply.result.isError, true, inputId);
+      assert.equal(reply.result.structuredContent.error.code, code, inputId);
+    }
   } finally {
     await server.stop();
   }

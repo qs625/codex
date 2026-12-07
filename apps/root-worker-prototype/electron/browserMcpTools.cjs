@@ -25,6 +25,12 @@ const {
   requestRuntimeRestartTool,
   executeRequestRuntimeRestartTool,
 } = require("./runtimeRestartTool.cjs");
+const {
+  ARTIFACT_TOOL_NAME,
+  buildArtifactMcpTool,
+  normalizeArtifactArguments,
+  normalizeReplyArtifactArguments,
+} = require("./artifactTool.cjs");
 const string = { type: "string" };
 const schema = (properties, required) => ({
   type: "object", properties, required, additionalProperties: false,
@@ -61,6 +67,174 @@ browserTool.description += " open/navigate also accept absolute local paths or f
 // `projectTaskTool.cjs`; this file only wires it into `tools/list` and
 // `tools/call`.
 const projectTaskTool = buildProjectTaskToolSpec();
+
+const artifactTool = buildArtifactMcpTool();
+
+const REPLY_TOOL_NAME = "reply";
+const replyTool = {
+  name: REPLY_TOOL_NAME,
+  description:
+    "Reply to an inbound input by its input_id. Dispatch happens here, not in the renderer: external_app inputs (currently Feishu/Lark) send text back through the owning platform, client inputs are already the user-visible reply, and agent/event inputs cannot be replied to. Artifact content reuses the publish_artifact rendering and MIME whitelist.",
+  inputSchema: schema({
+    input_id: {
+      type: "string",
+      description: "The input_id of the inbound input being answered.",
+    },
+    content: {
+      description: "Reply payload. Text is sent to the source; artifact is rendered locally.",
+      anyOf: [
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "text"],
+          properties: {
+            type: { type: "string", enum: ["text"] },
+            text: { type: "string", description: "Reply text." },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "title", "mimeType", "content"],
+          properties: {
+            type: { type: "string", enum: ["artifact"] },
+            title: { type: "string", description: "Short artifact title." },
+            mimeType: {
+              type: "string",
+              description: "Artifact MIME type, such as text/html or image/svg+xml.",
+            },
+            content: { type: "string", description: "Artifact content." },
+            language: {
+              type: "string",
+              description: "Optional source language label for code-like artifacts.",
+            },
+          },
+        },
+      ],
+    },
+  }, ["input_id", "content"]),
+};
+
+function replyResult(payload, isError) {
+  return {
+    mcpResult: {
+      content: [{ type: "text", text: JSON.stringify(payload) }],
+      structuredContent: payload,
+      isError,
+    },
+  };
+}
+
+function replyError(code, message) {
+  return replyResult({ ok: false, error: { code, message } }, true);
+}
+
+function artifactCallResult(normalized) {
+  if (normalized.error) {
+    return replyError("invalid_arguments", normalized.error);
+  }
+  const payload = { ok: true, artifact: normalized.artifact };
+  return replyResult(payload, false);
+}
+
+// `reply` dispatch. Each source has its own handler; there is deliberately no
+// generic "reply anywhere" abstraction, because each platform owns its own
+// addressing and content contract.
+async function callReplyTool(input, { threadId, adapter }) {
+  const inputId =
+    typeof input?.input_id === "string" ? input.input_id.trim() : "";
+  if (!inputId) {
+    return replyError("invalid_arguments", "reply requires a non-empty input_id");
+  }
+  const content = input?.content;
+  if (!content || typeof content !== "object" || Array.isArray(content)) {
+    return replyError("invalid_arguments", "reply requires a content object");
+  }
+  const entry =
+    typeof adapter.lookupInput === "function"
+      ? adapter.lookupInput(threadId, inputId)
+      : null;
+  if (!entry) {
+    return replyError(
+      "input_not_found",
+      `No inbound input with id ${inputId} is known for this thread.`,
+    );
+  }
+  const kind = entry?.source?.kind;
+  if (kind === "agent" || kind === "event") {
+    return replyError(
+      "unsupported_source",
+      `Inputs from ${kind} cannot be replied to.`,
+    );
+  }
+  if (kind === "client") {
+    // The agent's own message already is the reply; never duplicate a text
+    // bubble. Artifact content is the one shape that renders locally.
+    if (content.type === "artifact") {
+      const normalized = normalizeReplyArtifactArguments(content);
+      if (!normalized.artifact) {
+        return replyError("invalid_arguments", normalized.error);
+      }
+      return replyResult({
+        ok: true,
+        note: "Client input replies need no extra delivery; the agent message itself is the reply.",
+        artifact: normalized.artifact,
+      }, false);
+    }
+    return replyResult({
+      ok: true,
+      note: "Client input replies need no extra delivery; the agent message itself is the reply.",
+    }, false);
+  }
+  if (kind === "external_app") {
+    const label = String(entry?.source?.label ?? "").toLowerCase();
+    if (label !== "lark" && label !== "feishu" && label !== "飞书") {
+      return replyError(
+        "unsupported_source",
+        "This external app source has no reply transport yet.",
+      );
+    }
+    if (content.type === "artifact") {
+      // Artifact replies reuse publish_artifact's whitelist, but Feishu/Lark
+      // delivery is text-only in v1: do not silently drop the artifact.
+      return replyError(
+        "unsupported_content",
+        "Feishu/Lark replies currently support text only; artifact content is not delivered to this source.",
+      );
+    }
+    if (content.type !== "text") {
+      return replyError(
+        "invalid_arguments",
+        "reply content.type must be 'text' or 'artifact'",
+      );
+    }
+    if (typeof content.text !== "string" || !content.text.trim()) {
+      return replyError("invalid_arguments", "text reply requires non-empty text");
+    }
+    const ref = entry?.source?.ref;
+    if (typeof ref !== "string" || !ref) {
+      return replyError(
+        "input_not_found",
+        "The inbound input has no platform message reference to reply to.",
+      );
+    }
+    const delivered =
+      typeof adapter.sendExternalReply === "function"
+        ? await adapter.sendExternalReply({ source: entry.source, ref, text: content.text })
+        : { ok: false, error: { code: "unavailable", message: "No external reply transport." } };
+    if (delivered?.ok === true) {
+      return replyResult({ ok: true, input_id: inputId, delivered: true }, false);
+    }
+    return replyResult({
+      ok: false,
+      error: delivered?.error ?? {
+        code: "unavailable",
+        message: "The external app did not accept the reply.",
+      },
+    }, true);
+  }
+  return replyError("unsupported_source", "Unknown input source.");
+}
 
 // Render a `manage_project_tasks` outcome as a complete MCP CallToolResult.
 // The task tool's own envelope already carries `{ ok, error }`, so it is a
@@ -415,13 +589,26 @@ function createBrowserMcpTools(adapter) {
     ...(tab.appUi === true ? { type: APP_UI_TAB_TYPE } : {}),
   });
   return {
-    tools: [browserTool, projectTaskTool, ...SCHEDULE_TOOLS, requestRuntimeRestartTool],
+    tools: [
+      browserTool,
+      projectTaskTool,
+      artifactTool,
+      replyTool,
+      ...SCHEDULE_TOOLS,
+      requestRuntimeRestartTool,
+    ],
     // Main-only restore seam: never part of model arguments or renderer IPC.
     isOwned: tab => owners.get(tab) === tab.state.threadId && Boolean(tab.state.threadId),
     restoreOwnership: grantOwnership,
     async callTool(toolName, input, { threadId, signal }) {
       if (toolName === PROJECT_TASK_TOOL_NAME) {
         return callProjectTaskTool(input, { threadId, adapter });
+      }
+      if (toolName === ARTIFACT_TOOL_NAME) {
+        return artifactCallResult(normalizeArtifactArguments(input));
+      }
+      if (toolName === REPLY_TOOL_NAME) {
+        return callReplyTool(input, { threadId, adapter });
       }
       if (isScheduleToolName(toolName)) {
         let store = null;
