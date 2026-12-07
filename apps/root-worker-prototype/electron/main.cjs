@@ -237,7 +237,6 @@ const {
 const { createAppServerSupervisor } = require("./appServerSupervisor.cjs");
 const {
   createThreadAutoResumeCoordinator,
-  observeThreadAutoResumeNotification,
 } = require("./threadAutoResume.cjs");
 const {
   createBootstrapRuntimeRecovery,
@@ -1184,7 +1183,6 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
-  observeThreadAutoResumeNotification(autoResumeCoordinator, normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
   // in Electron main-process state rather than exposing it to renderer IPC.
@@ -4925,7 +4923,6 @@ function getAutoResumeCoordinator() {
   if (!autoResumeCoordinator) {
     autoResumeCoordinator = createThreadAutoResumeCoordinator({
       sendResumeInput: sendAutoResumeInput,
-      interruptTurn: interruptAutoResumeTurn,
       logger: console,
       diagnosticLogger: bootstrapRecoveryLogger,
     });
@@ -4962,12 +4959,6 @@ async function sendAutoResumeInput(thread, text) {
     skills: [],
     images: [],
   });
-}
-
-// Same RPC the Stop button uses. Kept as a thin wrapper so the coordinator can
-// be unit-tested with an injected interrupt instead of app-server.
-async function interruptAutoResumeTurn(threadId, turnId) {
-  return appServerClient.request("turn/interrupt", { threadId, turnId });
 }
 
 async function listThreads() {
