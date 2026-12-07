@@ -828,6 +828,7 @@ impl std::error::Error for TurnError {}
 #[cfg(test)]
 mod context_usage_knownness_tests {
     use super::*;
+    use utils_absolute_path::test_support::PathBufExt;
 
     #[test]
     fn legacy_and_explicit_knownness_survive_core_to_dto_roundtrip() {
