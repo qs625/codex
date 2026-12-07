@@ -7144,7 +7144,6 @@ dependencies = [
  "image",
  "pretty_assertions",
  "protocol",
- "serde_json",
  "tempfile",
  "utils-image",
 ]

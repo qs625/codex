@@ -125,33 +125,15 @@ pub(in crate::session) fn estimate_user_input_tokens(input: &[UserInput]) -> Opt
         return Some(0);
     }
     // The prompt projection compresses inline images, so estimate that same
-    // form. This is a throwaway in-memory projection; the raw `UserInput` is
+    // form: build the real projection (which also turns `LocalImage` into an
+    // inline image) and compress it exactly like `ContextManager::for_prompt`
+    // does. This is a throwaway in-memory projection; the raw `UserInput` is
     // what gets recorded into the rollout, so nothing here changes durable
     // bytes.
-    let image_count = input
-        .iter()
-        .filter(|item| matches!(item, UserInput::Image { .. }))
-        .count();
-    let image_target_bytes = utils_image::inline_image_target_bytes(image_count);
-    let projected_input = input
-        .iter()
-        .map(|item| match item {
-            UserInput::Image {
-                image_url,
-                attachment_id,
-            } => UserInput::Image {
-                image_url: utils_image::compress_inline_image_data_url(
-                    image_url,
-                    image_target_bytes,
-                ),
-                attachment_id: attachment_id.clone(),
-            },
-            other => other.clone(),
-        })
-        .collect::<Vec<_>>();
     let input_item: ResponseInputItem =
-        model_input::response_input_item_from_user_input(projected_input);
-    let response_item: ResponseItem = input_item.into();
+        model_input::response_input_item_from_user_input(input.to_vec());
+    let mut response_item: ResponseItem = input_item.into();
+    context_manager::compress_inline_images(std::slice::from_mut(&mut response_item));
     estimate_response_item_tokens(&response_item)
 }
 

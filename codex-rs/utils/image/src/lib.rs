@@ -151,6 +151,16 @@ struct ImageCacheKey {
 struct CompressedImageCacheKey {
     digest: [u8; 20],
     target_bytes: usize,
+    kind: CompressedImageKind,
+}
+
+/// Which encoder family produced a cached compression result. The two variants
+/// pick different codecs for the same source bytes, so they must not share an
+/// entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum CompressedImageKind {
+    Any,
+    PngOnly,
 }
 
 struct ImageLruCache<K, V> {
@@ -332,10 +342,17 @@ pub fn compress_inline_image_data_url(image_url: &str, target_bytes: usize) -> S
     let key = CompressedImageCacheKey {
         digest: sha1_digest(&bytes),
         target_bytes,
+        kind: CompressedImageKind::Any,
     };
     let encoded = COMPRESSED_IMAGE_CACHE.get_or_insert_with(key, || {
         match compress_image_bytes(&bytes, target_bytes) {
-            Ok(encoded) => Some(encoded),
+            // Never make the request larger than it already was: a lossless
+            // WebP re-encode of a small, flat PNG can exceed the source PNG,
+            // and a candidate that missed the budget must not be shipped just
+            // because it was the smallest one we could produce. Drop those
+            // here so a cached entry is always a strict improvement.
+            Ok(encoded) if encoded.bytes.len() < bytes.len() => Some(encoded),
+            Ok(_) => None,
             Err(error) => {
                 tracing::warn!(
                     original_bytes = bytes.len(),
@@ -347,12 +364,7 @@ pub fn compress_inline_image_data_url(image_url: &str, target_bytes: usize) -> S
         }
     });
     match encoded {
-        // Never make the request larger than it already was: a lossless WebP
-        // re-encode of a small, flat PNG can exceed the source PNG, and a
-        // candidate that missed the budget must not be shipped just because it
-        // was the smallest one we could produce.
-        Some(encoded) if encoded.bytes.len() < bytes.len() => encoded.into_data_url(),
-        Some(_) => image_url.to_string(),
+        Some(encoded) => encoded.into_data_url(),
         None => image_url.to_string(),
     }
 }
@@ -376,8 +388,25 @@ pub fn compress_inline_png_data_url(image_url: &str, target_bytes: usize) -> Str
     if width <= MAX_DIMENSION && height <= MAX_DIMENSION && bytes.len() <= target_bytes {
         return image_url.to_string();
     }
-    let Ok(dynamic) = image::load_from_memory(&bytes) else {
-        return image_url.to_string();
+    let key = CompressedImageCacheKey {
+        digest: sha1_digest(&bytes),
+        target_bytes,
+        kind: CompressedImageKind::PngOnly,
+    };
+    let encoded = COMPRESSED_IMAGE_CACHE.get_or_insert_with(key, || {
+        compress_png_bytes(&bytes, target_bytes)
+    });
+    match encoded {
+        Some(encoded) => encoded.into_data_url(),
+        None => image_url.to_string(),
+    }
+}
+
+/// Lossless PNG-only compression. Returns the smallest shrinking candidate, or
+/// `None` when nothing beats the source bytes.
+fn compress_png_bytes(bytes: &[u8], target_bytes: usize) -> Option<EncodedImage> {
+    let Ok(dynamic) = image::load_from_memory(bytes) else {
+        return None;
     };
     let (width, height) = dynamic.dimensions();
     let (source_width, source_height) = (width, height);
@@ -406,7 +435,7 @@ pub fn compress_inline_png_data_url(image_url: &str, target_bytes: usize) -> Str
             height: resized.height(),
         };
         if candidate.bytes.len() < bytes.len() && candidate.bytes.len() <= target_bytes {
-            return candidate.into_data_url();
+            return Some(candidate);
         }
         if candidate.bytes.len() < bytes.len()
             && best
@@ -416,10 +445,7 @@ pub fn compress_inline_png_data_url(image_url: &str, target_bytes: usize) -> Str
             best = Some(candidate);
         }
     }
-    match best {
-        Some(candidate) => candidate.into_data_url(),
-        None => image_url.to_string(),
-    }
+    best
 }
 
 fn encode_png_best(image: &DynamicImage) -> Result<Vec<u8>, ImageProcessingError> {
@@ -912,6 +938,33 @@ mod tests {
             tight, loose,
             "different budgets must not share a cache entry"
         );
+    }
+
+    #[test]
+    fn png_only_compression_keeps_png_and_does_not_share_the_generic_cache_entry() {
+        let mut image = ImageBuffer::from_pixel(2048, 1286, Rgba([0u8, 0, 0, 0]));
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            let alpha = if (x + y) % 2 == 0 { 0 } else { 255 };
+            *pixel = Rgba([(x % 251) as u8, (y % 241) as u8, 120, alpha]);
+        }
+        let bytes = image_bytes(&image, ImageFormat::Png);
+        let url = data_url(&bytes, "image/png");
+
+        // The alpha image forces the generic path onto lossless WebP, so the
+        // two calls must not reuse each other's cached result.
+        let generic = compress_inline_image_data_url(&url, 96 * 1024);
+        let png_only = compress_inline_png_data_url(&url, 96 * 1024);
+
+        assert!(
+            png_only.starts_with("data:image/png;base64,"),
+            "png-only path must keep the PNG MIME type: {}",
+            &png_only[..png_only.len().min(32)]
+        );
+        assert!(generic.starts_with("data:image/"));
+        assert_ne!(generic, png_only);
+        let payload = base64_image_data_url_payload(&png_only).expect("inline payload");
+        let decoded = decode_base64_image_bytes(payload).expect("decode");
+        assert!(decoded.len() < bytes.len(), "png-only path must shrink");
     }
 
     #[test]

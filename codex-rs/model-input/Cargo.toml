@@ -21,5 +21,4 @@ anyhow = { workspace = true }
 base64 = { workspace = true }
 image = { workspace = true, features = ["jpeg", "png", "webp"] }
 pretty_assertions = { workspace = true }
-serde_json = { workspace = true }
 tempfile = { workspace = true }
