@@ -891,3 +891,35 @@ test("reply rejects agent/event sources and unknown input ids with typed errors"
     await server.stop();
   }
 });
+
+test("reply on client input rejects malformed content types instead of reporting success", async () => {
+  const { tools } = makeClientToolTools({
+    inputs: { "A:client-1": { source: { kind: "client", label: "Morpheus" }, ref: null } },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    for (const content of [
+      { type: "bogus", text: "x" },
+      { text: "x" },
+      { type: "text", text: "  " },
+    ]) {
+      const reply = await post(endpoint, {
+        id: JSON.stringify(content), method: "tools/call",
+        params: {
+          name: "reply",
+          arguments: { input_id: "client-1", content },
+          _meta: { threadId: "A" },
+        },
+      });
+      assert.equal(reply.result.isError, true, JSON.stringify(content));
+      assert.equal(
+        reply.result.structuredContent.error.code,
+        "invalid_arguments",
+        JSON.stringify(content),
+      );
+    }
+  } finally {
+    await server.stop();
+  }
+});

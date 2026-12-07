@@ -13,6 +13,9 @@ const { promisify } = require("node:util");
 
 const execFileAsync = promisify(execFile);
 const REPLY_TIMEOUT_MS = 30_000;
+// Keep argv bounded: the same 256KB ceiling publish_artifact uses for inline
+// content, measured in UTF-8 bytes.
+const MAX_REPLY_TEXT_BYTES = 256 * 1024;
 
 function resolveLarkIdentity(raw = process.env.LARK_AS) {
   return String(raw ?? "").trim() === "user" ? "user" : "bot";
@@ -40,6 +43,15 @@ async function sendLarkTextReply({ messageId, text, run = execFileAsync }) {
   if (typeof text !== "string" || !text.trim()) {
     return { ok: false, error: { code: "invalid_arguments", message: "Lark text reply cannot be empty." } };
   }
+  if (Buffer.byteLength(text, "utf8") > MAX_REPLY_TEXT_BYTES) {
+    return {
+      ok: false,
+      error: {
+        code: "invalid_arguments",
+        message: `Lark text reply exceeds ${MAX_REPLY_TEXT_BYTES} bytes.`,
+      },
+    };
+  }
   try {
     await run("lark-cli", buildLarkReplyArgv({ messageId, text }), {
       timeout: REPLY_TIMEOUT_MS,
@@ -61,6 +73,7 @@ async function sendLarkTextReply({ messageId, text, run = execFileAsync }) {
 }
 
 module.exports = {
+  MAX_REPLY_TEXT_BYTES,
   REPLY_TIMEOUT_MS,
   buildLarkReplyArgv,
   resolveLarkIdentity,

@@ -45,3 +45,17 @@ test("sendLarkTextReply returns typed failures instead of throwing", async () =>
   assert.equal((await sendLarkTextReply({ messageId: "", text: "hi" })).error.code, "input_not_found");
   assert.equal((await sendLarkTextReply({ messageId: "om_1", text: " " })).error.code, "invalid_arguments");
 });
+
+test("lark text replies are bounded by UTF-8 byte length", async () => {
+  let called = false;
+  const result = await sendLarkTextReply({
+    messageId: "om_1",
+    text: "好".repeat(100_000),
+    run: async () => {
+      called = true;
+      return { stdout: "{}", stderr: "" };
+    },
+  });
+  assert.equal(called, false);
+  assert.equal(result.error.code, "invalid_arguments");
+});

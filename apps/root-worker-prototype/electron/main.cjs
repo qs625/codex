@@ -5103,6 +5103,9 @@ async function unsubscribeThread(threadId) {
   });
   const status =
     response.status === "unsubscribed" ? "unsubscribed" : "notSubscribed";
+  // Deliberately keep the `reply` input index here: idle unsubscribe does not
+  // mean the thread is gone, and `reply` may still target inputs it already
+  // received. The index is cleared on archive/delete instead.
   return { status };
 }
 

@@ -17,6 +17,8 @@
 // call arguments. If upstream trimming ever strips `arguments`, the artifact
 // card silently disappears after a restart.
 
+const MORPHEUS_BROWSER_SERVER_NAME = "morpheus_browser";
+
 const ARTIFACT_TOOL_NAME = "publish_artifact";
 
 const ARTIFACT_TOOL_DESCRIPTION =
@@ -249,6 +251,7 @@ function normalizeReplyArtifactArguments(content) {
 
 module.exports = {
   ARTIFACT_TOOL_NAME,
+  MORPHEUS_BROWSER_SERVER_NAME,
   buildArtifactMcpTool,
   normalizeArtifactArguments,
   normalizeReplyArtifactArguments,

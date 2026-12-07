@@ -181,6 +181,15 @@ async function callReplyTool(input, { threadId, adapter }) {
         artifact: normalized.artifact,
       }, false);
     }
+    if (content.type !== "text") {
+      return replyError(
+        "invalid_arguments",
+        "reply content.type must be 'text' or 'artifact'",
+      );
+    }
+    if (typeof content.text !== "string" || !content.text.trim()) {
+      return replyError("invalid_arguments", "text reply requires non-empty text");
+    }
     return replyResult({
       ok: true,
       note: "Client input replies need no extra delivery; the agent message itself is the reply.",

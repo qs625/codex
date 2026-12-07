@@ -3,6 +3,7 @@
 // not a copy).
 
 export declare const ARTIFACT_TOOL_NAME: string;
+export declare const MORPHEUS_BROWSER_SERVER_NAME: string;
 
 export declare function buildArtifactMcpTool(): {
   name: string;

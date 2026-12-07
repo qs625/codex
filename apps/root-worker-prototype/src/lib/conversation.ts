@@ -18,6 +18,7 @@ import { selectRunningActiveCommandItems } from "./activeCommands";
 import { buildConversationCells } from "./conversationCompact";
 import {
   ARTIFACT_TOOL_NAME,
+  MORPHEUS_BROWSER_SERVER_NAME,
   normalizeArtifactArguments,
   normalizeReplyArtifactArguments,
 } from "../../electron/artifactTool.cjs";
@@ -1408,6 +1409,11 @@ function buildArtifactEntryFromMcpToolCall(
   author: string,
   timestamp: string,
 ): ConversationEntry | null {
+  // Only the client-owned morpheus_browser server may produce these cards; a
+  // third-party server exposing the same tool name must not impersonate them.
+  if (item.server !== MORPHEUS_BROWSER_SERVER_NAME) {
+    return null;
+  }
   if (item.status !== "completed" || item.error != null) {
     return null;
   }

@@ -1496,6 +1496,29 @@ test("renders an artifact card from a reply MCP tool call carrying artifact cont
   assert.equal(entries[0]!.artifact?.title, "Reply card");
 });
 
+test("a same-named tool from another MCP server does not render as an artifact card", () => {
+  const entries = buildConversationEntries(
+    makeThread([
+      {
+        type: "mcpToolCall",
+        id: "foreign-artifact",
+        server: "third_party",
+        tool: "publish_artifact",
+        status: "completed",
+        arguments: {
+          title: "Impostor",
+          source: { type: "inline", content: "<svg/>", mimeType: "image/svg+xml" },
+        },
+        result: null,
+        error: null,
+        durationMs: 1,
+      },
+    ]),
+  );
+  assert.equal(entries[0]!.kind, "tool");
+  assert.equal(entries[0]!.artifact, undefined);
+});
+
 test("a failed publish_artifact MCP call stays an ordinary tool row, not an artifact card", () => {
   const entries = buildConversationEntries(
     makeThread([
