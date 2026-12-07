@@ -42,7 +42,60 @@ import {
 import { planConversationContentChangeScroll } from "../lib/conversationScroll";
 import { normalizeThreadSnapshot } from "../lib/thread";
 import { buildConversationCells } from "../lib/conversationCompact";
+import { placeRetryRowAfterAnchor } from "../lib/retryRowState";
 import type { ConversationCell, ConversationEntry, Thread } from "../types";
+
+test("retry row stays after the anchor entry when later tools merge into the same cell", () => {
+  const tool = (id: string, turnId: string): ConversationEntry => ({
+    id,
+    turnId,
+    kind: "tool",
+    author: "Agent",
+    role: "agent",
+    text: id,
+    timestamp: "17:16",
+    attachments: [],
+    toolStatus: "completed",
+  });
+  // The retry fires after tool-b; tool-c arrives later in the same turn and is
+  // merged into the same cell (cell id stays "tool-b", now the last cell).
+  const cells = buildConversationCells([
+    tool("tool-a", "turn-1"),
+    tool("tool-b", "turn-2"),
+    tool("tool-c", "turn-2"),
+  ]);
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "tool-b",
+    entryId: "tool-b",
+  });
+  assert.equal(placement.extraRowIndex, 1);
+
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={placement.cells}
+      extraRows={[
+        {
+          index: placement.extraRowIndex!,
+          id: "retry:turn-2",
+          estimatedHeight: 19,
+          node: <div data-test-retry-row="true" />,
+        },
+      ]}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  const anchorIndex = markup.indexOf('data-conversation-entry-ids="tool-b"');
+  const retryIndex = markup.indexOf("data-test-retry-row");
+  const laterIndex = markup.indexOf('data-conversation-entry-ids="tool-c"');
+  assert.ok(anchorIndex >= 0 && retryIndex >= 0 && laterIndex >= 0);
+  assert.ok(anchorIndex < retryIndex, "retry row must follow the anchor entry");
+  assert.ok(retryIndex < laterIndex, "later merged entries must stay behind the retry row");
+});
 
 test("virtual list renders every grouped patch with its own file/status controls; singleton stays direct", () => {
   const patch = (id: string, status: string): ConversationEntry => ({

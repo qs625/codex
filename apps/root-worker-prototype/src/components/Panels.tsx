@@ -37,6 +37,7 @@ import {
   type RunConfigSelection,
 } from "../lib/runConfig";
 import type { ConversationScrollMemory } from "../lib/conversationScroll";
+import { placeRetryRowAfterAnchor } from "../lib/retryRowState";
 import { toErrorMessage } from "../lib/shared";
 import {
   MarkdownImageBasePathProvider,
@@ -1713,6 +1714,30 @@ function ConversationPanelImpl({
       locale,
     ],
   );
+  // Inline retry row: insert once right after the last entry that existed when
+  // the retry began, so it stays between the pre-retry item and any recovered
+  // content. The anchor cell can absorb later entries, so the placement splits
+  // it at the anchor entry and puts the row between the two halves.
+  const retryRowPlacement = useMemo(
+    () => placeRetryRowAfterAnchor(conversationCells, retryRow?.anchor),
+    [retryRow?.anchor, conversationCells],
+  );
+  const displayedConversationCells = retryRowPlacement.cells;
+  const conversationExtraRows = useMemo(() => {
+    const index = retryRowPlacement.extraRowIndex;
+    if (!retryRow || index == null) {
+      return undefined;
+    }
+    return [
+      {
+        index,
+        id: `retry:${retryRow.turnId ?? "turn"}`,
+        estimatedHeight: RETRY_ROW_HEIGHT,
+        node: <RetryStatusCard state={retryRow} />,
+      },
+    ];
+  }, [retryRow, retryRowPlacement]);
+
   const conversationSearchMatches = conversationSearchResults.results;
   const safeActiveSearchIndex =
     conversationSearchMatches.length > 0
@@ -1736,28 +1761,6 @@ function ConversationPanelImpl({
     conversationFocusSource === "search" && focusedSearchItem
       ? focusedSearchItem
       : focusedConversationItem;
-  // Inline retry row: insert once at the cell that was last displayed when the
-  // retry began, so it stays between the pre-retry item and any recovered
-  // content. Recomputed from the anchor id each render; falls back to the end
-  // when the anchor cell is no longer present.
-  const conversationExtraRows = useMemo(() => {
-    if (!retryRow || conversationCells.length === 0) {
-      return undefined;
-    }
-    const anchorIndex = retryRow.anchorCellId
-      ? conversationCells.findIndex((cell) => cell.id === retryRow.anchorCellId)
-      : -1;
-    const index =
-      anchorIndex >= 0 ? anchorIndex : conversationCells.length - 1;
-    return [
-      {
-        index,
-        id: `retry:${retryRow.turnId ?? "turn"}`,
-        estimatedHeight: RETRY_ROW_HEIGHT,
-        node: <RetryStatusCard state={retryRow} />,
-      },
-    ];
-  }, [retryRow, conversationCells]);
   const slashMenuVisible =
     composerPopover === null && slashQuery !== null && dismissedSlashQuery !== slashQuery;
   const commandSlashSuggestions = slashSuggestions.filter(
@@ -1787,7 +1790,7 @@ function ConversationPanelImpl({
     setConversationSearchPending(true);
     const timer = globalThis.setTimeout(() => {
       void buildConversationSearchResultsAsync(
-        conversationCells,
+        displayedConversationCells,
         conversationSearchQuery,
         { signal: controller.signal },
       )
@@ -1811,7 +1814,11 @@ function ConversationPanelImpl({
       globalThis.clearTimeout(timer);
       controller.abort();
     };
-  }, [conversationCells, conversationSearchOpen, conversationSearchQuery]);
+  }, [
+    displayedConversationCells,
+    conversationSearchOpen,
+    conversationSearchQuery,
+  ]);
 
   useEffect(() => {
     setSelectedSlashIndex(0);
@@ -2008,7 +2015,7 @@ function ConversationPanelImpl({
               <ConversationVirtualList
                 onOpenRecordedPatch={onOpenRecordedPatch}
                 key={selectedThreadId}
-                cells={conversationCells}
+                cells={displayedConversationCells}
                 extraRows={conversationExtraRows}
                 conversationKey={selectedThreadId}
                 containerRef={conversationScrollRef}
