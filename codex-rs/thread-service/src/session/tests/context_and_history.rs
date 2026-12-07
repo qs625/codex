@@ -8902,3 +8902,62 @@ async fn mcp_input_sink_projects_text_and_image_attachments() {
         }
     );
 }
+
+/// The canonical user-message projection is what gets persisted, so recording
+/// it must keep the exact original image bytes. Compression happens only in
+/// `for_prompt`.
+#[tokio::test]
+async fn recorded_user_prompt_keeps_original_image_bytes_in_rollout() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+    use image::ImageBuffer;
+    use image::Rgba;
+
+    let (mut session, context) = make_session_and_context().await;
+    attach_thread_persistence(&mut session).await;
+
+    let mut png = ImageBuffer::from_pixel(2048, 1286, Rgba([250u8, 250, 250, 255]));
+    for (x, y, pixel) in png.enumerate_pixels_mut() {
+        *pixel = if (x / 3 + y / 3) % 2 == 0 {
+            Rgba([16, 16, 16, 255])
+        } else {
+            Rgba([(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 233) as u8, 255])
+        };
+    }
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(png)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("encode png");
+    let png_bytes = encoded.into_inner();
+    let original_url = format!("data:image/png;base64,{}", BASE64_STANDARD.encode(&png_bytes));
+
+    let input = vec![UserInput::Image {
+        image_url: original_url.clone(),
+        attachment_id: Some("img-raw".to_string()),
+    }];
+    let projected = model_input::project_user_input(input.clone());
+    session
+        .record_user_prompt_and_emit_turn_item(
+            &context,
+            &input,
+            ResponseItem::from(projected.response_input_item),
+            projected.model_input_provenance,
+        )
+        .await;
+    session.flush_rollout().await.expect("flush rollout");
+
+    let persisted = current_segment_raw_items(&session).await;
+    let image_url = persisted
+        .iter()
+        .find_map(|item| match item {
+            RolloutItem::ResponseItem(ResponseItem::Message { content, .. }) => content
+                .iter()
+                .find_map(|content| match content {
+                    ContentItem::InputImage { image_url, .. } => Some(image_url.clone()),
+                    _ => None,
+                }),
+            _ => None,
+        })
+        .expect("persisted image");
+    assert_eq!(image_url, original_url);
+}

@@ -347,9 +347,100 @@ pub fn compress_inline_image_data_url(image_url: &str, target_bytes: usize) -> S
         }
     });
     match encoded {
-        Some(encoded) => encoded.into_data_url(),
+        // Never make the request larger than it already was: a lossless WebP
+        // re-encode of a small, flat PNG can exceed the source PNG, and a
+        // candidate that missed the budget must not be shipped just because it
+        // was the smallest one we could produce.
+        Some(encoded) if encoded.bytes.len() < bytes.len() => encoded.into_data_url(),
+        Some(_) => image_url.to_string(),
         None => image_url.to_string(),
     }
+}
+
+/// Like [`compress_inline_image_data_url`], but only ever emits PNG.
+///
+/// `ImageGenerationCall.result` is bare base64 that consumers wrap as
+/// `data:image/png;base64,...`, so switching to JPEG/WebP there would change
+/// the declared MIME type. This variant downscales and re-encodes losslessly,
+/// and returns the original when that would not shrink the payload.
+pub fn compress_inline_png_data_url(image_url: &str, target_bytes: usize) -> String {
+    let Some(payload) = base64_image_data_url_payload(image_url) else {
+        return image_url.to_string();
+    };
+    let Ok(bytes) = decode_base64_image_bytes(payload) else {
+        return image_url.to_string();
+    };
+    let Some((width, height)) = header_dimensions(&bytes) else {
+        return image_url.to_string();
+    };
+    if width <= MAX_DIMENSION && height <= MAX_DIMENSION && bytes.len() <= target_bytes {
+        return image_url.to_string();
+    }
+    let Ok(dynamic) = image::load_from_memory(&bytes) else {
+        return image_url.to_string();
+    };
+    let (width, height) = dynamic.dimensions();
+    let (source_width, source_height) = (width, height);
+    let initial_scale = if width.max(height) > MAX_DIMENSION {
+        f64::from(MAX_DIMENSION) / f64::from(width.max(height))
+    } else {
+        1.0
+    };
+    let mut best: Option<EncodedImage> = None;
+    for extra in [1.0_f64, 0.75, 0.5625] {
+        let scale = initial_scale * extra;
+        let width = ((f64::from(source_width) * scale).round() as u32).max(1);
+        let height = ((f64::from(source_height) * scale).round() as u32).max(1);
+        let resized = if width == dynamic.width() && height == dynamic.height() {
+            std::borrow::Cow::Borrowed(&dynamic)
+        } else {
+            std::borrow::Cow::Owned(dynamic.resize_exact(width, height, FilterType::Triangle))
+        };
+        let Ok(encoded) = encode_png_best(&resized) else {
+            continue;
+        };
+        let candidate = EncodedImage {
+            bytes: encoded,
+            mime: format_to_mime(ImageFormat::Png),
+            width: resized.width(),
+            height: resized.height(),
+        };
+        if candidate.bytes.len() < bytes.len() && candidate.bytes.len() <= target_bytes {
+            return candidate.into_data_url();
+        }
+        if candidate.bytes.len() < bytes.len()
+            && best
+                .as_ref()
+                .is_none_or(|best| candidate.bytes.len() < best.bytes.len())
+        {
+            best = Some(candidate);
+        }
+    }
+    match best {
+        Some(candidate) => candidate.into_data_url(),
+        None => image_url.to_string(),
+    }
+}
+
+fn encode_png_best(image: &DynamicImage) -> Result<Vec<u8>, ImageProcessingError> {
+    use image::codecs::png::CompressionType;
+    use image::codecs::png::FilterType as PngFilter;
+    let mut buffer = Vec::new();
+    let rgba = image.to_rgba8();
+    let encoder =
+        PngEncoder::new_with_quality(&mut buffer, CompressionType::Best, PngFilter::Adaptive);
+    encoder
+        .write_image(
+            rgba.as_raw(),
+            image.width(),
+            image.height(),
+            ColorType::Rgba8.into(),
+        )
+        .map_err(|source| ImageProcessingError::Encode {
+            format: ImageFormat::Png,
+            source,
+        })?;
+    Ok(buffer)
 }
 
 /// Dimensions from the image header only. Falls back to a full decode for
@@ -766,6 +857,24 @@ mod tests {
         let compressed = compress_inline_image_data_url(&url, INLINE_IMAGE_TARGET_BYTES);
 
         assert_eq!(compressed, url);
+    }
+
+    #[test]
+    fn compression_never_returns_a_larger_payload() {
+        // A flat, oversized-but-tiny PNG: resizing + lossless WebP can be
+        // bigger than the source, so the guard must return the original.
+        let image = ImageBuffer::from_pixel(4096, 4096, Rgba([255u8, 255, 255, 255]));
+        let bytes = image_bytes(&image, ImageFormat::Png);
+        let url = data_url(&bytes, "image/png");
+
+        let compressed = compress_inline_image_data_url(&url, 64 * 1024);
+
+        assert!(
+            compressed.len() <= url.len(),
+            "compression must never grow the payload: {} -> {}",
+            url.len(),
+            compressed.len()
+        );
     }
 
     #[test]

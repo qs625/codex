@@ -2,8 +2,6 @@ use std::path::Path;
 
 use utils_image::ImageProcessingError;
 use utils_image::PromptImageMode;
-use utils_image::compress_inline_image_data_url;
-use utils_image::inline_image_target_bytes;
 use utils_image::load_for_prompt_bytes;
 use protocol::items::ModelInputProvenance;
 use protocol::items::ModelInputProvenanceSegment;
@@ -35,11 +33,6 @@ pub struct ProjectedUserInput {
 }
 
 pub fn project_user_input(items: Vec<UserInput>) -> ProjectedUserInput {
-    let image_count = items
-        .iter()
-        .filter(|item| matches!(item, UserInput::Image { .. } | UserInput::LocalImage { .. }))
-        .count();
-    let image_target_bytes = inline_image_target_bytes(image_count);
     let mut image_index = 0;
     let mut content = Vec::new();
     let mut segments = Vec::new();
@@ -53,10 +46,10 @@ pub fn project_user_input(items: Vec<UserInput>) -> ProjectedUserInput {
             } => {
                 image_index += 1;
                 let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
-                image_content_items(
-                    compress_inline_image_data_url(&image_url, image_target_bytes),
-                    &attachment_id,
-                )
+                // Deliberately uncompressed: this projection is recorded into
+                // the rollout, which must keep the original bytes. The model
+                // request is budgeted later in `ContextManager::for_prompt`.
+                image_content_items(image_url, &attachment_id)
             }
             UserInput::LocalImage {
                 path,
@@ -65,22 +58,13 @@ pub fn project_user_input(items: Vec<UserInput>) -> ProjectedUserInput {
                 image_index += 1;
                 let attachment_id = attachment_id.unwrap_or_else(new_image_attachment_id);
                 match std::fs::read(&path) {
-                    Ok(file_bytes) => {
-                        let mut content = local_image_content_items_with_label_number(
-                            &path,
-                            file_bytes,
-                            Some(image_index),
-                            Some(attachment_id),
-                            PromptImageMode::ResizeToFit,
-                        );
-                        for item in &mut content {
-                            if let ContentItem::InputImage { image_url, .. } = item {
-                                *image_url =
-                                    compress_inline_image_data_url(image_url, image_target_bytes);
-                            }
-                        }
-                        content
-                    }
+                    Ok(file_bytes) => local_image_content_items_with_label_number(
+                        &path,
+                        file_bytes,
+                        Some(image_index),
+                        Some(attachment_id),
+                        PromptImageMode::ResizeToFit,
+                    ),
                     Err(err) => vec![local_image_error_placeholder(&path, err)],
                 }
             }
@@ -229,7 +213,6 @@ mod tests {
     use protocol::models::ContentItem;
     use protocol::models::DEFAULT_IMAGE_DETAIL;
     use protocol::models::ResponseInputItem;
-    use protocol::models::ResponseItem;
     use protocol::models::image_close_tag_text;
     use protocol::models::image_open_tag_text_with_attachment_id;
     use protocol::models::local_image_open_tag_text_with_attachment_id;
@@ -334,8 +317,11 @@ mod tests {
         )
     }
 
+    /// The projection is recorded verbatim into the rollout, so it must keep the
+    /// exact image bytes the user supplied. Compression belongs to
+    /// `ContextManager::for_prompt`, never here.
     #[test]
-    fn large_inline_image_is_compressed_before_entering_the_request() -> Result<()> {
+    fn user_input_projection_preserves_original_image_bytes() -> Result<()> {
         let original = detail_rich_png(2048, 1286);
         let url = png_data_url(&original);
         let item = response_input_item_from_user_input(vec![UserInput::Image {
@@ -348,45 +334,30 @@ mod tests {
         let ContentItem::InputImage { image_url, .. } = &content[1] else {
             panic!("expected image");
         };
-        assert!(image_url.starts_with("data:image/"));
-        assert!(image_url.len() < url.len());
-        use base64::Engine;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(image_url.split_once(',').expect("data url comma").1)
-            .expect("decode");
-        assert!(bytes.len() <= utils_image::INLINE_IMAGE_TARGET_BYTES);
-        assert!(image_url.len() < 900 * 1024);
+        assert_eq!(image_url, &url, "rollout projection must not rewrite image bytes");
         Ok(())
     }
 
     #[test]
-    fn serialized_request_shrinks_for_compressed_image() -> Result<()> {
-        let original = detail_rich_png(2048, 1286);
-        let url = png_data_url(&original);
-        let compressed =
-            compress_inline_image_data_url(&url, utils_image::INLINE_IMAGE_TARGET_BYTES);
-        let uncompressed_item = ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: vec![ContentItem::InputImage {
-                image_url: url,
-                detail: Some(DEFAULT_IMAGE_DETAIL),
-            }],
-            phase: None,
+    fn local_image_projection_preserves_decoded_bytes() -> Result<()> {
+        let original = detail_rich_png(1024, 768);
+        let dir = tempdir()?;
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, &original)?;
+        let item = response_input_item_from_user_input(vec![UserInput::LocalImage {
+            path,
+            attachment_id: Some("img-local".to_string()),
+        }]);
+        let ResponseInputItem::Message { content, .. } = item else {
+            panic!("expected message");
         };
-        let compressed_item: ResponseItem =
-            response_input_item_from_user_input(vec![UserInput::Image {
-                image_url: compressed,
-                attachment_id: Some("img-a".to_string()),
-            }])
-            .into();
-        let uncompressed_bytes = serde_json::to_string(&uncompressed_item)
-            .expect("serialize")
-            .len();
-        let compressed_bytes = serde_json::to_string(&compressed_item)
-            .expect("serialize")
-            .len();
-        assert!(compressed_bytes * 2 < uncompressed_bytes);
+        let Some(ContentItem::InputImage { image_url, .. }) = content
+            .iter()
+            .find(|item| matches!(item, ContentItem::InputImage { .. }))
+        else {
+            panic!("expected image");
+        };
+        assert!(image_url.starts_with("data:image/"));
         Ok(())
     }
 
