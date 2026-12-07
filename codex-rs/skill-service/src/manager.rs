@@ -214,9 +214,6 @@ pub(crate) struct SkillScanPerf {
     /// including semaphore queueing. Per-load values let a harness separate the
     /// walk critical path from CPU-bound assembly contention.
     pub(crate) load_scan_phase_nanos: std::sync::Mutex<Vec<u64>>,
-    /// Every root path actually walked, in order. Lets a harness prove which
-    /// shared roots single-flight coalesced and which were walked per key.
-    pub(crate) walk_paths: std::sync::Mutex<Vec<std::path::PathBuf>>,
     /// `(path, nanos)` for every walk, so a harness can find the straggler root.
     pub(crate) walk_durations: std::sync::Mutex<Vec<(std::path::PathBuf, u64)>>,
 }
@@ -240,10 +237,6 @@ impl SkillScanPerf {
         self.cache_write_wait_nanos.store(0, Relaxed);
         self.cache_writes.store(0, Relaxed);
         self.load_scan_phase_nanos
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
-        self.walk_paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
@@ -734,11 +727,6 @@ impl SkillService {
                 .walks
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             self.scan_perf
-                .walk_paths
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(root.path.to_path_buf());
-            self.scan_perf
                 .walk_durations
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -891,6 +879,10 @@ impl SkillService {
 
     /// Pin `$HOME` for this service so the measurement harness uses a synthetic
     /// `~/.agents/skills` instead of the real one. Test-only.
+    ///
+    /// Only `skills_for_config` honors this (via `resolve_skill_roots`);
+    /// `skills_for_cwd` still resolves the real home. The cold-load harness only
+    /// drives `skills_for_config`, so it never reads the real `~/.agents/skills`.
     #[cfg(test)]
     pub(crate) fn install_test_home_dir(&self, home: AbsolutePathBuf) {
         *self

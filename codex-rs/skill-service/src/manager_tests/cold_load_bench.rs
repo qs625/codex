@@ -5,8 +5,18 @@
 //! keys) but the *same* user/system/plugin roots.
 //!
 //! It prints a breakdown table and asserts only structural facts (no wall-clock
-//! thresholds), so it is safe on a loaded CI box. Run with
-//! `cargo test -p skill-service --lib cold_load_bench -- --nocapture`.
+//! thresholds), so it is safe on a loaded CI box.
+//!
+//! The timing harnesses are `#[ignore]`d so the default suite stays fast. Run
+//! them **serially** (`--test-threads=1`): the walk semaphore is process-global,
+//! so parallel harnesses would contend for the very permits being measured.
+//!
+//! ```text
+//! cargo test -p skill-service --lib cold_load_bench -- --ignored --nocapture --test-threads=1
+//! ```
+//!
+//! `cold_load_bench_matches_per_key_reference` is not ignored: it is the
+//! equivalence guard for the shared-root path and runs in CI.
 //!
 //! All data is synthetic under `tempfile::TempDir`; the real `~/.agents/skills`
 //! is pinned away by `install_test_home_dir`.
@@ -26,7 +36,6 @@ use std::time::Duration;
 use tempfile::TempDir;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_absolute_path::test_support::PathExt;
-
 
 /// Production restart recovery cold-loaded 16 interrupted threads at once.
 const PROJECTS: usize = 16;
@@ -196,7 +205,10 @@ fn service_for(fixture: &Fixture) -> Arc<SkillService> {
     service
 }
 
+/// Nearest-rank percentile (no interpolation). Panics on an empty slice; every
+/// call site passes a non-empty run.
 fn percentile(values: &[Duration], percent: usize) -> Duration {
+    assert!(!values.is_empty(), "percentile of an empty sample");
     let mut sorted = values.to_vec();
     sorted.sort();
     let index = ((sorted.len() - 1) * percent) / 100;
@@ -372,7 +384,6 @@ async fn cold_load_bench_shared_roots() {
 
 /// Equivalence: the concurrent shared-root path must match a fresh per-key
 /// cold compute field by field.
-#[ignore = "measurement harness; run with --ignored --nocapture"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
 async fn cold_load_bench_matches_per_key_reference() {
     let fixture = fixture();
@@ -484,8 +495,9 @@ async fn cold_load_bench_per_session_services() {
     // One service per project == one per session in production.
     let services: Vec<Arc<SkillService>> =
         fixture.projects.iter().map(|_| service_for(&fixture)).collect();
-    let probe = service_for(&fixture);
-    probe.scan_perf().reset();
+    for service in &services {
+        service.scan_perf().reset();
+    }
 
     let started = std::time::Instant::now();
     let handles: Vec<_> = services
