@@ -31,7 +31,6 @@ import { isExternalHttpUrl } from "../lib/approvalRequests";
 import { ZoomableImage } from "./ZoomableImage";
 import {
   Counts,
-  FileChangeRow,
   PatchFileRows,
   patchStatus,
   patchStatusClass,

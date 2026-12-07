@@ -135,6 +135,17 @@ test("continuous patch group renders patch rows as peers with independent record
     assert.equal(Math.round(patchBox.height), Math.round(beforeBox.height));
     assert.equal(Math.round(patchBox.height), Math.round(afterBox.height));
     assert.equal(await group.locator(".tool-v3-patch > .tool-v3-cluster").count(), 0);
+    // Consecutive patch wrappers must keep the 1px row separator that
+    // `button + button` gives ordinary rows; the wrappers break that sibling
+    // selector, so the wrap-specific rule has to cover patch + patch too.
+    const borderTop = (selector: string) =>
+      page.locator(selector).evaluate((element) =>
+        getComputedStyle(element as HTMLElement).borderTopWidth,
+      );
+    assert.equal(await borderTop('.tool-v3-patch[data-conversation-entry-ids="first"]'), "1px");
+    assert.equal(await borderTop('.tool-v3-patch[data-conversation-entry-ids="second"]'), "1px");
+    assert.equal(await borderTop('.tool-v3-patch[data-conversation-entry-ids="third"]'), "1px");
+    assert.equal(await borderTop('.tool-v3-row[data-tool-transaction-id="after"]'), "1px");
     for (const id of ["first", "second", "third"]) {
       assert.equal(await row(id).getAttribute("aria-expanded"), "false");
       assert.equal(await files(id).first().isVisible(), false);

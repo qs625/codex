@@ -5784,6 +5784,7 @@ button.input-fact-content {
 /* The patch row is wrapped so its file list can sit under it; keep the same
    row separators the sibling `button + button` rule gives ordinary rows. */
 .tool-v3-row + .tool-v3-patch,
+.tool-v3-patch + .tool-v3-patch,
 .tool-v3-patch + .tool-v3-row {
   border-top: 1px solid #eceef1;
 }
