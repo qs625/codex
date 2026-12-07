@@ -15,23 +15,42 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ## Active queue — 2026-12-07
 
-### Installed now (2026-12-07 10:47)
+### Installed now (2026-12-07 22:24)
 
-- Capsule `sha256:4f6617dce27d…`，sourceCommit `834b204c79`，288 entries，codesign
-  `--deep --strict` exit 0，directChild pid 45725，externalPrevious `fc4551c0`（可回滚）。
-- canonical main = `834b204c79`（`Merge perf/tool-suggest-plugin-scan-cache`）。
-- 本轮已合并并安装生效：`04dad56e32` 归档终态化 + 陈旧 archived-active 修复；`57a010c815`
-  代码整理第 2 轮（-635 行零引用 pub API）；`834b204c79` tool_suggest 插件扫描缓存。
+- Capsule `sha256:64cdc20ebff01edbc73985c9ba763053b2317887d68a68bfe9f968fc3dc49306`，
+  sourceCommit `ae7ae95531`，288 entries，codesign `--deep --strict` valid，payload app-server
+  299MB release（`debug_assertions` 0）。已 `select-candidate` + `request_runtime_restart` 生效，
+  directChild pid 51202（22:24:02 启动）运行新 capsule；externalPrevious `f178ae34`（可回滚）。
+- canonical main = `ae7ae95531`（含 `38987ae2c9` 图片压缩、`29cdfa051d` 输入/reply 设计定稿）。
+- 安装态核验：`bootstrap-recovery.jsonl` 14:24:08.364 fanout begin → 14:24:09.745 end，
+  7 succeeded / 0 failed；morpheus-client MCP server initialize + tools/list 正常（8 个工具：
+  browser / manage_project_tasks / publish_artifact / reply / request_runtime_restart /
+  schedule_list / schedule_subscribe / schedule_unsubscribe）。
+- 已收口 done：`5535097f` 删恢复并发槽位、`af8c474c` 工具走 MCP、`48b61ca6` 组内 patch 同级行、
+  `e31ed73e` 图片压缩、`d93ae10b` MCP elicitation never。
+
+### Installed now (2026-12-07 19:10)
+
+- Capsule `sha256:3107d638556371cf1e1cb4bd02193d21e6046444b2ea75a48380d73882d73aa4`，
+  sourceCommit `f12654ca66`，288 entries，553MB，codesign `--deep --strict` valid，app-server
+  release 286MB（无 debug_assertions）。已 `select-candidate` + `request_runtime_restart` 生效，
+  17 个进程全部来自新 capsule；externalPrevious `3853788a`（可回滚）。
+- canonical main = `66545c2d01`（已含 `696f62e993` mcp elicitation never、`66545c2d01`
+  CI schema fixtures step），尚未为新 main 构建 Capsule → **pending_capsule_delivery**。
+- 已安装生效的最近一批：MCP 逐条时间戳、输入队列（`queueForNextTurn` / `pendingInput`）、
+  重试行锚点、apply_patch 并入 tool group（`78219626ae`）、schema 重生成。
 
 ### In flight
 
-- **重启恢复 v2（有界并发）** `e429b934`：owner_dev_3 正在实现「K=3 + 300s turn budget +
-  超时即 turn/interrupt」。已提交 `151f4e6938`（K=3 槽位）、`aec1614cd7`（600s 看门狗），
-  工作区正在改为 budget 到期先 interrupt 再放槽（reviewer Medium-1 指出 600s 看门狗与退避上限等值，
-  会提前放槽，与 PM 09:50 定稿一致）。
-- **T36 审计视图** `247288b7`：设计已 PASS 并在浏览器打开，等用户确认后才派实现。
-- **T32 待发送输入队列** `0fdd4585`：等用户 A/B/C 决策（idle 假设在运行时不可达）。
-- **Input 来源 tranche ③** `ed72114e` / `73afe0de`：①② 已合并，③ 与 T36 同一份设计。
+- **`9ecd14d7` 输入/reply 设计**：已定稿。`ui_design` 提交 `29cdfa051d`（已合并 main），
+  `review.html` sha256 `1cadab5915ea36aa620df4337bfc36d2c0327ac63fbfd3344ee579ada455a69c`，
+  assets 28 张双向一致。固定 reviewer 七轮、12 项 P1/P2 全部关闭，PASS@`390eda2b`。
+  **状态 `design_complete_awaiting_user_approval`：必须等用户本人明确确认后才能派实现。**
+- **`247288b7` 审计视图**：设计 PASS（sha256 `ba27018e…`），仍在等用户确认三项数据降级。
+- **`ed72114e` / `73afe0de`**：Input 来源父任务，待设计确认后按新版 review.html 实现。
+- **`06be9ded` lark MCP 接线**：todo + needsDecision，4 个交互细节已被 `d93ae10b` 的 URL
+  授权卡片覆盖（审批区 + 链接 + 不信任按钮 + domain=all），可据此收敛。
+- **`ce7013e7`** 性能项留待下一轮。
 
 ### 本轮验收证据（2026-12-07）
 

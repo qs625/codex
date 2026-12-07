@@ -14,6 +14,8 @@
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
+- reviewer 一律由对应的 designer / owner 自己创建和维护（`spawn_agent` 用相对 task_name，如 `reviewer`，canonical path 即为 `<parent>/reviewer`）；PM 不代建、不直接操作 child 的 reviewer，只接收 designer/owner 转达的 PASS/FAIL 结论（2026-12-07 用户明确要求）。
+- 修改产品代码时 PM 不自己定位/自己改：直接派给对应 owner，由 owner 定位、实现、自测并走 reviewer。PM 只负责判断方向、验收、合并与安装态交付（2026-12-07 用户明确要求「修改代码不要老自己定位直接让 owner 改就行了」）。PM 只在纯文档、agent 规则、memory 文件这类非产品代码上直接改。
 - 设计稿准备好或用户询问时，直接在内置 Browser 打开，不只提供链接或等用户要求打开；已有对应 tab 优先复用，不重复打开外部浏览器（2026-11-13明确要求）。
   正确做法是 `morpheus_browser` MCP 的 `open` 接受绝对本地路径；`open -a` 只会交给 Finder 默认程序，不算「打开」。用户 2026-11-25 因此两次指出未打开，属执行缺陷。
 - 产品界面和 footer 弹层保持简洁，只呈现用户需要的指标、范围与必要状态；不堆叠测量公式、内部机制或实现原理说明。TTFT/token 速率 popup 去掉长解释，精简文案并保持数值、单位与短状态对齐（2026-11-13再次明确）。
@@ -23,7 +25,7 @@
 - i18n 使用自然中文，关键专业名词和产品名保留原文，不为全中文逐词硬译；Agent、Thread、Skill、Tool、Provider、MCP、API、TTFT 等按统一术语表使用，模型/工具标识、配置键与原始内容不翻译。
 - 已批准的 UI 设计文档含图片链接时，开发 owner 直接按文档实现，不另安排 designer 交接、图片协调或例行放行；仅文档无法回答的具体歧义再协调。代码审查与必要安装验收仍由既有流程负责。
 - 直接复用既有 UI 交互的简单修复，不要一律另走设计稿/审批；用户明确要求连续 patch 像 tool 一样合成 group 时直接实现，不新增设计，逐条 patch 和原 diff 交互完整保留（2026-11-18）。
-- 只有**大的 UI 改动**才走 ui_design / 权威 review.html / reviewer PASS 门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + 独立 code review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户明确纠正：把 apply_patch 与 tool 合并成一组不需要 UI 设计）。
+- 只有**大的 UI 改动**才走 ui_design / 权威 review.html / reviewer PASS 门禁；复用既有组件与交互、只调整合并边界、文案、计数或单个组件的局部行为，属小改动，直接由开发 owner 实现 + 独立 code review + 安装态验收，不要拉 designer 出稿（2026-12-07 用户两次明确纠正：把 apply_patch 与 tool 合并成一组、以及把组内 apply_patch 从嵌套折叠 header 改成同级单行，都不需要 UI 设计）。PM 不要在派发小 UI 修复后再向 designer 追加设计变更要求。
 - 本地代理（`~/traex-responses`）只做协议转换，**不得**自带并发上限、自造 429、或对总时长设上限。遇到 429 先确认是上游返回还是本地编造；本地 `Semaphore` 闸门、`max_concurrency` 配置、`busy_error()` 已全部删除，不要再加回来（2026-12-07 用户明确要求「本地代理不要做这些乱七八糟的东西」）。
 - Runtime restart 必须可靠完成；发生失败把具体报错作为正常后续输入送到发起的 self 线程，不能只弹错误后留下不可用会话。prepare 只完成退出前必须的状态稳定与持久化，不等待整套 teardown，也不把它搬到 stop 阶段；普通连接、内存等资源交进程退出后系统回收。本次修复不得以升级 Launcher 或新增 closed-writer 机制为前提（2026-11-18）。
 - Tools Metadata 只统计当前实际提供给模型的已注册工具名称、描述、schema 等定义；instruction、角色、环境和异步上下文应计入各自语义类别，保留真实占用。未观测到定义集合与已知空集合必须区分，不将逻辑字节或估算 token 说成实际传输/精确 token。
@@ -100,6 +102,7 @@
 - 派发任务时，`followup_task` 的 `content` 必须是结构化 parts 数组（`[{"type":"text","text":...}]`），不能传 JSON 字符串；调用报解析失败必须立即补发并确认送达，不能因为下一条用户消息换了话题就当作没发生。派发完成的判据是目标确认收到，不是“我调用了工具”。
 - 这条已在 2026-11-24 复发过一次：写长 brief 时正文里带大量反引号、引号和中文标点，很容易整段被当成字符串塞进 `content`。写长消息后先自检 `content` 是数组、每个元素有 `type`/`text` 两个键，再发；报 `expected a sequence` 就是同一个错误，立刻重发而不是换个说法绕开。
 - 任务面板及其他 UI 不要放说明性/解释性文案（例如「看板数据只读；你在这里输入的内容会作为消息发给模型处理」「客户端存储 · 实时快照」「新任务会进入待处理，之后由模型推进状态」这类）。界面只呈现必要信息与可操作控件，不解释系统如何工作；后续新增 UI 默认也不加此类文案。
+- 客户端自有的模型可见能力**一律走 MCP 协议**（`morpheus-client` MCP server），**不要再用 dynamic tool**。`publish_artifact` 已于 `5e54164827` 迁入该 server（`threadConfig.cjs` 的 `dynamicTools` 已删除），新增的 `reply` 也在同一 server；历史 `dynamicToolCall` item 只读渲染、不迁移。2026-12-07 用户明确要求「就用 mcp 协议」。
 - 文件哈希必须用 `shasum -a 256` 并给出完整 64 位；不要把 shasum 默认 SHA-1（40 位）标成 SHA-256。2026-11-27 owner 回报「SHA-256 60be5507…」实为 SHA-1，导致 PM 误判版本不一致、多花一轮澄清。
 - 日志噪声治理不是批量降级：每一项必须先判定是「有意采样」还是「真实缺陷」，只有前者才降级别；真实失败（HTTP 429/5xx、schema rejection、超时、tool 丢弃）级别不得降低。去重必须是进程级（同 manifest 路径+原因只报一次）。
 - 切换/重置 owner 的 checkout 前，若 `git status` 非空，必须先 `git diff` 看清内容并确认归属；禁止用 `git checkout -- .`、`git reset --hard`、`git clean -fd` 清理 owner 工作区。应保留的改动先 stash 或提交再操作。2026-11-27 PM 在 dev checkout 上因此丢弃过一个未归档改动（后证实与已提交内容一致，未造成实际损失），但流程本身错误。
