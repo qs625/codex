@@ -15,7 +15,36 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ## Active queue — 2026-12-07
 
-### In flight 2026-12-07 (installed capsule `2e6a5913`, sourceCommit `9e19a6f699`)
+### Installed now (2026-12-07 10:47)
+
+- Capsule `sha256:4f6617dce27d…`，sourceCommit `834b204c79`，288 entries，codesign
+  `--deep --strict` exit 0，directChild pid 45725，externalPrevious `fc4551c0`（可回滚）。
+- canonical main = `834b204c79`（`Merge perf/tool-suggest-plugin-scan-cache`）。
+- 本轮已合并并安装生效：`04dad56e32` 归档终态化 + 陈旧 archived-active 修复；`57a010c815`
+  代码整理第 2 轮（-635 行零引用 pub API）；`834b204c79` tool_suggest 插件扫描缓存。
+
+### In flight
+
+- **重启恢复 v2（有界并发）** `e429b934`：owner_dev_3 正在实现「K=3 + 300s turn budget +
+  超时即 turn/interrupt」。已提交 `151f4e6938`（K=3 槽位）、`aec1614cd7`（600s 看门狗），
+  工作区正在改为 budget 到期先 interrupt 再放槽（reviewer Medium-1 指出 600s 看门狗与退避上限等值，
+  会提前放槽，与 PM 09:50 定稿一致）。
+- **T36 审计视图** `247288b7`：设计已 PASS 并在浏览器打开，等用户确认后才派实现。
+- **T32 待发送输入队列** `0fdd4585`：等用户 A/B/C 决策（idle 假设在运行时不可达）。
+- **Input 来源 tranche ③** `ed72114e` / `73afe0de`：①② 已合并，③ 与 T36 同一份设计。
+
+### 本轮验收证据（2026-12-07）
+
+- 恢复 429 节流（`50586953`，已 done）：12s 间隔实测 12.0–12.2s、fanout 16/16 成功、重启后首个
+  60s 429 为 0；但 429 未回落（5–19 条/分钟持续 ~65 分钟）→ 结论「只错开提交时刻、不限制在飞数」，
+  后续由 `e429b934` 用有界并发替代。
+- 归档终态（`4aa4f140`，已 done）：`archived=1 AND thread_status LIKE active` 15 → **0**；
+  归档行 133 completed / 26 interrupted / 3 shutdown，无 active；抽查行保留 `last_agent_message`。
+- tool_suggest 缓存（`adf284ac`，已 done）：`skills_for_config` 命中率 61/73（84%），
+  原热点栈 `built_tools → list_tool_suggest_discoverable_plugins → read_plugin_detail` 在 ~70 万
+  叶帧样本中只剩 0.004–0.008%，`read_directory` 0–0.12%。
+
+### 上一轮记录（installed capsule `2e6a5913`, sourceCommit `9e19a6f699`）
 
 - **T36 审计视图设计**：已收口。`ui_design_2` 提交 `727ee30ad6`，reviewer_2 两轮 FAIL→修订→最终 PASS
   绑定 `review.html` sha256 `ba27018e…`，PM merge 为 `b907e49f32`。设计仍在等用户确认后才派实现。
