@@ -352,6 +352,13 @@ export function ApprovalRequestsPanel({
   return (
     <section className="approval-request-strip" aria-label={tConversation("pendingApprovals")}>
       {requests.map((request) => (
+        request.kind === "urlElicitation" ? (
+          <UrlElicitationCard
+            key={String(request.requestId)}
+            request={request}
+            onRespond={onRespond}
+          />
+        ) : (
         <article
           key={String(request.requestId)}
           className={`approval-request-card approval-request-${request.kind}`}
@@ -427,8 +434,82 @@ export function ApprovalRequestsPanel({
             ) : null}
           </div>
         </article>
+        )
       ))}
     </section>
+  );
+}
+
+function UrlElicitationCard({
+  request,
+  onRespond,
+}: {
+  request: ApprovalRequest;
+  onRespond: (request: ApprovalRequest, decision: ApprovalDecision) => void;
+}) {
+  const { t: tConversation } = useI18n("conversation");
+  const isSubmitting = request.status === "submitting";
+  const url = request.url ?? "";
+  return (
+    <article className="approval-request-card approval-request-urlElicitation">
+      <div className="approval-request-icon">
+        <OpenIcon />
+      </div>
+      <div className="approval-request-main">
+        <div className="approval-request-heading">
+          <strong>{request.title}</strong>
+          <span>{approvalRequestStatusLabel(request)}</span>
+        </div>
+        <p>{request.detail}</p>
+        {url ? (
+          <p>
+            <button
+              type="button"
+              className="approval-request-link"
+              title={url}
+              onClick={() => {
+                void window.codexDesktop.openLink(url);
+              }}
+            >
+              {tConversation("urlElicitationOpen")}
+            </button>
+          </p>
+        ) : null}
+        {request.metadata.length > 0 ? (
+          <dl className="approval-request-metadata">
+            {request.metadata.map((item, index) => (
+              <div key={index}>
+                <dt>{item.label}</dt>
+                <dd title={item.value}>{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        {request.error ? (
+          <div className="approval-request-error" role="status">
+            {request.error}
+          </div>
+        ) : null}
+      </div>
+      <div className="approval-request-actions">
+        <button
+          type="button"
+          className="approval-request-action primary"
+          disabled={isSubmitting}
+          onClick={() => onRespond(request, "accept")}
+        >
+          {tConversation("urlElicitationAuthorized")}
+        </button>
+        <button
+          type="button"
+          className="approval-request-action danger"
+          disabled={isSubmitting}
+          onClick={() => onRespond(request, "decline")}
+        >
+          {tConversation("cancel")}
+        </button>
+      </div>
+    </article>
   );
 }
 
@@ -440,6 +521,8 @@ function approvalRequestIcon(kind: ApprovalRequest["kind"]) {
       return <DocumentIcon />;
     case "permissions":
       return <GearIcon />;
+    case "urlElicitation":
+      return <OpenIcon />;
   }
 }
 

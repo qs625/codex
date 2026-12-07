@@ -2108,6 +2108,23 @@ body.macos-window-chrome
   font-size: 11px;
 }
 
+.approval-request-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+  word-break: break-all;
+}
+
+.approval-request-link:hover {
+  color: #1e3a8a;
+}
+
 .approval-request-actions {
   display: flex;
   align-items: center;

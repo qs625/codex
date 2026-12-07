@@ -26,6 +26,7 @@ type ApprovalRequestSource = {
 const COMMAND_APPROVAL_METHOD = "item/commandExecution/requestApproval";
 const FILE_CHANGE_APPROVAL_METHOD = "item/fileChange/requestApproval";
 const PERMISSIONS_APPROVAL_METHOD = "item/permissions/requestApproval";
+const MCP_ELICITATION_METHOD = "mcpServer/elicitation/request";
 
 export function approvalRequestKey(requestId: JsonRpcRequestId) {
   return String(requestId);
@@ -34,6 +35,10 @@ export function approvalRequestKey(requestId: JsonRpcRequestId) {
 export function normalizeApprovalRequest(
   request: ServerRequest,
 ): ApprovalRequest | null {
+  if (request.method === MCP_ELICITATION_METHOD) {
+    const params = objectValue(request.params);
+    return params ? buildUrlElicitationRequest({ request, params }) : null;
+  }
   const source = buildApprovalRequestSource(request);
   if (!source) {
     return null;
@@ -46,6 +51,9 @@ export function buildApprovalResponse(
   request: ApprovalRequest,
   decision: ApprovalDecision,
 ) {
+  if (request.kind === "urlElicitation") {
+    return buildUrlElicitationResponse(decision);
+  }
   if (request.kind === "permissions") {
     return buildPermissionsApprovalResponse(request, decision);
   }
@@ -83,6 +91,54 @@ function projectApprovalRequest(
     default:
       return null;
   }
+}
+
+/**
+ * Only URL elicitations are projected into the approval strip. Form
+ * elicitations keep their pre-existing "unsupported request" behavior, which
+ * resolves to a decline.
+ */
+function buildUrlElicitationRequest({
+  request,
+  params,
+}: {
+  request: ServerRequest;
+  params: Record<string, unknown>;
+}): ApprovalRequest | null {
+  const url = stringValue(params.url);
+  const elicitationId = stringValue(params.elicitationId);
+  const threadId = stringValue(params.threadId);
+  if (params.mode !== "url" || !url || !threadId) {
+    return null;
+  }
+  const turnId = stringValue(params.turnId);
+  return {
+    requestId: request.id,
+    kind: "urlElicitation",
+    threadId,
+    turnId,
+    itemId: "",
+    startedAtMs: Date.now(),
+    reason: null,
+    title: getTranslator("conversation")("urlElicitationTitle"),
+    detail: stringValue(params.message),
+    metadata: [
+      ...metadataValue(getTranslator("conversation")("server"), stringValue(params.serverName)),
+      ...metadataValue(getTranslator("conversation")("turn"), turnId),
+    ],
+    url,
+    elicitationId,
+    status: "pending",
+    error: null,
+    availableDecisions: ["accept", "decline"],
+  };
+}
+
+function buildUrlElicitationResponse(decision: ApprovalDecision) {
+  if (decision === "accept") {
+    return { action: "accept", content: null, _meta: null };
+  }
+  return { action: "decline" };
 }
 
 function buildCommandApprovalRequest({

@@ -605,7 +605,11 @@ export type ThreadLifecycleStatus =
 
 export type JsonRpcRequestId = string | number;
 
-type ApprovalRequestKind = "commandExecution" | "fileChange" | "permissions";
+type ApprovalRequestKind =
+  | "commandExecution"
+  | "fileChange"
+  | "permissions"
+  | "urlElicitation";
 
 export type ApprovalDecision =
   | "accept"
@@ -625,6 +629,10 @@ export type ApprovalRequest = {
   detail: string;
   metadata: Array<{ label: string; value: string }>;
   permissions?: unknown;
+  /** URL elicitations only: the external page the user must open. */
+  url?: string;
+  /** URL elicitations only: MCP server correlation id for the elicitation. */
+  elicitationId?: string;
   status: "pending" | "submitting" | "failed";
   error: string | null;
   availableDecisions: ApprovalDecision[];
