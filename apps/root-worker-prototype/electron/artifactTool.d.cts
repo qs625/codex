@@ -3,14 +3,13 @@
 // not a copy).
 
 export declare const ARTIFACT_TOOL_NAME: string;
+export declare const MORPHEUS_BROWSER_SERVER_NAME: string;
 
-export declare function buildArtifactDynamicTool(): {
+export declare function buildArtifactMcpTool(): {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
 };
-
-export declare function isArtifactToolCall(request: unknown): boolean;
 
 export declare type NormalizedArtifactSource =
   | {
@@ -41,12 +40,7 @@ export declare function normalizeArtifactArguments(args: unknown): {
   error?: string;
 };
 
-export declare function buildArtifactErrorResponse(message: string): {
-  success: boolean;
-  contentItems: Array<{ type: string; text: string }>;
-};
-
-export declare function buildArtifactSuccessResponse(): {
-  success: boolean;
-  contentItems: Array<{ type: string; text: string }>;
+export declare function normalizeReplyArtifactArguments(content: unknown): {
+  artifact?: NormalizedArtifact;
+  error?: string;
 };

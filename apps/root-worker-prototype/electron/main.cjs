@@ -10,12 +10,8 @@ const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./br
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
-const {
-  buildArtifactErrorResponse,
-  buildArtifactSuccessResponse,
-  isArtifactToolCall,
-  normalizeArtifactArguments,
-} = require("./artifactTool.cjs");
+const { createClientInputIndex } = require("./clientInputIndex.cjs");
+const { sendLarkTextReply } = require("./larkReply.cjs");
 const {
   ProjectTaskStore,
   normalizeProjectPath,
@@ -366,6 +362,10 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
 const appServerClient = new AppServerClient({
   autoStart: false,
 });
+// Read-only index of inbound inputs already received by this client. The
+// `reply` MCP tool uses it to resolve `input_id` -> source/ref; the model never
+// supplies thread identity or the input list.
+const clientInputIndex = createClientInputIndex();
 const browserMcpTools = createBrowserMcpTools({
   ownershipChanged: tab => {
     const panel = browserPanelForTab(tab);
@@ -428,6 +428,22 @@ const browserMcpTools = createBrowserMcpTools({
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
+  // `reply` routing: the index is a read-only view of inputs the client has
+  // already received, and Feishu/Lark text replies go back through lark-cli.
+  lookupInput: (threadId, inputId) => clientInputIndex.lookup(threadId, inputId),
+  sendExternalReply: ({ source, ref, text }) => {
+    const label = String(source?.label ?? "").toLowerCase();
+    if (label === "lark" || label === "feishu" || label === "飞书") {
+      return sendLarkTextReply({ messageId: ref, text });
+    }
+    return Promise.resolve({
+      ok: false,
+      error: {
+        code: "unsupported_source",
+        message: "This external app source has no reply transport yet.",
+      },
+    });
+  },
   // Client MCP `request_runtime_restart`: gracefully shut the owned app-server
   // down (active turns are persisted as `interrupted` so they can be resumed),
   // then exit the payload so the Launcher starts the currently selected
@@ -1184,6 +1200,7 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
+  rememberClientInputsFromNotification(normalizedNotification);
   observeThreadAutoResumeNotification(autoResumeCoordinator, normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
@@ -1195,10 +1212,6 @@ appServerClient.on("notification", (notification) => {
 });
 
 appServerClient.on("request", (request) => {
-  if (isArtifactToolCall(request)) {
-    void handleArtifactToolCall(request);
-    return;
-  }
   if (!isApprovalServerRequest(request)) {
     void appServerClient.rejectServerRequest(
       request.id,
@@ -1215,34 +1228,6 @@ appServerClient.on("request", (request) => {
   }
   broadcast("codex:request", normalizeRequest(request));
 });
-
-/**
- * Run a client-side `publish_artifact` call.
- *
- * The artifact is forwarded to the renderer for display only: it is never
- * persisted by this process. Durability comes from the app-server persisting
- * the `dynamic_tool_call_response` event, which the renderer projects back
- * into an artifact card. The model always gets a typed response so the turn
- * cannot stall.
- */
-async function handleArtifactToolCall(request) {
-  const params = request?.params ?? {};
-  let response;
-  const normalized = normalizeArtifactArguments(params.arguments);
-  if (normalized.error) {
-    response = buildArtifactErrorResponse(normalized.error);
-  } else {
-    response = buildArtifactSuccessResponse();
-  }
-
-  try {
-    // The caller awaits this response with no timeout, so nothing may run
-    // before it that could throw.
-    await appServerClient.respondToServerRequest(request.id, response);
-  } catch (error) {
-    console.warn("[prototype] failed to answer publish_artifact call", error);
-  }
-}
 
 function getProjectTaskStore() {
   if (!projectTaskStore) {
@@ -1369,6 +1354,19 @@ function rememberThreadIdentities(threads) {
   for (const thread of threads ?? []) {
     rememberThreadIdentity(thread);
   }
+}
+
+// Keep the `reply` input index in sync with inputs the client receives. Only
+// `mcpInput` items carry provenance; everything else is ignored.
+function rememberClientInputsFromNotification(notification) {
+  if (
+    notification.method !== "item/started" &&
+    notification.method !== "item/completed"
+  ) {
+    return;
+  }
+  const params = notification.params ?? {};
+  clientInputIndex.rememberItem(params.threadId, params.item);
 }
 
 appServerClient.on("status", (status) => {
@@ -1669,6 +1667,7 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
+  clientInputIndex.clearThread(threadId);
   return { ok: true };
 });
 
@@ -1677,6 +1676,7 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   for (const deletedThreadId of response?.deletedThreadIds ?? []) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
+    clientInputIndex.clearThread(deletedThreadId);
   }
   return response;
 });
@@ -5037,12 +5037,14 @@ async function readThread(threadId, includeTurns, runtime = null) {
       Boolean(response.runConfig),
     ),
   );
-  return normalizeThreadReadResponse(
+  const normalized = normalizeThreadReadResponse(
     response,
     normalizeThread,
     applyPersistedRunConfig,
     runtime,
   );
+  clientInputIndex.rememberThread(normalized.thread);
+  return normalized;
 }
 
 async function subscribeThread(threadId) {
@@ -5101,6 +5103,9 @@ async function unsubscribeThread(threadId) {
   });
   const status =
     response.status === "unsubscribed" ? "unsubscribed" : "notSubscribed";
+  // Deliberately keep the `reply` input index here: idle unsubscribe does not
+  // mean the thread is gone, and `reply` may still target inputs it already
+  // received. The index is cleared on archive/delete instead.
   return { status };
 }
 
