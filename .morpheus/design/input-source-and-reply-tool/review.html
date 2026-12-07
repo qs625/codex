@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>入站 input 右对齐带来源 · 消息间活动整体折叠 · reply 只表达投递 · 设计 Review</title>
+<title>input 统一右对齐带来源 · 消息间活动整体折叠 · 客户端 reply MCP server · 设计 Review</title>
 <style>
   :root{
     --bg:#fafaf9; --panel:#fefdfb; --line:rgba(0,0,0,.08); --line-strong:rgba(0,0,0,.14);
@@ -124,17 +124,17 @@
 <body>
 <div class="layout">
   <nav class="toc" aria-label="设计步骤目录">
-    <div class="brand">入站 input · 活动折叠 · reply</div>
+    <div class="brand">input 统一 · 活动折叠 · reply MCP</div>
     <ol>
       <li><a href="#baseline"><span class="n">00</span>当前 baseline</a></li>
-      <li><a href="#identity"><span class="n">01</span>user 与入站 input 同侧可区分</a></li>
+      <li><a href="#identity"><span class="n">01</span>client input 与外部 input</a></li>
       <li><a href="#sources"><span class="n">02</span>四种来源与同源合并</a></li>
       <li><a href="#outer-fold"><span class="n">03</span>消息间活动整体折叠</a></li>
       <li><a href="#inner"><span class="n">04</span>展开后的双层结构</a></li>
       <li><a href="#segments"><span class="n">05</span>按消息切段</a></li>
       <li><a href="#single"><span class="n">06</span>单条活动段</a></li>
       <li><a href="#streaming"><span class="n">07</span>流式仍收起</a></li>
-      <li><a href="#reply"><span class="n">08</span>reply 只表达投递</a></li>
+      <li><a href="#reply"><span class="n">08</span>reply 按来源分发</a></li>
       <li><a href="#narrow"><span class="n">09</span>窄屏对话</a></li>
     </ol>
     <div class="sep"></div>
@@ -148,8 +148,8 @@
   </nav>
 
   <main>
-    <h1>入站 input 在对话区右侧带来源显示 · 消息间活动整体折叠 · reply 只表达一次对外投递</h1>
-    <p class="lead">user 消息保持现状：右侧、「你」、<code>ThreadItem::UserMessage</code>，协议不改。入站 MCP input 仍是对话区里的另一种 item，同样右对齐，但头部换成「来源图标 + 来源名」，与「你」明确区分；不新增右侧 panel、不新增 rail 入口。消息之间的非消息 item 聚合成外层整体折叠块，展开后原样挂现有 <code>tool-v3-group</code>。reply 卡片只表达投递与状态。</p>
+    <h1>所有 input（含客户端）统一右对齐带来源 · 消息间活动整体折叠 · 客户端 reply MCP server</h1>
+    <p class="lead">客户端输入也走 MCP input：后端生成 <code>input_id</code>，<code>source.kind = "client"</code>，在对话区右侧以「你」呈现。所有 input 同侧右对齐，外部来源带来源图标与名称；不新增右侧 panel、不新增 rail 入口。消息之间的左侧活动 item 聚合成外层整体折叠块（input 与 artifact 行留在原位），展开后原样挂现有 <code>tool-v3-group</code>。reply 由客户端实现的 MCP server 提供，按来源 case by case，第一期 lark 仅文本、client 支持文本 / SVG / 图表源码。</p>
 
     <section id="baseline">
       <h2><span class="n">00</span>当前 baseline</h2>
@@ -177,39 +177,39 @@
         <div>
           <h3>保留</h3>
           <ul class="tight">
-            <li>user 消息的右侧布局、「你」标签、<code>message-row-user</code> 样式与 <code>ThreadItem::UserMessage</code> 协议全部不动。</li>
-            <li><code>article.tool-row.tool-v3-group</code> / <code>button.tool-v3-header</code> 的语义、文案与密度保持现状（唯一例外见 E 节第 7 行：组内 apply_patch 的嵌套 header 由 <code>48b61ca6</code> 改为同级行，不在本设计范围）。</li>
+            <li>右侧 input 行的几何沿用现有 <code>.message-row-user</code>（<code>row-reverse</code>、无头像、<code>flex:0 1 76%</code>、<code>border-radius:16px</code>），视觉上与现在的「你」一致。</li>
+            <li><code>article.tool-row.tool-v3-group</code> / <code>button.tool-v3-header</code> 的语义、文案与密度保持现状（唯一例外见 E 节第 7 行：组内 apply_patch 的嵌套 header 已由 <code>9ec186a706</code> 改为同级行，不在本设计范围）。</li>
             <li>右侧 rail、右栏、composer、footer 指标位置不变。</li>
           </ul>
           <h3>修订</h3>
           <ul class="tight">
-            <li>入站 input 不再以对话列左侧/普通行出现，改为对话区右侧的来源簇，与「你」同侧但头部不同。</li>
+            <li>所有 input（含客户端）都以 <code>mcpInput</code> 渲染在对话区右侧；客户端输入不再走独立的 <code>UserMessage</code> 行。</li>
             <li>新增一层比 tool-v3 更外层的整体折叠，两层折叠并存。</li>
-            <li>reply 卡片去掉 ref、<code>input_id</code> 与目标 chip。</li>
+            <li>reply 改由客户端 MCP server 提供，渲染按来源分发；卡片不挂 ref 与目标 chip。</li>
           </ul>
         </div>
       </div>
-      <p class="note">现状源码里 input 由 <code>McpInputRow</code> 渲染成对话列里的 <code>article.mcp-input-row</code>（<code>apps/root-worker-prototype/src/components/Conversation.tsx</code>：<code>McpInputRow</code> 定义在 1804 行，<code>article.mcp-input-row</code> 在 1817 行）。本设计把它换成右侧来源簇，而不是移出对话区。</p>
+      <p class="note">现状源码里 input 由 <code>McpInputRow</code> 渲染成对话列里的 <code>article.mcp-input-row</code>（<code>apps/root-worker-prototype/src/components/Conversation.tsx</code>：<code>McpInputRow</code> 定义在 1909 行，<code>article.mcp-input-row</code> 在 1922 行）。本设计把它换成右侧来源簇，而不是移出对话区。</p>
     </section>
 
     <section id="identity" data-review-step="1">
-      <h2><span class="n">01</span>user 与入站 input 同在右侧，但一眼可分</h2>
-      <p class="sub">agent 消息在左；「你」在右；外部应用来的 input 也在右，但头部是来源图标 + 来源名，没有「你」。下一步：看四种来源同时出现。</p>
+      <h2><span class="n">01</span>客户端输入也是 input，只是头部显示「你」</h2>
+      <p class="sub">agent 消息在左；所有 input 在右。客户端 input 头部是「你」，外部来源是「来源图标 + 来源名」；两者底层同构。下一步：看四种来源同时出现。</p>
       <figure>
         <button type="button" class="shot"
           data-morpheus-review-image="assets/story-input-user-vs-source.png"
-          data-caption="步骤 1：左侧 agent 消息；右侧「你」+ 常规气泡；下方右侧「外部应用 · 飞书」+ 来源图标 + 入站气泡；消息之间为收起活动行"
+          data-caption="步骤 1：左侧 agent 消息；右侧「你」（source.kind = client 的 input）+ 常规气泡；下方右侧「外部应用 · 飞书」+ 来源图标 + 入站气泡；消息之间为收起活动行"
           data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-input-user-vs-source.png" alt="Morpheus 对话截图：左侧 agent 消息，右侧「你」消息与「外部应用 · 飞书」入站消息，两者都右对齐，入站消息头部带图标与来源名">
+          <img src="assets/story-input-user-vs-source.png" alt="Morpheus 对话截图：左侧 agent 消息，右侧「你」input 与「外部应用 · 飞书」input，两者都右对齐，外部 input 头部带图标与来源名">
         </button>
         <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
       </figure>
       <div class="pair tight" style="margin-top:14px">
         <figure>
-          <p class="label">参考 · Morpheus 自身右侧 user 消息</p>
+          <p class="label">参考 · Morpheus 现有右侧输入行</p>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/ref-morpheus-user-right.png"
-            data-caption="真实 Morpheus 对话：user 消息右对齐、显示「You」、蓝底气泡；agent 消息左对齐带头像"
+            data-caption="真实 Morpheus 对话：输入行右对齐、显示「You」、蓝底气泡；agent 消息左对齐带头像"
             data-source="Morpheus 安装态 · inter-agent-directionality 取证 · 1584×993">
             <img src="assets/ref-morpheus-user-right.png" alt="真实 Morpheus 对话截图，右侧 You 消息使用蓝色右对齐气泡，左侧为 agent 白色气泡">
           </button>
@@ -228,19 +228,22 @@
       </div>
       <div class="pair tight">
         <div>
-          <h3>采用</h3>
+          <h3>统一结构</h3>
           <ul class="tight">
-            <li>沿用 <code>.message-row-user</code> 几何：<code>row-reverse</code>、无头像、<code>flex:0 1 76%</code>、右对齐、<code>border-radius:16px</code>。</li>
-            <li>user 头部固定「你」+ 时间；入站 input 头部固定「来源图标 + 来源名」+ 时间，永不出现「你」。</li>
-            <li>入站气泡底色用 <code>rgba(255,255,255,.6)</code> 与 user 的 <code>rgba(250,250,249,.88)</code> 轻微区分，但不靠颜色承担语义。</li>
+            <li>客户端输入提交后由后端在 pending-input 入口生成 <code>input_id</code>，落成 <code>ThreadItem::McpInput</code>：<code>source.kind = "client"</code>、<code>created_at_ms</code>、<code>text</code> / <code>attachments</code>。</li>
+            <li>客户端只提交意图（<code>turn/start.input</code>），<b>不生成、不保存 <code>input_id</code></b>；<code>input_id</code> 完全由后端生成，客户端只读。</li>
+            <li>渲染上客户端 input 头部显示「你」，与现在的 user 视觉一致；不显示 <code>input_id</code>，但保留 <code>data-mcp-input-id</code> 与可访问描述。</li>
+            <li>外部来源头部显示「来源图标 + 来源名」+ 时间，永不出现「你」。</li>
+            <li>气泡底色：客户端 <code>rgba(250,250,249,.88)</code>（同现有 user），外部来源 <code>rgba(255,255,255,.6)</code>；不靠颜色承担语义。</li>
           </ul>
         </div>
         <div>
           <h3>拒绝</h3>
           <ul class="tight">
-            <li>拒绝把入站 input 放进右侧独立面板或 rail 入口（Slack 模式）。</li>
-            <li>拒绝给 user 消息补 source、改名或换协议：第六条纠正明确 user 保持现状。</li>
+            <li>拒绝把 input 放进右侧独立面板或 rail 入口（Slack 模式）。</li>
+            <li>拒绝为客户端输入保留一条独立的 <code>UserMessage</code> 渲染路径；<code>UserMessage</code> 只作为历史只读兼容。</li>
             <li>拒绝用头像/颜色猜来源；来源只来自 typed <code>source.kind</code> 与 <code>label</code>。</li>
+            <li>拒绝客户端自行生成或持久化 <code>input_id</code>。</li>
           </ul>
         </div>
       </div>
@@ -296,24 +299,24 @@
       <h3>来源规则</h3>
       <ul class="tight">
         <li>枚举以 <code>codex-rs/protocol/src/mcp_input.rs</code> 为准；Rust 变体名与前端实际字符串值必须区分：<code>Client → "client"</code>、<code>Agent → "agent"</code>、<code>Event → "event"</code>、<code>ExternalApp → "external_app"</code>（<code>serde(rename_all = "snake_case")</code>）。前端 <code>ThreadItem.mcpInput.source.kind</code> 的联合类型就是这组 snake_case 字符串，实现时按字符串值判断，不要写 <code>ExternalApp</code>。</li>
-        <li>头部文本：<code>客户端</code> / <code>Agent · &lt;label&gt;</code> / <code>事件 · &lt;label&gt;</code> / <code>外部应用 · &lt;label&gt;</code>；<code>label</code> 缺失时退回 kind 名，不猜应用名。</li>
-        <li>现有 catalog 已有 <code>clientSource</code>=「客户端」、<code>agentSource</code>=「Agent 来源」、<code>eventSource</code>=「事件来源」、<code>externalSource</code>=「外部来源」。本设计把后三个中文改为「Agent / 事件 / 外部应用」并同步英文（Agent / Event / External app），属于文案修订，不动 key 与协议。</li>
-        <li>图标：客户端=窗口、Agent=机器人、事件=铃铛、外部应用=对话气泡；全部 13px、<code>currentColor</code>，与文字同色。</li>
+        <li>头部文本：<code>client</code> 显示「你」（用户视角自然，与现有输入行一致）；<code>agent</code> 显示「Agent · &lt;label&gt;」；<code>event</code> 显示「事件 · &lt;label&gt;」；<code>external_app</code> 显示「外部应用 · &lt;label&gt;」；<code>label</code> 缺失时退回 kind 名，不猜应用名。</li>
+        <li>现有 catalog 的 <code>agentSource</code>=「Agent 来源」、<code>eventSource</code>=「事件来源」、<code>externalSource</code>=「外部来源」改为「Agent / 事件 / 外部应用」并同步英文（Agent / Event / External app），属文案修订、key 不变；<code>clientSource</code> 保留但不再用于 input 头部（client 显示「你」），仅作其它位置备用。</li>
+        <li>图标：client 不显示图标（直接是「你」文本）；Agent=机器人、事件=铃铛、外部应用=对话气泡，13px、<code>currentColor</code>，与文字同色。</li>
         <li>合并条件：相邻且 <code>kind</code> 字符串值相同；<code>kind === "external_app"</code> 时还要求 <code>label</code> 相同。合并后来源标识只在簇首出现一次，气泡按时间顺序堆叠。</li>
-        <li>user 与 input 永不合并，即使时间相邻；不同来源永不合并。</li>
+        <li>client input 与其它来源永不合并；client 连续多条按同源合并规则处理，簇首仍只出现一次「你」。</li>
         <li>附件（PDF 等）留在气泡内部，不提升为独立 item。</li>
       </ul>
     </section>
 
     <section id="outer-fold" data-review-step="3">
       <h2><span class="n">03</span>消息之间的活动压成一个整体折叠块</h2>
-      <p class="sub">一段消息之间夹着多条思考与工具调用 → 收起为单行「N 个活动」（见 01 图）；点开后原样露出内部 tool-v3 组与其余 item。下一步：看两层折叠如何共存。</p>
+      <p class="sub">一段消息之间夹着多条思考与工具调用 → 收起为单行「N 个活动」（见 01 图）；点开后原样露出内部 tool-v3 组与其余活动行。下一步：看两层折叠如何共存。</p>
       <div class="pair">
         <figure>
           <p class="label">展开后</p>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/story-outer-expanded.png"
-            data-caption="步骤 3：点开第一段，56px 缩进 + 1px 左边线内先挂原样 tool-v3-group，再列该段其余 item"
+            data-caption="步骤 3：点开第一段，56px 缩进 + 1px 左边线内先挂原样 tool-v3-group，再列该段其余活动行"
             data-source="fixture 合成状态图（非运行证据）">
             <img src="assets/story-outer-expanded.png" alt="Morpheus 对话中第一段活动展开，左侧细线内先显示原有 Tool 折叠组，再显示思考与 Tool 两行活动；右侧消息与第二段折叠行保持原样">
           </button>
@@ -366,8 +369,9 @@
           <h3>外层折叠规格</h3>
           <ul class="tight">
             <li>单行、无边框无卡片：<code>button.fold-head</code>，<code>padding:5px 8px 5px 56px</code>（56 = 42px 头像列 + 14px gap），与消息正文列对齐。</li>
-            <li>标题只数本段非消息 item，不含消息；右侧 <code>HH:MM</code> 取该段首个 item 时间。</li>
-            <li>展开容器：<code>margin-left:56px; padding-left:12px; border-left:1px solid rgba(16,24,40,.14)</code>，内部先挂原样 <code>tool-v3-group</code>，再列其余 item（「思考 · …」「Tool · read_file …」）。</li>
+            <li>标题只数本段左侧活动 item（思考 / Tool / patch），不含消息、input 与独立 artifact 行；右侧 <code>HH:MM</code> 取该段首个被计数 item 的时间。</li>
+            <li>展开容器：<code>margin-left:56px; padding-left:12px; border-left:1px solid rgba(16,24,40,.14)</code>，内部先挂原样 <code>tool-v3-group</code>，再列其余活动行（「思考 · …」「Tool · read_file …」）。</li>
+            <li>input 与独立 artifact 行留在原位、不进折叠容器；它们不计入「N 个活动」。</li>
             <li>无活动的消息之间不产生折叠块，也不留空白。</li>
           </ul>
         </div>
@@ -402,7 +406,7 @@
             <li>header：<code>› / ⌄</code> + <strong>Tool</strong> + 文案 + 右侧 done/doing/blocked 徽标与 toolCount。</li>
             <li>文案沿用 i18n：收起 <code>rowsHidden</code>=「条目已折叠」，展开 <code>continuous</code>=「本回合连续执行」。</li>
             <li>内层 Esc 只收内层；外层 Esc 只收外层；焦点各自回到对应 header。</li>
-            <li>本设计不修改 <code>tool-v3-group</code> 的 header / 徽标 / 行样式，也不修改「一段只有一条 patch」时 <code>GroupedFileChangeRow</code> 的现有呈现；组内 apply_patch 的改动归 E 节第 7 行（<code>48b61ca6</code>），不属于本设计。</li>
+            <li>本设计不修改 <code>tool-v3-group</code> 的 header / 徽标 / 行样式，也不修改「一段只有一条 patch」时 <code>FileChangeRow</code> 的现有呈现；组内 apply_patch 的改动归 E 节第 7 行（已由 <code>9ec186a706</code> 落地），不属于本设计。</li>
           </ul>
         </div>
       </div>
@@ -415,7 +419,7 @@
         <figure>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/story-segments.png"
-            data-caption="步骤 5：两段活动分别计数 2 / 4，时间取各自段首 item，段间由 user 消息隔开"
+            data-caption="步骤 5：两段活动分别计数 2 / 4，时间取各自段首 item，段间由 client input 隔开"
             data-source="fixture 合成状态图（非运行证据）">
             <img src="assets/story-segments.png" alt="Morpheus 对话中两段活动分别显示「2 个活动」「4 个活动」，每段位于两条消息之间">
           </button>
@@ -425,13 +429,14 @@
           <h3>切分规则</h3>
           <ul class="tight">
             <li>以 <code>kind === "message"</code> 为边界切段；跨 turn 不合并，同一 turn 内被消息打断也不合并。</li>
-            <li>段内计数只统计「左侧活动 item」（思考 / Tool / patch）；消息永不进入折叠块，入站 input 也不计数——它已经在右侧单独可见，再计一次会让计数与画面不符。</li>
+            <li>段内计数只统计「左侧活动 item」（思考 / Tool / patch）；消息永不进入折叠块，input 也不计数——它已经在右侧单独可见，再计一次会让计数与画面不符。</li>
             <li>不改变 <code>conversationCompact</code> 现有分组，新切分在其上层做。</li>
-            <li>入站 input 不参与计数，也不进入折叠块内容；它始终留在自己的右侧位置。</li>
+            <li>input（含 client）不参与计数，也不进入折叠块内容；它始终留在自己的右侧位置。</li>
+            <li>artifact 行（client reply 的 <code>svg</code> / <code>chart</code>）同样是独立行，不进入折叠块、不计数；它与 input 一样保持「独立可见」，避免同一内容被折叠两次。</li>
           </ul>
         </div>
       </div>
-      <p class="note">计数口径：只有左侧活动 item 计入「N 个活动」。入站 input 已在右侧可见，不重复计数、不搬进折叠容器，避免「计数说 3 条、展开却看不到」的错位。</p>
+      <p class="note">计数口径：只有左侧活动 item 计入「N 个活动」。input（含 client）已在右侧可见，不重复计数、不搬进折叠容器，避免「计数说 3 条、展开却看不到」的错位。</p>
     </section>
 
     <section id="single" data-review-step="6">
@@ -451,7 +456,7 @@
 
     <section id="streaming" data-review-step="7">
       <h2><span class="n">07</span>流式增长时保持收起</h2>
-      <p class="sub">agent 仍在输出，本段活动继续增长 → 标题变为「N 个活动 · 进行中」，右侧仍是段起点时间，块不自动展开。下一步：看 reply 三态。</p>
+      <p class="sub">agent 仍在输出，本段活动继续增长 → 标题变为「N 个活动 · 进行中」，右侧仍是段起点时间，块不自动展开。下一步：看 reply 按来源怎么分发。</p>
       <figure>
         <button type="button" class="shot"
           data-morpheus-review-image="assets/story-streaming.png"
@@ -465,57 +470,140 @@
         <li>进行中只在标题后追加「 · 进行中」，不改右侧时间、不自动展开、不抢滚动位置。</li>
         <li>用户手动展开后，新增 item 追加在已展开容器末尾，不重置展开态。</li>
         <li>段结束后移除「 · 进行中」，标题回到「N 个活动」。</li>
-        <li>新入站 input 到达时同理：追加到右侧来源簇末尾，不改变折叠块展开态。</li>
+        <li>新 input（含 client）到达时同理：追加到右侧对应簇末尾，不改变折叠块展开态。</li>
       </ul>
     </section>
 
     <section id="reply" data-review-step="8">
-      <h2><span class="n">08</span>reply 卡片只表达一次对外投递和它的状态</h2>
-      <p class="sub">agent 通过原生 MCP 工具回复 → 卡片只显示工具名、状态与一行来源说明；失败态只提供「重发这条内容」。不挂 ref、不挂目标 chip、不显示 input_id。</p>
+      <h2><span class="n">08</span>reply 是 morpheus-client 里的工具，按来源在 server 内分发</h2>
+      <p class="sub">客户端已有正式 MCP server <code>morpheus-client</code>（<code>electron/browserMcpServer.cjs</code>，HTTP <code>/mcp</code>）。<code>reply(input_id, content)</code> 作为它的新工具，能力判断与来源分发都在 server 内；渲染层只按 typed result 显示。下一步：看窄屏。</p>
+
+      <h3>lark 来源</h3>
       <figure>
-        <p class="label">completed · 已送达</p>
+        <p class="label">lark · 文本（v1 唯一支持）</p>
         <button type="button" class="shot"
-          data-morpheus-review-image="assets/story-reply-completed.png"
-          data-caption="步骤 8a：lark_reply_message · 已送达 · 飞书 · 已发送 1 条消息；无 ref、无目标 chip、无 input_id"
+          data-morpheus-review-image="assets/story-reply-lark-text.png"
+          data-caption="步骤 8a：reply(input_id, {type:'text'}) → delivered · 飞书已回复文本 1 条，回显被引用文本"
           data-source="fixture 合成状态图（非运行证据）">
-          <img src="assets/story-reply-completed.png" alt="reply 卡片已送达状态：lark_reply_message，右侧绿色已送达，第二行飞书已发送 1 条消息">
+          <img src="assets/story-reply-lark-text.png" alt="lark 文本回复成功卡片：reply 工具，已送达，飞书已回复文本 1 条，下方回显被回复的文本">
         </button>
         <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
       </figure>
       <div class="pair">
         <figure>
-          <p class="label">unavailable · 未送达</p>
+          <p class="label">lark · 图片/图表</p>
           <button type="button" class="shot"
-            data-morpheus-review-image="assets/story-reply-unavailable.png"
-            data-caption="步骤 8b：未送达 · 来源已断开，内容已保留 · 仅「重发这条内容」"
+            data-morpheus-review-image="assets/story-reply-lark-unsupported.png"
+            data-caption="步骤 8b：reply 返回 unsupported_content · 飞书 v1 仅支持文本，图片/图表未发送；内容已保留，不给重发"
             data-source="fixture 合成状态图（非运行证据）">
-            <img src="assets/story-reply-unavailable.png" alt="reply 卡片未送达状态：来源已断开，内容已保留，下方只有重发这条内容按钮">
+            <img src="assets/story-reply-lark-unsupported.png" alt="lark 非文本回复卡片：暂不支持，说明 v1 仅支持文本、图片和图表未发送，并提示可改为文本后重新回复">
           </button>
           <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
         </figure>
         <figure>
-          <p class="label">expired · 未送达</p>
+          <p class="label">lark · 来源断开</p>
           <button type="button" class="shot"
-            data-morpheus-review-image="assets/story-reply-expired.png"
-            data-caption="步骤 8c：未送达 · 授权已过期，内容已保留 · 仅「重发这条内容」"
+            data-morpheus-review-image="assets/story-reply-source-down.png"
+            data-caption="步骤 8c：unavailable · 飞书来源已断开，内容已保留；仅「重发这条内容」"
             data-source="fixture 合成状态图（非运行证据）">
-            <img src="assets/story-reply-expired.png" alt="reply 卡片未送达状态：授权已过期，内容已保留，下方只有重发这条内容按钮">
+            <img src="assets/story-reply-source-down.png" alt="来源断开卡片：未送达，说明飞书来源已断开、内容已保留，下方只有重发这条内容按钮">
           </button>
           <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
         </figure>
       </div>
+
+      <h3>client 来源</h3>
+      <p class="note">client 来源不画 reply 卡片：agent 的正常消息就是回复。text 的 reply tool call 折叠在活动行里；artifact 的 reply 不产生 tool 活动行，只有消息 + 独立 artifact 行。只有失败才在原消息下方加一行错误。</p>
+      <div class="pair">
+        <figure>
+          <p class="label">client · 文本</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-text.png"
+            data-caption="步骤 8d：reply(input_id, {type:'text'}) → 折叠活动行 + agent 普通消息，不额外画 reply 气泡"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-text.png" alt="客户端文本回复：右侧「你」提问，下方一行折叠活动，随后是 agent 普通文本消息">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">client · SVG artifact</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-svg.png"
+            data-caption="步骤 8e：reply(input_id, {type:'artifact', mimeType:'image/svg+xml'}) → agent 消息（仅引言）+ 独立 artifact-row 预览；artifact reply 不产生 tool 活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-svg.png" alt="客户端 SVG 回复：agent 消息（仅引言）之后是独立 artifact 行，CodeIcon 图标 + teal 卡片，带预览/源码/复制/打开控件；没有 tool 活动行">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair">
+        <figure>
+          <p class="label">client · mermaid（只展示源码）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-mermaid.png"
+            data-caption="步骤 8f：reply(input_id, {type:'artifact', mimeType:'text/mermaid'}) → agent 消息 + 独立 artifact-row 源码视图；artifact reply 不产生 tool 活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-mermaid.png" alt="客户端 mermaid 回复：agent 消息之后是独立 artifact 行，源码页签选中，展示流程图源码；没有 tool 活动行">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">client · 表格（markdown 表格）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-table.png"
+            data-caption="步骤 8g：reply(input_id, {type:'artifact', mimeType:'text/markdown'}) → agent 消息 + 独立 artifact-row，markdown 预览按表格渲染；artifact reply 不产生 tool 活动行"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-table.png" alt="客户端表格回复：agent 消息之后是独立 artifact 行，markdown 预览渲染为季度/交付量/环比三列表格；没有 tool 活动行">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair">
+        <figure>
+          <p class="label">client · 失败（普通错误，无重发）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-client-error.png"
+            data-caption="步骤 8h：client 来源回复失败 → 原 agent 消息下方一行错误，无新消息行、无「重发」"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-client-error.png" alt="客户端回复失败：agent 消息气泡下方一行红色错误「回复失败：客户端 reply 服务不可用，内容未发出」，没有重发按钮">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">client · 输入已失效</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/story-reply-input-not-found.png"
+            data-caption="步骤 8i：input_not_found → 原 agent 消息下方显示「该输入已失效」，无重发"
+            data-source="fixture 合成状态图（非运行证据）">
+            <img src="assets/story-reply-input-not-found.png" alt="客户端回复失败：agent 消息气泡下方一行红色提示「该输入已失效」，没有重发按钮">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+        </figure>
+      </div>
+
+      <h3>tool 返回结构（与实现一致）</h3>
       <ul class="tight">
-        <li>第一行：原生工具名 + 状态（已送达 / 未送达），工具名不翻译。</li>
-        <li>第二行：一行来源说明——「飞书 · 已发送 1 条消息」/「来源已断开，内容已保留」/「授权已过期，内容已保留」。</li>
-        <li>失败态动作只有「重发这条内容」；不弹 modal、不新增目标选择、不复制内容到剪贴板。</li>
-        <li>删除 ref 归属、目标 chip、<code>input_id</code>；归属关系由对话区右侧的来源簇承担。</li>
-        <li>三态由后端 typed status 驱动，前端不按错误文案字符串判断。</li>
+        <li>成功：<code>{ ok: true }</code>。lark 额外带 <code>delivered: true</code>；client 带 <code>note</code>，artifact 带 <code>artifact</code>。成功没有 code 字段，<code>ok</code> 才是判定依据。</li>
+        <li>失败：<code>{ ok: false, error: { code, message } }</code>，同时 <code>isError: true</code>。渲染层只按 <code>error.code</code> 分支，不解析 message。</li>
+        <li><code>unsupported_content</code>：该来源不支持这种 content（lark 收到 artifact）；显示「暂不支持」+ 原因 + 内容已保留，不给重发。</li>
+        <li><code>unavailable</code>：来源或传输失败；显示「未送达」+ 原因 + 「重发这条内容」。</li>
+        <li><code>input_not_found</code>：<code>input_id</code> 失效；client 显示「该输入已失效」，无重发。</li>
+        <li><code>invalid_arguments</code>：参数不合法（属调用方 bug）；显示普通错误，不引导重发。</li>
+        <li><code>unsupported_source</code>：agent / event 调 reply；server 直接拒绝，不在渲染层出现。</li>
+      </ul>
+
+      <h3>能力与分发都在 server 内</h3>
+      <ul class="tight">
+        <li><code>reply(input_id, content)</code>，<code>content.type</code> 只有 <code>text</code> 与 <code>artifact</code>；<code>artifact</code> 复用 <code>publish_artifact</code> 的 bounds 校验与 <code>ArtifactRow</code> 渲染，预览/源码由 renderer 的 MIME 集合决定。</li>
+        <li>lark 只发 <code>text</code>；<code>client</code> 接受 <code>text</code> 与 <code>artifact</code>；<code>agent</code> / <code>event</code> 返回 <code>unsupported_source</code>；失效 id 返回 <code>input_not_found</code>。</li>
+        <li>server 按 thread 维护 <code>input_id → {source, ref}</code> 只读映射，数据来自客户端已收到的 thread items；<b>不把 input 列表放进 tool 参数</b>。</li>
+        <li>所有分支都不挂 ref、不挂目标 chip、不显示 <code>input_id</code>；归属由右侧 input 簇承担。</li>
       </ul>
     </section>
 
     <section id="narrow" data-review-step="9">
       <h2><span class="n">09</span>窄屏对话：右对齐簇与折叠行都不溢出</h2>
-      <p class="sub">430px 视口 → 只保留对话列，右栏与 rail 收起；user / input 簇保持右对齐且不撑破容器，折叠行单行省略、时间隐藏。下一步：读交互 contract。</p>
+      <p class="sub">430px 视口 → 只保留对话列，右栏与 rail 收起；client / 外部 input 簇保持右对齐且不撑破容器，折叠行单行省略、时间隐藏。下一步：读交互 contract。</p>
       <div class="pair tight">
         <figure>
           <button type="button" class="shot narrow"
@@ -529,7 +617,7 @@
         <div>
           <h3>窄屏约束</h3>
           <ul class="tight">
-            <li>user / input 簇 <code>flex-basis:min(90%,calc(100% - 44px))</code>，气泡 <code>overflow-wrap:anywhere</code>。</li>
+            <li>input 簇（含 client）<code>flex-basis:min(90%,calc(100% - 44px))</code>，气泡 <code>overflow-wrap:anywhere</code>。</li>
             <li>折叠行 <code>padding-left:44px</code>，标题单行省略，右侧时间隐藏；计数与「进行中」保留。</li>
             <li>来源名可省略，但图标与 kind 文本至少保留一个可读标识。</li>
           </ul>
@@ -551,8 +639,9 @@
       <h2><span class="n">A</span>交互 contract</h2>
       <h3>身份与来源</h3>
       <ul class="tight">
-        <li>user 消息：保持右侧、「你」、<code>role: user</code>、<code>ThreadItem::UserMessage</code>，不补 source、不改协议。</li>
-        <li>入站 input：对话区右侧、右对齐、来源图标 + 来源名 + 时间；永不显示「你」，永不与 user 合并。</li>
+        <li>client input：右侧、「你」、<code>source.kind = "client"</code>、<code>input_id</code> 由后端生成；客户端不生成、不保存 <code>input_id</code>。</li>
+        <li>外部 input：对话区右侧、右对齐、来源图标 + 来源名 + 时间；永不显示「你」，永不与 client 合并。</li>
+        <li>历史 <code>UserMessage</code>：只读兼容，仍按现有「你」样式渲染，不迁移、不写新数据。</li>
         <li>来源只读 typed <code>source.kind</code> / <code>source.label</code>；kind 缺失或未知时显示通用「输入」并保留气泡，不猜应用。</li>
         <li>连续同源合并：相邻且 <code>kind</code> 字符串值相同（<code>kind === "external_app"</code> 还要求 <code>label</code> 相同）；来源标识只在簇首出现一次。</li>
       </ul>
@@ -560,16 +649,18 @@
       <ul class="tight">
         <li><code>button</code> 承载 <code>aria-expanded</code> 与 <code>aria-controls</code>，Enter / Space 切换，Esc 收起并把焦点还给该 header；展开内容进入 tab 顺序。</li>
         <li>默认态：全部外层块初始收起；流式新增、thread 重进、窗口变化都不改变用户显式选择。</li>
-        <li>计数只数本段左侧活动 item（思考 / Tool / patch），不含消息与入站 input；时间取段内首个被计数 item 的 item 级 <code>createdAtMs</code>（<code>mcpToolCall</code> 现已有该字段），缺失时沿用现有 <code>formatItemTimestamp</code> 的 turn clock fallback，不回退到消息时间。</li>
+        <li>计数只数本段左侧活动 item（思考 / Tool / patch），不含消息、input 与独立 artifact 行；时间取段内首个被计数 item 的 item 级 <code>createdAtMs</code>（<code>mcpToolCall</code> 现已有该字段），缺失时沿用现有 <code>formatItemTimestamp</code> 的 turn clock fallback，不回退到消息时间。</li>
         <li>进行中：段末 item 仍在 streaming 时追加「 · 进行中」，只做文本，不做 loading 动效抢占。</li>
-        <li>内层保持现状：<code>tool-v3-group</code> 的 header 文案、连续执行标识、已完成徽标、内层 Esc 行为全部沿用；组内 apply_patch 的形态按 E 节第 7 行由 <code>48b61ca6</code> 决定，本设计不做规定。</li>
+        <li>内层保持现状：<code>tool-v3-group</code> 的 header 文案、连续执行标识、已完成徽标、内层 Esc 行为全部沿用；组内 apply_patch 的形态按 E 节第 7 行已由 <code>9ec186a706</code> 定为同级行，本设计不做规定。</li>
       </ul>
       <h3>reply</h3>
       <ul class="tight">
-        <li>三态：completed / unavailable / expired；completed 显示「已送达」，后两者共用「未送达」视图，仅来源说明不同。</li>
-        <li>现有 catalog 的 <code>delivered</code>=「已投递」用于 agent 间消息；本卡片改用「已送达 / 未送达」，key 可复用或新增，不改既有 agent 间消息文案。</li>
-        <li>失败动作只有一个：「重发这条内容」，重放同一条内容，不新建 input 记录。</li>
-        <li>卡片不出现 ref、目标 chip、<code>input_id</code>；归属由对话区右侧来源簇承担。</li>
+        <li>reply 是 <code>morpheus-client</code> MCP server（<code>electron/browserMcpServer.cjs</code>，HTTP <code>/mcp</code>）里的新工具：<code>reply(input_id, content)</code>，<code>content.type</code> 为 <code>text</code> 或 <code>artifact</code>。后端不做路由，只转发 tool call。</li>
+        <li>来源分发在 server 内：lark 只发 <code>text</code>；client 接受 <code>text</code> 与 <code>artifact</code>；<code>agent</code> / <code>event</code> 返回 <code>unsupported_source</code>；失效 id 返回 <code>input_not_found</code>。</li>
+        <li>tool 返回 <code>{ ok, error?: { code, message } }</code>：成功看 <code>ok === true</code>；失败按 <code>error.code</code> 分支，取值 <code>unsupported_content</code> / <code>unavailable</code> / <code>input_not_found</code> / <code>invalid_arguments</code> / <code>unsupported_source</code>。不解析 message。</li>
+        <li>client 来源的回复就是普通 assistant 消息，<b>不额外画 reply 气泡</b>；lark 等外部来源才出现 reply 卡片。</li>
+        <li>client 失败显示普通错误、<b>不给「重发」</b>；<code>input_not_found</code> 显示「该输入已失效」；外部来源 <code>unavailable</code> 才给「重发这条内容」。</li>
+        <li>卡片不出现 ref、目标 chip、<code>input_id</code>；归属由对话区右侧 input 簇承担。</li>
       </ul>
       <h3>typed ownership 与 a11y</h3>
       <ul class="tight">
@@ -583,12 +674,13 @@
       <h2><span class="n">B</span>实现 brief</h2>
       <h3>对话渲染</h3>
       <ul class="tight">
-        <li>user 分支零改动：继续走 <code>MessageRow</code> 的 <code>message-row-user</code> 与「你 / You」i18n，不改协议、不改气泡。</li>
-        <li>新增 input 簇组件（建议 <code>McpInputClusterRow</code>），替换 <code>src/components/Conversation.tsx</code> 中的 <code>McpInputRow</code>（定义 1804 行、<code>article.mcp-input-row</code> 1817 行），并同步改 <code>ConversationVirtualList.tsx:1089</code> 的渲染调用。当前 entry 的 <code>role</code> 是 <code>system</code>，因此不复用 <code>MessageRow</code> 的 user 分支，只复用右对齐几何（新增 <code>.message-row-inbound</code> 与 <code>.message-row-user</code> 共用同一组规则）。</li>
+        <li>客户端输入改走 input：<code>turn/start.input</code> 只提交意图，后端在 pending-input 入口生成 <code>input_id</code> 并落成 <code>ThreadItem::McpInput</code>（<code>source.kind = "client"</code>）。客户端<b>不生成、不保存 <code>input_id</code></b>。</li>
+        <li>对话渲染删除客户端输入的 <code>UserMessage</code> 分支，统一走 <code>McpInputClusterRow</code>；client 来源头部显示「你」。<code>UserMessage</code> 仅保留历史只读兼容。</li>
+        <li>新增 input 簇组件 <code>McpInputClusterRow</code>，替换 <code>src/components/Conversation.tsx</code> 中的 <code>McpInputRow</code>（定义 1909 行、<code>article.mcp-input-row</code> 1922 行），并同步改 <code>ConversationVirtualList.tsx:1089</code> 的渲染调用。entry <code>role</code> 是 <code>system</code>，因此不复用 <code>MessageRow</code> 的 user 分支，右对齐几何复用 <code>.message-row-user</code> 的现有规则（<code>row-reverse</code>、无头像、<code>flex:0 1 76%</code>、<code>border-radius:16px</code>，<code>styles.css:3566</code>）；client 簇在 <code>.mcp-input-row</code> 上追加右对齐修饰类，不新建 <code>.message-row-inbound</code>。</li>
         <li>按相邻同源合并；附件留在气泡内。<code>inputId</code> 不再内联显示，但保留为 <code>data-mcp-input-id</code> 与可访问描述，不丢失溯源。</li>
         <li>在 <code>ConversationCell</code> 之上按 <code>kind === "message"</code> 切段，新增外层折叠组件；<code>conversationCompact</code> 的分组逻辑不改。</li>
-        <li>外层块内直接复用现有 <code>tool-v3-group</code> 渲染：<code>ToolRow</code> 定义在 <code>src/components/Conversation.tsx:779</code>，<code>article.tool-row.tool-v3-group</code> 在 821 行；不复制其样式。</li>
-        <li>单条 patch 自成 cell 的场景仍走 <code>GroupedFileChangeRow</code>（定义 948 行，<code>ToolRow</code> 内调用在 883 行）；组内 patch 的渲染按 E 节第 7 行由 <code>48b61ca6</code> 处理。</li>
+        <li>外层块内直接复用现有 <code>tool-v3-group</code> 渲染：<code>ToolRow</code> 定义在 <code>src/components/Conversation.tsx:787</code>，<code>article.tool-row.tool-v3-group</code> 在 829 行；不复制其样式。</li>
+        <li>单条 patch 自成 cell 的场景走 <code>FileChangeRow</code>（<code>ConversationVirtualList.tsx:1060</code> 的 <code>cell.entries.length === 1</code> 分支）；组内 patch 已由 <code>GroupedPatchRow</code>（<code>Conversation.tsx:961</code>，<code>ToolRow</code> 内调用 891 行）渲染为同级行，见 E 节第 7 行。</li>
         <li>同步检查 <code>ConversationVirtualList.tsx:1088</code> 的 <code>cell.kind === "mcpInput"</code> 分支与 <code>lib/conversationCompact.ts:66</code>（现为 <code>mcpInput</code> 不参与 compact 合并）：新簇合并逻辑放在更上层，不修改 compact 既有规则。</li>
         <li>input 簇与折叠块的虚拟列表 key 需稳定；展开态至少按 thread 记忆，避免滚动回收后丢失。</li>
       </ul>
@@ -599,16 +691,33 @@
         <li>旧 rollout 缺 <code>created_at_ms</code> 时沿用 turn clock fallback；这是兼容路径，不是「时间只能到 turn 级」。</li>
         <li>来源枚举与 <code>codex-rs/protocol/src/mcp_input.rs</code> 对齐：Rust 侧 <code>McpInputSourceKind{Client,Agent,Event,ExternalApp}</code>、<code>McpInputSource{kind,label?,ref?}</code>；前端侧 <code>kind</code> 取值是 <code>"client" | "agent" | "event" | "external_app"</code>，与 <code>src/types.ts</code> 现有联合类型一致。</li>
       </ul>
-      <h3>reply 卡片</h3>
+      <h3>客户端 MCP server（morpheus-client）</h3>
       <ul class="tight">
-        <li>沿用原生 tool_call 渲染，只保留工具名 + 状态 + 一行来源说明；删除 ref / 目标 chip / <code>input_id</code> 的渲染与取值。</li>
-        <li>三态由 typed status 驱动；失败态只渲染「重发这条内容」，复用同一条内容重放该工具调用。</li>
+        <li>复用现有正式 server：<code>apps/root-worker-prototype/electron/browserMcpServer.cjs</code>（serverInfo <code>morpheus-client</code>，HTTP <code>/mcp</code>），已有 <code>browser</code>、<code>manage_project_tasks</code>、<code>schedule_*</code>、<code>request_runtime_restart</code>。</li>
+        <li><code>publish_artifact</code> 已随 <code>5e54164827</code> 迁入该 server（<code>browserMcpTools.cjs:604</code> 的 <code>artifactTool</code>），dynamic tool 声明已从 <code>threadConfig.cjs</code> 移除（现文件 120 行、<code>dynamicTools</code> 零命中）。<code>artifactTool.cjs</code> 只做 bounds 校验（长度/字节上限 + mimeType 非空），<b>没有 MIME 白名单</b>。</li>
+        <li>渲染侧已从 <code>mcpToolCall</code> 重建 artifact 卡片（<code>lib/conversation.ts:986-994</code> 命中即 <code>return [artifactEntry]</code>；<code>buildArtifactEntryFromMcpToolCall</code> 在 1407 行，<code>buildArtifactEntryFromDynamicToolCall</code> 在 1382 行仅作旧数据兼容）。</li>
+        <li><code>reply</code> 是<b>同一个 server</b> 的新工具：<code>reply(input_id, content)</code>，<code>content.type</code> = <code>text</code> | <code>artifact</code>。<code>artifact</code> 复用 <code>publish_artifact</code> 的 bounds 校验与 <code>ArtifactRow</code> 渲染；预览/源码由 renderer 的 <code>ARTIFACT_PREVIEW_MIME_TYPES</code> / <code>MARKDOWN_ARTIFACT_MIME_TYPES</code> / <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code> 决定。</li>
+        <li>来源分发在 server 内：lark 只发 <code>text</code>，收到 artifact 返回 <code>unsupported_content</code>；<code>client</code> 不产生额外气泡；<code>agent</code> / <code>event</code> 返回 <code>unsupported_source</code>；失效 id 返回 <code>input_not_found</code>；传输失败返回 <code>unavailable</code>。</li>
+        <li>server 按 thread 维护 <code>input_id → { source, ref }</code> <b>只读</b>映射，数据来自客户端已收到的 thread items（渲染层已有的 <code>mcpInput</code>）；<b>不把 input 列表放进 tool 参数</b>，不需要额外 socket 或状态文件通道。</li>
+        <li>注册方式沿用现有 server：<code>main.cjs</code> 起 <code>createBrowserMcpServer(...)</code> 后把 URL 通过 <code>MORPHEUS_BROWSER_MCP_URL</code> 交给 app-server（<code>main.cjs:457</code> 创建、<code>main.cjs:492</code> 注入 <code>MORPHEUS_BROWSER_MCP_URL</code>）；<code>reply</code> 与 <code>publish_artifact</code> 只是新增 tool，不新增 <code>[mcp_servers.*]</code> 条目。</li>
+        <li>后端职责只有两件：把 input（含 client）带 <code>input_id</code> 交给模型；把 tool call 转给 MCP server。不做来源路由、不实现 reply。</li>
+      </ul>
+      <h3>reply 渲染</h3>
+      <ul class="tight">
+        <li>渲染层按 <code>ok</code> + <code>error.code</code> 显示：<code>unsupported_content</code> / <code>unavailable</code> / <code>input_not_found</code> / <code>invalid_arguments</code>。</li>
+        <li>lark：卡片 = 工具名 <code>reply</code> + 结果 + 来源说明 + 引用文本；<code>unsupported_content</code> 显示「暂不支持」+ 原因 + 内容已保留，不给重发；<code>unavailable</code> 显示「未送达」+ 原因 + 「重发这条内容」。</li>
+        <li>client <code>text</code>：<b>不画 reply 卡片</b>，agent 普通消息即回复，reply tool call 留在活动行。<code>artifact</code> 不产生 tool 活动行（<code>conversation.ts:986-994</code> 命中即 <code>return [artifactEntry]</code>），只有消息 + 独立 artifact 行。失败只在原消息下方加一行错误，<b>不给「重发」</b>。</li>
+        <li>client 的 <code>artifact</code> 投影成独立的 <code>kind: "artifact"</code> entry，不是 message 气泡内嵌：agent 消息行只承载引言文字，其下另起 <code>article.artifact-row</code>（42px CodeIcon 图标列 + <code>.artifact-card</code> teal 渐变卡片，行间 18px）。</li>
+        <li>该结构与 runtime 一致：<code>ConversationVirtualList.tsx:1109</code> 按 <code>cell.kind === "artifact"</code> 渲染 <code>ArtifactRow</code>，<code>Conversation.tsx:1512-1516</code> 输出 <code>article.artifact-row</code> + <code>.event-icon.artifact-icon</code> + <code>.artifact-card</code>；<code>lib/conversationCompact.ts:70</code> 明确 artifact 不参与 compact 合并，因此不会与消息同 cell。</li>
+        <li><code>image/svg+xml</code> 走现有 artifact 预览（<code>ARTIFACT_PREVIEW_MIME_TYPES</code>，<code>Conversation.tsx:133</code>）。</li>
+        <li>client 的 mermaid：落在 <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code>（<code>text/mermaid</code> / <code>application/vnd.ant.mermaid</code>，<code>Conversation.tsx:135-138</code>），本期不改该集合，只展示源码；表格用 <code>text/markdown</code>（<code>MARKDOWN_ARTIFACT_MIME_TYPES</code>，<code>Conversation.tsx:134</code>），按 markdown 表格渲染。</li>
+        <li>所有分支都不挂 ref、不挂目标 chip、不显示 <code>input_id</code>。</li>
       </ul>
       <h3>能力协商（保留，不改）</h3>
       <ul class="tight">
         <li><code>initialize.extensions["mcp-input"]</code> 的 <code>accepts</code> / <code>limits</code> 语义不变。</li>
         <li><code>notifications/mcp-input</code> 的投递、去重与排序语义不变；本需求只改渲染与展示。</li>
-        <li>不新增后端字段、不改 user 协议、不改 MCP input 协议。</li>
+        <li>不改 <code>mcp-input</code> 扩展语义；客户端输入复用既有 <code>mcpInput</code> item，不新增 item 类型。</li>
       </ul>
     </section>
 
@@ -618,24 +727,29 @@
       <table>
         <thead><tr><th>#</th><th>检查</th><th>期望</th></tr></thead>
         <tbody>
-          <tr><td>1</td><td>user 保持现状</td><td>右侧、「你」、<code>role: user</code>；协议与气泡不变</td></tr>
-          <tr><td>2</td><td>input 右对齐</td><td>入站 input 在对话区右侧，复用 user 行几何，不出现右侧 panel / rail 入口</td></tr>
-          <tr><td>3</td><td>身份可区分</td><td>input 头部为来源图标 + 来源名，永不出现「你」；user 头部永不出现来源名</td></tr>
-          <tr><td>4</td><td>四种来源</td><td><code>client</code> / <code>agent</code> / <code>event</code> / <code>external_app</code> 分别显示「客户端 / Agent · label / 事件 · label / 外部应用 · label」</td></tr>
+          <tr><td>1</td><td>客户端输入走 input</td><td>客户端提交后落成 <code>McpInput</code>（<code>source.kind = "client"</code> + 后端生成的 <code>input_id</code>）；对话里不再产生新的 <code>UserMessage</code> 行，客户端不生成/保存 <code>input_id</code></td></tr>
+          <tr><td>2</td><td>input 右对齐</td><td>所有 input（含 client）在对话区右侧，复用 <code>.message-row-user</code> 几何，不出现右侧 panel / rail 入口</td></tr>
+          <tr><td>3</td><td>身份可区分</td><td><code>client</code> 头部显示「你」且无来源图标；其它来源头部为「图标 + 来源名」，永不出现「你」</td></tr>
+          <tr><td>4</td><td>四种来源</td><td><code>client</code> / <code>agent</code> / <code>event</code> / <code>external_app</code> 分别显示「你 / Agent · label / 事件 · label / 外部应用 · label」</td></tr>
           <tr><td>5</td><td>同源合并</td><td>相邻同 <code>kind</code>（<code>external_app</code> 还要求同 <code>label</code>）合并为一簇，来源标识只出现一次；不同来源另起簇</td></tr>
-          <tr><td>6</td><td>user 与 input 不合并</td><td>相邻也不合并，视觉上保持两种 item</td></tr>
+          <tr><td>6</td><td>client 与其它来源不合并</td><td>client 与 agent / event / external_app 相邻也不合并；client 内部相邻按同源规则合并</td></tr>
           <tr><td>7</td><td>外层折叠默认收起</td><td>所有消息间活动段初始为单行；刷新、切 thread、流式新增都不自动展开</td></tr>
-          <tr><td>8</td><td>段切分</td><td>按消息切段，跨 turn 不合并；计数只含左侧活动 item，不含消息与入站 input；无活动则不产生块</td></tr>
+          <tr><td>8</td><td>段切分</td><td>按消息切段，跨 turn 不合并；计数只含左侧活动 item（思考 / Tool / patch），不含消息、input 与独立 artifact 行；无活动则不产生块</td></tr>
           <tr><td>9</td><td>单 item 段</td><td>显示「1 个活动」，与多 item 段同形态</td></tr>
-          <tr><td>10</td><td>展开结构</td><td>先原样 <code>tool-v3-group</code>，再列其余 item；组 header 文案 / 徽标 / 密度与内层 Esc 保持现状。组内 apply_patch 由 <code>48b61ca6</code> 改为同级行，不属本设计验收项</td></tr>
+          <tr><td>10</td><td>展开结构</td><td>先原样 <code>tool-v3-group</code>，再列其余活动行；input 与 artifact 行不进折叠容器。组 header 文案 / 徽标 / 密度与内层 Esc 保持现状。组内 apply_patch 已由 <code>9ec186a706</code> 改为同级行，不属本设计验收项</td></tr>
           <tr><td>11</td><td>双层键盘</td><td>外层 Enter/Space 展开、Esc 收起回焦；内层 Esc 只收内层；焦点顺序不跳层</td></tr>
           <tr><td>12</td><td>内层文案</td><td>收起「条目已折叠」、展开「本回合连续执行」，与 i18n catalog 一致</td></tr>
           <tr><td>13</td><td>流式</td><td>标题「N 个活动 · 进行中」且保持收起；已展开段追加内容不重置</td></tr>
           <tr><td>14</td><td>时间</td><td>外层时间取段首 item 的 <code>createdAtMs</code>；旧数据缺失时走现有 turn clock fallback，不回退消息时间</td></tr>
-          <tr><td>15</td><td>reply 归属移除</td><td>卡片无 ref、无目标 chip、无 <code>input_id</code>；只有工具名、状态、来源说明</td></tr>
-          <tr><td>16</td><td>reply 三态</td><td>completed 显示已送达；unavailable / expired 共用未送达视图，仅来源说明不同</td></tr>
-          <tr><td>17</td><td>失败恢复</td><td>仅「重发这条内容」；重放同一条内容，不弹 modal、不新建 input</td></tr>
-          <tr><td>18</td><td>窄屏</td><td>430px 下 user / input 簇与折叠行均无横向溢出；折叠行单行省略，时间隐藏</td></tr>
+          <tr><td>15</td><td>reply 在 morpheus-client 内</td><td><code>browserMcpServer.cjs</code> 新增 <code>reply(input_id, content)</code> 工具，<code>publish_artifact</code> 同时从 dynamic tool 迁入；不新增 <code>[mcp_servers.reply]</code>；后端不做路由；渲染层不判断来源能力</td></tr>
+          <tr><td>16</td><td>lark v1 文本</td><td><code>reply(input_id, {type:'text'})</code> 成功显示「已送达」+ 来源说明 + 引用文本</td></tr>
+          <tr><td>17</td><td>lark v1 非文本</td><td>lark 收到任何 <code>content.type = "artifact"</code>（<code>image/svg+xml</code> / <code>text/mermaid</code> / <code>text/markdown</code> 等）均返回 <code>error.code = unsupported_content</code>，显示「暂不支持」+ 原因 + 内容已保留，不静默成功、不给重发</td></tr>
+          <tr><td>17b</td><td>来源故障重试</td><td><code>error.code = unavailable</code> 显示「未送达」+ 原因，仅「重发这条内容」；重放同一条内容，不弹 modal、不新建 input</td></tr>
+          <tr><td>17c</td><td>client 回复不画 reply 卡片</td><td>client 来源不产生 reply 气泡：<code>text</code> 只有 agent 普通消息且 reply tool call 留在活动行；<code>artifact</code> 只有 agent 消息 + 独立 <code>artifact-row</code>，不产生 tool 活动行</td></tr>
+          <tr><td>17d</td><td>client artifact</td><td>投影为独立 <code>kind:"artifact"</code> entry（不与消息同 cell），由 <code>ArtifactRow</code> 渲染：<code>image/svg+xml</code> 预览；<code>text/mermaid</code> 只展示源码（不改 <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code>）；<code>text/markdown</code> 按 markdown 表格渲染</td></tr>
+          <tr><td>17e</td><td>client 失败</td><td>普通错误提示，无「重发」；失效 <code>input_id</code> 显示「该输入已失效」</td></tr>
+          <tr><td>17f</td><td>reply 归属移除</td><td>所有分支都无 ref、无目标 chip、无 <code>input_id</code>；归属由右侧 input 簇承担</td></tr>
+          <tr><td>18</td><td>窄屏</td><td>430px 下 input 簇（含 client）与折叠行均无横向溢出；折叠行单行省略，时间隐藏</td></tr>
           <tr><td>19</td><td>a11y</td><td>折叠 header 为 button + <code>aria-expanded</code>；来源有图标 + 文本；状态不依赖颜色</td></tr>
           <tr><td>20</td><td>能力协商</td><td><code>initialize.extensions["mcp-input"]</code> 与 <code>notifications/mcp-input</code> 行为不变</td></tr>
         </tbody>
@@ -647,11 +761,12 @@
       <h2><span class="n">D</span>证据缺口</h2>
       <ul class="tight">
         <li><span class="tag bad">缺口</span> 全部 <code>story-*</code> 为 fixture 合成，非安装态实测；未验证真实流式新增、真实发送成功/失败。</li>
-        <li><span class="tag bad">缺口</span> 没有真实外部 App 的「右对齐入站聊天」截图；当前右侧来源簇只由 Morpheus 自身 user 行（<code>ref-morpheus-user-right.png</code>）+ 来源头部设计推导。</li>
+        <li><span class="tag bad">缺口</span> 没有真实外部 App 的「右对齐入站聊天」截图；当前右侧来源簇只由 Morpheus 现有右侧输入行（<code>ref-morpheus-user-right.png</code>）+ 来源头部设计推导。</li>
+        <li><span class="tag">兼容</span> 历史数据里的 <code>UserMessage</code> 仍要能正常显示（只读兼容，不迁移、不回写）；新旧两类 item 在时间线上按时间排序。</li>
         <li><span class="tag bad">缺口</span> Codex 参考来自本机 codex-cli 0.166.0 TUI（暗色、英文），只支撑折叠层级与密度，不支撑 Morpheus 配色与中文文案。</li>
-        <li><span class="tag bad">缺口</span> reply 失败态没有可核验的参考 App 截图，当前视觉为设计推导。</li>
+        <li><span class="tag bad">缺口</span> reply 各来源分支没有可核验的参考 App 截图，当前视觉为设计推导；工具名统一为 <code>reply</code>，不再按来源拆多个工具。</li>
         <li><span class="tag">限定</span> 窄屏图只证明对话侧不溢出；窄屏下右栏内容的进入路径不属于本设计。</li>
-        <li><span class="tag">待定</span> 外层块与 input 簇在虚拟列表中的稳定 key、展开态持久化范围（会话内存 or 按 thread 记忆）需实现时确定。</li>
+        <li><span class="tag">待定</span> 外层块与 input 簇在虚拟列表中的稳定 key 需实现时确定；展开态按 thread 记忆（与 B 节一致）。</li>
         <li><span class="tag ok">已核实</span> <code>createdAtMs</code> 已贯通协议、schema 与前端 <code>formatItemTimestamp</code>；旧稿「时间列只能到 turn 级」的说法已作废。</li>
         <li><span class="tag">待定</span> input 簇的合并是否需要跨虚拟列表分页边界保持，需实现时确认数据层是否已按 thread 全量持有。</li>
       </ul>
@@ -664,19 +779,23 @@
         <thead><tr><th>#</th><th>决策</th><th>依据 / 影响</th></tr></thead>
         <tbody>
           <tr><td>1</td><td>删除旧稿 06「右侧『输入』面板」整节</td><td>用户第 4 条：入站 input 在对话区右侧，不是右侧 panel、不是新 rail。旧稿 4 张 panel 图与 story-input-detail 一并移除。</td></tr>
-          <tr><td>2</td><td>撤销「取消 user 消息概念」</td><td>用户第 5 条作废、第 6 条纠正：user 保持「你 / You」、右侧、<code>role: user</code>，协议不改。</td></tr>
-          <tr><td>3</td><td>reply 失败态只留「重发这条内容」</td><td>用户要求「失败动作=重发这条内容」；旧稿的「复制内容」删除。</td></tr>
-          <tr><td>4</td><td>入站 input 不计入「N 个活动」</td><td>input 已在右侧可见，重复计数会让数字与展开内容不符；折叠块只收左侧活动 item。</td></tr>
-          <tr><td>5</td><td><code>input_id</code> 从 input 可见头部移除</td><td>右侧头部只留来源图标 + 来源名，保持与「你」的对称；<code>input_id</code> 保留为 <code>data-mcp-input-id</code> 与可访问描述，需要时可在 hover title 或详情中恢复。</td></tr>
+          <tr><td>2</td><td>客户端输入改走 input（撤销「user 保持 user」）</td><td>用户 2026-12-07 20:4x 新要求：客户端输入也走 MCP input，带 <code>input_id</code>，不再走 user input。视觉仍显示「你」，底层为 <code>source.kind = "client"</code>；<code>input_id</code> 由后端生成，客户端只提交意图。</td></tr>
+          <tr><td>3</td><td>外部来源失败态只留「重发这条内容」</td><td>用户要求「失败动作=重发这条内容」；旧稿的「复制内容」删除。client 来源例外：普通错误提示，不给重发（见第 10 行）。</td></tr>
+          <tr><td>4</td><td>input 不计入「N 个活动」</td><td>input（含 client）已在右侧可见，重复计数会让数字与展开内容不符；折叠块只收左侧活动 item。</td></tr>
+          <tr><td>5</td><td><code>input_id</code> 从 input 可见头部移除</td><td>右侧头部只留来源标识（client 为「你」、外部来源为图标 + 来源名）；<code>input_id</code> 保留为 <code>data-mcp-input-id</code> 与可访问描述，需要时可在 hover title 或详情中恢复。</td></tr>
           <tr><td>6</td><td>「时间只能到 turn 级」的说法作废</td><td><code>f12654ca66</code> 已为 <code>McpToolCall</code> / <code>McpInput</code> 落地 item 级 <code>created_at_ms</code>，schema 与前端 <code>formatItemTimestamp</code> 均已贯通。</td></tr>
-          <tr><td>7</td><td>组内 apply_patch 由同级单行取代嵌套折叠组</td><td>属小改动，直接由开发实现（面板任务 <code>48b61ca6</code>），不在本设计范围。本设计只保证「一段只有一条 patch 自成 cell」时沿用 <code>GroupedFileChangeRow</code> 的现有呈现；tool 组内 patch 的形态以该实现为准。</td></tr>
+          <tr><td>7</td><td>组内 apply_patch 由同级单行取代嵌套折叠组</td><td>属小改动，已由开发实现（面板任务 <code>48b61ca6</code>，落盘 <code>9ec186a706</code>），不在本设计范围。本设计只保证「一段只有一条 patch 自成 cell」时沿用 <code>FileChangeRow</code> 的现有呈现；tool 组内 patch 现由 <code>GroupedPatchRow</code> 渲染为同级行。</td></tr>
+          <tr><td>8</td><td>客户端输入统一为 source=client 的 input item，<code>input_id</code> 由后端生成</td><td>用户 2026-12-07 20:4x：客户端输入也走 MCP input，不再走 user input。客户端只提交意图（<code>turn/start.input</code>），不生成、不保存 <code>input_id</code>；视觉仍显示「你」。历史 <code>UserMessage</code> 只读兼容。</td></tr>
+          <tr><td>9</td><td>reply 不做通用 item，按来源 case by case</td><td>没有通用 item 能覆盖所有 tool。<b>分发在 <code>morpheus-client</code> MCP server 内</b>，渲染层只按 <code>ok</code> + <code>error.code</code> 显示；lark 仅 <code>text</code>，artifact 返回 <code>unsupported_content</code> 且不给重发；client 接受 <code>text</code> 与 <code>artifact</code>。</td></tr>
+          <tr><td>10</td><td>reply 在 morpheus-client 内，不是后端通用 reply</td><td>用户 2026-12-07 20:5x：客户端实现 reply 的 MCP tool。复用现有 <code>morpheus-client</code>（<code>browserMcpServer.cjs</code>，HTTP <code>/mcp</code>）新增 <code>reply(input_id, content)</code>；<code>publish_artifact</code> 已随 <code>5e54164827</code> 迁入、<code>threadConfig.cjs</code> 的 <code>dynamicTools</code> 已移除；server 按 thread 维护只读 <code>input_id → {source, ref}</code> 映射并决定能力，后端只转发 tool call。<code>content.type = "artifact"</code> 走 ArtifactRow：<code>image/svg+xml</code> 预览、<code>text/mermaid</code> 源码、<code>text/markdown</code> 表格。</td></tr>
+
         </tbody>
       </table>
       </div>
     </section>
 
     <div id="review" data-review-status="passed" class="note" style="margin-top:0">
-      状态：<span class="tag ok">reviewed · PASS</span> · 固定 reviewer 独立复审通过（sha256 <code>c780ff5e…</code> 之后仅做 P3 措辞与状态更新）· 可交付实现。
+      状态：<span class="tag ok">reviewed · PASS</span> · 固定 reviewer 七轮复审通过（390eda2b 起仅更新状态）· 可交付实现。
     </div>
   </main>
 </div>
@@ -684,7 +803,7 @@
 <dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览">
   <div class="review-lightbox__dialog">
     <button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button>
-    <img class="review-lightbox__image" src="assets/baseline-morpheus-light.png" alt="">
+    <img class="review-lightbox__image" src="assets/baseline-morpheus-light.png" alt="设计稿图片预览">
     <p class="review-lightbox__caption"></p>
   </div>
 </dialog>
