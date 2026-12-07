@@ -523,8 +523,9 @@ mod tests {
     fn mcp_startup_plan_derives_auth_and_elicitation_flags() {
         let mcp_servers = HashMap::new();
 
+        // Auth elicitation is stable and on by default.
         let enabled_plan = derive_session_mcp_startup_plan(
-            &managed_features(&[Feature::AuthElicitation]),
+            &managed_features(&[]),
             &mcp_servers,
         );
         assert_eq!(
@@ -532,7 +533,12 @@ mod tests {
             McpClientElicitationSupport::AuthElicitation
         );
 
-        let disabled_plan = derive_session_mcp_startup_plan(&managed_features(&[]), &mcp_servers);
+        let mut disabled_features = Features::with_defaults();
+        disabled_features.disable(Feature::AuthElicitation);
+        let disabled_plan = derive_session_mcp_startup_plan(
+            &ManagedFeatures::from(disabled_features),
+            &mcp_servers,
+        );
         assert_eq!(
             disabled_plan.client_elicitation_support,
             McpClientElicitationSupport::Disabled

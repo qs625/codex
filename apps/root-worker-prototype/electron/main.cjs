@@ -5250,7 +5250,10 @@ function isApprovalServerRequest(request) {
   return (
     request?.method === "item/commandExecution/requestApproval" ||
     request?.method === "item/fileChange/requestApproval" ||
-    request?.method === "item/permissions/requestApproval"
+    request?.method === "item/permissions/requestApproval" ||
+    // MCP elicitations (including URL/OAuth prompts) are user-facing
+    // interactions, not approvals, but they use the same renderer handoff.
+    request?.method === "mcpServer/elicitation/request"
   );
 }
 

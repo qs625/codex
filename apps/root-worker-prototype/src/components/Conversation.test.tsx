@@ -634,6 +634,40 @@ test("approval request panel disables actions while submitting", () => {
   assert.match(markup, /disabled=""/);
 });
 
+test("approval request panel renders URL elicitation with link and two actions", () => {
+  const markup = renderToStaticMarkup(
+    <ApprovalRequestsPanel
+      requests={[
+        {
+          requestId: "elicitation-1",
+          kind: "urlElicitation",
+          threadId: "thread-1",
+          turnId: "turn-1",
+          itemId: "",
+          startedAtMs: 1_725_000_000_000,
+          reason: null,
+          title: "Authorization required",
+          detail: "Authorize GitHub access",
+          metadata: [{ label: "server", value: "github" }],
+          url: "https://example.test/oauth/authorize",
+          elicitationId: "github-auth-123",
+          status: "pending",
+          error: null,
+          availableDecisions: ["accept", "decline"],
+        },
+      ]}
+      onRespond={() => {}}
+    />,
+  );
+
+  assert.match(markup, /Authorization required/);
+  assert.match(markup, /Authorize GitHub access/);
+  assert.match(markup, /Open authorization link/);
+  assert.match(markup, /I&#x27;ve authorized/);
+  assert.match(markup, /Cancel/);
+  assert.doesNotMatch(markup, /Session/);
+});
+
 test("tool row renders a command transaction in the v3 group grammar", () => {
   const markup = renderToStaticMarkup(
     <ToolRow

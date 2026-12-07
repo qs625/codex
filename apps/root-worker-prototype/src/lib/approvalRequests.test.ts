@@ -198,3 +198,97 @@ test("rejects malformed or unknown approval requests", () => {
     null,
   );
 });
+
+test("normalizes URL elicitation requests and builds elicitation responses", () => {
+  const request = normalizeApprovalRequest({
+    id: "elicitation-1",
+    method: "mcpServer/elicitation/request",
+    params: {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      serverName: "github",
+      mode: "url",
+      message: "Authorize GitHub access",
+      url: "https://example.test/oauth/authorize?state=1",
+      elicitationId: "github-auth-123",
+    },
+  });
+
+  assert.ok(request);
+  assert.equal(request.kind, "urlElicitation");
+  assert.equal(request.threadId, "thread-1");
+  assert.equal(request.turnId, "turn-1");
+  assert.equal(request.title, "Authorization required");
+  assert.equal(request.detail, "Authorize GitHub access");
+  assert.equal(request.url, "https://example.test/oauth/authorize?state=1");
+  assert.equal(request.elicitationId, "github-auth-123");
+  assert.deepEqual(request.availableDecisions, ["accept", "decline"]);
+  assert.deepEqual(request.metadata, [
+    { label: "server", value: "github" },
+    { label: "turn", value: "turn-1" },
+  ]);
+  assert.deepEqual(buildApprovalResponse(request, "accept"), {
+    action: "accept",
+    content: null,
+    _meta: null,
+  });
+  assert.deepEqual(buildApprovalResponse(request, "decline"), {
+    action: "decline",
+  });
+});
+
+test("ignores form elicitations and malformed URL elicitations", () => {
+  assert.equal(
+    normalizeApprovalRequest({
+      id: "form-elicitation",
+      method: "mcpServer/elicitation/request",
+      params: {
+        threadId: "thread-1",
+        turnId: null,
+        serverName: "server",
+        mode: "form",
+        message: "What is your name?",
+        requestedSchema: { type: "object", properties: {} },
+      },
+    }),
+    null,
+  );
+  assert.equal(
+    normalizeApprovalRequest({
+      id: "url-without-url",
+      method: "mcpServer/elicitation/request",
+      params: {
+        threadId: "thread-1",
+        serverName: "server",
+        mode: "url",
+        message: "Authorize",
+        elicitationId: "id-1",
+      },
+    }),
+    null,
+  );
+  for (const unsafeUrl of [
+    "file:///etc/passwd",
+    "/etc/passwd",
+    "./secrets.txt",
+    "smb://server/share",
+    "x-apple.systempreferences:com.apple.preference",
+  ]) {
+    assert.equal(
+      normalizeApprovalRequest({
+        id: `unsafe-${unsafeUrl}`,
+        method: "mcpServer/elicitation/request",
+        params: {
+          threadId: "thread-1",
+          serverName: "server",
+          mode: "url",
+          message: "Authorize",
+          url: unsafeUrl,
+          elicitationId: "id-1",
+        },
+      }),
+      null,
+      `unsafe URL ${unsafeUrl} must be rejected`,
+    );
+  }
+});
