@@ -1554,6 +1554,15 @@ impl AgentControl {
         self.state.reserve_agent_path_registration(agent_path)
     }
 
+    pub(crate) fn reserve_root_scope_agent_path_for_thread(
+        &self,
+        agent_path: &AgentPath,
+        expected_thread_id: ThreadId,
+    ) -> ProtocolResult<AgentPathReservation> {
+        self.state
+            .reserve_agent_path_registration_for_thread(agent_path, Some(expected_thread_id))
+    }
+
     pub(crate) async fn ensure_persisted_agent_path_materialization(
         &self,
         agent_path: &AgentPath,

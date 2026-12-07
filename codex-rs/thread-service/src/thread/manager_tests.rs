@@ -2843,6 +2843,79 @@ async fn resume_reclaims_stale_thread_entry_before_spawning_again() -> anyhow::R
     Ok(())
 }
 
+/// A stale entry must also release its agent path metadata. Otherwise the
+/// following resume cannot reserve the same path and fails with
+/// `agent path ... already exists`.
+#[tokio::test]
+async fn resume_reclaims_stale_thread_agent_path_metadata() -> anyhow::Result<()> {
+    let temp_dir = tempdir()?;
+    let mut config = test_config().await;
+    config.codex_home = temp_dir.path().join("codex-home").abs();
+    config.cwd = config.codex_home.abs();
+    std::fs::create_dir_all(&config.codex_home)?;
+    let auth_manager =
+        AuthManager::from_auth_for_testing(AuthMethod::create_dummy_chatgpt_auth_for_testing());
+    let state_db = init_state_db(&config).await;
+    let manager = test_thread_service_manager(
+        &config,
+        auth_manager,
+        thread_store_from_config(&config, state_db.clone()),
+        state_db,
+        TEST_INSTALLATION_ID.to_string(),
+    );
+    let agent_path = AgentPath::try_from("/stale_resume_project").expect("agent path");
+    let started = manager
+        .start_thread_with_options(StartThreadOptions {
+            config: config.clone(),
+            initial_history: InitialHistory::New,
+            session_source: None,
+            agent_metadata: Some(AgentMetadata {
+                agent_path: Some(agent_path.clone()),
+                ..Default::default()
+            }),
+            thread_source: None,
+            dynamic_tools: Vec::new(),
+            persist_extended_history: false,
+            metrics_service_name: None,
+            parent_trace: None,
+            environments: Vec::new(),
+        })
+        .await?;
+    let thread_id = started.thread_id;
+    assert_eq!(
+        manager
+            .state
+            .root_agent_registry
+            .agent_id_for_path(&agent_path),
+        Some(thread_id)
+    );
+
+    started.thread.shutdown_and_wait().await?;
+    assert!(!started.thread.is_running());
+
+    let probe = InitialHistory::Resumed(ResumedHistory {
+        conversation_id: thread_id,
+        history: Vec::new(),
+        rollout_path: None,
+    });
+    let resumed = manager.state.resume_live_thread_if_running(&probe).await?;
+    assert!(resumed.is_none(), "a dead entry must not be resumed live");
+    assert_eq!(
+        manager
+            .state
+            .root_agent_registry
+            .agent_id_for_path(&agent_path),
+        None,
+        "stale resume must release the agent path metadata"
+    );
+
+    manager
+        .agent_control()
+        .reserve_root_scope_agent_path_for_thread(&agent_path, thread_id)
+        .expect("the stale thread's path must be reservable again");
+    Ok(())
+}
+
 /// The prewarm policy must follow the caller, not be hard-coded in the restore
 /// implementation.
 ///
