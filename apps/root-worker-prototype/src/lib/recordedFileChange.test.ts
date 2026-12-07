@@ -99,14 +99,66 @@ test("row and adapter agree on terminal status and empty versus unknown patch da
   }
 });
 
-test("FileChange remains a standalone conversation cell between ordinary tools/messages", () => {
-  const entry = (id: string, kind: ConversationEntry["kind"]): ConversationEntry => ({ id, kind, author: "Agent", role: "agent", text: id, timestamp: "", attachments: [] });
-  const patch = { ...entry("patch", "tool"), fileChange: { type: "fileChange" as const, id: "patch", status: "completed", changes: [] } };
-  const cells = buildConversationCells([entry("before", "message"), entry("tool", "tool"), patch, entry("tool-after", "tool"), entry("after", "message")]);
-  assert.deepEqual(cells.map(cell => cell.entries.map(e => e.id)), [["before"], ["tool"], ["patch"], ["tool-after"], ["after"]]);
+test("patches merge with ordinary tools inside one known turn", () => {
+  const entry = (id: string, kind: ConversationEntry["kind"], turnId?: string): ConversationEntry => ({ id, turnId, kind, author: "Agent", role: "agent", text: id, timestamp: "", attachments: [] });
+  const patch = (id: string, turnId?: string): ConversationEntry => ({ ...entry(id, "tool", turnId), fileChange: { type: "fileChange" as const, id, status: "completed", changes: [] } });
+  const cells = buildConversationCells([
+    entry("before", "message", "turn-1"),
+    entry("tool", "tool", "turn-1"),
+    patch("patch", "turn-1"),
+    entry("tool-after", "tool", "turn-1"),
+    entry("after", "message", "turn-1"),
+  ]);
+  assert.deepEqual(cells.map(cell => cell.entries.map(e => e.id)),
+    [["before"], ["tool", "patch", "tool-after"], ["after"]]);
+  // Order inside the merged cell is preserved exactly.
+  assert.deepEqual(cells[1]!.entries.map(e => e.id), ["tool", "patch", "tool-after"]);
+  assert.equal(cells[1]!.entries[1]!.fileChange?.id, "patch");
 });
 
-test("consecutive patches group only within the same known turn and retain each record", () => {
+test("patch keeps every existing tool-group exception", () => {
+  const tool = (id: string, turnId = "turn-1"): ConversationEntry => ({ id, turnId, kind: "tool", author: "Agent", role: "agent", text: id, timestamp: "", attachments: [] });
+  const patch = (id: string, turnId = "turn-1"): ConversationEntry => ({ ...tool(id, turnId), fileChange: { type: "fileChange" as const, id, status: "completed", changes: [] } });
+  const ids = (entries: ConversationEntry[]) =>
+    buildConversationCells(entries).map(cell => cell.entries.map(e => e.id));
+
+  // Standalone notifications require both sides to be command notifications.
+  assert.deepEqual(ids([
+    { ...tool("notice"), toolCategory: "commandNotification" },
+    patch("patch"),
+  ]), [["notice"], ["patch"]]);
+  assert.deepEqual(ids([
+    patch("patch"),
+    { ...tool("notice"), toolCategory: "commandNotification" },
+  ]), [["patch"], ["notice"]]);
+
+  // Context tools break the group.
+  assert.deepEqual(ids([{ ...tool("ctx"), toolCategory: "context" }, patch("patch")]),
+    [["ctx"], ["patch"]]);
+  assert.deepEqual(ids([patch("patch"), { ...tool("ctx"), toolCategory: "context" }]),
+    [["patch"], ["ctx"]]);
+
+  // Inter-agent entries render on their own; they never join a tool group.
+  const interAgent: ConversationEntry["interAgent"] = {
+    kind: "status", direction: "event", targetPaths: [], primaryPath: "/root/a", title: "a",
+  };
+  assert.deepEqual(ids([{ ...tool("agent"), interAgent }, patch("patch")]),
+    [["agent"], ["patch"]]);
+  assert.deepEqual(ids([patch("patch"), { ...tool("agent"), interAgent }]),
+    [["patch"], ["agent"]]);
+
+  // Cross-turn never merges.
+  assert.deepEqual(ids([tool("a", "turn-1"), patch("patch", "turn-2")]),
+    [["a"], ["patch"]]);
+
+  // A patch with an unknown turn is not assumed to share a turn.
+  assert.deepEqual(ids([
+    { ...patch("unknown-a"), turnId: undefined },
+    { ...patch("unknown-b"), turnId: undefined },
+  ]), [["unknown-a"], ["unknown-b"]]);
+});
+
+test("patches merge with tools inside a known turn and retain each record", () => {
   const patch = (id: string, turnId: string | undefined = "turn-1"): ConversationEntry => ({
     id, turnId, kind: "tool", author: "Agent", role: "agent", text: id, timestamp: "", attachments: [],
     fileChange: { type: "fileChange", id, status: "completed", changes: [{ path: "same.ts", kind: "add", diff: id }] },
@@ -119,7 +171,7 @@ test("consecutive patches group only within the same known turn and retain each 
   const entries = [a, b, tool, patch("d"), message, patch("e"), c, patch("f", "turn-2")];
   const cells = buildConversationCells(entries);
   assert.deepEqual(cells.map(cell => cell.entries.map(entry => entry.id)),
-    [["a", "b"], ["tool"], ["d"], ["message"], ["e"], ["c", "f"]]);
+    [["a", "b", "tool", "d"], ["message"], ["e"], ["c", "f"]]);
   assert.equal(cells[0]!.id, "a");
   assert.equal(cells[0]!.entries[0], a);
   assert.equal(cells[0]!.entries[1], b);
