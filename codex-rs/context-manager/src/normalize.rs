@@ -7,6 +7,8 @@ use std::collections::HashSet;
 
 use crate::error_or_panic;
 use tracing::info;
+use utils_image::compress_inline_image_data_url;
+use utils_image::inline_image_target_bytes;
 
 const IMAGE_CONTENT_OMITTED_PLACEHOLDER: &str =
     "image content omitted because you do not support image input";
@@ -373,5 +375,71 @@ pub fn strip_images_when_unsupported(
             }
             _ => {}
         }
+    }
+}
+
+/// Compress every inline image in the projection so history replay (including
+/// images produced by tools) fits the request-body budget.
+///
+/// This runs inside `normalize_history`, i.e. before
+/// `estimate_response_item_wire_bytes` walks the same items for compaction
+/// decisions, so the byte gate sees the compressed sizes that are actually
+/// sent.
+pub fn compress_inline_images(items: &mut [ResponseItem]) {
+    let image_count = items.iter().map(count_inline_images).sum::<usize>();
+    if image_count == 0 {
+        return;
+    }
+    let target_bytes = inline_image_target_bytes(image_count);
+    for item in items.iter_mut() {
+        match item {
+            ResponseItem::Message { content, .. }
+            | ResponseItem::CodeModeCellNotification { content, .. } => {
+                for content_item in content.iter_mut() {
+                    if let ContentItem::InputImage { image_url, .. } = content_item {
+                        *image_url = compress_inline_image_data_url(image_url, target_bytes);
+                    }
+                }
+            }
+            ResponseItem::FunctionCallOutput { output, .. }
+            | ResponseItem::CustomToolCallOutput { output, .. } => {
+                if let Some(content_items) = output.content_items_mut() {
+                    for content_item in content_items.iter_mut() {
+                        if let FunctionCallOutputContentItem::InputImage { image_url, .. } =
+                            content_item
+                        {
+                            *image_url = compress_inline_image_data_url(image_url, target_bytes);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn count_inline_images(item: &ResponseItem) -> usize {
+    match item {
+        ResponseItem::Message { content, .. }
+        | ResponseItem::CodeModeCellNotification { content, .. } => content
+            .iter()
+            .filter(|content_item| matches!(content_item, ContentItem::InputImage { .. }))
+            .count(),
+        ResponseItem::FunctionCallOutput { output, .. }
+        | ResponseItem::CustomToolCallOutput { output, .. } => output
+            .content_items()
+            .map(|content_items| {
+                content_items
+                    .iter()
+                    .filter(|content_item| {
+                        matches!(
+                            content_item,
+                            FunctionCallOutputContentItem::InputImage { .. }
+                        )
+                    })
+                    .count()
+            })
+            .unwrap_or(0),
+        _ => 0,
     }
 }

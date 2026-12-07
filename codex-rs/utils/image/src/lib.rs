@@ -25,6 +25,19 @@ pub const MAX_DIMENSION: u32 = 2048;
 /// Maximum original-detail image patches used by the model-visible byte estimator.
 pub const ORIGINAL_IMAGE_MAX_PATCHES: usize = 10_000;
 
+/// Per-image encoded-byte budget for inline data URLs that enter the model
+/// context. 600 KiB of image bytes becomes ~800 KiB of base64, inside the
+/// 700-900 KiB target.
+pub const INLINE_IMAGE_TARGET_BYTES: usize = 600 * 1024;
+
+/// Whole-request inline-image budget, in encoded image bytes (before base64).
+/// Kept well under the default 7.2 MB request limit so text, tools and
+/// reasoning still fit. Shared by the request projection and the byte gate.
+pub const INLINE_IMAGE_BATCH_BUDGET_BYTES: usize = 3 * 1024 * 1024;
+
+/// Lower bound for a per-image budget when a request carries many images.
+pub const INLINE_IMAGE_MIN_TARGET_BYTES: usize = 96 * 1024;
+
 const ORIGINAL_IMAGE_PATCH_SIZE: u32 = 32;
 const ORIGINAL_IMAGE_ESTIMATE_CACHE_SIZE: usize = 32;
 
@@ -134,6 +147,12 @@ struct ImageCacheKey {
     mode: PromptImageMode,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct CompressedImageCacheKey {
+    digest: [u8; 20],
+    target_bytes: usize,
+}
+
 struct ImageLruCache<K, V> {
     inner: Mutex<LruCache<K, V>>,
 }
@@ -192,6 +211,10 @@ where
 
 static IMAGE_CACHE: LazyLock<ImageLruCache<ImageCacheKey, EncodedImage>> =
     LazyLock::new(|| ImageLruCache::new(NonZeroUsize::new(32).unwrap_or(NonZeroUsize::MIN)));
+
+static COMPRESSED_IMAGE_CACHE: LazyLock<
+    ImageLruCache<CompressedImageCacheKey, Option<EncodedImage>>,
+> = LazyLock::new(|| ImageLruCache::new(NonZeroUsize::new(32).unwrap_or(NonZeroUsize::MIN)));
 
 static ORIGINAL_IMAGE_ESTIMATE_CACHE: LazyLock<ImageLruCache<[u8; 20], Option<i64>>> =
     LazyLock::new(|| {
@@ -270,6 +293,176 @@ pub fn dimensions_from_memory(bytes: &[u8]) -> Result<(u32, u32), ImageProcessin
     let dynamic = image::load_from_memory(bytes)
         .map_err(|source| ImageProcessingError::DecodeMemory { source })?;
     Ok(dynamic.dimensions())
+}
+
+/// Per-image target for a batch that carries `count` inline images.
+///
+/// A single image gets [`INLINE_IMAGE_TARGET_BYTES`]; a crowded request splits
+/// [`INLINE_IMAGE_BATCH_BUDGET_BYTES`] instead, never going below
+/// [`INLINE_IMAGE_MIN_TARGET_BYTES`].
+pub fn inline_image_target_bytes(count: usize) -> usize {
+    if count <= 1 {
+        return INLINE_IMAGE_TARGET_BYTES;
+    }
+    (INLINE_IMAGE_BATCH_BUDGET_BYTES / count)
+        .clamp(INLINE_IMAGE_MIN_TARGET_BYTES, INLINE_IMAGE_TARGET_BYTES)
+}
+
+/// Compress one inline base64 image data URL to fit `target_bytes`.
+///
+/// `target_bytes` counts decoded image bytes, i.e. the payload that becomes
+/// base64 on the wire. Images that already fit the dimension and byte budget are
+/// returned byte-for-byte (same string). Anything that is not a decodable inline
+/// image is also returned unchanged; callers must never lose an attachment
+/// because compression failed.
+pub fn compress_inline_image_data_url(image_url: &str, target_bytes: usize) -> String {
+    let Some(payload) = base64_image_data_url_payload(image_url) else {
+        return image_url.to_string();
+    };
+    let Ok(bytes) = decode_base64_image_bytes(payload) else {
+        return image_url.to_string();
+    };
+    let Some((width, height)) = header_dimensions(&bytes) else {
+        return image_url.to_string();
+    };
+    if bytes.len() <= target_bytes && width <= MAX_DIMENSION && height <= MAX_DIMENSION {
+        return image_url.to_string();
+    }
+
+    let key = CompressedImageCacheKey {
+        digest: sha1_digest(&bytes),
+        target_bytes,
+    };
+    let encoded = COMPRESSED_IMAGE_CACHE.get_or_insert_with(key, || {
+        match compress_image_bytes(&bytes, target_bytes) {
+            Ok(encoded) => Some(encoded),
+            Err(error) => {
+                tracing::warn!(
+                    original_bytes = bytes.len(),
+                    %error,
+                    "failed to compress inline image; sending original bytes"
+                );
+                None
+            }
+        }
+    });
+    match encoded {
+        Some(encoded) => encoded.into_data_url(),
+        None => image_url.to_string(),
+    }
+}
+
+/// Dimensions from the image header only. Falls back to a full decode for
+/// formats whose header the `image` crate cannot inspect cheaply.
+fn header_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
+        && let Ok(dimensions) = reader.into_dimensions()
+    {
+        return Some(dimensions);
+    }
+    dimensions_from_memory(bytes).ok()
+}
+
+/// Encodes the smallest result it can produce within a bounded number of
+/// attempts. Returns the best candidate even when it still exceeds the target.
+fn compress_image_bytes(
+    bytes: &[u8],
+    target_bytes: usize,
+) -> Result<EncodedImage, ImageProcessingError> {
+    let dynamic = image::load_from_memory(bytes)
+        .map_err(|source| ImageProcessingError::DecodeMemory { source })?;
+    let (width, height) = dynamic.dimensions();
+    // A decoded PNG is almost always RGBA even when every pixel is opaque.
+    // Only real transparency forces the lossless/WebP path; an opaque
+    // screenshot can use JPEG and shrink by an order of magnitude.
+    let has_alpha = dynamic.color().has_alpha() && {
+        let rgba = dynamic.to_rgba8();
+        rgba.pixels().any(|pixel| pixel[3] < 255)
+    };
+    let longest_edge = width.max(height);
+    let initial_scale = if longest_edge > MAX_DIMENSION {
+        f64::from(MAX_DIMENSION) / f64::from(longest_edge)
+    } else {
+        1.0
+    };
+    // Two extra shrink steps (0.75, 0.5625) on top of the dimension cap.
+    let scales = [1.0, 0.75, 0.5625];
+    let jpeg_qualities = [85u8, 75, 65];
+    let mut best: Option<EncodedImage> = None;
+
+    for scale in scales.iter() {
+        let scale = initial_scale * scale;
+        let width = ((f64::from(width) * scale).round() as u32).max(1);
+        let height = ((f64::from(height) * scale).round() as u32).max(1);
+        let resized = if width == dynamic.width() && height == dynamic.height() {
+            std::borrow::Cow::Borrowed(&dynamic)
+        } else {
+            std::borrow::Cow::Owned(dynamic.resize_exact(width, height, FilterType::Triangle))
+        };
+
+        let mut candidates: Vec<(Vec<u8>, ImageFormat)> = Vec::new();
+        if has_alpha {
+            // Lossless WebP is the only alpha-preserving WebP encoder in
+            // `image` 0.25, and JPEG would destroy transparency, so alpha
+            // images never fall back to JPEG.
+            if let Ok((bytes, format)) = encode_image(&resized, ImageFormat::WebP) {
+                candidates.push((bytes, format));
+            }
+        } else {
+            for quality in jpeg_qualities {
+                if let Ok(bytes) = encode_jpeg_with_quality(&resized, quality) {
+                    candidates.push((bytes, ImageFormat::Jpeg));
+                }
+            }
+        }
+
+        for (encoded, format) in candidates {
+            let candidate = EncodedImage {
+                bytes: encoded,
+                mime: format_to_mime(format),
+                width: resized.width(),
+                height: resized.height(),
+            };
+            if candidate.bytes.len() <= target_bytes {
+                return Ok(candidate);
+            }
+            if best
+                .as_ref()
+                .is_none_or(|best| candidate.bytes.len() < best.bytes.len())
+            {
+                best = Some(candidate);
+            }
+        }
+    }
+
+    let best = best.ok_or_else(|| ImageProcessingError::UnsupportedImageFormat {
+        mime: "inline image".to_string(),
+    })?;
+    if best.bytes.len() > target_bytes {
+        tracing::warn!(
+            original_bytes = bytes.len(),
+            final_bytes = best.bytes.len(),
+            target_bytes,
+            mime = %best.mime,
+            "inline image still exceeds its byte budget after compression"
+        );
+    }
+    Ok(best)
+}
+
+fn encode_jpeg_with_quality(
+    image: &DynamicImage,
+    quality: u8,
+) -> Result<Vec<u8>, ImageProcessingError> {
+    let mut buffer = Vec::new();
+    let mut encoder = JpegEncoder::new_with_quality(&mut buffer, quality);
+    encoder
+        .encode_image(image)
+        .map_err(|source| ImageProcessingError::Encode {
+            format: ImageFormat::Jpeg,
+            source,
+        })?;
+    Ok(buffer)
 }
 
 fn sha1_digest(bytes: &[u8]) -> [u8; 20] {
@@ -518,5 +711,113 @@ mod tests {
         assert_eq!(second.width, 96);
         assert_eq!(second.height, 48);
         assert_ne!(second.bytes, first.bytes);
+    }
+
+    fn data_url(bytes: &[u8], mime: &str) -> String {
+        format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes))
+    }
+
+    fn detail_rich_png(width: u32, height: u32) -> Vec<u8> {
+        let mut image = ImageBuffer::from_pixel(width, height, Rgba([250u8, 250, 250, 255]));
+        for y in 0..height {
+            for x in 0..width {
+                let pixel = if (x / 3 + y / 3) % 2 == 0 {
+                    Rgba([16u8, 16, 16, 255])
+                } else {
+                    Rgba([(x % 251) as u8, (y % 241) as u8, ((x ^ y) % 233) as u8, 255])
+                };
+                image.put_pixel(x, y, pixel);
+            }
+        }
+        image_bytes(&image, ImageFormat::Png)
+    }
+
+    #[test]
+    fn compresses_detail_rich_screenshot_under_budget() {
+        let original = detail_rich_png(2048, 1286);
+        assert!(
+            original.len() > 300 * 1024,
+            "fixture must be large enough to be meaningful: {}",
+            original.len()
+        );
+        let url = data_url(&original, "image/png");
+
+        let compressed = compress_inline_image_data_url(&url, 600 * 1024);
+
+        assert!(compressed.starts_with("data:image/"));
+        let payload = base64_image_data_url_payload(&compressed).expect("inline payload");
+        let bytes = decode_base64_image_bytes(payload).expect("decode compressed");
+        assert!(
+            bytes.len() <= 600 * 1024,
+            "compressed to {} bytes",
+            bytes.len()
+        );
+        let (width, height) = dimensions_from_memory(&bytes).expect("dimensions");
+        assert!(width.max(height) <= MAX_DIMENSION);
+        assert!(compressed.len() < url.len());
+    }
+
+    #[test]
+    fn small_images_are_returned_byte_for_byte() {
+        let image = ImageBuffer::from_pixel(200, 200, Rgba([10u8, 20, 30, 255]));
+        let bytes = image_bytes(&image, ImageFormat::Png);
+        let url = data_url(&bytes, "image/png");
+
+        let compressed = compress_inline_image_data_url(&url, INLINE_IMAGE_TARGET_BYTES);
+
+        assert_eq!(compressed, url);
+    }
+
+    #[test]
+    fn alpha_is_preserved_when_compressing() {
+        let mut image = ImageBuffer::from_pixel(2048, 1286, Rgba([0u8, 0, 0, 0]));
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            let alpha = if (x + y) % 2 == 0 { 0 } else { 255 };
+            *pixel = Rgba([200, 40, 10, alpha]);
+        }
+        let bytes = image_bytes(&image, ImageFormat::Png);
+        let url = data_url(&bytes, "image/png");
+
+        let compressed = compress_inline_image_data_url(&url, 96 * 1024);
+
+        let payload = base64_image_data_url_payload(&compressed).expect("inline payload");
+        let decoded = image::load_from_memory(&decode_base64_image_bytes(payload).unwrap())
+            .expect("decode compressed");
+        assert!(decoded.color().has_alpha());
+        let rgba = decoded.to_rgba8();
+        assert!(
+            rgba.pixels().any(|pixel| pixel[3] < 255),
+            "alpha channel must survive compression"
+        );
+    }
+
+    #[test]
+    fn cache_key_includes_the_byte_budget() {
+        let original = detail_rich_png(1024, 768);
+        let url = data_url(&original, "image/png");
+
+        let tight = compress_inline_image_data_url(&url, 64 * 1024);
+        let loose = compress_inline_image_data_url(&url, INLINE_IMAGE_TARGET_BYTES);
+
+        assert_ne!(
+            tight, loose,
+            "different budgets must not share a cache entry"
+        );
+    }
+
+    #[test]
+    fn inline_image_target_splits_the_batch_budget() {
+        assert_eq!(inline_image_target_bytes(0), INLINE_IMAGE_TARGET_BYTES);
+        assert_eq!(inline_image_target_bytes(1), INLINE_IMAGE_TARGET_BYTES);
+        assert_eq!(
+            inline_image_target_bytes(10),
+            INLINE_IMAGE_BATCH_BUDGET_BYTES / 10
+        );
+        // A few images still get the full per-image budget, not a tiny slice.
+        assert_eq!(inline_image_target_bytes(4), INLINE_IMAGE_TARGET_BYTES);
+        assert_eq!(
+            inline_image_target_bytes(10_000),
+            INLINE_IMAGE_MIN_TARGET_BYTES
+        );
     }
 }

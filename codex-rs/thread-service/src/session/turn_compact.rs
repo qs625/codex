@@ -1334,9 +1334,14 @@ pub(crate) fn recovery_trim_for_byte_budget(
     // `suffix_end` retreats together, so scan the trim value that first fits.
     // A prefix sum of wire bytes keeps each candidate O(1) instead of
     // re-serializing the whole body per step.
+    // Inline images are compressed when the prompt is projected, so measure the
+    // compressed form here too; otherwise a screenshot-heavy history would be
+    // trimmed as if it still carried the original multi-megabyte payloads.
+    let mut wire_items = history.items.clone();
+    context_manager::compress_inline_images(&mut wire_items);
     let mut wire_prefix_sum = Vec::with_capacity(total_items + 1);
     wire_prefix_sum.push(0i64);
-    for item in &history.items {
+    for item in &wire_items {
         let next = wire_prefix_sum
             .last()
             .copied()
