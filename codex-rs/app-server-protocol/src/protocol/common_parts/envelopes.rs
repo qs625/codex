@@ -211,18 +211,6 @@ macro_rules! client_request_definitions {
             pub fn method(&self) -> String {
                 serialized_envelope_method(self)
             }
-
-            pub fn into_jsonrpc_parts(
-                self,
-            ) -> std::result::Result<(RequestId, crate::Result), serde_json::Error> {
-                match self {
-                    $(
-                        Self::$variant { request_id, response } => {
-                            serde_json::to_value(response).map(|result| (request_id, result))
-                        }
-                    )*
-                }
-            }
         }
 
         #[derive(Debug, Clone)]
@@ -257,26 +245,6 @@ macro_rules! client_request_definitions {
                                 request_id,
                                 response,
                             })
-                        }
-                    )*
-                }
-            }
-
-            pub fn into_jsonrpc_parts(
-                self,
-                request_id: RequestId,
-            ) -> std::result::Result<(RequestId, crate::Result), serde_json::Error> {
-                self.to_jsonrpc_parts(request_id)
-            }
-
-            pub fn to_jsonrpc_parts(
-                &self,
-                request_id: RequestId,
-            ) -> std::result::Result<(RequestId, crate::Result), serde_json::Error> {
-                match self {
-                    $(
-                        Self::$variant(response) => {
-                            serde_json::to_value(response).map(|result| (request_id, result))
                         }
                     )*
                 }

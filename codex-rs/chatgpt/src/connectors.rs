@@ -41,10 +41,6 @@ async fn connector_auth(config: &ChatGptConfig) -> anyhow::Result<AuthMethod> {
     Ok(auth)
 }
 
-pub async fn list_all_connectors(config: &ChatGptConfig) -> anyhow::Result<Vec<AppInfo>> {
-    list_all_connectors_with_options(config, /*force_refetch*/ false).await
-}
-
 pub async fn list_cached_all_connectors(config: &ChatGptConfig) -> Option<Vec<AppInfo>> {
     if !apps_enabled(config).await {
         return Some(Vec::new());

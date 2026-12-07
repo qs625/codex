@@ -51,8 +51,6 @@ pub enum ConfigEdit {
     SetNoticeHideExternalConfigMigrationPromptProject(String, bool),
     /// Record when the project external config migration prompt was last shown.
     SetNoticeExternalConfigMigrationPromptProjectLastPromptedAt(String, i64),
-    /// Record that a migration prompt was shown for an old->new model mapping.
-    RecordModelMigrationSeen { from: String, to: String },
     /// Replace the entire `[mcp_servers]` table.
     ReplaceMcpServers(BTreeMap<String, McpServerConfig>),
     /// Add a disabled tool suggestion under `[tool_suggest].disabled_tools`.
@@ -646,11 +644,6 @@ impl ConfigDocument {
                     project.as_str(),
                 ],
                 value(*timestamp),
-            )),
-            ConfigEdit::RecordModelMigrationSeen { from, to } => Ok(self.write_value(
-                Scope::Global,
-                &[NOTICE_TABLE_KEY, "model_migrations", from.as_str()],
-                value(to.clone()),
             )),
             ConfigEdit::ReplaceMcpServers(servers) => Ok(self.replace_mcp_servers(servers)),
             ConfigEdit::AddToolSuggestDisabledTool(disabled_tool) => {
@@ -1328,14 +1321,6 @@ impl ConfigEditsBuilder {
                 acknowledged,
             ),
         );
-        self
-    }
-
-    pub fn record_model_migration_seen(mut self, from: &str, to: &str) -> Self {
-        self.edits.push(ConfigEdit::RecordModelMigrationSeen {
-            from: from.to_string(),
-            to: to.to_string(),
-        });
         self
     }
 
