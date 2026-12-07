@@ -59,16 +59,6 @@ function shouldMergeConversationEntry(
   nextEntry: ConversationEntry,
   compactSummaryEntryIds: ReadonlySet<string>,
 ) {
-  if (previousEntry.fileChange || nextEntry.fileChange) {
-    return (
-      kind === "tool" &&
-      nextEntry.kind === "tool" &&
-      Boolean(previousEntry.fileChange && nextEntry.fileChange) &&
-      previousEntry.turnId !== undefined &&
-      previousEntry.turnId === nextEntry.turnId
-    );
-  }
-
   if (nextEntry.kind === "compact") {
     return false;
   }
@@ -83,6 +73,14 @@ function shouldMergeConversationEntry(
 
   if (kind === "tool" && nextEntry.kind === "tool") {
     if (previousEntry.turnId !== nextEntry.turnId) {
+      return false;
+    }
+    // Patch entries only merge inside a known turn: two entries whose turn id
+    // is unknown may belong to different turns, so keep them separate.
+    if (
+      (previousEntry.fileChange || nextEntry.fileChange) &&
+      previousEntry.turnId === undefined
+    ) {
       return false;
     }
     if (

@@ -75,13 +75,56 @@ test("virtual list renders every grouped patch with its own file/status controls
     assert.match(group, new RegExp(`data-conversation-entry-ids="${id}"`));
     assert.match(group, new RegExp(`data-patch-file-path="${id}.ts"`));
   }
-  assert.equal((group.match(/data-patch-file-path=/g) ?? []).length, 6);
+  // Counted from the entries, never from a copied sample number.
+  const expectedFileRows = entries.reduce((sum, entry) => sum + (entry.fileChange?.changes.length ?? 0), 0);
+  assert.equal((group.match(/data-patch-file-path=/g) ?? []).length, expectedFileRows);
   assert.equal((group.match(/aria-disabled="true"/g) ?? []).length, 2);
   assert.equal((group.match(/aria-disabled="false"/g) ?? []).length, 4);
   const single = render([entries[0]!]);
   assert.doesNotMatch(single, /data-tool-category="group"/);
   assert.equal((single.match(/data-patch-file-path=/g) ?? []).length, 2);
   assert.match(single, /aria-expanded="false"/);
+});
+
+test("a patch merged with ordinary tools renders inside the collapsed group and keeps its own default open state", () => {
+  const patch: ConversationEntry = {
+    id: "patch", turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: "apply_patch · completed · a.ts", timestamp: "", attachments: [],
+    fileChange: { type: "fileChange", id: "patch", status: "failed", changes: [
+      { path: "a.ts", kind: "add", diff: "a" },
+    ] },
+  };
+  const tool = (id: string): ConversationEntry => ({
+    id, turnId: "turn-1", kind: "tool", author: "Agent", role: "agent",
+    text: id, timestamp: "", attachments: [], toolStatus: "completed",
+  });
+  const markup = renderToStaticMarkup(
+    <ConversationVirtualList
+      cells={buildConversationCells([tool("before"), patch, tool("after")])}
+      containerRef={React.createRef<HTMLDivElement>()}
+      focusedItem={null}
+      onOpenLocalFile={() => {}}
+      onOpenArtifactUrl={() => {}}
+      onOpenRecordedPatch={() => {}}
+      searchCurrentCellId={null}
+      searchMatchCellIds={new Set()}
+    />,
+  );
+  // One group cell, three entries, order preserved.
+  assert.match(markup, /data-conversation-entry-count="3"/);
+  assert.match(markup, /data-tool-group-entry-ids="before patch after"/);
+  // The group body's aria-label wording is unchanged.
+  assert.match(markup, /aria-label="Tool transactions"/);
+  // The patch still renders through GroupedFileChangeRow's per-file list.
+  assert.match(markup, /data-patch-file-path="a.ts"/);
+  // The group is collapsed by default (the nested list is `hidden`), while the
+  // patch row keeps `GroupedFileChangeRow`'s existing default of expanded —
+  // identical to today's consecutive-patch grouping. Pin both so a status or
+  // default flip cannot silently make a failed patch "claim collapsed but show
+  // expanded".
+  assert.equal((markup.match(/aria-expanded="false"/g) ?? []).length, 1);
+  assert.equal((markup.match(/aria-expanded="true"/g) ?? []).length, 1);
+  assert.match(markup, /class="tool-v3-list" role="group" aria-label="Tool transactions" hidden=""/);
 });
 
 test("annotation input inspector renders typed input, captured model input, and provenance warning", () => {
