@@ -27,6 +27,9 @@ function mainContext(values) {
     scheduleStore: { close() {} },
     // before-quit disposes the supervisor before child cleanup.
     appServerSupervisor: { dispose() {} },
+    // before-quit also stops restart-recovery scheduling; null is the
+    // never-started coordinator.
+    autoResumeCoordinator: null,
     // validateBrowserRestoreThread records listed thread identities via this
     // helper. Its real body only updates task-scope maps that are irrelevant
     // here, so a no-op keeps the sandbox focused on restore validation.
