@@ -144,6 +144,17 @@ jobs:
           # NOTE: Bits runs all `commands` entries in one shell with a shared
           # cwd, so this must be a single line that `cd`s only once.
           - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done && cargo check --workspace --all-targets --offline
+      # `cargo check` does not exercise the generated JSON/TypeScript schema
+      # fixtures, so a protocol change can land with stale fixtures and nothing
+      # notices until someone regenerates them by hand (this already happened
+      # once: the ThreadPendingInput* fixtures were missing from both trees).
+      # Run the single fixture-comparison target to keep the checked-in schemas
+      # in sync with the Rust types. Only this test target (no `--all-targets`)
+      # and `--offline` because `cargo fetch --locked` above already populated
+      # the registry/git caches; the build reuses the same `codex-rs/target`.
+      - name: Schema fixtures check
+        commands:
+          - cd codex-rs && cargo test -p app-server-protocol --features schema-export --test schema_fixtures --offline
       # Observability for the target-cache size decision (see Phase 2). Cheap
       # and non-failing: if the path is missing we still print something.
       - name: Report target cache size
