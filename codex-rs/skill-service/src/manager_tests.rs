@@ -3,6 +3,9 @@ use super::*;
 #[path = "manager_tests/single_flight.rs"]
 mod single_flight;
 
+#[path = "manager_tests/cold_load_bench.rs"]
+mod cold_load_bench;
+
 use crate::SkillMetadata;
 use crate::config_rules::resolve_disabled_skill_paths;
 use crate::config_rules::skill_config_rules_from_stack;
