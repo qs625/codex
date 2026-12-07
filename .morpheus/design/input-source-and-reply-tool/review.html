@@ -513,7 +513,7 @@
       </div>
 
       <h3>client 来源</h3>
-      <p class="note">client 来源不画 reply 卡片：agent 的正常消息就是回复。text 的 reply tool call 折叠在活动行里；artifact 的 reply 不产生 tool 活动行，只有消息 + 独立 artifact 行。只有失败才在原消息下方加一行错误。</p>
+      <p class="note">client 来源不画 reply 卡片：agent 的正常消息就是回复。text 的 reply tool call 折叠在活动行里；artifact <b>成功</b>时 reply 自身不产生 tool 行（只有消息 + 独立 artifact 行），若同一段内还有 exec 包装或其它活动 item，仍会照常出现「N 个活动」。reply 失败时（isError）不命中 artifact 分支，会作为普通 tool 行留在活动行里。只有失败才在原消息下方加一行错误。</p>
       <div class="pair">
         <figure>
           <p class="label">client · 文本</p>
@@ -563,9 +563,9 @@
           <p class="label">client · 失败（普通错误，无重发）</p>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/story-reply-client-error.png"
-            data-caption="步骤 8h：client 来源回复失败 → 原 agent 消息下方一行错误，无新消息行、无「重发」"
+            data-caption="步骤 8h：client 来源回复失败 → 「1 个活动」（失败仍是 tool 行）+ agent 消息 + 下方错误行；无新消息行、无「重发」"
             data-source="fixture 合成状态图（非运行证据）">
-            <img src="assets/story-reply-client-error.png" alt="客户端回复失败：agent 消息气泡下方一行红色错误「回复失败：客户端 reply 服务不可用，内容未发出」，没有重发按钮">
+            <img src="assets/story-reply-client-error.png" alt="客户端回复失败：先是一行「1 个活动」折叠行（失败的 reply 仍作为 tool 行），随后 agent 消息气泡，下方一行红色错误「回复失败：客户端 reply 服务不可用，内容未发出」，没有重发按钮">
           </button>
           <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
         </figure>
@@ -573,9 +573,9 @@
           <p class="label">client · 输入已失效</p>
           <button type="button" class="shot"
             data-morpheus-review-image="assets/story-reply-input-not-found.png"
-            data-caption="步骤 8i：input_not_found → 原 agent 消息下方显示「该输入已失效」，无重发"
+            data-caption="步骤 8i：input_not_found → 「1 个活动」（失败仍是 tool 行）+ agent 消息 + 下方「该输入已失效」；无重发"
             data-source="fixture 合成状态图（非运行证据）">
-            <img src="assets/story-reply-input-not-found.png" alt="客户端回复失败：agent 消息气泡下方一行红色提示「该输入已失效」，没有重发按钮">
+            <img src="assets/story-reply-input-not-found.png" alt="客户端回复失败：先是一行「1 个活动」折叠行（失败的 reply 仍作为 tool 行），随后 agent 消息气泡，下方一行红色提示「该输入已失效」，没有重发按钮">
           </button>
           <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
         </figure>
@@ -706,7 +706,7 @@
       <ul class="tight">
         <li>渲染层按 <code>ok</code> + <code>error.code</code> 显示：<code>unsupported_content</code> / <code>unavailable</code> / <code>input_not_found</code> / <code>invalid_arguments</code>。</li>
         <li>lark：卡片 = 工具名 <code>reply</code> + 结果 + 来源说明 + 引用文本；<code>unsupported_content</code> 显示「暂不支持」+ 原因 + 内容已保留，不给重发；<code>unavailable</code> 显示「未送达」+ 原因 + 「重发这条内容」。</li>
-        <li>client <code>text</code>：<b>不画 reply 卡片</b>，agent 普通消息即回复，reply tool call 留在活动行。<code>artifact</code> 不产生 tool 活动行（<code>conversation.ts:986-994</code> 命中即 <code>return [artifactEntry]</code>），只有消息 + 独立 artifact 行。失败只在原消息下方加一行错误，<b>不给「重发」</b>。</li>
+        <li>client <code>text</code>：<b>不画 reply 卡片</b>，agent 普通消息即回复，reply tool call 留在活动行。<code>artifact</code> <b>成功</b>时不产生 tool 行（<code>conversation.ts:986-994</code> 命中即 <code>return [artifactEntry]</code>），只有消息 + 独立 artifact 行；同段内其它活动 item 仍照常计入「N 个活动」。<b>失败</b>时 reply 是 <code>isError</code> 的 <code>mcpToolCall</code>，不命中该分支，落成普通 tool 行，因此失败场景有「1 个活动」。失败只在原消息下方加一行错误，<b>不给「重发」</b>。</li>
         <li>client 的 <code>artifact</code> 投影成独立的 <code>kind: "artifact"</code> entry，不是 message 气泡内嵌：agent 消息行只承载引言文字，其下另起 <code>article.artifact-row</code>（42px CodeIcon 图标列 + <code>.artifact-card</code> teal 渐变卡片，行间 18px）。</li>
         <li>该结构与 runtime 一致：<code>ConversationVirtualList.tsx:1109</code> 按 <code>cell.kind === "artifact"</code> 渲染 <code>ArtifactRow</code>，<code>Conversation.tsx:1512-1516</code> 输出 <code>article.artifact-row</code> + <code>.event-icon.artifact-icon</code> + <code>.artifact-card</code>；<code>lib/conversationCompact.ts:70</code> 明确 artifact 不参与 compact 合并，因此不会与消息同 cell。</li>
         <li><code>image/svg+xml</code> 走现有 artifact 预览（<code>ARTIFACT_PREVIEW_MIME_TYPES</code>，<code>Conversation.tsx:133</code>）。</li>
@@ -745,7 +745,7 @@
           <tr><td>16</td><td>lark v1 文本</td><td><code>reply(input_id, {type:'text'})</code> 成功显示「已送达」+ 来源说明 + 引用文本</td></tr>
           <tr><td>17</td><td>lark v1 非文本</td><td>lark 收到任何 <code>content.type = "artifact"</code>（<code>image/svg+xml</code> / <code>text/mermaid</code> / <code>text/markdown</code> 等）均返回 <code>error.code = unsupported_content</code>，显示「暂不支持」+ 原因 + 内容已保留，不静默成功、不给重发</td></tr>
           <tr><td>17b</td><td>来源故障重试</td><td><code>error.code = unavailable</code> 显示「未送达」+ 原因，仅「重发这条内容」；重放同一条内容，不弹 modal、不新建 input</td></tr>
-          <tr><td>17c</td><td>client 回复不画 reply 卡片</td><td>client 来源不产生 reply 气泡：<code>text</code> 只有 agent 普通消息且 reply tool call 留在活动行；<code>artifact</code> 只有 agent 消息 + 独立 <code>artifact-row</code>，不产生 tool 活动行</td></tr>
+          <tr><td>17c</td><td>client 回复不画 reply 卡片</td><td>client 来源不产生 reply 气泡：<code>text</code> 只有 agent 普通消息且 reply tool call 留在活动行；<code>artifact</code> 成功时只有 agent 消息 + 独立 <code>artifact-row</code>（无 tool 行），失败时 reply 落成普通 tool 行并有「1 个活动」</td></tr>
           <tr><td>17d</td><td>client artifact</td><td>投影为独立 <code>kind:"artifact"</code> entry（不与消息同 cell），由 <code>ArtifactRow</code> 渲染：<code>image/svg+xml</code> 预览；<code>text/mermaid</code> 只展示源码（不改 <code>UNSUPPORTED_ARTIFACT_MIME_TYPES</code>）；<code>text/markdown</code> 按 markdown 表格渲染</td></tr>
           <tr><td>17e</td><td>client 失败</td><td>普通错误提示，无「重发」；失效 <code>input_id</code> 显示「该输入已失效」</td></tr>
           <tr><td>17f</td><td>reply 归属移除</td><td>所有分支都无 ref、无目标 chip、无 <code>input_id</code>；归属由右侧 input 簇承担</td></tr>
@@ -795,7 +795,7 @@
     </section>
 
     <div id="review" data-review-status="passed" class="note" style="margin-top:0">
-      状态：<span class="tag ok">reviewed · PASS</span> · 固定 reviewer 七轮复审通过（390eda2b 起仅更新状态）· 可交付实现。
+      状态：<span class="tag ok">reviewed · PASS</span> · 以 <code>5eae7660</code> 为复审基线，固定 reviewer 八轮复审通过（8h/8i 失败态「1 个活动」已闭合）· 可交付实现。
     </div>
   </main>
 </div>
