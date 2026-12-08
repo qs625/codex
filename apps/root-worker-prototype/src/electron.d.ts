@@ -759,7 +759,7 @@ declare global {
       }) => Promise<unknown>;
       resendReply: (payload: {
         threadId: string;
-        inputId: string;
+        messageId: string;
         content: Record<string, unknown>;
         replyInThread?: boolean;
       }) => Promise<{

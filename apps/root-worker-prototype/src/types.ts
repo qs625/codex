@@ -1136,9 +1136,10 @@ export type ConversationEntry = {
     /// ok + error.code drive the rendering branch; the message is shown as the
     /// human-readable reason but never parsed for behavior.
     status: "delivered" | "unsupported_content" | "unavailable" | "invalid" | "not_found";
-    /// The original inbound input id, used only to replay the same content on
-    /// "resend" (never shown in the UI).
-    inputId: string;
+    /// The inbound platform message id (Feishu/Lark), used only to replay the
+    /// same content on "resend" (never shown in the UI). Empty for client cards,
+    /// which never offer resend.
+    messageId: string;
     sourceLabel: string;
     quotedText?: string;
     /// Original reply content, replayed verbatim on resend so non-text replies
@@ -1152,8 +1153,8 @@ export type ConversationEntry = {
   };
   /// Marks an agent message projected from a successful `reply` to a client
   /// input. This is the agent's explicit reply to the user, so it renders as a
-  /// visible message row and never folds into the activity block. The inbound
-  /// `input_id` is not shown.
+  /// visible message row and never folds into the activity block. No inbound
+  /// input id is shown.
   replyRow?: boolean;
 };
 

@@ -10,7 +10,6 @@ const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./br
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
-const { createClientInputIndex } = require("./clientInputIndex.cjs");
 const { sendLarkReply } = require("./larkReply.cjs");
 const {
   ProjectTaskStore,
@@ -372,10 +371,6 @@ const appServerClient = new AppServerClient({
 configureGitPanelTransport((method, params) =>
   appServerClient.request(method, params),
 );
-// Read-only index of inbound inputs already received by this client. The
-// `reply` MCP tool uses it to resolve `input_id` -> source/ref; the model never
-// supplies thread identity or the input list.
-const clientInputIndex = createClientInputIndex();
 const browserMcpAdapter = {
   ownershipChanged: tab => {
     const panel = browserPanelForTab(tab);
@@ -438,9 +433,8 @@ const browserMcpAdapter = {
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
-  // `reply` routing: the index is a read-only view of inputs the client has
-  // already received, and Feishu/Lark text replies go back through lark-cli.
-  lookupInput: (threadId, inputId) => clientInputIndex.lookup(threadId, inputId),
+  // `reply` routing: client replies need no transport (the agent message is the
+  // reply); Feishu/Lark replies go back through lark-cli by message id.
   sendExternalReply: ({ source, ref, body, replyInThread, idempotencyKey }) => {
     const label = String(source?.label ?? "").toLowerCase();
     if (label === "lark" || label === "feishu" || label === "飞书") {
@@ -1226,7 +1220,6 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
-  rememberClientInputsFromNotification(normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
   // in Electron main-process state rather than exposing it to renderer IPC.
@@ -1381,19 +1374,6 @@ function rememberThreadIdentities(threads) {
   }
 }
 
-// Keep the `reply` input index in sync with inputs the client receives. Only
-// `mcpInput` items carry provenance; everything else is ignored.
-function rememberClientInputsFromNotification(notification) {
-  if (
-    notification.method !== "item/started" &&
-    notification.method !== "item/completed"
-  ) {
-    return;
-  }
-  const params = notification.params ?? {};
-  clientInputIndex.rememberItem(params.threadId, params.item);
-}
-
 let appServerWasConnected = false;
 appServerClient.on("status", (status) => {
   if (!status.connected) {
@@ -1438,15 +1418,17 @@ ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
 // exactly; it never creates a new input or opens a modal.
 ipcMain.handle("codex:resendReply", async (_event, payload = {}) => {
   const threadId = typeof payload.threadId === "string" ? payload.threadId : "";
-  const inputId = typeof payload.inputId === "string" ? payload.inputId : "";
+  const messageId =
+    typeof payload.messageId === "string" ? payload.messageId : "";
   const content =
     payload.content && typeof payload.content === "object" ? payload.content : null;
-  if (!threadId || !inputId || !content || typeof content.type !== "string") {
-    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, inputId, and content" } };
+  if (!threadId || !messageId || !content || typeof content.type !== "string") {
+    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, messageId, and content" } };
   }
   const result = await callReplyTool(
     {
-      input_id: inputId,
+      source: "lark",
+      message_id: messageId,
       content,
       ...(payload.replyInThread === true ? { reply_in_thread: true } : {}),
     },
@@ -1720,7 +1702,6 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
-  clientInputIndex.clearThread(threadId);
   return { ok: true };
 });
 
@@ -1729,7 +1710,6 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   for (const deletedThreadId of response?.deletedThreadIds ?? []) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
-    clientInputIndex.clearThread(deletedThreadId);
   }
   return response;
 });
@@ -5100,7 +5080,6 @@ async function readThread(threadId, includeTurns, runtime = null) {
     applyPersistedRunConfig,
     runtime,
   );
-  clientInputIndex.rememberThread(normalized.thread);
   return normalized;
 }
 

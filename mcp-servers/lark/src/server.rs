@@ -438,7 +438,9 @@ impl ServerHandler for LarkMcpServer {
                  Inbound messages arrive as mcp-input with `text` set to a structured JSON \
                  envelope: {source:\"lark\", chat:{id,type}, thread:{thread_id,root_id,reply_to}, \
                  sender:{id,type}, message:{id,type,create_time}, mentions, text}. The human-readable \
-                 body is in the `text` field. To reply, use the client `reply` tool with the input_id; \
+                 body is in the `text` field. To reply, use this server's `lark_reply_message` with \
+                 message_id set to message.id, or the client `reply` tool with source=\"lark\" and \
+                 message_id set to message.id; \
                  if thread.thread_id is non-null, set reply_in_thread=true to answer inside the same \
                  thread, otherwise reply to the chat normally. A reply automatically quotes the parent \
                  message (there is no separate quote field)."
