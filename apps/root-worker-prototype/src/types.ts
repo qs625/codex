@@ -342,11 +342,9 @@ export type ThreadItem = ThreadItemTimestamps &
         type: "mcpInput";
         id: string;
         serverName: string;
-        inputId: string;
         source?: {
           kind: "client" | "agent" | "event" | "external_app";
           label?: string;
-          ref?: string;
         };
         text?: string;
         attachments?: Array<{
@@ -1117,7 +1115,6 @@ export type ConversationEntry = {
   };
   mcpInput?: {
     serverName: string;
-    inputId: string;
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
     /// Facts parsed from a Lark structured `text` envelope. Present only when
     /// the inbound `text` is the `source: "lark"` JSON the server emits; the

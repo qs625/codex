@@ -297,15 +297,14 @@ pub enum McpToolCallStatus {
 /// Display projection of a durable `ResponseItem::McpInput`.
 ///
 /// Carries the same structured facts as the input envelope so the conversation
-/// can render provenance (`source`) and the platform-native id (`input_id`)
-/// without re-deriving anything. It is never fed back into the model body.
+/// can render provenance (`source`) without re-deriving anything. It is never
+/// fed back into the model body.
 #[derive(Debug, Clone, Deserialize, Serialize, TS, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct McpInputItem {
     pub id: String,
     pub server_name: String,
-    pub input_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source: Option<crate::mcp_input::McpInputSource>,

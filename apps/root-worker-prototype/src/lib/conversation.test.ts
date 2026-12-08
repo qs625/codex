@@ -75,8 +75,7 @@ test("mcp input projects provenance and body without becoming a user message", (
         type: "mcpInput",
         id: "mcp-input-om_1",
         serverName: "lark",
-        inputId: "om_1",
-        source: { kind: "external_app", label: "Feishu", ref: "om_1" },
+        source: { kind: "external_app", label: "Feishu" },
         text: "iPad 上这个侧栏怎么收起？",
         attachments: [
           { kind: "file", name: "说明.pdf", path: "/tmp/a.pdf" },
@@ -90,7 +89,6 @@ test("mcp input projects provenance and body without becoming a user message", (
     assert.equal(entry.kind, "mcpInput");
     assert.equal(entry.text, "iPad 上这个侧栏怎么收起？");
     assert.equal(entry.mcpInput?.serverName, "lark");
-    assert.equal(entry.mcpInput?.inputId, "om_1");
     assert.equal(entry.mcpInput?.source?.label, "Feishu");
     assert.equal(entry.attachments.length, 1);
     assert.equal(entry.attachments[0]!.label, "说明.pdf");
@@ -113,7 +111,6 @@ test("mcp input without text falls back to a content summary", () => {
         type: "mcpInput",
         id: "mcp-input-evt-1",
         serverName: "github",
-        inputId: "evt-1",
         content: { event: "issue_opened", number: 42 },
       },
     ]);
@@ -141,8 +138,7 @@ test("lark structured input renders the body and exposes chat/thread facts", () 
       type: "mcpInput",
       id: "mcp-input-om_1",
       serverName: "lark",
-      inputId: "om_1",
-      source: { kind: "external_app", label: "飞书", ref: "om_1" },
+      source: { kind: "external_app", label: "飞书" },
       text: structured,
       content: {},
     },
@@ -164,8 +160,7 @@ test("lark structured input with bad JSON or wrong shape falls back to raw text"
       type: "mcpInput",
       id: "mcp-input-bad",
       serverName: "lark",
-      inputId: "om_bad",
-      source: { kind: "external_app", label: "飞书", ref: "om_bad" },
+      source: { kind: "external_app", label: "飞书" },
       text: "{not json",
       content: {},
     },
@@ -179,8 +174,7 @@ test("lark structured input with bad JSON or wrong shape falls back to raw text"
       type: "mcpInput",
       id: "mcp-input-plain",
       serverName: "lark",
-      inputId: "om_plain",
-      source: { kind: "external_app", label: "飞书", ref: "om_plain" },
+      source: { kind: "external_app", label: "飞书" },
       text: "just a plain message",
       content: {},
     },
@@ -634,7 +628,6 @@ test("plain user message projects to a client input row keyed by item id", () =>
   const entries = buildConversationEntries(makeThread([item]));
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.kind, "mcpInput");
-  assert.equal(entries[0]?.mcpInput?.inputId, item.id);
   assert.deepEqual(entries[0]?.mcpInput?.source, { kind: "client" });
   assert.equal(entries[0]?.text, "ship it");
 });
@@ -666,7 +659,7 @@ test("consecutive same-source inputs merge; client never merges with other sourc
     text: id,
     timestamp: "",
     attachments: [],
-    mcpInput: { serverName: "client", inputId: id, source: { kind: "client" as const } },
+    mcpInput: { serverName: "client", source: { kind: "client" as const } },
   });
   const externalInput = (id: string, label: string) => ({
     id,
@@ -678,7 +671,6 @@ test("consecutive same-source inputs merge; client never merges with other sourc
     attachments: [],
     mcpInput: {
       serverName: "lark",
-      inputId: id,
       source: { kind: "external_app" as const, label },
     },
   });
@@ -721,7 +713,6 @@ test("same-label lark inputs from different chats or threads do not merge", () =
     attachments: [],
     mcpInput: {
       serverName: "lark",
-      inputId: id,
       source: { kind: "external_app" as const, label: "飞书" },
       lark: { chatId, chatType: "group" as const, threadId, senderType: "user" },
     },
@@ -767,7 +758,7 @@ test("folds agent thinking (tools + agent prose) between visible rows into one a
     text: id,
     timestamp: "",
     attachments: [],
-    mcpInput: { serverName: "client", inputId: id, source: { kind: "client" as const } },
+    mcpInput: { serverName: "client", source: { kind: "client" as const } },
   });
 
   const cells = buildConversationCells([
@@ -862,9 +853,18 @@ test("reply to an external-app input projects a delivered card", () => {
     type: "mcpInput" as const,
     id: "mcp-lark-1",
     serverName: "lark",
-    inputId: "lark-in-1",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
-    text: "hi",
+    source: { kind: "external_app" as const, label: "飞书" },
+    // The inbound message id lives only in Lark's structured body; the reply
+    // card matches it by parsing `message.id`, not a protocol `ref`.
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_1", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
     content: null,
   };
   const entries = buildConversationEntries(
@@ -896,8 +896,7 @@ test("lark reply addressed by message.id finds the inbound body for its card", (
     type: "mcpInput" as const,
     id: "mcp-lark-42",
     serverName: "lark",
-    inputId: "om_42",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_42" },
+    source: { kind: "external_app" as const, label: "飞书" },
     text: larkEnvelope,
     content: null,
   };
@@ -935,9 +934,16 @@ test("legacy input_id replies still replay as their original card or client row"
     type: "mcpInput" as const,
     id: "mcp-lark-1",
     serverName: "lark",
-    inputId: "lark-in-1",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
-    text: "hi",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_1", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
     content: null,
   };
   const legacyLark = {
@@ -946,10 +952,12 @@ test("legacy input_id replies still replay as their original card or client row"
     server: "morpheus_browser",
     tool: "reply",
     status: "completed" as const,
-    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    // Legacy replies keyed the inbound input by its id; the item id is the
+    // stable key now that the separate server inputId is gone.
+    arguments: { input_id: "mcp-lark-1", content: { type: "text", text: "got it" } },
     result: {
       content: [],
-      structuredContent: { ok: true, input_id: "lark-in-1", delivered: true },
+      structuredContent: { ok: true, input_id: "mcp-lark-1", delivered: true },
       _meta: null,
     },
     error: null,
@@ -1014,9 +1022,16 @@ test("reply card resolves source/message_id case and whitespace like the server"
     type: "mcpInput" as const,
     id: "mcp-lark-7",
     serverName: "lark",
-    inputId: "om_7",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_7" },
-    text: "hi",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_7", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
     content: null,
   };
   const replyCall = {
@@ -1170,8 +1185,7 @@ test("every failed reply code folds as a tool row instead of a card", () => {
     type: "mcpInput" as const,
     id: "mcp-lark-1",
     serverName: "lark",
-    inputId: "lark-in-1",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    source: { kind: "external_app" as const, label: "飞书" },
     text: "hi",
     content: null,
   };
@@ -1234,8 +1248,7 @@ test("non-text reply failures also fold as tool rows", () => {
     type: "mcpInput" as const,
     id: "mcp-lark-1",
     serverName: "lark",
-    inputId: "lark-in-1",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    source: { kind: "external_app" as const, label: "飞书" },
     text: "hi",
     content: null,
   };
@@ -1297,8 +1310,7 @@ test("reply card and adjacent same-turn tool calls stay in separate cells", () =
     type: "mcpInput" as const,
     id: "mcp-lark-1",
     serverName: "lark",
-    inputId: "lark-in-1",
-    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    source: { kind: "external_app" as const, label: "飞书" },
     text: "hi",
     content: null,
   };

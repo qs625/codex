@@ -2083,12 +2083,6 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
             <div
               key={entry.id}
               className="message-bubble mcp-input-bubble"
-              data-mcp-input-id={entry.mcpInput?.inputId ?? ""}
-              title={
-                entry.mcpInput?.inputId
-                  ? `input ${entry.mcpInput.inputId}`
-                  : undefined
-              }
             >
               <div className="mcp-input-body">
                 <MarkdownContent text={entry.text} />

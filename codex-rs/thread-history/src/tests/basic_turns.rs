@@ -1329,14 +1329,12 @@ fn mcp_input_response_item_round_trips_and_projects_with_source() {
         input: protocol::mcp_input::McpInput {
             kind: protocol::mcp_input::McpInputKind::McpServer,
             server_name: "lark".to_string(),
-            input_id: "om_1".to_string(),
             text: Some("hello from lark".to_string()),
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
             source: Some(protocol::mcp_input::McpInputSource {
                 kind: protocol::mcp_input::McpInputSourceKind::ExternalApp,
                 label: Some("飞书".to_string()),
-                r#ref: Some("om_1".to_string()),
             }),
             created_at_ms: Some(1_700_000_000_000),
         },
@@ -1349,7 +1347,6 @@ fn mcp_input_response_item_round_trips_and_projects_with_source() {
         panic!("round-trip must preserve the McpInput variant");
     };
     assert_eq!(input.server_name, "lark");
-    assert_eq!(input.input_id, "om_1");
     assert_eq!(input.content, serde_json::json!({"hello": "world"}));
 
     // The display projection must surface the input as a dedicated row, not a
@@ -1357,23 +1354,21 @@ fn mcp_input_response_item_round_trips_and_projects_with_source() {
     let turns = build_turns_from_rollout_items(std::slice::from_ref(&restored));
     let items = turns.iter().flat_map(|turn| turn.items.iter()).collect::<Vec<_>>();
     // `ResponseItem::McpInput.id` is display-only and skipped on the wire, so
-    // the round-tripped row derives its stable id from `input_id`.
-    let [ThreadItem::McpInput { id, server_name, input_id, source, text, created_at_ms, .. }] = items.as_slice() else {
+    // the round-tripped row derives a fresh display id.
+    let [ThreadItem::McpInput { id, server_name, source, text, created_at_ms, .. }] = items.as_slice() else {
         panic!("expected exactly one projected McpInput item, got {items:?}");
     };
-    assert_eq!(id, "mcp-input-om_1");
+    assert!(id.starts_with("mcp-input-"));
     assert_eq!(server_name, "lark");
-    assert_eq!(input_id, "om_1");
     assert_eq!(text.as_deref(), Some("hello from lark"));
     let source = source.as_ref().expect("source must be preserved");
     assert_eq!(source.kind, protocol::mcp_input::McpInputSourceKind::ExternalApp);
     assert_eq!(source.label.as_deref(), Some("飞书"));
-    assert_eq!(source.r#ref.as_deref(), Some("om_1"));
     assert_eq!(*created_at_ms, Some(1_700_000_000_000));
 }
 
 /// Old rollouts have no `source` and no item id; the projection must still
-/// produce a row, deriving a stable id from `input_id`.
+/// produce a row with a fresh display id.
 #[test]
 fn mcp_input_without_source_projects_with_derived_id() {
     let item = RolloutItem::ResponseItem(ResponseItem::McpInput {
@@ -1381,7 +1376,6 @@ fn mcp_input_without_source_projects_with_derived_id() {
         input: protocol::mcp_input::McpInput {
             kind: protocol::mcp_input::McpInputKind::McpServer,
             server_name: "github".to_string(),
-            input_id: "evt-1".to_string(),
             text: None,
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
@@ -1391,11 +1385,10 @@ fn mcp_input_without_source_projects_with_derived_id() {
     });
     let turns = build_turns_from_rollout_items(std::slice::from_ref(&item));
     let items = turns.iter().flat_map(|turn| turn.items.iter()).collect::<Vec<_>>();
-    let [ThreadItem::McpInput { id, source, server_name, input_id, .. }] = items.as_slice() else {
+    let [ThreadItem::McpInput { id, source, server_name, .. }] = items.as_slice() else {
         panic!("expected exactly one projected McpInput item, got {items:?}");
     };
-    assert_eq!(id, "mcp-input-evt-1");
+    assert!(id.starts_with("mcp-input-"));
     assert_eq!(*source, None);
     assert_eq!(server_name, "github");
-    assert_eq!(input_id, "evt-1");
 }

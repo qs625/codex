@@ -648,6 +648,24 @@ fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCa
     Some(extensions)
 }
 
+/// Derive the structured provenance `source` for a server-pushed input from the
+/// MCP connection it arrived on, never from the payload. The pushing server
+/// cannot choose or spoof its own source; the backend owns the mapping. Client
+/// inputs are a separate path (they are not server pushes) and get `client`
+/// there. The model-visible envelope source is the connection name itself (see
+/// `McpInput::provenance_envelope`), so a lark push renders `source:"lark"` and
+/// any other server renders its own connection name.
+fn mcp_input_source_for_server(server_name: &str) -> Option<protocol::mcp_input::McpInputSource> {
+    use protocol::mcp_input::McpInputSourceKind;
+    match server_name {
+        "lark" => Some(protocol::mcp_input::McpInputSource {
+            kind: McpInputSourceKind::ExternalApp,
+            label: Some("飞书".to_string()),
+        }),
+        _ => None,
+    }
+}
+
 async fn start_server_task(
     server_name: String,
     client: Arc<RmcpClient>,
@@ -709,13 +727,13 @@ async fn start_server_task(
             let sink = sink.clone();
             let server_name = server_name.clone();
             async move {
+                let source = mcp_input_source_for_server(&server_name);
                 sink.push(mcp_types::McpInputPush {
                     server_name,
-                    input_id: payload.input_id,
                     text: payload.text,
                     attachments: payload.attachments,
                     content: payload.content,
-                    source: payload.source,
+                    source,
                 })
                 .await
             }

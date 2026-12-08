@@ -62,7 +62,6 @@ impl McpInputSink for SessionMcpInputSink {
                 input: protocol::mcp_input::McpInput {
                     kind: protocol::mcp_input::McpInputKind::McpServer,
                     server_name: input.server_name,
-                    input_id: input.input_id,
                     text: input.text,
                     attachments: input.attachments,
                     content: input.content,
