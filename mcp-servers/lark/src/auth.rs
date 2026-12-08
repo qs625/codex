@@ -150,7 +150,9 @@ pub async fn status(app_id: &str) -> Result<AuthSummary> {
 /// can be told which `app_id` values are valid.
 pub async fn list_apps() -> Result<Vec<String>> {
     let argv = crate::cli::profile_list_argv();
-    let value = run_json(&argv).await.context("lark-cli profile list failed")?;
+    let value = run_json(&argv)
+        .await
+        .context("lark-cli profile list failed")?;
     let mut apps = Vec::new();
     if let Some(items) = value.as_array() {
         for item in items {
@@ -178,10 +180,14 @@ mod tests {
     #[test]
     fn pending_and_invalid_are_classified_from_error_type() {
         assert!(matches!(
-            classify_poll(json!({"ok": false, "error": {"type": "authorization_pending", "message": "wait"}})),
+            classify_poll(
+                json!({"ok": false, "error": {"type": "authorization_pending", "message": "wait"}})
+            ),
             PollOutcome::Pending
         ));
-        match classify_poll(json!({"ok": false, "error": {"type": "authentication", "subtype": "unknown", "message": "The device_code is invalid."}})) {
+        match classify_poll(
+            json!({"ok": false, "error": {"type": "authentication", "subtype": "unknown", "message": "The device_code is invalid."}}),
+        ) {
             PollOutcome::Failed(message) => assert!(message.contains("invalid")),
             other => panic!("expected Failed, got {other:?}"),
         }

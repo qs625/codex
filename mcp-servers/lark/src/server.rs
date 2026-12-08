@@ -217,7 +217,11 @@ impl LarkMcpServer {
         let thread_id = self.require_thread_id().await?;
         match tool_name {
             AUTH_STATUS_TOOL => {
-                let binding = self.store.get_binding(&thread_id).await.map_err(store_error)?;
+                let binding = self
+                    .store
+                    .get_binding(&thread_id)
+                    .await
+                    .map_err(store_error)?;
                 let app_id = binding.as_ref().map(|b| b.app_id.clone());
                 let summary = match app_id.as_deref() {
                     Some(app_id) => crate::auth::status(app_id).await.ok(),
@@ -323,13 +327,15 @@ impl LarkMcpServer {
                             "bound": true,
                         })))
                     }
-                    Ok(crate::auth::PollOutcome::Pending) => Ok(typed_tool_error(serde_json::json!({
-                        "ok": false,
-                        "error": {
-                            "code": "lark_auth_pending",
-                            "message": "Authorization is still pending; ask the user to finish and poll again.",
-                        }
-                    }))),
+                    Ok(crate::auth::PollOutcome::Pending) => {
+                        Ok(typed_tool_error(serde_json::json!({
+                            "ok": false,
+                            "error": {
+                                "code": "lark_auth_pending",
+                                "message": "Authorization is still pending; ask the user to finish and poll again.",
+                            }
+                        })))
+                    }
                     Ok(crate::auth::PollOutcome::Failed(message)) => {
                         // A terminal failure (invalid/expired/denied code) drops
                         // the pending row so the user starts a fresh login.
@@ -490,11 +496,7 @@ impl ServerHandler for LarkMcpServer {
             .or_else(|| {
                 // Some rmcp versions hoist request-level `_meta` into the
                 // context rather than `params.meta`; accept either.
-                context
-                    .meta
-                    .0
-                    .get("threadId")
-                    .and_then(Value::as_str)
+                context.meta.0.get("threadId").and_then(Value::as_str)
             })
             .filter(|id| !id.is_empty())
             .map(str::to_string);
@@ -765,8 +767,7 @@ mod tests {
 
     fn test_server() -> LarkMcpServer {
         let store = Arc::new(
-            futures_lite_block_on(crate::store::Store::open_in_memory())
-                .expect("in-memory store"),
+            futures_lite_block_on(crate::store::Store::open_in_memory()).expect("in-memory store"),
         );
         LarkMcpServer::new(Identity::Bot, store)
     }

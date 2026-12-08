@@ -341,8 +341,14 @@ mod tests {
             .upsert_binding("thread-b", "cli_b", Some("ou_b"), &now)
             .await
             .unwrap();
-        assert_eq!(store.get_binding("thread-a").await.unwrap().unwrap().app_id, "cli_a");
-        assert_eq!(store.get_binding("thread-b").await.unwrap().unwrap().app_id, "cli_b");
+        assert_eq!(
+            store.get_binding("thread-a").await.unwrap().unwrap().app_id,
+            "cli_a"
+        );
+        assert_eq!(
+            store.get_binding("thread-b").await.unwrap().unwrap().app_id,
+            "cli_b"
+        );
     }
 
     #[tokio::test]
@@ -375,7 +381,10 @@ mod tests {
                 })
                 .await
                 .unwrap();
-            store.cleanup_expired_pending(now_unix_seconds()).await.unwrap();
+            store
+                .cleanup_expired_pending(now_unix_seconds())
+                .await
+                .unwrap();
             assert!(store.get_pending("t2").await.unwrap().is_none());
             store.close().await;
         }
@@ -399,7 +408,10 @@ mod tests {
             .complete_auth("t1", "cli_a", Some("ou_a"), &now_iso())
             .await
             .unwrap();
-        assert_eq!(store.get_binding("t1").await.unwrap().unwrap().app_id, "cli_a");
+        assert_eq!(
+            store.get_binding("t1").await.unwrap().unwrap().app_id,
+            "cli_a"
+        );
         assert!(store.get_pending("t1").await.unwrap().is_none());
     }
 
