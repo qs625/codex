@@ -922,7 +922,7 @@ test("client text reply projects a visible agent message row, not a tool row", (
   assert.equal(replyCell!.kind, "message");
 });
 
-test("client reply failure projects a visible blocked card without resend", () => {
+test("client reply failure falls back to a folded tool row, not a card", () => {
   const userMessage = {
     type: "userMessage" as const,
     id: "user-1",
@@ -952,19 +952,19 @@ test("client reply failure projects a visible blocked card without resend", () =
     durationMs: 5,
   };
   const entries = buildConversationEntries(makeThread([userMessage, failedReply]));
-  const card = entries.find((entry) => entry.id === "reply-1");
-  assert.ok(card, "expected a reply card entry");
-  assert.ok(card!.replyCard, "expected replyCard");
-  assert.equal(card!.replyCard!.status, "invalid");
-  assert.equal(card!.replyCard!.canResend, false);
+  const entry = entries.find((item) => item.id === "reply-1");
+  assert.ok(entry, "expected a reply tool entry");
+  assert.equal(entry!.kind, "tool");
+  assert.equal(entry!.replyCard, undefined);
+  assert.equal(entries.some((item) => item.replyCard), false);
   const folded = foldConversationActivity(
     buildConversationCells(entries),
     { threadStreaming: false },
   );
-  const cardCell = folded.find((cell) =>
+  const toolCell = folded.find((cell) =>
     cell.entries.some((entry) => entry.id === "reply-1"),
   );
-  assert.notEqual(cardCell!.kind, "activityFold");
+  assert.equal(toolCell!.kind, "activityFold");
 });
 
 test("client text reply with blank text falls back to a tool row, not an empty message", () => {
@@ -996,7 +996,7 @@ test("client text reply with blank text falls back to a tool row, not an empty m
   assert.equal(entry!.replyRow, undefined);
 });
 
-test("unsupported_content and unavailable reply errors map to distinct card states", () => {
+test("every failed reply code folds as a tool row instead of a card", () => {
   const larkInput = {
     type: "mcpInput" as const,
     id: "mcp-lark-1",
@@ -1006,44 +1006,61 @@ test("unsupported_content and unavailable reply errors map to distinct card stat
     text: "hi",
     content: null,
   };
-  const replyCall = (code: string) => ({
+  // Failed replies carry the typed error in the MCP result content in
+  // production; emulate that shape.
+  const withPayload = (code: string) => ({
     type: "mcpToolCall" as const,
     id: `reply-${code}`,
     server: "morpheus_browser",
     tool: "reply",
     status: "failed" as const,
     arguments: { input_id: "lark-in-1", content: { type: "artifact", title: "x" } },
-    result: null,
+    result: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ ok: false, error: { code, message: "boom" } }),
+        },
+      ],
+      structuredContent: null,
+      _meta: null,
+    },
     error: { message: "boom" },
     durationMs: 5,
   });
-  // failed replies carry the error in the structured content of a successful
-  // MCP result in production; emulate via result content JSON.
-  const withPayload = (code: string) => {
-    const base = replyCall(code);
-    return {
-      ...base,
-      result: {
-        content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message: "boom" } }) }],
-        structuredContent: null,
-        _meta: null,
-      },
-    };
-  };
-  const unsupported = buildConversationEntries(
-    makeThread([larkInput, withPayload("unsupported_content")]),
-  ).find((entry) => entry.replyCard);
-  assert.equal(unsupported?.replyCard?.status, "unsupported_content");
-  assert.equal(unsupported?.replyCard?.canResend, false);
 
-  const unavailable = buildConversationEntries(
-    makeThread([larkInput, withPayload("unavailable")]),
-  ).find((entry) => entry.replyCard);
-  assert.equal(unavailable?.replyCard?.status, "unavailable");
-  assert.equal(unavailable?.replyCard?.canResend, true);
+  for (const code of [
+    "unsupported_content",
+    "unavailable",
+    "input_not_found",
+    "invalid_arguments",
+    "unsupported_source",
+    "unexpected_code",
+  ]) {
+    const entries = buildConversationEntries(
+      makeThread([larkInput, withPayload(code)]),
+    );
+    const entry = entries.find((item) => item.id === `reply-${code}`);
+    assert.ok(entry, `expected tool entry for ${code}`);
+    assert.equal(entry!.kind, "tool", `expected tool kind for ${code}`);
+    assert.equal(entry!.replyCard, undefined, `expected no card for ${code}`);
+    assert.equal(
+      entries.some((item) => item.replyCard),
+      false,
+      `expected no replyCard for ${code}`,
+    );
+    const folded = foldConversationActivity(
+      buildConversationCells(entries),
+      { threadStreaming: false },
+    );
+    const cell = folded.find((candidate) =>
+      candidate.entries.some((item) => item.id === `reply-${code}`),
+    );
+    assert.equal(cell!.kind, "activityFold", `expected fold for ${code}`);
+  }
 });
 
-test("non-text reply failures keep resend usable and preserve content + thread", () => {
+test("non-text reply failures also fold as tool rows", () => {
   const larkInput = {
     type: "mcpInput" as const,
     id: "mcp-lark-1",
@@ -1073,17 +1090,14 @@ test("non-text reply failures keep resend usable and preserve content + thread",
     durationMs: 5,
   });
 
-  const markdown = buildConversationEntries(
+  const markdownEntries = buildConversationEntries(
     makeThread([larkInput, failedReply({ type: "markdown", markdown: "**hi**" }, true)]),
-  ).find((entry) => entry.replyCard);
-  assert.equal(markdown?.replyCard?.status, "unavailable");
-  assert.equal(markdown?.replyCard?.canResend, true);
-  // Resend must not be a dead button: the quote and the replayable content exist.
-  assert.equal(markdown?.replyCard?.quotedText, "**hi**");
-  assert.deepEqual(markdown?.replyCard?.resendContent, { type: "markdown", markdown: "**hi**" });
-  assert.equal(markdown?.replyCard?.replyInThread, true);
+  );
+  const markdown = markdownEntries.find((entry) => entry.id === "reply-md");
+  assert.equal(markdown?.kind, "tool");
+  assert.equal(markdown?.replyCard, undefined);
 
-  const post = buildConversationEntries(
+  const postEntries = buildConversationEntries(
     makeThread([
       larkInput,
       failedReply({
@@ -1091,13 +1105,11 @@ test("non-text reply failures keep resend usable and preserve content + thread",
         content: '{"zh_cn":{"content":[[{"tag":"text","text":"hello"}]]}}',
       }),
     ]),
-  ).find((entry) => entry.replyCard);
-  assert.equal(post?.replyCard?.canResend, true);
-  assert.equal(post?.replyCard?.quotedText, "hello");
-  assert.deepEqual(post?.replyCard?.resendContent, {
-    type: "post",
-    content: '{"zh_cn":{"content":[[{"tag":"text","text":"hello"}]]}}',
-  });
+  );
+  const post = postEntries.find((entry) => entry.id === "reply-md");
+  assert.equal(post?.kind, "tool");
+  assert.equal(post?.replyCard, undefined);
+  assert.equal(postEntries.some((entry) => entry.replyCard), false);
 });
 
 test("reply card and adjacent same-turn tool calls stay in separate cells", () => {
