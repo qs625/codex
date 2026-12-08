@@ -251,3 +251,30 @@ test("oversized post content is rejected", () => {
   assert.equal(result.ok, false);
   assert.equal(result.error.code, "invalid_arguments");
 });
+
+test("attachments require msgType post and uploaded file keys", () => {
+  const wrongType = normalizeLarkReplyBody({
+    type: "post",
+    content: '{"zh_cn":{"content":[]}}',
+    msgType: "interactive",
+    attachments: ["file_a"],
+  });
+  assert.equal(wrongType.ok, false);
+  assert.equal(wrongType.error.code, "invalid_arguments");
+
+  const badKey = normalizeLarkReplyBody({
+    type: "post",
+    content: '{"zh_cn":{"content":[]}}',
+    attachments: ["../etc/passwd"],
+  });
+  assert.equal(badKey.ok, false);
+  assert.equal(badKey.error.code, "invalid_arguments");
+
+  const ok = normalizeLarkReplyBody({
+    type: "post",
+    content: '{"zh_cn":{"content":[]}}',
+    attachments: ["file_a"],
+  });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.argvFields.attachments, ["file_a"]);
+});

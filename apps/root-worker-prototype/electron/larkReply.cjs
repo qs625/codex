@@ -229,12 +229,25 @@ function normalizeLarkReplyBody(body) {
           `Lark post msgType must be one of ${[...LARK_MSG_TYPES].join(", ")}.`,
         );
       }
+      const attachmentResult = normalizeAttachmentKeys(body.attachments);
+      if (!attachmentResult.ok) {
+        return attachmentResult;
+      }
+      const attachments = attachmentResult.keys;
+      if (attachments && msgType !== "post") {
+        // `--attachment` only populates a post's attachment zone; pairing it with
+        // another msgType would be rejected by lark-cli as a generic "unavailable".
+        return typedError(
+          "invalid_arguments",
+          "Lark attachments require msgType 'post'.",
+        );
+      }
       return {
         ok: true,
         argvFields: {
           content: canonical,
           msgType,
-          attachments: normalizeAttachmentKeys(body.attachments),
+          attachments,
         },
       };
     }
@@ -308,9 +321,24 @@ function isHttpUrl(value) {
 
 function normalizeAttachmentKeys(attachments) {
   if (!Array.isArray(attachments)) {
-    return undefined;
+    return { ok: true, keys: undefined };
   }
-  return attachments.filter((key) => typeof key === "string" && key);
+  const keys = [];
+  for (const key of attachments) {
+    if (typeof key !== "string" || !key) {
+      return typedError("invalid_arguments", "Lark attachment keys must be non-empty strings.");
+    }
+    // lark-cli only accepts uploaded file keys here; anything else (path, @file,
+    // flag-looking token) is rejected up front instead of after a spawn.
+    if (!key.startsWith("file_")) {
+      return typedError(
+        "invalid_arguments",
+        "Lark attachment keys must be uploaded file keys (file_xxx).",
+      );
+    }
+    keys.push(key);
+  }
+  return { ok: true, keys };
 }
 
 function hasAttachments(body) {
