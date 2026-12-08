@@ -469,3 +469,23 @@ test("candidate selection deduplicates the startup snapshot by thread id", () =>
     [["b", 3], ["a", 2]],
   );
 });
+
+test("equal updatedAt keeps snapshot order regardless of agent path", () => {
+  // A tie must not be broken by identity: `/self` gets no priority, so the
+  // stable sort leaves the snapshot order untouched.
+  for (const threads of [
+    [
+      { id: "self", agentPath: "/self", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+      { id: "other", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+    ],
+    [
+      { id: "other", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+      { id: "self", agentPath: "/self", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+    ],
+  ]) {
+    assert.deepEqual(
+      pickAutoResumeCandidates(threads).map((thread) => thread.id),
+      threads.map((thread) => thread.id),
+    );
+  }
+});
