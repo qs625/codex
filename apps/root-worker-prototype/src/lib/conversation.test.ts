@@ -126,6 +126,70 @@ test("mcp input without text falls back to a content summary", () => {
   }
 });
 
+test("lark structured input renders the body and exposes chat/thread facts", () => {
+  const structured = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: "omt_1", root_id: "om_root", reply_to: "om_parent" },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_1", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    text: "话题里的正文",
+  });
+  const thread = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-om_1",
+      serverName: "lark",
+      inputId: "om_1",
+      source: { kind: "external_app", label: "飞书", ref: "om_1" },
+      text: structured,
+      content: {},
+    },
+  ]);
+  const entry = buildConversationEntries(thread)[0]!;
+  assert.equal(entry.kind, "mcpInput");
+  assert.equal(entry.text, "话题里的正文", "body must come from the envelope text field");
+  assert.deepEqual(entry.mcpInput?.lark, {
+    chatId: "oc_group",
+    chatType: "group",
+    threadId: "omt_1",
+    senderType: "user",
+  });
+});
+
+test("lark structured input with bad JSON or wrong shape falls back to raw text", () => {
+  const badJson = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-bad",
+      serverName: "lark",
+      inputId: "om_bad",
+      source: { kind: "external_app", label: "飞书", ref: "om_bad" },
+      text: "{not json",
+      content: {},
+    },
+  ]);
+  const badEntry = buildConversationEntries(badJson)[0]!;
+  assert.equal(badEntry.text, "{not json");
+  assert.equal(badEntry.mcpInput?.lark, undefined);
+
+  const wrongShape = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-plain",
+      serverName: "lark",
+      inputId: "om_plain",
+      source: { kind: "external_app", label: "飞书", ref: "om_plain" },
+      text: "just a plain message",
+      content: {},
+    },
+  ]);
+  const plainEntry = buildConversationEntries(wrongShape)[0]!;
+  assert.equal(plainEntry.text, "just a plain message");
+  assert.equal(plainEntry.mcpInput?.lark, undefined);
+});
+
 test("tool rows without their own time fall back to the turn clock", () => {
   const thread = makeThread([
     { type: "agentMessage", id: "before", text: "before", phase: null, memoryCitation: null },

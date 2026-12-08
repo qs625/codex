@@ -569,10 +569,15 @@ function collectConversationProjectionFacts(
           text: formatUserInputContent(item.content),
         });
       } else if (item.type === "mcpInput" && item.source?.kind) {
+        // Lark inbound text is a structured JSON envelope; keep the plain body
+        // so reply cards quote readable text, not raw JSON.
+        const rawText = item.text ?? "";
+        const lark =
+          item.source.kind === "external_app" ? parseLarkInputText(rawText) : null;
         inputSourceById.set(item.inputId, {
           kind: item.source.kind,
           ...(item.source.label ? { label: item.source.label } : {}),
-          text: item.text ?? "",
+          text: lark ? lark.text : rawText,
         });
       }
       if (item.type === "eventCommandCall") {
@@ -2831,7 +2836,14 @@ function buildMcpInputEntry(
     }
     return { kind: "file" as const, label, ...(path ? { path } : {}) };
   });
-  const text = stringOrNull(item.text);
+  const rawText = stringOrNull(item.text);
+  // Lark sends its inbound `text` as a structured JSON envelope so the model
+  // gets chat/thread/sender facts. The UI shows the human-readable body from
+  // that envelope and derives chips; anything that does not parse as the Lark
+  // shape falls back to the raw text unchanged.
+  const lark =
+    item.source?.kind === "external_app" ? parseLarkInputText(rawText) : null;
+  const text = lark ? lark.text : rawText;
   return {
     id: item.id,
     kind: "mcpInput",
@@ -2844,7 +2856,65 @@ function buildMcpInputEntry(
       serverName: item.serverName,
       inputId: item.inputId,
       ...(item.source ? { source: item.source } : {}),
+      ...(lark
+        ? {
+            lark: {
+              chatId: lark.chatId,
+              chatType: lark.chatType,
+              threadId: lark.threadId,
+              senderType: lark.senderType,
+            },
+          }
+        : {}),
     },
+  };
+}
+
+type ParsedLarkInput = {
+  text: string;
+  chatId: string | null;
+  chatType: "p2p" | "group" | null;
+  threadId: string | null;
+  senderType: string | null;
+};
+
+/// Parse the Lark server's structured `text` envelope. Returns `null` for any
+/// non-JSON text, wrong `source`, or missing/non-string body, so the caller
+/// falls back to rendering the raw text verbatim.
+function parseLarkInputText(raw: string | null): ParsedLarkInput | null {
+  if (!raw) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("{")) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const root = objectOrNull(parsed);
+  if (!root || root.source !== "lark") {
+    return null;
+  }
+  const body = root.text;
+  if (typeof body !== "string" || !body.trim()) {
+    return null;
+  }
+  const chat = objectOrNull(root.chat);
+  const thread = objectOrNull(root.thread);
+  const sender = objectOrNull(root.sender);
+  const rawChatType = stringOrNull(chat?.type);
+  const chatType =
+    rawChatType === "p2p" || rawChatType === "group" ? rawChatType : null;
+  return {
+    text: body,
+    chatId: stringOrNull(chat?.id),
+    chatType,
+    threadId: stringOrNull(thread?.thread_id),
+    senderType: stringOrNull(sender?.type),
   };
 }
 

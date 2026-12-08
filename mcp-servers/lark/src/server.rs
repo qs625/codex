@@ -389,7 +389,14 @@ impl ServerHandler for LarkMcpServer {
             instructions: Some(
                 "Feishu/Lark IM tools backed by the local lark-cli. Each thread is bound to \
                  one Feishu/Lark app; an unbound thread must call lark_auth_login first. \
-                 Sending identity defaults to bot (LARK_AS)."
+                 Sending identity defaults to bot (LARK_AS). \
+                 Inbound messages arrive as mcp-input with `text` set to a structured JSON \
+                 envelope: {source:\"lark\", chat:{id,type}, thread:{thread_id,root_id,reply_to}, \
+                 sender:{id,type}, message:{id,type,create_time}, mentions, text}. The human-readable \
+                 body is in the `text` field. To reply, use the client `reply` tool with the input_id; \
+                 if thread.thread_id is non-null, set reply_in_thread=true to answer inside the same \
+                 thread, otherwise reply to the chat normally. A reply automatically quotes the parent \
+                 message (there is no separate quote field)."
                     .to_string(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),

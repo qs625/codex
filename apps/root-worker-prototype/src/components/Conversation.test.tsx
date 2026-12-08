@@ -343,6 +343,71 @@ test("mcp input cluster renders client source as You without an icon", () => {
   assert.doesNotMatch(markup, /mcp-input-source-icon/);
 });
 
+test("mcp input cluster shows lark chat/thread chips and audit data attributes", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-thread",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "话题里的正文",
+          timestamp: "10:00",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            inputId: "om_thread",
+            source: { kind: "external_app", label: "飞书", ref: "om_thread" },
+            lark: {
+              chatId: "oc_group",
+              chatType: "group",
+              threadId: "omt_1",
+              senderType: "user",
+            },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-lark-chat-type="group"/);
+  assert.match(markup, /data-lark-chat-id="oc_group"/);
+  assert.match(markup, /data-lark-thread-id="omt_1"/);
+  assert.match(markup, /data-lark-sender-type="user"/);
+  assert.match(markup, /Group chat/);
+  assert.match(markup, /Thread/);
+  assert.match(markup, /话题里的正文/);
+  // Raw ids stay in data-* only, never in the visible text.
+  assert.doesNotMatch(markup, />oc_group</);
+  assert.doesNotMatch(markup, />omt_1</);
+});
+
+test("mcp input cluster shows direct-message chip for p2p", () => {
+  const markup = renderToStaticMarkup(
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-p2p",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "私聊正文",
+          timestamp: "10:01",
+          attachments: [],
+          mcpInput: {
+            serverName: "lark",
+            inputId: "om_p2p",
+            source: { kind: "external_app", label: "飞书", ref: "om_p2p" },
+            lark: { chatId: "oc_p2p", chatType: "p2p", threadId: null, senderType: "user" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /Direct message/);
+  assert.doesNotMatch(markup, /Thread/);
+});
+
 test("activity fold renders a collapsed header with count and in-progress state", () => {
   const entries = [
     {

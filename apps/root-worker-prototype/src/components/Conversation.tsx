@@ -2050,7 +2050,8 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
   const source = first?.mcpInput?.source;
   const kind = source?.kind;
   const label = source?.label?.trim();
-  const heading = mcpInputClusterHeading(kind, label);
+  const lark = first?.mcpInput?.lark;
+  const heading = mcpInputClusterHeading(kind, label, lark);
   const icon = mcpInputClusterIcon(kind);
   const firstTimestamp = first?.timestamp ?? "";
 
@@ -2060,6 +2061,10 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
       data-conversation-row="mcp-input"
       data-conversation-entry-ids={entries.map((entry) => entry.id).join(" ")}
       data-mcp-input-kind={kind ?? "unknown"}
+      data-lark-chat-type={lark?.chatType ?? undefined}
+      data-lark-chat-id={lark?.chatId ?? undefined}
+      data-lark-thread-id={lark?.threadId ?? undefined}
+      data-lark-sender-type={lark?.senderType ?? undefined}
     >
       <div className="message-main mcp-input-main">
         <div className="message-head mcp-input-head">
@@ -2096,6 +2101,14 @@ export const McpInputClusterRow = memo(function McpInputClusterRow({
 function mcpInputClusterHeading(
   kind: "client" | "agent" | "event" | "external_app" | undefined,
   label: string | undefined,
+  lark:
+    | {
+        chatId: string | null;
+        chatType: "p2p" | "group" | null;
+        threadId: string | null;
+        senderType: string | null;
+      }
+    | undefined,
 ) {
   const t = getTranslator("conversation");
   switch (kind) {
@@ -2106,6 +2119,18 @@ function mcpInputClusterHeading(
     case "event":
       return label ? `${t("eventSource")} · ${label}` : t("eventSource");
     case "external_app":
+      if (lark) {
+        const chatLabel = lark.chatType
+          ? t(lark.chatType === "p2p" ? "larkChatP2p" : "larkChatGroup")
+          : null;
+        const threadLabel = lark.threadId ? t("larkChatThread") : null;
+        const base = label || t("externalSource");
+        const parts = [base, chatLabel, threadLabel].filter(
+          (part): part is string => Boolean(part),
+        );
+        return parts.join(" · ");
+      }
+      return label ? `${t("externalSource")} · ${label}` : t("externalSource");
     default:
       return label ? `${t("externalSource")} · ${label}` : t("externalSource");
   }

@@ -1119,6 +1119,16 @@ export type ConversationEntry = {
     serverName: string;
     inputId: string;
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
+    /// Facts parsed from a Lark structured `text` envelope. Present only when
+    /// the inbound `text` is the `source: "lark"` JSON the server emits; the
+    /// body itself stays in `entry.text`. Used for source chips and `data-*`
+    /// audit attributes, never for reply routing.
+    lark?: {
+      chatId: string | null;
+      chatType: "p2p" | "group" | null;
+      threadId: string | null;
+      senderType: string | null;
+    };
   };
   replyCard?: {
     /// Thread id used only to route a resend; never shown.
