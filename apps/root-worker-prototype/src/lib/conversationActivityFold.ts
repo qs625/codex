@@ -3,23 +3,21 @@ import type { ConversationCell } from "../types";
 /// The agent's own "thinking" that collapses under the outer "N activities"
 /// block: tool groups, patches, command activity, and ordinary agent prose
 /// (which is not a reply to the user). Inbound inputs, explicit reply rows,
-/// artifacts, compactions, injected context, inter-agent messages, and system
-/// rows (recovery/error banners, plan, goal, review mode, web search, …) stay
-/// visible so users keep seeing runtime health signals and the replies the
-/// agent explicitly chose to send while the block is collapsed.
+/// artifacts, compactions, injected context, actual inter-agent communication,
+/// and system rows (recovery/error banners, plan, goal, review mode, web
+/// search, …) stay visible so users keep seeing runtime health signals, the
+/// replies the agent explicitly chose to send, and cross-agent messages while
+/// the block is collapsed.
 function isActivityCell(cell: ConversationCell): boolean {
-  // Reply result cards, explicit reply rows, and inter-agent messages are
-  // first-class visible rows, not left-side activity. A collab tool call that
-  // targets other agents (spawn / send / wait / list / close) carries
-  // `toolCategory: "multiAgent"` even when it has no `interAgent` presentation,
-  // so it stays visible too.
+  // Reply result cards, explicit reply rows, and actual inter-agent messages
+  // (`interAgent` presentation: collabAgentMessage / collabAgentStatusUpdate /
+  // spawnAgent / sendInput / resumeAgent) are first-class visible rows, not
+  // left-side activity. Plain agent-query tools like `read_agent`,
+  // `list_agents`, `wait`, and `closeAgent` share the `multiAgent` category but
+  // carry no `interAgent`, so they fold like any other tool call.
   if (
     cell.entries.some(
-      (entry) =>
-        entry.replyCard ||
-        entry.replyRow ||
-        entry.interAgent ||
-        entry.toolCategory === "multiAgent",
+      (entry) => entry.replyCard || entry.replyRow || entry.interAgent,
     )
   ) {
     return false;

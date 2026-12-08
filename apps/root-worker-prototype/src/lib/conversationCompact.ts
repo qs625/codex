@@ -108,19 +108,14 @@ function shouldMergeConversationEntry(
     ) {
       return false;
     }
-    // Inter-agent rows are first-class visible rows. `wait`/`listAgents`/
-    // `closeAgent` carry no `interAgent` presentation but are still multi-agent
-    // tool calls, so treat `multiAgent` like `interAgent` for grouping: never
-    // merge them with an adjacent ordinary tool.
-    const previousInterAgent =
-      Boolean(previousEntry.interAgent) ||
-      previousEntry.toolCategory === "multiAgent";
-    const nextInterAgent =
-      Boolean(nextEntry.interAgent) || nextEntry.toolCategory === "multiAgent";
-    if (previousInterAgent !== nextInterAgent) {
+    // Actual inter-agent rows (with `interAgent` presentation) are first-class
+    // visible rows: never merge them with an adjacent ordinary tool. Plain
+    // agent-query tools (`read_agent`, `list_agents`, `wait`, `closeAgent`) have
+    // no `interAgent` and may group like any other tool.
+    if (Boolean(previousEntry.interAgent) !== Boolean(nextEntry.interAgent)) {
       return false;
     }
-    return previousInterAgent ? false : true;
+    return previousEntry.interAgent ? false : true;
   }
 
   if (
