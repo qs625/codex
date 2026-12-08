@@ -378,8 +378,49 @@ test("activity fold renders a collapsed header with count and in-progress state"
   assert.match(markup, /aria-expanded="false"/);
   assert.match(markup, /1 activity/);
   assert.match(markup, /in progress/);
+  // Collapsed: chevron points right (no `is-open`), and it is a hidden icon.
+  assert.match(markup, /class="fold-chevron" data-fold-state="collapsed" aria-hidden="true"/);
+  assert.doesNotMatch(markup, /fold-chevron is-open/);
+  assert.doesNotMatch(markup, /fold-dot/);
   // Collapsed: the child body is hidden.
   assert.match(markup, /class="fold-body" hidden=""/);
+});
+
+test("activity fold chevron points down when expanded", () => {
+  const entries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={entries}
+      cells={[{ id: "tool-cell", kind: "tool", entries }]}
+      inProgress={false}
+      isOpen
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /aria-expanded="true"/);
+  // Expanded: chevron carries `is-open` (points down) and reports expanded.
+  assert.match(markup, /class="fold-chevron is-open" data-fold-state="expanded"/);
+  assert.match(markup, /<span class="fold-chevron is-open" data-fold-state="expanded" aria-hidden="true">/);
 });
 
 test("activity fold renders an agent message child cell as a message row", () => {

@@ -41,6 +41,7 @@ import {
 import {
   BellIcon,
   ChatBubbleIcon,
+  ChevronDownIcon,
   CodeIcon,
   DocumentIcon,
   GearIcon,
@@ -2178,7 +2179,13 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
           headerRef.current?.focus();
         }}
       >
-        <span className="fold-dot" aria-hidden="true" />
+        <span
+          className={`fold-chevron${isOpen ? " is-open" : ""}`}
+          data-fold-state={isOpen ? "expanded" : "collapsed"}
+          aria-hidden="true"
+        >
+          <ChevronDownIcon />
+        </span>
         <span className="fold-title">{title}</span>
         <time className="fold-time">{firstTimestamp}</time>
       </button>

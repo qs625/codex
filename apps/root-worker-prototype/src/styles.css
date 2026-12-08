@@ -9913,12 +9913,31 @@ button.input-fact-content {
   color: #292524;
 }
 
-.fold-dot {
+.fold-chevron {
   flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid #a8a29e;
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: #a8a29e;
+  /* Collapsed points right (›); `.is-open` rotates it down (⌄). */
+  transform: rotate(-90deg);
+  transition: transform 120ms ease;
+}
+
+.fold-chevron svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fold-chevron.is-open {
+  transform: rotate(0deg);
 }
 
 .fold-title {
