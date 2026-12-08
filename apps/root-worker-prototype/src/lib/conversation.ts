@@ -1626,13 +1626,16 @@ function buildReplyCardEntry(
     typeof args?.input_id === "string" ? args.input_id.trim() : "";
   if (!rawSource && !messageId && legacyInputId) {
     const legacy = inputSourceById.get(legacyInputId);
-    if (legacy) {
-      return buildLegacyReplyCardEntry(item, legacy, {
-        author,
-        timestamp,
-        threadId,
-      });
+    // Keep the old fold semantics when the legacy inbound input is no longer
+    // known (e.g. compacted away): do not re-project it as a client reply row.
+    if (!legacy) {
+      return null;
     }
+    return buildLegacyReplyCardEntry(item, legacy, {
+      author,
+      timestamp,
+      threadId,
+    });
   }
   const sourceKind =
     rawSource || (messageId ? "lark" : "client");
