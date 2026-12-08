@@ -10,8 +10,10 @@
 //! - stderr is read until the `[event] ready event_key=` marker appears; only
 //!   then do we start reading stdout. This avoids racing the handshake.
 //! - stdout is parsed as NDJSON, one event per line.
-//! - On unexpected exit the consumer restarts exactly once; further exits are
-//!   logged and left dead (no infinite restart).
+//! - On unexpected exit the consumer restarts exactly once; after a further
+//!   exit it asks the router to rebuild it on a delay (see
+//!   [`crate::router::InboundRouter::on_consumer_stopped`]) rather than
+//!   restarting unboundedly in-place.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

@@ -233,6 +233,10 @@ impl InboundRouter {
     /// spent). Schedules a delayed reconcile so the app is rebuilt even if no
     /// new session registers; if a newer consumer already exists, reconcile
     /// leaves it alone.
+    ///
+    /// The delayed task is best-effort: if the runtime is shutting down the
+    /// `tokio::spawn` may never run, and if the app's last thread left in the
+    /// meantime reconcile is a no-op (nothing to rebuild). Both are harmless.
     pub fn on_consumer_stopped(self: &Arc<Self>, app_id: Option<String>) {
         let router = Arc::clone(self);
         tokio::spawn(async move {
@@ -560,6 +564,31 @@ mod tests {
                 .await
         );
         assert_eq!(sink_new.delivered(), vec!["om_1".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn latest_registration_can_still_be_unregistered_after_retargets() {
+        let (spawner, _spawns) = spawner();
+        let (router, _store) = router_with(spawner).await;
+        // Session retargets A -> B; the session must hold B's handle, so a
+        // later unregister removes B's peer (no leaked dead peer).
+        let _a = router
+            .register_test_thread(
+                "thread-a",
+                Some("cli_a".into()),
+                RecordingDelivery::healthy(),
+            )
+            .unwrap();
+        let b = router
+            .register_test_thread(
+                "thread-a",
+                Some("cli_b".into()),
+                RecordingDelivery::healthy(),
+            )
+            .unwrap();
+        router.unregister_thread("thread-a", &b);
+        assert!(!router.has_peer("thread-a"));
+        assert_eq!(router.consumer_count(), 0);
     }
 
     #[tokio::test]
