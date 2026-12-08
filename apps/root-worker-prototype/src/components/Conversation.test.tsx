@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  ActivityFoldRow,
   ApprovalRequestsPanel,
   ArtifactRow,
   CompactRow,
@@ -306,7 +307,7 @@ test("mcp input cluster shows right-aligned source header, body, and attachments
   assert.match(markup, /data-conversation-row="mcp-input"/);
   assert.match(markup, /mcp-input-row-user/);
   assert.match(markup, /data-mcp-input-kind="external_app"/);
-  assert.match(markup, /External source · 飞书/);
+  assert.match(markup, /External app · 飞书/);
   // The id is retained as provenance but not shown inline.
   assert.match(markup, /data-mcp-input-id="om_018J8KD"/);
   assert.doesNotMatch(markup, />om_018J8KD</);
@@ -339,6 +340,45 @@ test("mcp input cluster renders client source as You without an icon", () => {
   assert.match(markup, /data-mcp-input-kind="client"/);
   assert.match(markup, />You</);
   assert.doesNotMatch(markup, /mcp-input-source-icon/);
+});
+
+test("activity fold renders a collapsed header with count and in-progress state", () => {
+  const entries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={entries}
+      cells={[{ id: "tool-cell", kind: "tool", entries }]}
+      inProgress
+      isOpen={false}
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="activity-fold"/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /1 activity/);
+  assert.match(markup, /in progress/);
+  // Collapsed: the child body is hidden.
+  assert.match(markup, /class="fold-body" hidden=""/);
 });
 
 test("context row is selectable and does not borrow tool execution status", () => {
@@ -1662,7 +1702,7 @@ test("composer rerenders preserve the default-shallow virtual list boundary", ()
   );
   assert.match(
     appSource,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*foldConversationActivity\([\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\)[\s\S]*\}, \[selectedThread, locale\]\);/,
   );
 });
 

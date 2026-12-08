@@ -9878,6 +9878,84 @@ button.input-fact-content {
   background: rgba(255, 255, 255, 0.6);
 }
 
+/* Outer "N activities" fold: a single borderless header line aligned to the
+   message body column (42px avatar column + 14px gap). Expanded, it reveals the
+   child activity rows unchanged, indented with a thin left rule. */
+.activity-fold {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.activity-fold + *,
+* + .activity-fold {
+  margin-top: 18px;
+}
+
+.fold-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px 5px 56px;
+  border: 0;
+  background: transparent;
+  color: #57534e;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold-head:hover .fold-title {
+  color: #292524;
+}
+
+.fold-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #a8a29e;
+  border-radius: 999px;
+}
+
+.fold-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.fold-time {
+  margin-left: auto;
+  color: #a8a29e;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fold-body {
+  margin-left: 56px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(16, 24, 40, 0.14);
+}
+
+@media (max-width: 720px) {
+  .fold-head {
+    padding-left: 8px;
+  }
+
+  .fold-time {
+    display: none;
+  }
+
+  .fold-body {
+    margin-left: 0;
+    padding-left: 8px;
+  }
+}
+
 .mcp-input-row[data-mcp-input-kind="client"] .mcp-input-bubble {
   background: rgba(250, 250, 249, 0.88);
 }

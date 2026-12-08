@@ -1124,8 +1124,23 @@ export type ConversationEntry = {
 
 export type ConversationCell = {
   id: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context" | "mcpInput";
+  kind:
+    | "message"
+    | "event"
+    | "tool"
+    | "artifact"
+    | "compact"
+    | "context"
+    | "mcpInput"
+    | "activityFold";
   entries: ConversationEntry[];
+  /// Present on `activityFold` cells: the run of consecutive left-side activity
+  /// cells collapsed into one outer fold block. `entries` mirrors the flattened
+  /// child entries so search and focus keep working.
+  activityFold?: {
+    cells: ConversationCell[];
+    inProgress: boolean;
+  };
 };
 
 export type InjectedContextSelection = {

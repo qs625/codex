@@ -99,6 +99,27 @@ type McpInputRowProps = {
   entries: ConversationEntry[];
 };
 
+type ActivityFoldRowProps = {
+  entries: ConversationEntry[];
+  cells: import("../types").ConversationCell[];
+  inProgress: boolean;
+  isOpen: boolean;
+  onToggleOpen: (open: boolean) => void;
+  isToolOpen: boolean;
+  onToolToggleOpen: (open: boolean) => void;
+  selectedToolEntryId: string | null;
+  inspectableToolTransactionIds: ReadonlySet<string> | undefined;
+  isToolInspectorOpen: boolean;
+  onSelectToolTransaction:
+    | ((itemId: string, trigger: HTMLElement) => void)
+    | undefined;
+  onNavigateToAgent:
+    | ((threadId: string, agentPath: string) => void)
+    | undefined;
+  onOpenUserLink: OpenUserLink;
+  onOpenRecordedPatch?: OpenRecordedPatch;
+};
+
 type ApprovalRequestsPanelProps = {
   requests: ApprovalRequest[];
   onRespond: (request: ApprovalRequest, decision: ApprovalDecision) => void;
@@ -1999,6 +2020,92 @@ function mcpInputClusterIcon(
       return <span className="mcp-input-source-icon"><ChatBubbleIcon /></span>;
   }
 }
+
+/**
+ * Outer "N activities" fold that collapses a run of left-side activity cells
+ * between messages. Collapsed by default. Expanded, it mounts the child cells
+ * unchanged (existing `ToolRow`/`EventRow`), so the inner tool-v3 group keeps
+ * its own second-level collapse.
+ */
+export const ActivityFoldRow = memo(function ActivityFoldRow({
+  entries,
+  cells,
+  inProgress,
+  isOpen,
+  onToggleOpen,
+  isToolOpen,
+  onToolToggleOpen,
+  selectedToolEntryId,
+  inspectableToolTransactionIds,
+  isToolInspectorOpen,
+  onSelectToolTransaction,
+  onNavigateToAgent,
+  onOpenUserLink,
+  onOpenRecordedPatch,
+}: ActivityFoldRowProps) {
+  const { t: tConversation } = useI18n("conversation");
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const bodyId = `activity-fold-${useId()}`;
+  const count = entries.length;
+  const firstTimestamp = entries[0]?.timestamp ?? "";
+  const title = inProgress
+    ? `${tConversation("activityCount", { count })} · ${tConversation("activityInProgress")}`
+    : tConversation("activityCount", { count });
+
+  return (
+    <div className="activity-fold" data-conversation-row="activity-fold">
+      <button
+        ref={headerRef}
+        type="button"
+        className="fold-head"
+        aria-expanded={isOpen}
+        aria-controls={bodyId}
+        onClick={() => onToggleOpen(!isOpen)}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !isOpen) return;
+          event.preventDefault();
+          onToggleOpen(false);
+          headerRef.current?.focus();
+        }}
+      >
+        <span className="fold-dot" aria-hidden="true" />
+        <span className="fold-title">{title}</span>
+        <time className="fold-time">{firstTimestamp}</time>
+      </button>
+      <div id={bodyId} className="fold-body" hidden={!isOpen}>
+        {cells.map((cell) => {
+          if (cell.kind === "tool") {
+            return (
+              <ToolRow
+                key={cell.id}
+                entries={cell.entries}
+                isOpen={isToolOpen}
+                onToggleOpen={onToolToggleOpen}
+                selectedEntryId={selectedToolEntryId}
+                inspectableEntryIds={inspectableToolTransactionIds}
+                isInspectorOpen={isToolInspectorOpen}
+                onInspectEntry={onSelectToolTransaction}
+                onNavigateToAgent={onNavigateToAgent}
+                onOpenUserLink={onOpenUserLink}
+                onOpenRecordedPatch={onOpenRecordedPatch}
+              />
+            );
+          }
+          return (
+            <EventRow
+              key={cell.id}
+              entry={cell.entries[0]}
+              selectedEntryId={selectedToolEntryId}
+              inspectableEntryIds={inspectableToolTransactionIds}
+              isInspectorOpen={isToolInspectorOpen}
+              onInspectEntry={onSelectToolTransaction}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+});
 
 function areMessageRowPropsEqual(
   previous: Readonly<MessageRowProps>,

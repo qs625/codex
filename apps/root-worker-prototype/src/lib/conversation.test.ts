@@ -8,6 +8,7 @@ import {
 } from "./conversation";
 import { findVisibleInjectedContextItem } from "./contextInspector";
 import { buildConversationCells } from "./conversationCompact";
+import { foldConversationActivity } from "./conversationActivityFold";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
 import { buildConversationSearchResults } from "./conversationSearch";
 import {
@@ -638,6 +639,59 @@ test("consecutive same-source inputs merge; client never merges with other sourc
   assert.deepEqual(
     mixed.map((cell) => cell.entries.map((entry) => entry.id)),
     [["c1"], ["e1"]],
+  );
+});
+
+test("folds each run of activity between messages into one activityFold cell", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed",
+  });
+  const message = (id: string) => ({
+    id,
+    kind: "message" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+  });
+  const input = (id: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "You",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: { serverName: "client", inputId: id, source: { kind: "client" as const } },
+  });
+
+  const cells = buildConversationCells([
+    tool("t1"),
+    tool("t2"),
+    message("m1"),
+    tool("t3"),
+    input("i1"),
+    message("m2"),
+  ]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["activityFold", ["t1", "t2"]],
+      ["message", ["m1"]],
+      ["activityFold", ["t3"]],
+      ["mcpInput", ["i1"]],
+      ["message", ["m2"]],
+    ],
   );
 });
 

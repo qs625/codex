@@ -93,6 +93,7 @@ import {
   type ContextInspectorMode,
 } from "./lib/contextInspector";
 import { filterConversationCellsForDisplay } from "./lib/conversationPresentation";
+import { foldConversationActivity } from "./lib/conversationActivityFold";
 import { clientLifecycleFailureReason } from "./lib/clientLifecycleStatus";
 import {
   isConversationNearBottom,
@@ -1173,7 +1174,10 @@ function App() {
       measurement,
     );
     conversationStateRef.current = nextConversationState;
-    const cells = filterConversationCellsForDisplay(nextConversationState.cells);
+    const cells = foldConversationActivity(
+      filterConversationCellsForDisplay(nextConversationState.cells),
+      { threadStreaming: selectedThread?.lifecycleStatus.type === "active" },
+    );
     conversationCellsRef.current = cells;
     endClientPhase(measurement, "projectionMs", started);
     if (measurement) {
