@@ -202,7 +202,7 @@ pub fn parse_turn_item(item: &ResponseItem) -> Option<TurnItem> {
             Some(TurnItem::McpInput(protocol::items::McpInputItem {
                 id: id
                     .clone()
-                    .unwrap_or_else(|| Uuid::new_v4().to_string()),
+                    .unwrap_or_else(|| format!("mcp-input-{}", Uuid::new_v4())),
                 server_name: input.server_name.clone(),
                 source: input.source.clone(),
                 text: input.text.clone(),

@@ -578,12 +578,18 @@ function collectConversationProjectionFacts(
         const rawText = item.text ?? "";
         const lark =
           item.source.kind === "external_app" ? parseLarkInputText(rawText) : null;
-        inputSourceById.set(item.id, {
+        const sourceEntry = {
           kind: item.source.kind,
           ...(item.source.label ? { label: item.source.label } : {}),
           ...(rawText ? { rawText } : {}),
           text: lark ? lark.text : rawText,
-        });
+        };
+        inputSourceById.set(item.id, sourceEntry);
+        // A pre-refactor lark reply stored the platform message id as its
+        // `input_id`; index that too so genuine old replies still replay.
+        if (lark?.messageId) {
+          inputSourceById.set(lark.messageId, sourceEntry);
+        }
       }
       if (item.type === "eventCommandCall") {
         eventCommandLookup.set(item.subscriptionId, item.id);
@@ -1626,6 +1632,9 @@ function buildReplyCardEntry(
   const legacyInputId =
     typeof args?.input_id === "string" ? args.input_id.trim() : "";
   if (!rawSource && !messageId && legacyInputId) {
+    // Real pre-refactor replies stored the server's own input id. Client
+    // replies used the user-message id (indexed directly); lark replies used
+    // the platform message id, which is indexed from the lark body too.
     const legacy = inputSourceById.get(legacyInputId);
     // Keep the old fold semantics when the legacy inbound input is no longer
     // known (e.g. compacted away): do not re-project it as a client reply row.

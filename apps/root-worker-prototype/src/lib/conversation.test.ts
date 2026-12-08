@@ -952,12 +952,12 @@ test("legacy input_id replies still replay as their original card or client row"
     server: "morpheus_browser",
     tool: "reply",
     status: "completed" as const,
-    // Legacy replies keyed the inbound input by its id; the item id is the
-    // stable key now that the separate server inputId is gone.
-    arguments: { input_id: "mcp-lark-1", content: { type: "text", text: "got it" } },
+    // Real pre-refactor lark replies stored the platform message id (`om_1`)
+    // as `input_id`; the card must still resolve via the lark body.
+    arguments: { input_id: "om_1", content: { type: "text", text: "got it" } },
     result: {
       content: [],
-      structuredContent: { ok: true, input_id: "mcp-lark-1", delivered: true },
+      structuredContent: { ok: true, input_id: "om_1", delivered: true },
       _meta: null,
     },
     error: null,
