@@ -59,3 +59,31 @@ test("clearing a thread drops only that thread's inputs", () => {
   assert.equal(index.lookup("thread-a", "a-1"), null);
   assert.ok(index.lookup("thread-b", "b-1"));
 });
+
+test("indexes client-authored user messages by their stable item id", () => {
+  const index = createClientInputIndex();
+  index.rememberItem("thread-a", {
+    type: "userMessage",
+    id: "user-msg-1",
+    content: [{ type: "text", text: "ship it" }],
+  });
+  assert.deepEqual(index.lookup("thread-a", "user-msg-1"), {
+    source: { kind: "client" },
+    ref: null,
+  });
+});
+
+test("excludes goal-context user messages from the client input index", () => {
+  const index = createClientInputIndex();
+  index.rememberItem("thread-a", {
+    type: "userMessage",
+    id: "goal-ctx-1",
+    content: [
+      {
+        type: "text",
+        text: "<goal_context>\nContinue working.\n</goal_context>",
+      },
+    ],
+  });
+  assert.equal(index.lookup("thread-a", "goal-ctx-1"), null);
+});

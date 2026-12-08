@@ -20,9 +20,63 @@ function createClientInputIndex() {
     return entry;
   }
 
+  // Contextual user messages (goal continuation, environment context, …) are
+  // model-only context, not client input. Mirrors
+  // `codex-rs/context-manager/src/contextual_user_message.rs`.
+  const CONTEXTUAL_MARKERS = [
+    ["<agents_instructions>", "</agents_instructions>"],
+    ["<environment_context>", "</environment_context>"],
+    ["<multiagent_context>", "</multiagent_context>"],
+    ["<runtime_activity>", "</runtime_activity>"],
+    ["<skill>", "</skill>"],
+    ["<user_shell_command>", "</user_shell_command>"],
+    ["<turn_aborted>", "</turn_aborted>"],
+    ["<subagent_notification>", "</subagent_notification>"],
+    ["<goal_context>", "</goal_context>"],
+    ["<async_event>", "</async_event>"],
+  ];
+
+  function isWrappedMarker(text, start, end) {
+    if (typeof text !== "string" || !start || !end) return false;
+    const trimmedStart = text.trimStart();
+    const trimmedEnd = trimmedStart.trimEnd();
+    return (
+      trimmedStart.slice(0, start.length).toLowerCase() === start.toLowerCase() &&
+      trimmedEnd.slice(trimmedEnd.length - end.length).toLowerCase() ===
+        end.toLowerCase()
+    );
+  }
+
+  function isContextualUserMessage(content) {
+    if (!Array.isArray(content)) return false;
+    return content.some(
+      (part) =>
+        part &&
+        part.type === "text" &&
+        CONTEXTUAL_MARKERS.some(([start, end]) =>
+          isWrappedMarker(part.text, start, end),
+        ),
+    );
+  }
+
   function rememberItem(threadId, item) {
     if (typeof threadId !== "string" || !threadId) return;
-    if (!item || item.type !== "mcpInput") return;
+    if (!item) return;
+
+    // Client-authored user message: the backend-generated `UserMessageItem.id`
+    // is the stable `input_id`. Contextual model-only messages are excluded.
+    if (item.type === "userMessage") {
+      const inputId = typeof item.id === "string" ? item.id : "";
+      if (!inputId) return;
+      if (isContextualUserMessage(item.content)) return;
+      threadEntry(threadId).set(inputId, {
+        source: { kind: "client" },
+        ref: null,
+      });
+      return;
+    }
+
+    if (item.type !== "mcpInput") return;
     const inputId = typeof item.inputId === "string" ? item.inputId : "";
     if (!inputId) return;
     const source =
