@@ -4057,48 +4057,4 @@ async fn measure_head_probe_vs_scan() {
         per(meta_total)
     );
 
-    // `find_thread_name_by_id` is another fast-path cost that scales with the
-    // install's session_index.jsonl size (it reverse-scans the index from the
-    // end). Derive `codex_home` and the thread id from each rollout path
-    // (`<codex_home>/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>/rollout.jsonl`).
-    let mut name_total = std::time::Duration::ZERO;
-    let mut name_calls = 0usize;
-    let mut name_hits = 0usize;
-    for path in &paths {
-        let Some(dir_name) = path
-            .parent()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-        else {
-            continue;
-        };
-        // The dir name ends with the 36-char thread id (`...-<uuid>`).
-        if dir_name.len() < 36 {
-            continue;
-        }
-        let uuid_str = &dir_name[dir_name.len() - 36..];
-        let Ok(thread_id) = protocol::ThreadId::from_string(uuid_str) else {
-            continue;
-        };
-        // codex_home is the parent of `sessions`.
-        let Some(codex_home) = path
-            .ancestors()
-            .find(|a| a.file_name().and_then(|s| s.to_str()) == Some("sessions"))
-            .and_then(|s| s.parent())
-        else {
-            continue;
-        };
-        let started = std::time::Instant::now();
-        if let Ok(Some(_)) = crate::find_thread_name_by_id(codex_home, &thread_id).await {
-            name_hits += 1;
-        }
-        name_total += started.elapsed();
-        name_calls += 1;
-    }
-    if name_calls > 0 {
-        eprintln!(
-            "fast-path find_thread_name_by_id avg: {:.3} ms/call ({name_hits}/{name_calls} named)",
-            name_total.as_secs_f64() * 1000.0 / name_calls as f64
-        );
-    }
 }

@@ -129,7 +129,6 @@ use protocol::protocol::SessionConfiguredEvent;
 use protocol::protocol::SessionSource;
 use protocol::user_input::UserInput;
 use rollout::StateDbHandle;
-use rollout::find_thread_meta_by_name_str;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::IsTerminal;
@@ -1416,13 +1415,6 @@ async fn resolve_resume_thread_id(
             .await?;
         if let Some(thread) = resolved {
             return Ok(Some(thread.id.to_string()));
-        }
-        if let Some((_, session_meta)) =
-            find_thread_meta_by_name_str(&config.codex_home, session_id, Some(state_db.as_ref()))
-                .await?
-            && (args.all || cwds_match(config.cwd.as_path(), &session_meta.meta.cwd))
-        {
-            return Ok(Some(session_meta.meta.id.to_string()));
         }
     }
 

@@ -8,7 +8,6 @@ use protocol::protocol::RolloutItem;
 use protocol::protocol::SessionSource;
 use protocol::protocol::ThreadMemoryMode;
 use rollout::append_rollout_item_to_path;
-use rollout::append_thread_name;
 use rollout::find_archived_thread_path_by_id_str;
 use rollout::find_thread_path_by_id_str;
 use rollout::read_session_meta_line;
@@ -621,25 +620,25 @@ async fn apply_thread_name(
     thread_id: ThreadId,
     name: String,
 ) -> ThreadStoreResult<()> {
-    if let Some(state_db) = store.state_db().await {
-        let updated = state_db
-            .update_thread_title(thread_id, &name)
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to set thread name: {err}"),
-            })?;
-        if !updated {
-            return Err(ThreadStoreError::Internal {
-                message: format!("thread metadata unavailable before name update: {thread_id}"),
-            });
-        }
-    }
-
-    append_thread_name(store.config.codex_home.as_path(), thread_id, &name)
+    let Some(state_db) = store.state_db().await else {
+        // No-op rename: without SQLite there is no durable title store. The
+        // file-backed fallback intentionally drops the name rather than
+        // recreating the legacy `session_index.jsonl` sidecar. Callers see
+        // `Ok(())` but the name is not persisted anywhere.
+        return Ok(());
+    };
+    let updated = state_db
+        .update_thread_title(thread_id, &name)
         .await
         .map_err(|err| ThreadStoreError::Internal {
-            message: format!("failed to index thread name: {err}"),
-        })
+            message: format!("failed to set thread name: {err}"),
+        })?;
+    if !updated {
+        return Err(ThreadStoreError::Internal {
+            message: format!("thread metadata unavailable before name update: {thread_id}"),
+        });
+    }
+    Ok(())
 }
 
 async fn apply_thread_title_if_absent(
@@ -647,71 +646,33 @@ async fn apply_thread_title_if_absent(
     thread_id: ThreadId,
     title: String,
 ) -> ThreadStoreResult<ThreadTitleUpdateOutcome> {
-    let existing_rollout_name =
-        rollout::find_thread_name_by_id(store.config.codex_home.as_path(), &thread_id)
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to inspect thread name index: {err}"),
-            })?
-            .filter(|name| !name.trim().is_empty());
-
-    if let Some(state_db) = store.state_db().await {
-        if let Some(existing_rollout_name) = existing_rollout_name.as_deref() {
-            state_db
-                .set_thread_title_if_absent(thread_id, existing_rollout_name)
-                .await
-                .map_err(|err| ThreadStoreError::Internal {
-                    message: format!("failed to reconcile existing thread name: {err}"),
-                })?;
-            return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
-        }
-
-        let applied = state_db
-            .set_thread_title_if_absent(thread_id, &title)
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to set initial thread name: {err}"),
-            })?;
-        let persisted_title = state_db
-            .get_thread(thread_id)
-            .await
-            .map_err(|err| ThreadStoreError::Internal {
-                message: format!("failed to read initial thread name: {err}"),
-            })?
-            .map(|metadata| metadata.title)
-            .filter(|name| !name.trim().is_empty());
-        if persisted_title.as_deref() != Some(title.as_str()) {
-            return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
-        }
-        if !applied {
-            append_initial_thread_title(store, thread_id, &title, "reconcile").await?;
-            return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
-        }
-    } else if existing_rollout_name.is_some() {
+    // Titles are durable only in SQLite (`threads.title`). Without SQLite there
+    // is no title store, so this is a graceful no-op instead of the legacy
+    // `session_index.jsonl` append.
+    let Some(state_db) = store.state_db().await else {
         return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
-    }
-
-    append_initial_thread_title(store, thread_id, &title, "index").await?;
-    Ok(ThreadTitleUpdateOutcome::Applied)
-}
-
-async fn append_initial_thread_title(
-    store: &LocalThreadStore,
-    thread_id: ThreadId,
-    title: &str,
-    action: &str,
-) -> ThreadStoreResult<()> {
-    #[cfg(test)]
-    if store.consume_title_index_update_failure().await {
-        return Err(ThreadStoreError::Internal {
-            message: format!("injected failure while attempting to {action} initial thread name"),
-        });
-    }
-    append_thread_name(store.config.codex_home.as_path(), thread_id, title)
+    };
+    let applied = state_db
+        .set_thread_title_if_absent(thread_id, &title)
         .await
         .map_err(|err| ThreadStoreError::Internal {
-            message: format!("failed to {action} initial thread name: {err}"),
-        })
+            message: format!("failed to set initial thread name: {err}"),
+        })?;
+    if !applied {
+        return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
+    }
+    let persisted_title = state_db
+        .get_thread(thread_id)
+        .await
+        .map_err(|err| ThreadStoreError::Internal {
+            message: format!("failed to read initial thread name: {err}"),
+        })?
+        .map(|metadata| metadata.title)
+        .filter(|name| !name.trim().is_empty());
+    if persisted_title.as_deref() != Some(title.as_str()) {
+        return Ok(ThreadTitleUpdateOutcome::AlreadyNamed);
+    }
+    Ok(ThreadTitleUpdateOutcome::Applied)
 }
 
 async fn apply_thread_memory_mode(
@@ -1060,13 +1021,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_thread_metadata_sets_name_on_active_rollout_and_indexes_name() {
+    async fn update_thread_metadata_without_state_db_drops_name_gracefully() {
         let home = TempDir::new().expect("temp dir");
         let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
         let uuid = Uuid::from_u128(301);
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         write_session_file(home.path(), "2025-01-03T14-00-00", uuid).expect("session file");
 
+        // With no SQLite there is no durable title store: the update must not
+        // panic and must not recreate the legacy session index sidecar.
         let thread = store
             .update_thread_metadata(UpdateThreadMetadataParams {
                 thread_id,
@@ -1079,11 +1042,11 @@ mod tests {
             .await
             .expect("set thread name");
 
-        assert_eq!(thread.name.as_deref(), Some("A sharper name"));
-        let latest_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
-            .await
-            .expect("find thread name");
-        assert_eq!(latest_name.as_deref(), Some("A sharper name"));
+        assert_eq!(thread.name, None);
+        assert!(
+            !home.path().join("session_index.jsonl").exists(),
+            "no session index sidecar should be written"
+        );
     }
 
     #[tokio::test]
@@ -2184,10 +2147,6 @@ mod tests {
         assert_eq!(appended["type"], "session_meta");
         assert_eq!(appended["payload"]["memory_mode"], "disabled");
         assert_eq!(appended["payload"]["git"]["branch"], "combined");
-        let latest_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
-            .await
-            .expect("find thread name");
-        assert_eq!(latest_name.as_deref(), Some("Combined metadata"));
         let memory_mode = runtime
             .get_thread_memory_mode(thread_id)
             .await
@@ -2784,10 +2743,6 @@ mod tests {
             .expect("apply observed metadata");
 
         assert_eq!(thread.name.as_deref(), Some("User chosen name"));
-        let latest_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
-            .await
-            .expect("find thread name");
-        assert_eq!(latest_name.as_deref(), Some("User chosen name"));
         let same_title_outcome = store
             .set_thread_title_if_absent(
                 thread_id,
@@ -2848,14 +2803,10 @@ mod tests {
             .expect("read thread");
         let persisted = thread.name.expect("one persisted title");
         assert!(persisted == "First accepted message" || persisted == "Competing accepted message");
-        let rollout_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
-            .await
-            .expect("find rollout name");
-        assert_eq!(rollout_name.as_deref(), Some(persisted.as_str()));
     }
 
     #[tokio::test]
-    async fn durable_title_winner_survives_index_failure_and_reconciliation() {
+    async fn durable_title_winner_survives_reconciliation() {
         let home = TempDir::new().expect("temp dir");
         let config = test_config(home.path());
         let runtime = state::StateRuntime::init(
@@ -2869,7 +2820,6 @@ mod tests {
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         write_chat_session_file(home.path(), "2025-01-03T15-49-00", uuid)
             .expect("Chat session file");
-        store.fail_next_title_index_updates(1).await;
 
         store
             .set_thread_title_if_absent(
@@ -2878,18 +2828,16 @@ mod tests {
                 /*include_archived*/ false,
             )
             .await
-            .expect_err("first index append should fail after the SQLite CAS");
+            .expect("first title should persist in SQLite");
         let persisted = runtime
             .get_thread(thread_id)
             .await
             .expect("read SQLite thread")
             .expect("SQLite title should persist");
         assert_eq!(persisted.title, "Hello from user");
-        assert_eq!(
-            rollout::find_thread_name_by_id(home.path(), &thread_id)
-                .await
-                .expect("read name index"),
-            None
+        assert!(
+            !home.path().join("session_index.jsonl").exists(),
+            "no session index sidecar should be written"
         );
 
         let competing = store
@@ -2921,13 +2869,15 @@ mod tests {
                 include_archived: false,
             })
             .await
-            .expect("durable metadata reconciliation should repair the index");
+            .expect("durable metadata reconciliation should be a no-op");
         assert_eq!(
-            rollout::find_thread_name_by_id(home.path(), &thread_id)
+            runtime
+                .get_thread(thread_id)
                 .await
-                .expect("read repaired name index")
-                .as_deref(),
-            Some("Hello from user")
+                .expect("read SQLite thread after reconciliation")
+                .expect("SQLite title should remain")
+                .title,
+            "Hello from user"
         );
 
         let repeated = store
@@ -2985,10 +2935,6 @@ mod tests {
             .await
             .expect("read thread");
         assert_eq!(thread.name.as_deref(), Some("User chosen name"));
-        let rollout_name = rollout::find_thread_name_by_id(home.path(), &thread_id)
-            .await
-            .expect("find rollout name");
-        assert_eq!(rollout_name.as_deref(), Some("User chosen name"));
     }
 
     #[tokio::test]

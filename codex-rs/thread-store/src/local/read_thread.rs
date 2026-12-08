@@ -8,7 +8,6 @@ use protocol::protocol::ThreadSkill;
 use protocol::subscriptions::PersistedSubscription;
 use rollout::RolloutRecorder;
 use rollout::find_archived_thread_path_by_id_str;
-use rollout::find_thread_name_by_id;
 use rollout::find_thread_path_by_id_str;
 use rollout::latest_subscriptions_from_rollout_items;
 use rollout::read_session_meta_line;
@@ -20,7 +19,6 @@ use std::path::PathBuf;
 use super::LocalThreadStore;
 use super::helpers::matching_rollout_file_name;
 use super::helpers::rollout_path_is_archived;
-use super::helpers::set_thread_name_from_title;
 use super::helpers::stored_thread_from_rollout_item;
 use super::live_writer;
 use super::metadata::apply_sqlite_metadata_overlay_to_rollout_thread;
@@ -796,11 +794,6 @@ async fn read_thread_from_rollout_path(
             thread.model_provider = model_provider;
         }
     }
-    if let Ok(Some(title)) =
-        find_thread_name_by_id(store.config.codex_home.as_path(), &thread.thread_id).await
-    {
-        set_thread_name_from_title(&mut thread, title);
-    }
     Ok(thread)
 }
 
@@ -841,7 +834,7 @@ async fn stored_thread_from_snapshot(
                 stored_thread_from_meta_line_with_skills(
                     store,
                     meta_line,
-                    path.clone(),
+                    path,
                     archived,
                     thread_skills_from_items(&snapshot.items),
                 )
@@ -856,11 +849,6 @@ async fn stored_thread_from_snapshot(
         {
             thread.model_provider = model_provider;
         }
-    }
-    if let Ok(Some(title)) =
-        find_thread_name_by_id(store.config.codex_home.as_path(), &thread.thread_id).await
-    {
-        set_thread_name_from_title(&mut thread, title);
     }
     let thread_id = thread.thread_id;
     thread.history = Some(StoredThreadHistory {
@@ -1652,9 +1640,6 @@ mod tests {
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         let active_path =
             write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
-        rollout::append_thread_name(home.path(), thread_id, "Rollout title")
-            .await
-            .expect("append legacy thread name");
         let runtime = state::StateRuntime::init(
             config.sqlite_home.clone(),
             config.default_model_provider_id.clone(),
@@ -1675,6 +1660,7 @@ mod tests {
         builder.git_branch = Some("sqlite-branch".to_string());
         let mut metadata = builder.build(config.default_model_provider_id.as_str());
         metadata.title = "SQLite title".to_string();
+        metadata.title_initialized = true;
         runtime
             .upsert_thread(&metadata)
             .await
@@ -1690,7 +1676,7 @@ mod tests {
             .expect("read thread by rollout path");
 
         let git_info = thread.git_info.expect("git info should be present");
-        assert_eq!(thread.name.as_deref(), Some("Rollout title"));
+        assert_eq!(thread.name.as_deref(), Some("SQLite title"));
         assert_eq!(git_info.branch.as_deref(), Some("sqlite-branch"));
         assert_eq!(
             git_info.commit_hash.as_ref().map(|sha| sha.0.as_str()),
@@ -2383,15 +2369,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn read_thread_uses_legacy_thread_name_when_sqlite_title_is_missing() {
+    async fn read_thread_without_state_db_has_no_title() {
         let home = TempDir::new().expect("temp dir");
         let store = LocalThreadStore::new(test_config(home.path()), /*state_db*/ None);
         let uuid = Uuid::from_u128(213);
         let thread_id = ThreadId::from_string(&uuid.to_string()).expect("valid thread id");
         write_session_file(home.path(), "2025-01-03T12-00-00", uuid).expect("session file");
-        rollout::append_thread_name(home.path(), thread_id, "Legacy title")
-            .await
-            .expect("append legacy thread name");
 
         let thread = store
             .read_thread(ReadThreadParams {
@@ -2402,7 +2385,8 @@ mod tests {
             .await
             .expect("read thread");
 
-        assert_eq!(thread.name, Some("Legacy title".to_string()));
+        // Titles live only in SQLite; without it there is no title source.
+        assert_eq!(thread.name, None);
     }
 
     #[tokio::test]

@@ -453,3 +453,86 @@ fn write_rollout_at_path(
     let mut file = File::create(&path).expect("create rollout");
     writeln!(file, "{json}").expect("write rollout");
 }
+
+#[tokio::test]
+async fn migrate_legacy_session_index_titles_fills_only_uninitialized_titles() {
+    let dir = tempdir().expect("tempdir");
+    let codex_home = dir.path();
+    let runtime = state::StateRuntime::init(
+        codex_home.to_path_buf(),
+        "test-provider".to_string(),
+    )
+    .await
+    .expect("state runtime");
+
+    // A row whose title is not yet initialized (legacy sidecar-only rename).
+    let legacy_uuid = Uuid::from_u128(7001);
+    let legacy_id = ThreadId::from_string(&legacy_uuid.to_string()).expect("thread id");
+    let mut builder = ThreadMetadataBuilder::new(
+        legacy_id,
+        codex_home.join("missing-rollout.jsonl"),
+        Utc::now(),
+        SessionSource::Cli,
+    );
+    builder.model_provider = Some("test-provider".to_string());
+    let mut legacy_metadata = builder.build("test-provider");
+    legacy_metadata.title = String::new();
+    legacy_metadata.title_initialized = false;
+    runtime
+        .upsert_thread(&legacy_metadata)
+        .await
+        .expect("upsert legacy row");
+
+    // A row with an explicit, already-initialized title that must be preserved.
+    let named_uuid = Uuid::from_u128(7002);
+    let named_id = ThreadId::from_string(&named_uuid.to_string()).expect("thread id");
+    let mut named_builder = ThreadMetadataBuilder::new(
+        named_id,
+        codex_home.join("missing-rollout-2.jsonl"),
+        Utc::now(),
+        SessionSource::Cli,
+    );
+    named_builder.model_provider = Some("test-provider".to_string());
+    let mut named_metadata = named_builder.build("test-provider");
+    named_metadata.title = "Canonical title".to_string();
+    named_metadata.title_initialized = true;
+    runtime
+        .upsert_thread(&named_metadata)
+        .await
+        .expect("upsert named row");
+
+    // Append-only sidecar: the newest entry per id wins.
+    let index = format!(
+        "{}\n{}\n{}\n",
+        serde_json::json!({"id": legacy_id.to_string(), "thread_name": "Old", "updated_at": "2026-02-01T00:00:00Z"}),
+        serde_json::json!({"id": legacy_id.to_string(), "thread_name": "Legacy rename", "updated_at": "2026-03-01T00:00:00Z"}),
+        serde_json::json!({"id": named_id.to_string(), "thread_name": "Should not overwrite", "updated_at": "2026-03-02T00:00:00Z"}),
+    );
+    std::fs::write(codex_home.join(LEGACY_SESSION_INDEX_FILE), index).expect("write sidecar");
+
+    super::migrate_legacy_session_index_titles(runtime.as_ref(), codex_home).await;
+
+    let migrated = runtime
+        .get_thread(legacy_id)
+        .await
+        .expect("read migrated row")
+        .expect("migrated row present");
+    assert_eq!(migrated.title, "Legacy rename");
+    assert!(migrated.title_initialized);
+
+    let preserved = runtime
+        .get_thread(named_id)
+        .await
+        .expect("read named row")
+        .expect("named row present");
+    assert_eq!(preserved.title, "Canonical title");
+
+    // Idempotent: a second run changes nothing.
+    super::migrate_legacy_session_index_titles(runtime.as_ref(), codex_home).await;
+    let again = runtime
+        .get_thread(legacy_id)
+        .await
+        .expect("read again")
+        .expect("row present");
+    assert_eq!(again.title, "Legacy rename");
+}

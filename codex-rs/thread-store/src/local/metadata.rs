@@ -3,7 +3,6 @@ use chrono::Utc;
 use protocol::ThreadId;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::SandboxPolicy;
-use rollout::find_thread_name_by_id;
 use rollout::read_session_meta_line;
 use state::ThreadMetadata;
 
@@ -29,22 +28,6 @@ impl ThreadMetadataOverlay {
             agent_role: metadata.agent_role.clone(),
             agent_path: metadata.agent_path.clone(),
             root_thread_mode: metadata.root_thread_mode,
-        }
-    }
-
-    pub(super) fn legacy_title(title: String) -> Self {
-        Self {
-            title: Some(title),
-            agent_nickname: None,
-            agent_role: None,
-            agent_path: None,
-            root_thread_mode: None,
-        }
-    }
-
-    pub(super) fn fill_legacy_title_if_absent(&mut self, title: String) {
-        if self.title.is_none() && !title.trim().is_empty() {
-            self.title = Some(title);
         }
     }
 
@@ -100,14 +83,8 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
     metadata: ThreadMetadata,
     forked_from_id: Option<ThreadId>,
 ) -> StoredThread {
-    let name = match distinct_thread_metadata_title(&metadata) {
-        Some(title) => Some(title),
-        None => find_thread_name_by_id(store.config.codex_home.as_path(), &metadata.id)
-            .await
-            .ok()
-            .flatten()
-            .filter(|title| !title.trim().is_empty()),
-    };
+    // Titles live only in SQLite (`threads.title`); there is no JSONL fallback.
+    let name = distinct_thread_metadata_title(&metadata);
     let preview = metadata
         .preview
         .clone()
@@ -166,6 +143,11 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     thread: &mut StoredThread,
     metadata: ThreadMetadata,
 ) {
+    // Titles live only in SQLite; overlay the durable title onto the
+    // rollout-backed read.
+    if let Some(title) = distinct_thread_metadata_title(&metadata) {
+        set_thread_name_from_title(thread, title);
+    }
     if thread.agent_nickname.is_none() {
         thread.agent_nickname = metadata.agent_nickname;
     }

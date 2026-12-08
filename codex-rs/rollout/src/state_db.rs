@@ -125,6 +125,9 @@ async fn try_init_with_roots_inner(
                 sqlite_home.display()
             )
         })?;
+    // Migrate titles that older builds stored only in the legacy session index
+    // before the backfill gate so they are visible immediately after upgrade.
+    metadata::migrate_legacy_session_index_titles(runtime.as_ref(), codex_home.as_path()).await;
     let backfill_gate_started = Instant::now();
     let backfill_gate_result = wait_for_backfill_gate(
         runtime.as_ref(),
