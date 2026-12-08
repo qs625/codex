@@ -93,7 +93,7 @@ enum Slot {
     Spawning {
         thread_id: String,
     },
-    Running(RunningCreate),
+    Running(Box<RunningCreate>),
     /// A creation child adopted from a previous process after a restart: we only
     /// have its pgid (no `Child` handle), so it is supervised by pid.
     External {
@@ -300,7 +300,7 @@ impl AppCreator {
 
         let verification_url = run.verification_url.clone();
         let expires_at = run.expires_at;
-        *self.slot.lock().await = Slot::Running(run);
+        *self.slot.lock().await = Slot::Running(Box::new(run));
         self.spawn_watchdog(thread_id.to_string(), expires_at, generation);
         Ok(StartOutcome::Pending {
             verification_url,
