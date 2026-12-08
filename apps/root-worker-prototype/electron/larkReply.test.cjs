@@ -277,4 +277,15 @@ test("attachments require msgType post and uploaded file keys", () => {
   });
   assert.equal(ok.ok, true);
   assert.deepEqual(ok.argvFields.attachments, ["file_a"]);
+
+  // An empty attachments array is not "has attachments"; it must not force
+  // msgType to post.
+  const emptyOk = normalizeLarkReplyBody({
+    type: "post",
+    content: '{"zh_cn":{"content":[]}}',
+    msgType: "interactive",
+    attachments: [],
+  });
+  assert.equal(emptyOk.ok, true);
+  assert.deepEqual(emptyOk.argvFields.attachments, []);
 });

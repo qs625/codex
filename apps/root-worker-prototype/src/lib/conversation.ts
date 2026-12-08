@@ -1654,7 +1654,7 @@ function buildReplyCardEntry(
       return card("invalid", payload?.error?.message);
     case "unsupported_source":
       return null;
-  default:
+    default:
       // A failed reply with no recognizable typed code: keep it as a plain tool
       // row rather than inventing a card state.
       return null;

@@ -234,7 +234,7 @@ function normalizeLarkReplyBody(body) {
         return attachmentResult;
       }
       const attachments = attachmentResult.keys;
-      if (attachments && msgType !== "post") {
+      if (attachments && attachments.length > 0 && msgType !== "post") {
         // `--attachment` only populates a post's attachment zone; pairing it with
         // another msgType would be rejected by lark-cli as a generic "unavailable".
         return typedError(
