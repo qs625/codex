@@ -116,7 +116,9 @@ type ActivityFoldRowProps = {
   onNavigateToAgent:
     | ((threadId: string, agentPath: string) => void)
     | undefined;
+  onOpenLocalFile?: (target: string) => void;
   onOpenUserLink: OpenUserLink;
+  onInspectAnnotation?: (entryId: string, trigger: HTMLElement) => void;
   onOpenRecordedPatch?: OpenRecordedPatch;
 };
 
@@ -2146,7 +2148,9 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
   isToolInspectorOpen,
   onSelectToolTransaction,
   onNavigateToAgent,
+  onOpenLocalFile,
   onOpenUserLink,
+  onInspectAnnotation,
   onOpenRecordedPatch,
 }: ActivityFoldRowProps) {
   const { t: tConversation } = useI18n("conversation");
@@ -2197,6 +2201,17 @@ export const ActivityFoldRow = memo(function ActivityFoldRow({
               />
             );
           }
+          if (cell.kind === "message") {
+            return (
+              <MessageRow
+                key={cell.id}
+                entries={cell.entries}
+                onOpenLocalFile={onOpenLocalFile}
+                onOpenUserLink={onOpenUserLink}
+                onInspectAnnotation={onInspectAnnotation}
+              />
+            );
+          }
           return (
             <EventRow
               key={cell.id}
@@ -2220,7 +2235,8 @@ function areMessageRowPropsEqual(
   return (
     previous.entries === next.entries &&
     previous.onOpenLocalFile === next.onOpenLocalFile &&
-    previous.onOpenUserLink === next.onOpenUserLink
+    previous.onOpenUserLink === next.onOpenUserLink &&
+    previous.onInspectAnnotation === next.onInspectAnnotation
   );
 }
 

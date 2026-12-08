@@ -108,10 +108,19 @@ function shouldMergeConversationEntry(
     ) {
       return false;
     }
-    if (Boolean(previousEntry.interAgent) !== Boolean(nextEntry.interAgent)) {
+    // Inter-agent rows are first-class visible rows. `wait`/`listAgents`/
+    // `closeAgent` carry no `interAgent` presentation but are still multi-agent
+    // tool calls, so treat `multiAgent` like `interAgent` for grouping: never
+    // merge them with an adjacent ordinary tool.
+    const previousInterAgent =
+      Boolean(previousEntry.interAgent) ||
+      previousEntry.toolCategory === "multiAgent";
+    const nextInterAgent =
+      Boolean(nextEntry.interAgent) || nextEntry.toolCategory === "multiAgent";
+    if (previousInterAgent !== nextInterAgent) {
       return false;
     }
-    return previousEntry.interAgent ? false : true;
+    return previousInterAgent ? false : true;
   }
 
   if (
@@ -120,6 +129,11 @@ function shouldMergeConversationEntry(
     previousEntry.role === "agent" &&
     nextEntry.role === "agent"
   ) {
+    // An explicit reply row is a first-class visible answer; keep it separate
+    // from surrounding agent "thinking" so it never merges into a folded run.
+    if (previousEntry.replyRow || nextEntry.replyRow) {
+      return false;
+    }
     if (
       compactSummaryEntryIds.has(previousEntry.id) ||
       compactSummaryEntryIds.has(nextEntry.id)

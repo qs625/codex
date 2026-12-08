@@ -1135,6 +1135,11 @@ export type ConversationEntry = {
     /// Only `unavailable` offers "resend this content".
     canResend: boolean;
   };
+  /// Marks an agent message projected from a successful `reply` to a client
+  /// input. This is the agent's explicit reply to the user, so it renders as a
+  /// visible message row and never folds into the activity block. The inbound
+  /// `input_id` is not shown.
+  replyRow?: boolean;
 };
 
 export type ConversationCell = {

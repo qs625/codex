@@ -169,6 +169,9 @@ test("HTTP lifecycle, JSON-RPC handshake, validation, cancellation and restart",
     assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
     const initialized = await (await post({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json();
     assert.equal(initialized.result.protocolVersion, "2025-06-18");
+    // Instructions must tell the agent that `reply` is the only reply channel.
+    assert.match(initialized.result.instructions, /`reply` tool is the only channel/);
+    assert.match(initialized.result.instructions, /not shown as a reply/);
     assert.equal((await post({ method: "notifications/initialized" })).status, 202);
     // tools/list echoes whatever the adapter published, untouched.
     const listed = (await (await post({ id: 2, method: "tools/list" })).json()).result.tools;
@@ -301,6 +304,9 @@ test("tools/list publishes browser, manage_project_tasks, publish_artifact, repl
     const task = listed.find((tool) => tool.name === "manage_project_tasks");
     assert.equal(task.inputSchema.type, "object");
     assert.ok(task.inputSchema.properties.action.enum.includes("list"));
+    const reply = listed.find((tool) => tool.name === "reply");
+    assert.match(reply.description, /only channel that delivers an answer/);
+    assert.match(reply.description, /not shown as a reply/);
   } finally {
     await server.stop();
     store.close();

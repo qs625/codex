@@ -642,7 +642,7 @@ test("consecutive same-source inputs merge; client never merges with other sourc
   );
 });
 
-test("folds each run of activity between messages into one activityFold cell", () => {
+test("folds agent thinking (tools + agent prose) between visible rows into one activityFold cell", () => {
   const tool = (id: string) => ({
     id,
     kind: "tool" as const,
@@ -686,16 +686,66 @@ test("folds each run of activity between messages into one activityFold cell", (
   assert.deepEqual(
     folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
     [
-      ["activityFold", ["t1", "t2"]],
-      ["message", ["m1"]],
-      ["activityFold", ["t3"]],
+      // Agent prose (m1) folds with the surrounding tool calls.
+      ["activityFold", ["t1", "t2", "m1", "t3"]],
       ["mcpInput", ["i1"]],
-      ["message", ["m2"]],
+      // A trailing agent message run still folds (single-item run folds too).
+      ["activityFold", ["m2"]],
     ],
   );
 });
 
-test("reply to an external-app input projects a delivered card; client reply stays a tool row", () => {
+test("ordinary user messages, inter-agent messages, and reply rows never fold", () => {
+  const base = (overrides: Partial<ConversationEntry>) =>
+    ({
+      id: "x",
+      kind: "message" as const,
+      author: "Agent",
+      role: "agent" as const,
+      text: "x",
+      timestamp: "",
+      attachments: [],
+      ...overrides,
+    }) as ConversationEntry;
+  const tool = base({
+    id: "t1",
+    kind: "tool",
+    role: "system",
+    toolName: "read_file",
+    toolStatus: "completed",
+  });
+  const agentProse = base({ id: "a1" });
+  const userMessage = base({ id: "u1", author: "You", role: "user" });
+  const interAgent = base({
+    id: "ia1",
+    kind: "tool",
+    role: "system",
+    interAgent: {
+      kind: "incoming",
+      direction: "incoming",
+      targetPaths: [],
+      primaryPath: "/root/child",
+      title: "child",
+    },
+  });
+  const replyRow = base({ id: "r1", replyRow: true });
+
+  const folded = foldConversationActivity(
+    buildConversationCells([tool, agentProse, userMessage, interAgent, replyRow]),
+    { threadStreaming: false },
+  );
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["activityFold", ["t1", "a1"]],
+      ["message", ["u1"]],
+      ["tool", ["ia1"]],
+      ["message", ["r1"]],
+    ],
+  );
+});
+
+test("reply to an external-app input projects a delivered card", () => {
   const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
     type: "mcpToolCall" as const,
     id: "reply-1",
@@ -730,6 +780,124 @@ test("reply to an external-app input projects a delivered card; client reply sta
   assert.equal(card.replyCard!.sourceLabel, "飞书");
   assert.equal(card.replyCard!.quotedText, "got it");
   assert.equal(card.replyCard!.canResend, false);
+});
+
+test("client text reply projects a visible agent message row, not a tool row", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      structuredContent: { ok: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([userMessage, replyCall]));
+  const replyEntry = entries.find((entry) => entry.id === "reply-1");
+  assert.ok(replyEntry, "expected a reply entry");
+  assert.equal(replyEntry!.kind, "message");
+  assert.equal(replyEntry!.role, "agent");
+  assert.equal(replyEntry!.text, "pong");
+  assert.equal(replyEntry!.replyRow, true);
+  assert.equal(replyEntry!.replyCard, undefined);
+  assert.equal(
+    entries.some((entry) => entry.kind === "tool" && entry.id === "reply-1"),
+    false,
+  );
+  // The reply row is never folded.
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  const replyCell = folded.find((cell) =>
+    cell.entries.some((entry) => entry.id === "reply-1"),
+  );
+  assert.equal(replyCell!.kind, "message");
+});
+
+test("client reply failure projects a visible blocked card without resend", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const failedReply = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    result: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            ok: false,
+            error: { code: "invalid_arguments", message: "bad" },
+          }),
+        },
+      ],
+      structuredContent: null,
+      _meta: null,
+    },
+    error: { message: "bad" },
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([userMessage, failedReply]));
+  const card = entries.find((entry) => entry.id === "reply-1");
+  assert.ok(card, "expected a reply card entry");
+  assert.ok(card!.replyCard, "expected replyCard");
+  assert.equal(card!.replyCard!.status, "invalid");
+  assert.equal(card!.replyCard!.canResend, false);
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  const cardCell = folded.find((cell) =>
+    cell.entries.some((entry) => entry.id === "reply-1"),
+  );
+  assert.notEqual(cardCell!.kind, "activityFold");
+});
+
+test("client text reply with blank text falls back to a tool row, not an empty message", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "   " } },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      structuredContent: { ok: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entry = buildConversationEntries(
+    makeThread([userMessage, replyCall]),
+  ).find((item) => item.id === "reply-1");
+  assert.ok(entry, "expected a reply entry");
+  assert.notEqual(entry!.kind, "message");
+  assert.equal(entry!.replyRow, undefined);
 });
 
 test("unsupported_content and unavailable reply errors map to distinct card states", () => {
@@ -862,6 +1030,218 @@ test("system event rows (recovery) are not folded as activity", () => {
   const folded = foldConversationActivity(cells, { threadStreaming: false });
   assert.equal(folded[0]?.kind, "event");
   assert.equal(folded[0]?.id, "rec-1");
+});
+
+test("compaction summary agent message stays visible, not folded", () => {
+  const summary = {
+    id: "compact-1:summary",
+    kind: "message" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: "compact summary",
+    timestamp: "",
+    attachments: [],
+  };
+  const cells = buildConversationCells([summary]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.equal(folded[0]?.kind, "message");
+  assert.equal(folded[0]?.id, "compact-1:summary");
+});
+
+test("inter-agent rows never fold and split surrounding activity runs", () => {
+  const collabMessage = (id: string, operation: string) => ({
+    type: "collabAgentMessage" as const,
+    id,
+    operation,
+    senderThreadId: "thread-2",
+    senderPath: "/self/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    otherRecipientPaths: [],
+    content: "hello from child",
+    triggerTurn: true,
+  });
+  const collabToolCall = (id: string, tool: string) => ({
+    type: "collabAgentToolCall" as const,
+    id,
+    tool,
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/self/worker"],
+    prompt: null,
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  });
+  const collabStatus = (id: string, lifecycle: ThreadLifecycleStatus) => ({
+    type: "collabAgentStatusUpdate" as const,
+    id,
+    senderThreadId: "thread-2",
+    senderPath: "/self/worker",
+    recipientThreadId: "thread-1",
+    recipientPath: "/root",
+    lifecycleStatus: {
+      path: "/self/worker",
+      lifecycleStatus: lifecycle,
+      message: null,
+    },
+  });
+  const agentMessage = (id: string) => ({
+    type: "agentMessage" as const,
+    id,
+    text: `thinking ${id}`,
+    phase: null,
+    memoryCitation: null,
+  });
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+
+  // Each inter-agent variant sits between two tool/agent runs; none may fold and
+  // each must cut the fold into two segments.
+  const interAgentItems = [
+    collabMessage("m-spawn", "spawnAgent"),
+    collabMessage("m-followup", "followupTask"),
+    collabMessage("m-child", "childCompletion"),
+    collabToolCall("t-spawn", "spawnAgent"),
+    collabToolCall("t-send", "sendInput"),
+    collabToolCall("t-wait", "wait"),
+    collabStatus("s-active", { type: "active", activeFlags: [] }),
+    collabStatus("s-waiting", { type: "waiting", reason: "child" }),
+    collabStatus("s-final", {
+      type: "final",
+      result: { type: "completed", lastAgentMessage: "done" },
+    }),
+  ];
+  for (const item of interAgentItems) {
+    const entries = buildConversationEntries(
+      makeThread([command(`${item.id}-c1`), agentMessage(`${item.id}-a1`), item, command(`${item.id}-c2`)]),
+    );
+    const folded = foldConversationActivity(
+      buildConversationCells(entries),
+      { threadStreaming: false },
+    );
+    const interAgentCell = folded.find((cell) =>
+      cell.entries.some((entry) => entry.id === item.id),
+    );
+    assert.ok(interAgentCell, `${item.id}: expected an inter-agent cell`);
+    assert.notEqual(
+      interAgentCell!.kind,
+      "activityFold",
+      `${item.id}: inter-agent row must not fold`,
+    );
+    // The tool/agent runs on either side become two separate folds.
+    const foldIds = folded
+      .filter((cell) => cell.kind === "activityFold")
+      .map((cell) => cell.entries.map((entry) => entry.id));
+    assert.deepEqual(foldIds, [
+      [`${item.id}-c1`, `${item.id}-a1`],
+      [`${item.id}-c2`],
+    ]);
+  }
+});
+
+test("inter-agent rows never merge into an adjacent tool group", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  const collabToolCall = {
+    type: "collabAgentToolCall" as const,
+    id: "spawn-1",
+    tool: "spawnAgent",
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/self/worker"],
+    prompt: null,
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  };
+  const cells = buildConversationCells(
+    buildConversationEntries(
+      makeThread([command("c1"), collabToolCall, command("c2")]),
+    ),
+  );
+  // The inter-agent tool call stays its own cell; the two commands never join it.
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1"], ["spawn-1"], ["c2"]],
+  );
+});
+
+test("suppressed legacy child completion leaves no empty fold segment", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  // A childCompletion adjacent to a matching final status update is suppressed
+  // by projection; the surrounding tools should still fold into one clean run.
+  const entries = buildConversationEntries(
+    makeThread([
+      command("c1"),
+      {
+        type: "collabAgentMessage",
+        id: "child-1",
+        operation: "childCompletion",
+        senderThreadId: "thread-2",
+        senderPath: "/self/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        otherRecipientPaths: [],
+        content: "child done",
+        triggerTurn: true,
+      },
+      {
+        type: "collabAgentStatusUpdate",
+        id: "status-1",
+        senderThreadId: "thread-2",
+        senderPath: "/self/worker",
+        recipientThreadId: "thread-1",
+        recipientPath: "/root",
+        lifecycleStatus: {
+          path: "/self/worker",
+          lifecycleStatus: {
+            type: "final",
+            result: { type: "completed", lastAgentMessage: "done" },
+          },
+          message: "done",
+        },
+      },
+      command("c2"),
+    ]),
+  );
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  // No empty fold cell; child-1 is suppressed, status-1 is a visible inter-agent row.
+  for (const cell of folded) {
+    assert.ok(cell.entries.length > 0, `fold ${cell.id} must not be empty`);
+  }
 });
 
 test("mixed annotations keep original indices across malformed input and selections", () => {

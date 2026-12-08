@@ -74,7 +74,7 @@ const REPLY_TOOL_NAME = "reply";
 const replyTool = {
   name: REPLY_TOOL_NAME,
   description:
-    "Reply to an inbound input by its input_id. Dispatch happens here, not in the renderer: external_app inputs (currently Feishu/Lark) send text back through the owning platform, client inputs are already the user-visible reply, and agent/event inputs cannot be replied to. Artifact content reuses the publish_artifact rendering and MIME whitelist.",
+    "Reply to an inbound input by its input_id. This is the only channel that delivers an answer to the user for an inbound input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving an input you must call reply with its input_id or the user sees no answer. Dispatch happens here, not in the renderer: external_app inputs (currently Feishu/Lark) send text back through the owning platform, client text is rendered as the visible reply row, client artifact content reuses the publish_artifact rendering and MIME whitelist, and agent/event inputs cannot be replied to.",
   inputSchema: schema({
     input_id: {
       type: "string",

@@ -382,6 +382,86 @@ test("activity fold renders a collapsed header with count and in-progress state"
   assert.match(markup, /class="fold-body" hidden=""/);
 });
 
+test("activity fold renders an agent message child cell as a message row", () => {
+  const messageEntries = [
+    {
+      id: "a1",
+      kind: "message" as const,
+      author: "Agent",
+      role: "agent" as const,
+      text: "thinking about the problem",
+      timestamp: "12:00",
+      attachments: [],
+    },
+  ];
+  const toolEntries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={[...toolEntries, ...messageEntries]}
+      cells={[
+        { id: "tool-cell", kind: "tool", entries: toolEntries },
+        { id: "message-cell", kind: "message", entries: messageEntries },
+      ]}
+      inProgress={false}
+      isOpen
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="message"/);
+  assert.match(markup, /data-conversation-role="agent"/);
+  assert.match(markup, /thinking about the problem/);
+});
+
+test("inbound input cluster is narrower than ordinary user messages", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  // The input cluster narrows to 62%; ordinary user messages keep 76%.
+  assert.match(
+    styles,
+    /\.mcp-input-row\.mcp-input-row-user \.mcp-input-main \{[^}]*flex: 0 1 62%;/,
+  );
+  assert.match(
+    styles,
+    /\.message-row-user \.message-main \{[^}]*flex: 0 1 76%;/,
+  );
+});
+
+test("expanded fold body reuses top-level rows without an indented container", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  // No nested-container styling: the fold body only toggles visibility.
+  const bodyRule = styles.match(/\.fold-body \{[^}]*\}/)?.[0] ?? "";
+  assert.equal(bodyRule, "", "fold-body should have no styling rule");
+  assert.doesNotMatch(
+    styles,
+    /\.fold-body[^{]*\{[^}]*(?:margin-left|padding-left|border-left)/,
+  );
+});
+
 test("reply card renders delivered state with quote and no resend", () => {
   const markup = renderToStaticMarkup(
     <ReplyCardRow
