@@ -21,7 +21,7 @@ import type { McpInputSource } from "./McpInputSource";
  * treated as trusted identity. It never enters the rendered envelope or the
  * model body; it is carried as structured fact alongside the input.
  */
-export type McpInput = { kind: McpInputKind, serverName: string, inputId: string,
+export type McpInput = { kind: McpInputKind, serverName: string,
 /**
  * Optional human-readable body. When present, it is rendered as the main
  * text instead of the opaque `content` JSON.

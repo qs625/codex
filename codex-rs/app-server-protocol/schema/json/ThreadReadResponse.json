@@ -1828,18 +1828,12 @@
       "type": "object"
     },
     "McpInputSource": {
-      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\") and `ref` is the platform-native message id used later for reply routing.",
+      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\"). Any platform-native id (e.g. a Lark `message.id`) belongs to that server's own structured body, never to this protocol source.",
       "properties": {
         "kind": {
           "$ref": "#/definitions/McpInputSourceKind"
         },
         "label": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ref": {
           "type": [
             "string",
             "null"
@@ -3468,9 +3462,6 @@
             "id": {
               "type": "string"
             },
-            "inputId": {
-              "type": "string"
-            },
             "serverName": {
               "type": "string"
             },
@@ -3500,7 +3491,6 @@
           },
           "required": [
             "id",
-            "inputId",
             "serverName",
             "type"
           ],
