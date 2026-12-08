@@ -9816,7 +9816,7 @@ button.input-fact-content {
 }
 
 .mcp-input-row.mcp-input-row-user .mcp-input-main {
-  flex: 0 1 76%;
+  flex: 0 1 62%;
 }
 
 .mcp-input-main {
@@ -10075,7 +10075,7 @@ button.input-fact-content {
 
 @media (max-width: 720px) {
   .mcp-input-row.mcp-input-row-user .mcp-input-main {
-    flex-basis: min(90%, calc(100% - 56px));
+    flex-basis: min(78%, calc(100% - 56px));
   }
 }
 

@@ -1,17 +1,33 @@
 import type { ConversationCell } from "../types";
 
-/// Left-side activity that collapses under the outer "N activities" block:
-/// tool groups, patches, and command activity. Messages, inbound inputs,
-/// artifacts, compactions, injected context, and system rows (recovery/error
-/// banners, plan, goal, review mode, web search, …) stay visible so users keep
-/// seeing runtime health signals while the block is collapsed.
+/// The agent's own "thinking" that collapses under the outer "N activities"
+/// block: tool groups, patches, command activity, and ordinary agent prose
+/// (which is not a reply to the user). Inbound inputs, explicit reply rows,
+/// artifacts, compactions, injected context, inter-agent messages, and system
+/// rows (recovery/error banners, plan, goal, review mode, web search, …) stay
+/// visible so users keep seeing runtime health signals and the replies the
+/// agent explicitly chose to send while the block is collapsed.
 function isActivityCell(cell: ConversationCell): boolean {
-  // A reply result card is a first-class visible row, not left-side activity.
-  if (cell.entries.some((entry) => entry.replyCard)) {
+  // Reply result cards, explicit reply rows, and inter-agent messages are
+  // first-class visible rows, not left-side activity.
+  if (
+    cell.entries.some(
+      (entry) => entry.replyCard || entry.replyRow || entry.interAgent,
+    )
+  ) {
     return false;
   }
   if (cell.kind === "tool") {
     return true;
+  }
+  // Agent-authored prose (including imageView "Viewed …" rows) is the agent's
+  // own thinking, like a tool call, so it folds too. Ordinary user messages
+  // (role `user`) and mixed-role cells stay visible.
+  if (cell.kind === "message") {
+    return (
+      cell.entries.length > 0 &&
+      cell.entries.every((entry) => entry.role === "agent")
+    );
   }
   // Only command activity rows fold; other `event` rows are system notices.
   return (
@@ -27,10 +43,12 @@ function foldCellId(cells: ConversationCell[]): string {
 }
 
 /**
- * Collapse each run of consecutive left-side activity cells (between messages,
- * inputs, artifacts, and other non-activity cells) into one `activityFold`
- * cell. Each fold keeps its child cells so the renderer can mount the existing
- * `ToolRow`/`EventRow` unchanged once expanded. A single-item run still folds.
+ * Collapse each run of consecutive agent-thinking cells (tool groups, command
+ * activity, and ordinary agent prose) into one `activityFold` cell, splitting
+ * only at visible rows (inputs, replies, artifacts, inter-agent messages, and
+ * system notices). Each fold keeps its child cells so the renderer can mount
+ * the existing `ToolRow`/`EventRow`/`MessageRow` unchanged once expanded. A
+ * single-item run still folds.
  *
  * This runs on top of `buildConversationCells` and does not change its grouping.
  * `inProgress` marks a run that ends at the tail while the thread is still

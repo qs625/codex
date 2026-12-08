@@ -120,6 +120,11 @@ function shouldMergeConversationEntry(
     previousEntry.role === "agent" &&
     nextEntry.role === "agent"
   ) {
+    // An explicit reply row is a first-class visible answer; keep it separate
+    // from surrounding agent "thinking" so it never merges into a folded run.
+    if (previousEntry.replyRow || nextEntry.replyRow) {
+      return false;
+    }
     if (
       compactSummaryEntryIds.has(previousEntry.id) ||
       compactSummaryEntryIds.has(nextEntry.id)

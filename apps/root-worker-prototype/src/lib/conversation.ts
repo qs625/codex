@@ -1576,13 +1576,18 @@ function summarizeArtifactCard(
 }
 
 /**
- * Projects a `reply` MCP call into a reply card for external-app sources.
+ * Projects a `reply` MCP call into the visible reply the agent chose to send.
  *
- * - Client inputs never draw a reply card (the agent message is the reply).
- * - Success: `{ ok: true }` → "delivered" card with the source label + quote.
- * - Failure branches on the typed `error.code`; only `unavailable` offers
- *   resend. `unsupported_source` never reaches the renderer (the server rejects
- *   agent/event sources) but is treated as an ordinary tool row if seen.
+ * - Client text success: `{ ok: true }` + `content.type === "text"` → a visible
+ *   agent message row carrying `content.text` (`replyRow`), never a tool row.
+ *   Client artifact success is handled earlier as an artifact row.
+ * - Client failure: a visible blocked card with the typed `error.code` status,
+ *   no resend (the client content already lives in the right-hand input).
+ * - External-app sources keep the delivered / unsupported / unavailable cards;
+ *   only `unavailable` offers resend.
+ * - `unsupported_source` never reaches the renderer for client/external inputs
+ *   (the server rejects agent/event sources) but is treated as an ordinary tool
+ *   row if seen.
  */
 function buildReplyCardEntry(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
@@ -1600,12 +1605,15 @@ function buildReplyCardEntry(
   const args = objectOrNull(item.arguments);
   const inputId = typeof args?.input_id === "string" ? args.input_id : "";
   const source = inputId ? inputSourceById.get(inputId) : undefined;
-  // Only external-app sources get a reply card. Client/agent/event inputs either
-  // never reply here or are rejected by the server.
-  if (!source || source.kind !== "external_app") {
+  // Only client and external-app sources produce a visible reply here. Agent and
+  // event inputs are rejected by the server.
+  if (!source || (source.kind !== "external_app" && source.kind !== "client")) {
     return null;
   }
-  const sourceLabel = source.label?.trim() || getTranslator("conversation")("externalSource");
+  const isClient = source.kind === "client";
+  const sourceLabel =
+    source.label?.trim() ||
+    getTranslator("conversation")(isClient ? "you" : "externalSource");
   const content = objectOrNull(args?.content);
   const quotedText =
     content?.type === "text" && typeof content.text === "string"
@@ -1633,6 +1641,21 @@ function buildReplyCardEntry(
   });
 
   if (payload?.ok === true) {
+    // A client text reply is the agent's visible answer to the user. The
+    // inbound input already sits on the right; this is the matching reply row,
+    // so it must not be folded and must not show a delivery status.
+    if (isClient && content?.type === "text" && typeof content.text === "string") {
+      return {
+        id: item.id,
+        kind: "message" as const,
+        author,
+        role: "agent" as const,
+        text: content.text,
+        timestamp,
+        attachments: [],
+        replyRow: true,
+      };
+    }
     return card("delivered");
   }
   const code = payload?.error?.code;
@@ -1640,7 +1663,9 @@ function buildReplyCardEntry(
     case "unsupported_content":
       return card("unsupported_content", payload?.error?.message);
     case "unavailable":
-      return card("unavailable", payload?.error?.message, true);
+      // Client replies are not resent through a transport; the content already
+      // lives in the right-hand input.
+      return card("unavailable", payload?.error?.message, !isClient);
     case "input_not_found":
       return card("not_found", payload?.error?.message);
     case "invalid_arguments":

@@ -1098,7 +1098,9 @@ function renderConversationCell(
         isToolInspectorOpen={isToolInspectorOpen}
         onSelectToolTransaction={onSelectToolTransaction}
         onNavigateToAgent={onNavigateToAgent}
+        onOpenLocalFile={onOpenLocalFile}
         onOpenUserLink={onOpenArtifactUrl}
+        onInspectAnnotation={onInspectAnnotation}
         onOpenRecordedPatch={onOpenRecordedPatch}
       />
     );

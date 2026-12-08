@@ -642,7 +642,7 @@ test("consecutive same-source inputs merge; client never merges with other sourc
   );
 });
 
-test("folds each run of activity between messages into one activityFold cell", () => {
+test("folds agent thinking (tools + agent prose) between visible rows into one activityFold cell", () => {
   const tool = (id: string) => ({
     id,
     kind: "tool" as const,
@@ -686,16 +686,66 @@ test("folds each run of activity between messages into one activityFold cell", (
   assert.deepEqual(
     folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
     [
-      ["activityFold", ["t1", "t2"]],
-      ["message", ["m1"]],
-      ["activityFold", ["t3"]],
+      // Agent prose (m1) folds with the surrounding tool calls.
+      ["activityFold", ["t1", "t2", "m1", "t3"]],
       ["mcpInput", ["i1"]],
-      ["message", ["m2"]],
+      // A trailing agent message run still folds (single-item run folds too).
+      ["activityFold", ["m2"]],
     ],
   );
 });
 
-test("reply to an external-app input projects a delivered card; client reply stays a tool row", () => {
+test("ordinary user messages, inter-agent messages, and reply rows never fold", () => {
+  const base = (overrides: Partial<ConversationEntry>) =>
+    ({
+      id: "x",
+      kind: "message" as const,
+      author: "Agent",
+      role: "agent" as const,
+      text: "x",
+      timestamp: "",
+      attachments: [],
+      ...overrides,
+    }) as ConversationEntry;
+  const tool = base({
+    id: "t1",
+    kind: "tool",
+    role: "system",
+    toolName: "read_file",
+    toolStatus: "completed",
+  });
+  const agentProse = base({ id: "a1" });
+  const userMessage = base({ id: "u1", author: "You", role: "user" });
+  const interAgent = base({
+    id: "ia1",
+    kind: "tool",
+    role: "system",
+    interAgent: {
+      kind: "incoming",
+      direction: "incoming",
+      targetPaths: [],
+      primaryPath: "/root/child",
+      title: "child",
+    },
+  });
+  const replyRow = base({ id: "r1", replyRow: true });
+
+  const folded = foldConversationActivity(
+    buildConversationCells([tool, agentProse, userMessage, interAgent, replyRow]),
+    { threadStreaming: false },
+  );
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["activityFold", ["t1", "a1"]],
+      ["message", ["u1"]],
+      ["tool", ["ia1"]],
+      ["message", ["r1"]],
+    ],
+  );
+});
+
+test("reply to an external-app input projects a delivered card", () => {
   const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
     type: "mcpToolCall" as const,
     id: "reply-1",
@@ -730,6 +780,95 @@ test("reply to an external-app input projects a delivered card; client reply sta
   assert.equal(card.replyCard!.sourceLabel, "飞书");
   assert.equal(card.replyCard!.quotedText, "got it");
   assert.equal(card.replyCard!.canResend, false);
+});
+
+test("client text reply projects a visible agent message row, not a tool row", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+      structuredContent: { ok: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([userMessage, replyCall]));
+  const replyEntry = entries.find((entry) => entry.id === "reply-1");
+  assert.ok(replyEntry, "expected a reply entry");
+  assert.equal(replyEntry!.kind, "message");
+  assert.equal(replyEntry!.role, "agent");
+  assert.equal(replyEntry!.text, "pong");
+  assert.equal(replyEntry!.replyRow, true);
+  assert.equal(replyEntry!.replyCard, undefined);
+  assert.equal(
+    entries.some((entry) => entry.kind === "tool" && entry.id === "reply-1"),
+    false,
+  );
+  // The reply row is never folded.
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  const replyCell = folded.find((cell) =>
+    cell.entries.some((entry) => entry.id === "reply-1"),
+  );
+  assert.equal(replyCell!.kind, "message");
+});
+
+test("client reply failure projects a visible blocked card without resend", () => {
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const failedReply = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    result: {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            ok: false,
+            error: { code: "invalid_arguments", message: "bad" },
+          }),
+        },
+      ],
+      structuredContent: null,
+      _meta: null,
+    },
+    error: { message: "bad" },
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([userMessage, failedReply]));
+  const card = entries.find((entry) => entry.id === "reply-1");
+  assert.ok(card, "expected a reply card entry");
+  assert.ok(card!.replyCard, "expected replyCard");
+  assert.equal(card!.replyCard!.status, "invalid");
+  assert.equal(card!.replyCard!.canResend, false);
+  const folded = foldConversationActivity(
+    buildConversationCells(entries),
+    { threadStreaming: false },
+  );
+  const cardCell = folded.find((cell) =>
+    cell.entries.some((entry) => entry.id === "reply-1"),
+  );
+  assert.notEqual(cardCell!.kind, "activityFold");
 });
 
 test("unsupported_content and unavailable reply errors map to distinct card states", () => {
