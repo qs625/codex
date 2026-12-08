@@ -827,9 +827,9 @@ export const ReplyCardRow = memo(function ReplyCardRow({
   if (!card) {
     return null;
   }
-  const { status, sourceLabel, quotedText, reason, canResend } = card;
+  const { status, sourceLabel, quotedText, reason, canResend, resendContent, replyInThread } = card;
   const handleResend = async () => {
-    if (resendState === "sending" || !quotedText) return;
+    if (resendState === "sending" || !resendContent) return;
     const resend =
       typeof window === "undefined" ? undefined : window.codexDesktop?.resendReply;
     if (!resend) {
@@ -843,7 +843,8 @@ export const ReplyCardRow = memo(function ReplyCardRow({
       const result = await resend({
         threadId: card.threadId,
         inputId: card.inputId,
-        text: quotedText,
+        content: resendContent,
+        replyInThread: replyInThread === true,
       });
       if (result?.ok) {
         setResendState("sent");

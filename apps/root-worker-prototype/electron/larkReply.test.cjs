@@ -180,3 +180,74 @@ test("sendLarkReply passes the built argv to the runner", async () => {
   assert.equal(flagValue(captured, "--markdown"), "hi");
   assert.ok(captured.includes("--reply-in-thread"));
 });
+
+test("post content is canonicalized so @file/stdin can never be read", () => {
+  // A model-supplied `@/path` (or `-`) must never reach `--content` verbatim:
+  // parse + re-serialize guarantees the argv starts with `{`.
+  const atFile = normalizeLarkReplyBody({
+    type: "post",
+    content: '@/tmp/secret.json',
+  });
+  assert.equal(atFile.ok, false);
+  assert.equal(atFile.error.code, "invalid_arguments");
+
+  const stdin = normalizeLarkReplyBody({ type: "post", content: "-" });
+  assert.equal(stdin.ok, false);
+
+  const canonical = normalizeLarkReplyBody({
+    type: "post",
+    content: '  {"zh_cn":{"content":[]}}  ',
+  });
+  assert.equal(canonical.ok, true);
+  const argv = buildLarkReplyArgv({ messageId: "om_1", ...canonical.argvFields });
+  const contentArg = flagValue(argv, "--content");
+  assert.equal(contentArg.startsWith("{"), true);
+  assert.equal(contentArg, '{"zh_cn":{"content":[]}}');
+});
+
+test("post msgType is whitelisted to lark-cli's supported set", () => {
+  const bad = normalizeLarkReplyBody({
+    type: "post",
+    content: '{"zh_cn":{"content":[]}}',
+    msgType: "--as",
+  });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.error.code, "invalid_arguments");
+
+  const ok = normalizeLarkReplyBody({
+    type: "post",
+    content: '{"zh_cn":{"content":[]}}',
+    msgType: "interactive",
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.argvFields.msgType, "interactive");
+});
+
+test("bare '-' markdown is rewritten to post JSON, not piped as stdin", () => {
+  const argv = argvFor({ type: "markdown", markdown: "-" });
+  assert.equal(argv.includes("--markdown"), false);
+  assert.equal(flagValue(argv, "--msg-type"), "post");
+  assert.deepEqual(JSON.parse(flagValue(argv, "--content")), {
+    zh_cn: { content: [[{ tag: "md", text: "-" }]] },
+  });
+});
+
+test("media replies reject attachments instead of silently dropping them", () => {
+  const image = normalizeLarkReplyBody({
+    type: "image",
+    image: "img_a",
+    attachments: ["file_b"],
+  });
+  assert.equal(image.ok, false);
+  assert.equal(image.error.code, "invalid_arguments");
+});
+
+test("oversized post content is rejected", () => {
+  const big = "x".repeat(300 * 1024);
+  const result = normalizeLarkReplyBody({
+    type: "post",
+    content: JSON.stringify({ zh_cn: { content: [[{ tag: "text", text: big }]] } }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "invalid_arguments");
+});

@@ -162,13 +162,17 @@ function isStandaloneNotificationEntry(entry: ConversationEntry) {
 }
 
 /// Identity used to decide whether two adjacent `mcpInput` entries belong to the
-/// same cluster. `external_app` sources must also match on `label`; other kinds
-/// merge on kind alone.
+/// same cluster. `external_app` sources must also match on `label` and the
+/// chat/thread they came from, so a cluster never mixes facts from different
+/// conversations; other kinds merge on kind alone.
 function mcpInputSourceKey(entry: ConversationEntry): string {
   const source = entry.mcpInput?.source;
   const kind = source?.kind ?? "unknown";
   if (kind === "external_app") {
-    return `${kind}:${source?.label?.trim() ?? ""}`;
+    const lark = entry.mcpInput?.lark;
+    const chat = lark?.chatId ?? "";
+    const thread = lark?.threadId ?? "";
+    return `${kind}:${source?.label?.trim() ?? ""}:${chat}:${thread}`;
   }
   return kind;
 }

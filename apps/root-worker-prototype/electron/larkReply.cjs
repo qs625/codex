@@ -5,8 +5,10 @@
 //
 // Sending identity is fixed per process from `LARK_AS` (default `bot`), mirroring
 // `mcp-servers/lark/src/cli.rs`: tool arguments can never choose an identity.
-// The body is always passed as JSON `--content` (never `--text`), so a body
-// starting with `@` cannot be reinterpreted as a file path.
+// Text bodies go through JSON `--content` (never `--text`). Post bodies are
+// re-serialized from parsed JSON, and markdown bodies that would collide with
+// lark-cli's `@file`/`-` (stdin) semantics are rewritten to post JSON, so a
+// model-supplied body can never be reinterpreted as a local file read.
 
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -18,6 +20,19 @@ const REPLY_TIMEOUT_MS = 30_000;
 const MAX_REPLY_TEXT_BYTES = 256 * 1024;
 // Feishu caps idempotency keys at 50 characters.
 const MAX_IDEMPOTENCY_KEY_CHARS = 50;
+// lark-cli's `--msg-type` accepts exactly these values; anything else is a bug
+// (or an attempt to smuggle a flag) and is rejected at the tool boundary.
+const LARK_MSG_TYPES = new Set([
+  "text",
+  "post",
+  "image",
+  "file",
+  "audio",
+  "media",
+  "interactive",
+  "share_chat",
+  "share_user",
+]);
 
 function resolveLarkIdentity(raw = process.env.LARK_AS) {
   return String(raw ?? "").trim() === "user" ? "user" : "bot";
@@ -56,11 +71,11 @@ function buildLarkReplyArgv({
     messageId,
   ];
   if (typeof markdown === "string") {
-    // `--markdown` treats a leading `@` as a file path. Rather than let a body
-    // be reinterpreted as a file read, convert it to the equivalent post JSON
-    // (`{zh_cn:{content:[[{tag:"md",text}]]}}`) that lark-cli itself emits for
-    // markdown, keeping the body inside `--content`.
-    if (markdown.startsWith("@")) {
+    // `--markdown` treats a leading `@` as a file path and a bare `-` as stdin.
+    // Rather than let a body be reinterpreted as a file read, convert those to
+    // the equivalent post JSON (`{zh_cn:{content:[[{tag:"md",text}]]}}`) that
+    // lark-cli itself emits for markdown, keeping the body inside `--content`.
+    if (markdown.startsWith("@") || markdown === "-") {
       argv.push(
         "--msg-type",
         "post",
@@ -71,6 +86,8 @@ function buildLarkReplyArgv({
       argv.push("--markdown", markdown);
     }
   } else if (typeof content === "string") {
+    // `content` is already canonical JSON (see `normalizeLarkReplyBody`), so it
+    // always begins with `{` and can never be read as `@file`/stdin.
     argv.push("--msg-type", msgType || "post", "--content", content);
   } else if (typeof image === "string") {
     argv.push("--image", image);
@@ -184,26 +201,54 @@ function normalizeLarkReplyBody(body) {
       if (typeof body.content !== "string" || !body.content.trim()) {
         return typedError("invalid_arguments", "Lark post reply requires content JSON.");
       }
+      // Never pass the model's raw string to `--content`: lark-cli interprets a
+      // leading `@` as a local file read and `-` as stdin, which would let a
+      // prompt-injected post exfiltrate local files. Parse and re-serialize so
+      // the argv always carries canonical JSON beginning with `{`.
+      let parsed;
+      try {
+        parsed = JSON.parse(body.content);
+      } catch {
+        return typedError("invalid_arguments", "Lark post content must be valid JSON.");
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return typedError("invalid_arguments", "Lark post content must be a JSON object.");
+      }
+      const canonical = JSON.stringify(parsed);
+      if (Buffer.byteLength(canonical, "utf8") > MAX_REPLY_TEXT_BYTES) {
+        return typedError(
+          "invalid_arguments",
+          `Lark post content exceeds ${MAX_REPLY_TEXT_BYTES} bytes.`,
+        );
+      }
+      const msgType =
+        typeof body.msgType === "string" && body.msgType ? body.msgType : "post";
+      if (!LARK_MSG_TYPES.has(msgType)) {
+        return typedError(
+          "invalid_arguments",
+          `Lark post msgType must be one of ${[...LARK_MSG_TYPES].join(", ")}.`,
+        );
+      }
       return {
         ok: true,
         argvFields: {
-          content: body.content,
-          msgType: typeof body.msgType === "string" && body.msgType ? body.msgType : "post",
+          content: canonical,
+          msgType,
           attachments: normalizeAttachmentKeys(body.attachments),
         },
       };
     }
     case "image":
-      return mediaField("image", body.image);
+      return mediaField("image", body.image, body);
     case "file":
-      return mediaField("file", body.file);
+      return mediaField("file", body.file, body);
     case "video": {
       if (typeof body.videoCover !== "string" || !body.videoCover.trim()) {
         return typedError("invalid_arguments", "Lark video reply requires a video cover.");
       }
-      const video = mediaField("video", body.video);
+      const video = mediaField("video", body.video, body);
       if (!video.ok) return video;
-      const cover = mediaField("videoCover", body.videoCover);
+      const cover = mediaField("videoCover", body.videoCover, body);
       if (!cover.ok) return cover;
       return {
         ok: true,
@@ -211,7 +256,7 @@ function normalizeLarkReplyBody(body) {
       };
     }
     case "audio":
-      return mediaField("audio", body.audio);
+      return mediaField("audio", body.audio, body);
     default:
       return typedError("invalid_arguments", "Unsupported Lark reply content type.");
   }
@@ -233,9 +278,15 @@ function boundedText(fields) {
 /// paths relative to its own cwd (or the `/tmp`, `~/files` roots), and the
 /// Electron process cwd is not the user's directory, so a renderer path would
 /// silently resolve to the wrong place. Upload first and pass the key instead.
-function mediaField(field, value) {
+function mediaField(field, value, body) {
   if (typeof value !== "string" || !value.trim()) {
     return typedError("invalid_arguments", `Lark ${field} reply requires a value.`);
+  }
+  if (hasAttachments(body)) {
+    return typedError(
+      "invalid_arguments",
+      "Lark attachments are only valid on post content; media replies cannot carry attachments.",
+    );
   }
   if (value.startsWith("img_") || value.startsWith("file_") || isHttpUrl(value)) {
     return { ok: true, argvFields: { [field]: value } };

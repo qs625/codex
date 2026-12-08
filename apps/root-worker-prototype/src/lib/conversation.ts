@@ -1612,10 +1612,10 @@ function buildReplyCardEntry(
   }
   const sourceLabel = source.label?.trim() || getTranslator("conversation")("externalSource");
   const content = objectOrNull(args?.content);
-  const quotedText =
-    content?.type === "text" && typeof content.text === "string"
-      ? content.text.trim()
-      : undefined;
+  const quotedText = summarizeReplyContent(content);
+  const replyInThread = args?.reply_in_thread === true;
+  const resendContent =
+    content && typeof content.type === "string" ? content : undefined;
 
   const payload = replyPayload(item);
   const card = (status: NonNullable<ConversationEntry["replyCard"]>["status"], reason?: string, canResend = false): ConversationEntry => ({
@@ -1632,6 +1632,8 @@ function buildReplyCardEntry(
       inputId,
       sourceLabel,
       ...(quotedText ? { quotedText } : {}),
+      ...(resendContent ? { resendContent } : {}),
+      ...(replyInThread ? { replyInThread } : {}),
       ...(reason ? { reason } : {}),
       canResend,
     },
@@ -1652,11 +1654,70 @@ function buildReplyCardEntry(
       return card("invalid", payload?.error?.message);
     case "unsupported_source":
       return null;
-    default:
+  default:
       // A failed reply with no recognizable typed code: keep it as a plain tool
       // row rather than inventing a card state.
       return null;
   }
+}
+
+/// Human-readable quote for a reply card, per content type. Used both to show
+/// what was sent and to replay text on resend; media/post replies get a short
+/// summary instead of a dead button. Returns `undefined` only when the content
+/// has nothing quotable, in which case the card must not offer resend.
+function summarizeReplyContent(content: Record<string, unknown> | null): string | undefined {
+  if (!content) {
+    return undefined;
+  }
+  const asString = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : undefined;
+  switch (content.type) {
+    case "text":
+      return asString(content.text);
+    case "markdown":
+      return asString(content.markdown);
+    case "post": {
+      const raw = asString(content.content);
+      if (!raw) {
+        return undefined;
+      }
+      // Prefer a readable preview of the post body text; fall back to the raw
+      // JSON when the shape is unfamiliar.
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        const text = collectPostText(parsed);
+        return text || raw;
+      } catch {
+        return raw;
+      }
+    }
+    case "image":
+      return asString(content.image);
+    case "file":
+      return asString(content.file);
+    case "video":
+      return asString(content.video);
+    case "audio":
+      return asString(content.audio);
+    default:
+      return undefined;
+  }
+}
+
+/// Join every `text`/`md` run in a Feishu post JSON, bounded to a short preview.
+function collectPostText(value: unknown, out: string[] = []): string {
+  if (Array.isArray(value)) {
+    for (const item of value) collectPostText(item, out);
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if ((key === "text" || key === "md") && typeof child === "string" && child.trim()) {
+        out.push(child.trim());
+      } else {
+        collectPostText(child, out);
+      }
+    }
+  }
+  return previewInlineText(out.join(" "), 240) ?? out.join(" ");
 }
 
 /// Extracts the structured `reply` payload (`{ok}` / `{ok:false,error}`) from

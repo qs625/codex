@@ -1412,12 +1412,17 @@ ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
 ipcMain.handle("codex:resendReply", async (_event, payload = {}) => {
   const threadId = typeof payload.threadId === "string" ? payload.threadId : "";
   const inputId = typeof payload.inputId === "string" ? payload.inputId : "";
-  const text = typeof payload.text === "string" ? payload.text : "";
-  if (!threadId || !inputId || !text.trim()) {
-    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, inputId, and text" } };
+  const content =
+    payload.content && typeof payload.content === "object" ? payload.content : null;
+  if (!threadId || !inputId || !content || typeof content.type !== "string") {
+    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, inputId, and content" } };
   }
   const result = await callReplyTool(
-    { input_id: inputId, content: { type: "text", text } },
+    {
+      input_id: inputId,
+      content,
+      ...(payload.replyInThread === true ? { reply_in_thread: true } : {}),
+    },
     { threadId, adapter: browserMcpAdapter },
   );
   return result?.mcpResult?.structuredContent ?? { ok: false, error: { code: "unavailable", message: "Empty reply result." } };

@@ -1141,6 +1141,11 @@ export type ConversationEntry = {
     inputId: string;
     sourceLabel: string;
     quotedText?: string;
+    /// Original reply content, replayed verbatim on resend so non-text replies
+    /// (markdown/post/media) are not downgraded to plain text.
+    resendContent?: Record<string, unknown>;
+    /// Preserve thread replies across resend.
+    replyInThread?: boolean;
     reason?: string;
     /// Only `unavailable` offers "resend this content".
     canResend: boolean;

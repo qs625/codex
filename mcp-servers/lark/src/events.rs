@@ -94,7 +94,7 @@ pub fn structured_text(
         },
         "message": {
             "id": message_id,
-            "type": string_field(object, "message_type").unwrap_or_else(|| "unknown".to_string()),
+            "type": string_field_or_null(object, "message_type"),
             "create_time": string_field_or_null(object, "create_time"),
         },
         "mentions": compact_mentions(object),
@@ -489,5 +489,27 @@ mod tests {
         let text = parsed_text(&line);
         assert_eq!(text["chat"]["type"], Value::Null);
         assert_eq!(text["text"], json!("hi"));
+    }
+
+    #[test]
+    fn missing_message_type_is_null_but_body_keeps_placeholder() {
+        let line = json!({
+            "message_id": "om_notype",
+            "content": "whatever"
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(
+            text["message"]["type"],
+            Value::Null,
+            "missing message_type must be null, not a bogus 'unknown' string"
+        );
+        assert!(
+            text["text"]
+                .as_str()
+                .expect("body is a string")
+                .contains("unsupported message type: unknown"),
+            "placeholder body still names the unknown type"
+        );
     }
 }

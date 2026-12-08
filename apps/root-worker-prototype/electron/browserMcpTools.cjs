@@ -310,11 +310,11 @@ async function callReplyTool(input, { threadId, adapter }) {
       );
     }
     if (content.type === "artifact") {
-      // Artifact replies reuse publish_artifact's whitelist, but Feishu/Lark
-      // delivery is text-only in v1: do not silently drop the artifact.
+      // Artifact replies reuse publish_artifact's whitelist for local rendering,
+      // but artifacts are not delivered to Feishu/Lark: do not silently drop it.
       return replyError(
         "unsupported_content",
-        "Feishu/Lark replies currently support text only; artifact content is not delivered to this source.",
+        "Artifact content is rendered locally and is not delivered to Feishu/Lark; use text, markdown, post, or a media type to send a Lark reply.",
       );
     }
     const body = normalizeLarkReplyContent(content);
