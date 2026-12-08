@@ -108,10 +108,19 @@ function shouldMergeConversationEntry(
     ) {
       return false;
     }
-    if (Boolean(previousEntry.interAgent) !== Boolean(nextEntry.interAgent)) {
+    // Inter-agent rows are first-class visible rows. `wait`/`listAgents`/
+    // `closeAgent` carry no `interAgent` presentation but are still multi-agent
+    // tool calls, so treat `multiAgent` like `interAgent` for grouping: never
+    // merge them with an adjacent ordinary tool.
+    const previousInterAgent =
+      Boolean(previousEntry.interAgent) ||
+      previousEntry.toolCategory === "multiAgent";
+    const nextInterAgent =
+      Boolean(nextEntry.interAgent) || nextEntry.toolCategory === "multiAgent";
+    if (previousInterAgent !== nextInterAgent) {
       return false;
     }
-    return previousEntry.interAgent ? false : true;
+    return previousInterAgent ? false : true;
   }
 
   if (

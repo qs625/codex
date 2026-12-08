@@ -9,10 +9,17 @@ import type { ConversationCell } from "../types";
 /// agent explicitly chose to send while the block is collapsed.
 function isActivityCell(cell: ConversationCell): boolean {
   // Reply result cards, explicit reply rows, and inter-agent messages are
-  // first-class visible rows, not left-side activity.
+  // first-class visible rows, not left-side activity. A collab tool call that
+  // targets other agents (spawn / send / wait / list / close) carries
+  // `toolCategory: "multiAgent"` even when it has no `interAgent` presentation,
+  // so it stays visible too.
   if (
     cell.entries.some(
-      (entry) => entry.replyCard || entry.replyRow || entry.interAgent,
+      (entry) =>
+        entry.replyCard ||
+        entry.replyRow ||
+        entry.interAgent ||
+        entry.toolCategory === "multiAgent",
     )
   ) {
     return false;
