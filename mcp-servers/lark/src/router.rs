@@ -1,0 +1,524 @@
+//! Process-wide inbound routing.
+//!
+//! `lark-cli` permits exactly one `event consume` subscriber per app: multiple
+//! consumers split event delivery instead of broadcasting, so a per-session
+//! consumer loses messages. This module owns the single consumer per app and
+//! routes each decoded message to the one MCP session (thread) that should
+//! receive it.
+//!
+//! Routing facts:
+//! - A Feishu chat is pinned to exactly one Morpheus thread in `chat_routes`,
+//!   persisted in SQLite so routing survives a restart.
+//! - When a chat has no pin yet, the message goes to the single thread currently
+//!   registered for that app and the pin is created. If more than one thread is
+//!   registered for the app, the message is logged and dropped rather than
+//!   broadcast (broadcast would re-introduce duplicate delivery).
+//! - Consumers are reference-counted by app: one is spawned when the first
+//!   thread for an app registers and dropped when the last one leaves, so a
+//!   session ending never leaves a stale `event consume` behind.
+
+use std::collections::HashMap;
+use std::collections::HashSet;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::Mutex;
+
+use rmcp::model::CustomNotification;
+use rmcp::model::ServerNotification;
+use rmcp::service::Peer;
+use rmcp::service::RoleServer;
+
+use crate::events::InboundMessage;
+use crate::events::notification_params;
+use crate::store::Store;
+use crate::subscription::MCP_INPUT_METHOD;
+use crate::subscription::Subscriber;
+
+/// Registration key for the legacy single-session stdio transport, which has no
+/// thread identity. It is never persisted as a chat route; routing for it falls
+/// back to "the only registered session", which is always this one.
+pub const STDIO_THREAD_ID: &str = "__stdio__";
+
+/// Where a routed message is delivered. The real implementation wraps an MCP
+/// `Peer`; tests use a recording sink so routing can be verified without a live
+/// session.
+pub trait Delivery: Send + Sync + 'static {
+    fn deliver<'a>(
+        &'a self,
+        message: &'a InboundMessage,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+}
+
+impl Delivery for Peer<RoleServer> {
+    fn deliver<'a>(
+        &'a self,
+        message: &'a InboundMessage,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let params = notification_params(message);
+            let notification = CustomNotification::new(MCP_INPUT_METHOD, Some(params));
+            self.send_notification(ServerNotification::CustomNotification(notification))
+                .await
+                .is_ok()
+        })
+    }
+}
+
+/// Spawns the single per-app `event consume` consumer. Injectable so tests can
+/// count spawns without launching a real `lark-cli` child.
+pub trait ConsumerSpawner: Send + Sync + 'static {
+    fn spawn(&self, router: Arc<InboundRouter>, app_id: Option<String>) -> Subscriber;
+}
+
+/// Default spawner: launches the real consumer loop.
+pub struct RealConsumerSpawner;
+
+impl ConsumerSpawner for RealConsumerSpawner {
+    fn spawn(&self, router: Arc<InboundRouter>, app_id: Option<String>) -> Subscriber {
+        Subscriber::spawn(router, app_id)
+    }
+}
+
+struct RegisteredPeer {
+    app_id: Option<String>,
+    delivery: Arc<dyn Delivery>,
+}
+
+pub struct InboundRouter {
+    store: Arc<Store>,
+    peers: Mutex<HashMap<String, RegisteredPeer>>,
+    consumers: Mutex<HashMap<Option<String>, Subscriber>>,
+    spawner: Arc<dyn ConsumerSpawner>,
+}
+
+impl InboundRouter {
+    pub fn new(store: Arc<Store>) -> Self {
+        Self::with_spawner(store, Arc::new(RealConsumerSpawner))
+    }
+
+    pub fn with_spawner(store: Arc<Store>, spawner: Arc<dyn ConsumerSpawner>) -> Self {
+        Self {
+            store,
+            peers: Mutex::new(HashMap::new()),
+            consumers: Mutex::new(HashMap::new()),
+            spawner,
+        }
+    }
+
+    /// Register (or re-target) a thread's peer and make sure a consumer exists
+    /// for its app. Re-targeting an existing thread replaces its app/peer.
+    pub fn register_thread(
+        self: &Arc<Self>,
+        thread_id: &str,
+        app_id: Option<String>,
+        peer: Peer<RoleServer>,
+    ) {
+        self.register_thread_delivery(thread_id, app_id, Arc::new(peer));
+    }
+
+    fn register_thread_delivery(
+        self: &Arc<Self>,
+        thread_id: &str,
+        app_id: Option<String>,
+        delivery: Arc<dyn Delivery>,
+    ) {
+        {
+            let Ok(mut peers) = self.peers.lock() else {
+                tracing::error!("inbound router peer lock poisoned");
+                return;
+            };
+            peers.insert(thread_id.to_string(), RegisteredPeer { app_id, delivery });
+        }
+        self.reconcile_consumers();
+    }
+
+    /// Test-only seam: register a thread with a recording delivery sink.
+    #[cfg(test)]
+    fn register_test_thread(
+        self: &Arc<Self>,
+        thread_id: &str,
+        app_id: Option<String>,
+        delivery: Arc<dyn Delivery>,
+    ) {
+        self.register_thread_delivery(thread_id, app_id, delivery);
+    }
+
+    /// Drop a thread's peer so no further messages are pushed to it. The
+    /// consumer is only stopped when no thread needs its app anymore.
+    pub fn unregister_thread(self: &Arc<Self>, thread_id: &str) {
+        {
+            let Ok(mut peers) = self.peers.lock() else {
+                return;
+            };
+            peers.remove(thread_id);
+        }
+        self.reconcile_consumers();
+    }
+
+    /// Ensure exactly one consumer per app that has at least one registered
+    /// thread, and stop consumers whose app no longer has any thread.
+    fn reconcile_consumers(self: &Arc<Self>) {
+        let wanted: HashSet<Option<String>> = {
+            let Ok(peers) = self.peers.lock() else {
+                return;
+            };
+            peers.values().map(|entry| entry.app_id.clone()).collect()
+        };
+        let Ok(mut consumers) = self.consumers.lock() else {
+            return;
+        };
+        // Dropping a Subscriber aborts its `event consume` task.
+        consumers.retain(|app_id, _| wanted.contains(app_id));
+        for app_id in wanted {
+            if consumers.contains_key(&app_id) {
+                continue;
+            }
+            let subscriber = self.spawner.spawn(Arc::clone(self), app_id.clone());
+            tracing::info!(
+                app = app_id.as_deref().unwrap_or("<default>"),
+                "started inbound Lark consumer"
+            );
+            consumers.insert(app_id, subscriber);
+        }
+    }
+
+    /// Route one inbound message to its thread's peer. Returns `true` when the
+    /// notification was handed to a live peer.
+    pub async fn dispatch(&self, app_id: Option<&str>, message: &InboundMessage) -> bool {
+        let Some(chat_id) = message.chat_id.as_deref() else {
+            tracing::warn!(
+                input_id = %message.input_id,
+                "inbound Lark message has no chat_id; cannot route, dropping"
+            );
+            return false;
+        };
+
+        let thread_id = match self.resolve_thread(chat_id, app_id).await {
+            Some(thread_id) => thread_id,
+            None => return false,
+        };
+
+        let peer = {
+            let Ok(peers) = self.peers.lock() else {
+                return false;
+            };
+            peers
+                .get(&thread_id)
+                .map(|entry| Arc::clone(&entry.delivery))
+        };
+        let Some(delivery) = peer else {
+            // The pin exists but that thread is not connected right now. Keep
+            // the pin so the message goes there once it reconnects.
+            tracing::warn!(
+                chat_id = %chat_id,
+                thread_id = %thread_id,
+                input_id = %message.input_id,
+                "inbound Lark message routed to an offline thread; dropping"
+            );
+            return false;
+        };
+
+        if delivery.deliver(message).await {
+            tracing::debug!(
+                chat_id = %chat_id,
+                thread_id = %thread_id,
+                input_id = %message.input_id,
+                "delivered inbound Lark message"
+            );
+            true
+        } else {
+            tracing::warn!(
+                chat_id = %chat_id,
+                thread_id = %thread_id,
+                "failed to deliver inbound Lark message; dropping peer"
+            );
+            // The peer is dead; drop it so later messages skip it and the
+            // consumer is reclaimed if this was the last thread.
+            if let Ok(mut peers) = self.peers.lock() {
+                peers.remove(&thread_id);
+            }
+            false
+        }
+    }
+
+    /// Resolve the Morpheus thread for a chat, pinning it on first sight.
+    async fn resolve_thread(&self, chat_id: &str, app_id: Option<&str>) -> Option<String> {
+        match self.store.get_chat_route(chat_id).await {
+            Ok(Some(route)) => return Some(route.thread_id),
+            Ok(None) => {}
+            Err(err) => {
+                tracing::warn!(chat_id = %chat_id, error = %err, "failed to read chat route");
+            }
+        }
+
+        let thread_id = self.unique_thread_for_app(app_id)?;
+        if thread_id == STDIO_THREAD_ID {
+            // Stdio has no durable thread identity; deliver without pinning.
+            return Some(thread_id);
+        }
+        if let Err(err) = self
+            .store
+            .upsert_chat_route(chat_id, &thread_id, app_id)
+            .await
+        {
+            tracing::warn!(chat_id = %chat_id, error = %err, "failed to persist chat route");
+        } else {
+            tracing::info!(
+                chat_id = %chat_id,
+                thread_id = %thread_id,
+                "pinned Feishu chat to thread"
+            );
+        }
+        Some(thread_id)
+    }
+
+    /// The single thread registered for `app_id`, if exactly one exists. Returns
+    /// `None` when zero or multiple threads match, so ambiguous chats are never
+    /// guessed or broadcast.
+    fn unique_thread_for_app(&self, app_id: Option<&str>) -> Option<String> {
+        let Ok(peers) = self.peers.lock() else {
+            return None;
+        };
+        let mut matches = peers
+            .iter()
+            .filter(|(_, entry)| entry.app_id.as_deref() == app_id)
+            .map(|(thread_id, _)| thread_id.clone());
+        let first = matches.next()?;
+        if matches.next().is_some() {
+            tracing::warn!(
+                app = app_id.unwrap_or("<default>"),
+                "inbound Lark message has no chat route and multiple threads are registered; \
+                 not broadcasting"
+            );
+            return None;
+        }
+        Some(first)
+    }
+
+    #[cfg(test)]
+    fn consumer_count(&self) -> usize {
+        self.consumers.lock().map(|guard| guard.len()).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::Ordering;
+
+    /// Records delivered messages per thread so tests can assert exactly one
+    /// thread received a message.
+    #[derive(Default)]
+    struct RecordingDelivery {
+        delivered: Mutex<Vec<String>>,
+        healthy: AtomicBool,
+    }
+
+    impl RecordingDelivery {
+        fn healthy() -> Arc<Self> {
+            let sink = Arc::new(Self::default());
+            sink.healthy.store(true, Ordering::SeqCst);
+            sink
+        }
+
+        fn broken() -> Arc<Self> {
+            Arc::new(Self::default())
+        }
+
+        fn delivered(&self) -> Vec<String> {
+            self.delivered.lock().unwrap().clone()
+        }
+    }
+
+    impl Delivery for RecordingDelivery {
+        fn deliver<'a>(
+            &'a self,
+            message: &'a InboundMessage,
+        ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            Box::pin(async move {
+                if !self.healthy.load(Ordering::SeqCst) {
+                    return false;
+                }
+                self.delivered
+                    .lock()
+                    .unwrap()
+                    .push(message.input_id.clone());
+                true
+            })
+        }
+    }
+
+    /// Counts consumer spawns; returns a no-op Subscriber-backed handle by
+    /// spawning an already-finished task.
+    struct CountingSpawner {
+        spawns: Arc<AtomicUsize>,
+    }
+
+    impl ConsumerSpawner for CountingSpawner {
+        fn spawn(&self, _router: Arc<InboundRouter>, _app_id: Option<String>) -> Subscriber {
+            self.spawns.fetch_add(1, Ordering::SeqCst);
+            Subscriber::idle()
+        }
+    }
+
+    fn spawner() -> (Arc<CountingSpawner>, Arc<AtomicUsize>) {
+        let spawns = Arc::new(AtomicUsize::new(0));
+        (
+            Arc::new(CountingSpawner {
+                spawns: Arc::clone(&spawns),
+            }),
+            spawns,
+        )
+    }
+
+    fn inbound(input_id: &str, chat_id: Option<&str>) -> InboundMessage {
+        InboundMessage {
+            input_id: input_id.to_string(),
+            chat_id: chat_id.map(str::to_string),
+            text: format!("{{\"text\":\"{input_id}\"}}"),
+            content: serde_json::json!({}),
+        }
+    }
+
+    async fn router_with(spawner: Arc<CountingSpawner>) -> (Arc<InboundRouter>, Arc<Store>) {
+        let store = Arc::new(Store::open_in_memory().await.unwrap());
+        let router = Arc::new(InboundRouter::with_spawner(Arc::clone(&store), spawner));
+        (router, store)
+    }
+
+    #[tokio::test]
+    async fn many_sessions_share_one_consumer_per_app() {
+        let (spawner, spawns) = spawner();
+        let (router, _store) = router_with(spawner).await;
+
+        for thread in ["t1", "t2", "t3"] {
+            router.register_test_thread(thread, Some("cli_a".into()), RecordingDelivery::healthy());
+        }
+        // Same app across three sessions => exactly one consumer.
+        assert_eq!(spawns.load(Ordering::SeqCst), 1);
+
+        // A different app gets its own single consumer.
+        router.register_test_thread("t4", Some("cli_b".into()), RecordingDelivery::healthy());
+        assert_eq!(spawns.load(Ordering::SeqCst), 2);
+
+        // Removing one thread keeps the app's consumer alive.
+        router.unregister_thread("t1");
+        assert_eq!(spawns.load(Ordering::SeqCst), 2);
+        // Removing the last thread for an app stops (and could restart) it.
+        router.unregister_thread("t2");
+        router.unregister_thread("t3");
+        assert_eq!(router.consumer_count(), 1); // only cli_b remains
+    }
+
+    #[tokio::test]
+    async fn routes_only_to_the_pinned_thread_and_never_broadcasts() {
+        let (spawner, _spawns) = spawner();
+        let (router, _store) = router_with(spawner).await;
+
+        let sink_a = RecordingDelivery::healthy();
+        let sink_b = RecordingDelivery::healthy();
+        router.register_test_thread("thread-a", Some("cli_a".into()), sink_a.clone());
+        router.register_test_thread("thread-b", Some("cli_a".into()), sink_b.clone());
+
+        // First message for a chat is ambiguous (two threads for the app): drop.
+        assert!(
+            !router
+                .dispatch(Some("cli_a"), &inbound("om_amb", Some("oc_1")))
+                .await
+        );
+        assert!(sink_a.delivered().is_empty());
+        assert!(sink_b.delivered().is_empty());
+
+        // Pin the chat explicitly to thread-a, then it routes there only.
+        router
+            .store
+            .upsert_chat_route("oc_1", "thread-a", Some("cli_a"))
+            .await
+            .unwrap();
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
+        assert_eq!(sink_a.delivered(), vec!["om_1".to_string()]);
+        assert!(sink_b.delivered().is_empty());
+    }
+
+    #[tokio::test]
+    async fn pins_a_new_chat_to_the_single_thread_for_its_app() {
+        let (spawner, _spawns) = spawner();
+        let (router, store) = router_with(spawner).await;
+        let sink = RecordingDelivery::healthy();
+        router.register_test_thread("only", Some("cli_a".into()), sink.clone());
+
+        assert!(
+            router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_new")))
+                .await
+        );
+        assert_eq!(sink.delivered(), vec!["om_1".to_string()]);
+        let route = store.get_chat_route("oc_new").await.unwrap().unwrap();
+        assert_eq!(route.thread_id, "only");
+    }
+
+    #[tokio::test]
+    async fn offline_pinned_thread_is_not_broadcast_to_others() {
+        let (spawner, _spawns) = spawner();
+        let (router, store) = router_with(spawner).await;
+        // Chat pinned to a thread that is not currently registered.
+        store
+            .upsert_chat_route("oc_1", "gone", Some("cli_a"))
+            .await
+            .unwrap();
+        let sink = RecordingDelivery::healthy();
+        router.register_test_thread("other", Some("cli_a".into()), sink.clone());
+
+        assert!(
+            !router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
+        assert!(
+            sink.delivered().is_empty(),
+            "must not fall back to an unrelated thread"
+        );
+    }
+
+    #[tokio::test]
+    async fn dead_peer_is_dropped_and_not_pushed_again() {
+        let (spawner, _spawns) = spawner();
+        let (router, store) = router_with(spawner).await;
+        let sink = RecordingDelivery::broken();
+        router.register_test_thread("thread-a", Some("cli_a".into()), sink.clone());
+        store
+            .upsert_chat_route("oc_1", "thread-a", Some("cli_a"))
+            .await
+            .unwrap();
+
+        assert!(
+            !router
+                .dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1")))
+                .await
+        );
+        // The dead peer was removed, so a second dispatch is also refused.
+        assert!(
+            !router
+                .dispatch(Some("cli_a"), &inbound("om_2", Some("oc_1")))
+                .await
+        );
+        assert!(sink.delivered().is_empty());
+    }
+
+    #[tokio::test]
+    async fn message_without_chat_id_is_dropped() {
+        let (spawner, _spawns) = spawner();
+        let (router, _store) = router_with(spawner).await;
+        let sink = RecordingDelivery::healthy();
+        router.register_test_thread("only", Some("cli_a".into()), sink.clone());
+        assert!(!router.dispatch(Some("cli_a"), &inbound("om_1", None)).await);
+        assert!(sink.delivered().is_empty());
+    }
+}

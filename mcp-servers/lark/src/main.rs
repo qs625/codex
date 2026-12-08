@@ -15,6 +15,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use lark::Identity;
 use lark::LarkMcpServer;
 use lark::Store;
+use lark::router::InboundRouter;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:8790";
 const MCP_PATH: &str = "/mcp";
@@ -99,7 +100,8 @@ fn resolve_listen_addr() -> String {
 
 async fn run_stdio(store: Arc<Store>) -> anyhow::Result<()> {
     let identity = Identity::from_env();
-    let server = LarkMcpServer::new(identity, store);
+    let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
+    let server = LarkMcpServer::new(identity, store, router);
     let running = server.serve(stdio()).await?;
     running.waiting().await?;
     Ok(())
@@ -109,13 +111,25 @@ async fn run_http(store: Arc<Store>, addr: String) -> anyhow::Result<()> {
     let identity = Identity::from_env();
     let cancellation_token = CancellationToken::new();
 
+    // One process-wide router owns the single per-app `event consume` consumer
+    // (lark-cli splits events across concurrent consumers) and routes each
+    // inbound message to the one thread that should receive it.
+    let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
+
     // A fresh `LarkMcpServer` per session keeps the captured `threadId` isolated
     // while the SQLite store is shared across all sessions in this one process.
     let service: StreamableHttpService<LarkMcpServer, LocalSessionManager> =
         StreamableHttpService::new(
             {
                 let store = Arc::clone(&store);
-                move || Ok(LarkMcpServer::new(identity, Arc::clone(&store)))
+                let router = Arc::clone(&router);
+                move || {
+                    Ok(LarkMcpServer::new(
+                        identity,
+                        Arc::clone(&store),
+                        Arc::clone(&router),
+                    ))
+                }
             },
             Arc::new(LocalSessionManager::default()),
             StreamableHttpServerConfig {

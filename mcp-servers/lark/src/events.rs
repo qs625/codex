@@ -29,6 +29,8 @@ pub const MAX_CONTENT_CHARS: usize = 8_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InboundMessage {
     pub input_id: String,
+    /// Feishu chat id (`oc_...`) used to route the message to its thread.
+    pub chat_id: Option<String>,
     pub text: String,
     pub content: Value,
 }
@@ -52,8 +54,10 @@ pub fn parse_event_line(line: &str) -> Option<InboundMessage> {
         .to_string();
     let body = extract_text(object);
     let text = structured_text(object, &input_id, &body);
+    let chat_id = string_field(object, "chat_id");
     Some(InboundMessage {
         input_id,
+        chat_id,
         text,
         content: truncate_content(&value),
     })
@@ -290,14 +294,14 @@ mod tests {
     fn notification_params_always_include_text_and_content() {
         let message = InboundMessage {
             input_id: "om_1".to_string(),
+            chat_id: Some("oc_1".to_string()),
             text: structured_text(&serde_json::Map::new(), "om_1", "hi"),
             content: json!({"message_id": "om_1"}),
         };
         let params = notification_params(&message);
         assert_eq!(params["inputId"], json!("om_1"));
-        let text: Value =
-            serde_json::from_str(params["text"].as_str().expect("text is a string"))
-                .expect("structured json");
+        let text: Value = serde_json::from_str(params["text"].as_str().expect("text is a string"))
+            .expect("structured json");
         assert_eq!(text["source"], json!("lark"));
         assert_eq!(text["text"], json!("hi"));
         assert_eq!(params["content"]["message_id"], json!("om_1"));
