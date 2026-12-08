@@ -1644,7 +1644,12 @@ function buildReplyCardEntry(
     // A client text reply is the agent's visible answer to the user. The
     // inbound input already sits on the right; this is the matching reply row,
     // so it must not be folded and must not show a delivery status.
-    if (isClient && content?.type === "text" && typeof content.text === "string") {
+    if (
+      isClient &&
+      content?.type === "text" &&
+      typeof content.text === "string" &&
+      content.text.trim()
+    ) {
       return {
         id: item.id,
         kind: "message" as const,

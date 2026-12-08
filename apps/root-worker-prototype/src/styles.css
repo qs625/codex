@@ -9880,7 +9880,8 @@ button.input-fact-content {
 
 /* Outer "N activities" fold: a single borderless header line aligned to the
    message body column (42px avatar column + 14px gap). Expanded, it reveals the
-   child activity rows unchanged, indented with a thin left rule. */
+   original conversation rows in place — same left edge, width, and spacing as
+   the top-level rows, with no nested container styling. */
 .activity-fold {
   display: flex;
   flex-direction: column;
@@ -9935,12 +9936,6 @@ button.input-fact-content {
   white-space: nowrap;
 }
 
-.fold-body {
-  margin-left: 56px;
-  padding-left: 12px;
-  border-left: 1px solid rgba(16, 24, 40, 0.14);
-}
-
 @media (max-width: 720px) {
   .fold-head {
     padding-left: 8px;
@@ -9948,11 +9943,6 @@ button.input-fact-content {
 
   .fold-time {
     display: none;
-  }
-
-  .fold-body {
-    margin-left: 0;
-    padding-left: 8px;
   }
 }
 

@@ -2235,7 +2235,8 @@ function areMessageRowPropsEqual(
   return (
     previous.entries === next.entries &&
     previous.onOpenLocalFile === next.onOpenLocalFile &&
-    previous.onOpenUserLink === next.onOpenUserLink
+    previous.onOpenUserLink === next.onOpenUserLink &&
+    previous.onInspectAnnotation === next.onInspectAnnotation
   );
 }
 

@@ -448,6 +448,20 @@ test("inbound input cluster is narrower than ordinary user messages", () => {
   );
 });
 
+test("expanded fold body reuses top-level rows without an indented container", () => {
+  const styles = readFileSync(
+    new URL("../styles.css", import.meta.url),
+    "utf8",
+  );
+  // No nested-container styling: the fold body only toggles visibility.
+  const bodyRule = styles.match(/\.fold-body \{[^}]*\}/)?.[0] ?? "";
+  assert.equal(bodyRule, "", "fold-body should have no styling rule");
+  assert.doesNotMatch(
+    styles,
+    /\.fold-body[^{]*\{[^}]*(?:margin-left|padding-left|border-left)/,
+  );
+});
+
 test("reply card renders delivered state with quote and no resend", () => {
   const markup = renderToStaticMarkup(
     <ReplyCardRow

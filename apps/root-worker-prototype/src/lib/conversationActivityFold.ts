@@ -22,8 +22,13 @@ function isActivityCell(cell: ConversationCell): boolean {
   }
   // Agent-authored prose (including imageView "Viewed …" rows) is the agent's
   // own thinking, like a tool call, so it folds too. Ordinary user messages
-  // (role `user`) and mixed-role cells stay visible.
+  // (role `user`) and mixed-role cells stay visible. A compaction summary is
+  // also an agent message but it is a durable, user-facing explanation of what
+  // got compressed (id `<compaction>:summary`), so it stays visible.
   if (cell.kind === "message") {
+    if (cell.id.endsWith(":summary")) {
+      return false;
+    }
     return (
       cell.entries.length > 0 &&
       cell.entries.every((entry) => entry.role === "agent")

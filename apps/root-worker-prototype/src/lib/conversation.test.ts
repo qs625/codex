@@ -1003,6 +1003,22 @@ test("system event rows (recovery) are not folded as activity", () => {
   assert.equal(folded[0]?.id, "rec-1");
 });
 
+test("compaction summary agent message stays visible, not folded", () => {
+  const summary = {
+    id: "compact-1:summary",
+    kind: "message" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: "compact summary",
+    timestamp: "",
+    attachments: [],
+  };
+  const cells = buildConversationCells([summary]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.equal(folded[0]?.kind, "message");
+  assert.equal(folded[0]?.id, "compact-1:summary");
+});
+
 test("mixed annotations keep original indices across malformed input and selections", () => {
   const annotation = {
     type: "conversationAnnotation",
