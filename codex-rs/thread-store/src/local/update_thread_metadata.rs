@@ -621,9 +621,10 @@ async fn apply_thread_name(
     name: String,
 ) -> ThreadStoreResult<()> {
     let Some(state_db) = store.state_db().await else {
-        // Without SQLite there is no durable title store. The file-backed
-        // fallback intentionally drops the name rather than recreating the
-        // legacy `session_index.jsonl` sidecar.
+        // No-op rename: without SQLite there is no durable title store. The
+        // file-backed fallback intentionally drops the name rather than
+        // recreating the legacy `session_index.jsonl` sidecar. Callers see
+        // `Ok(())` but the name is not persisted anywhere.
         return Ok(());
     };
     let updated = state_db

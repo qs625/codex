@@ -600,6 +600,17 @@ impl RolloutRecorder {
             return Ok(db_page.into());
         }
         if listing_has_metadata_filters {
+            if search_term.is_some() {
+                // Search is DB-authoritative. If the SQLite listing failed after
+                // a warm-up, returning the unfiltered filesystem scan would show
+                // non-matching threads, so return an empty page instead.
+                state::record_fallback(
+                    "list_threads",
+                    "search_db_error",
+                    /*telemetry_override*/ None,
+                );
+                return Ok(ThreadsPage::default());
+            }
             let page = page_from_filesystem_scan(fs_page, sort_direction, page_size, sort_key);
             state::record_fallback("list_threads", "db_error", /*telemetry_override*/ None);
             return Ok(fill_missing_thread_item_metadata_from_state_db(
@@ -2934,58 +2945,12 @@ async fn list_threads_from_files_desc(
     cwd_filters: Option<&[PathBuf]>,
     default_provider: &str,
     archived: bool,
-    search_term: Option<&str>,
+    // Titles live only in SQLite, so the file-backed scan cannot filter by
+    // title. Search is handled by the caller (DB-authoritative when a state DB
+    // is present; unfiltered degradation otherwise). The parameter is kept for
+    // call-site symmetry but never triggers overfetch here.
+    _search_term: Option<&str>,
 ) -> std::io::Result<ThreadsPage> {
-    if let Some(search_term) = search_term {
-        let mut matching_items = Vec::new();
-        let mut scanned_files = 0usize;
-        let mut reached_scan_cap = false;
-        let mut page_cursor = cursor.cloned();
-        let scan_page_size = page_size.saturating_mul(8).clamp(256, 2048);
-
-        loop {
-            let mut page = list_threads_from_files_desc_unfiltered(
-                codex_home,
-                scan_page_size,
-                page_cursor.as_ref(),
-                sort_key,
-                allowed_sources,
-                model_providers,
-                cwd_filters,
-                default_provider,
-                archived,
-            )
-            .await?;
-            scanned_files = scanned_files.saturating_add(page.num_scanned_files);
-            reached_scan_cap |= page.reached_scan_cap;
-            filter_thread_items_by_search_term(codex_home, &mut page.items, Some(search_term))
-                .await?;
-            matching_items.extend(page.items);
-            page_cursor = page.next_cursor;
-            if matching_items.len() > page_size || page_cursor.is_none() {
-                break;
-            }
-        }
-
-        let more_matches_available =
-            matching_items.len() > page_size || page_cursor.is_some() || reached_scan_cap;
-        matching_items.truncate(page_size);
-        let next_cursor = if more_matches_available {
-            matching_items
-                .last()
-                .and_then(|item| cursor_from_thread_item(item, sort_key))
-        } else {
-            None
-        };
-
-        return Ok(ThreadsPage {
-            items: matching_items,
-            next_cursor,
-            num_scanned_files: scanned_files,
-            reached_scan_cap,
-        });
-    }
-
     list_threads_from_files_desc_unfiltered(
         codex_home,
         page_size,
@@ -3053,7 +3018,9 @@ async fn list_threads_from_files_asc(
     cwd_filters: Option<&[PathBuf]>,
     default_provider: &str,
     archived: bool,
-    search_term: Option<&str>,
+    // Titles live only in SQLite, so the file-backed scan cannot filter by
+    // title; search is handled by the caller. Kept for call-site symmetry.
+    _search_term: Option<&str>,
 ) -> std::io::Result<ThreadsPage> {
     let mut all_items = Vec::new();
     let mut scanned_files = 0usize;
@@ -3082,8 +3049,6 @@ async fn list_threads_from_files_asc(
             break;
         }
     }
-
-    filter_thread_items_by_search_term(codex_home, &mut all_items, search_term).await?;
 
     let mut keyed_items = all_items
         .into_iter()
@@ -3125,19 +3090,6 @@ async fn list_threads_from_files_asc(
         num_scanned_files: scanned_files,
         reached_scan_cap,
     })
-}
-
-async fn filter_thread_items_by_search_term(
-    _codex_home: &Path,
-    _items: &mut Vec<ThreadItem>,
-    search_term: Option<&str>,
-) -> std::io::Result<()> {
-    // Titles live only in SQLite. The file-backed fallback has no title source,
-    // so it cannot apply a title substring filter; returning the unfiltered
-    // list is the graceful degradation (never a panic). The app-server
-    // production path always has SQLite and filters titles there.
-    let _ = search_term;
-    Ok(())
 }
 
 fn thread_item_sort_key(
