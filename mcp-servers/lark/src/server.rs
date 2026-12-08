@@ -212,6 +212,7 @@ impl LarkMcpServer {
         &self,
         tool_name: &str,
         value: Value,
+        peer: rmcp::service::Peer<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
         let thread_id = self.require_thread_id().await?;
         match tool_name {
@@ -291,7 +292,7 @@ impl LarkMcpServer {
                     Err(err) => return Err(store_error(err)),
                 };
                 match crate::auth::poll_login(&pending.app_id, &pending.device_code).await {
-                    Ok(value) => {
+                    Ok(crate::auth::PollOutcome::Authorized(value)) => {
                         let bot_open_id = value
                             .get("identities")
                             .and_then(|i| i.get("bot"))
@@ -310,6 +311,11 @@ impl LarkMcpServer {
                         {
                             return Err(store_error(err));
                         }
+                        // Re-target inbound push to the newly bound app so the
+                        // thread immediately receives its own bot's events
+                        // instead of the app the consumer started with.
+                        self.retarget_subscriber(Some(pending.app_id.clone()), peer)
+                            .await;
                         Ok(typed_tool_ok(serde_json::json!({
                             "ok": true,
                             "thread_id": thread_id,
@@ -317,23 +323,30 @@ impl LarkMcpServer {
                             "bound": true,
                         })))
                     }
-                    Err(err) => {
-                        let message = err.to_string();
-                        // A still-pending device flow keeps its row; a real
-                        // failure (expired/invalid code) drops it so the user
-                        // starts a fresh login.
-                        let code = if message.contains("expired")
-                            || message.contains("invalid")
-                            || message.contains("denied")
-                        {
-                            let _ = self.store.delete_pending(&thread_id).await;
-                            "lark_auth_failed"
-                        } else {
-                            "lark_auth_pending"
-                        };
+                    Ok(crate::auth::PollOutcome::Pending) => Ok(typed_tool_error(serde_json::json!({
+                        "ok": false,
+                        "error": {
+                            "code": "lark_auth_pending",
+                            "message": "Authorization is still pending; ask the user to finish and poll again.",
+                        }
+                    }))),
+                    Ok(crate::auth::PollOutcome::Failed(message)) => {
+                        // A terminal failure (invalid/expired/denied code) drops
+                        // the pending row so the user starts a fresh login.
+                        let _ = self.store.delete_pending(&thread_id).await;
                         Ok(typed_tool_error(serde_json::json!({
                             "ok": false,
-                            "error": { "code": code, "message": message }
+                            "error": { "code": "lark_auth_failed", "message": message }
+                        })))
+                    }
+                    Err(err) => {
+                        // A non-zero `auth login --device-code` exit is terminal
+                        // for this device code (invalid/expired/denied): drop the
+                        // pending row so the user starts a fresh login.
+                        let _ = self.store.delete_pending(&thread_id).await;
+                        Ok(typed_tool_error(serde_json::json!({
+                            "ok": false,
+                            "error": { "code": "lark_auth_failed", "message": err.to_string() }
                         })))
                     }
                 }
@@ -343,6 +356,24 @@ impl LarkMcpServer {
                 None,
             )),
         }
+    }
+
+    /// Replace the running inbound subscriber so it consumes events for `app_id`
+    /// (or the legacy global consumer when `None`). Used when a thread binds to
+    /// an app mid-session, so inbound push matches outbound immediately.
+    async fn retarget_subscriber(
+        &self,
+        app_id: Option<String>,
+        peer: rmcp::service::Peer<RoleServer>,
+    ) {
+        let mut guard = self.subscriber.lock().await;
+        if guard.is_none() {
+            // Inbound push was not enabled for this session; nothing to retarget.
+            return;
+        }
+        // Dropping the old Subscriber aborts its `event consume` task.
+        *guard = Some(Subscriber::spawn(peer, app_id));
+        tracing::info!("inbound Lark message push re-targeted to the bound app");
     }
 }
 
@@ -383,7 +414,7 @@ impl ServerHandler for LarkMcpServer {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
         let tool_name = request.name.to_string();
         let value = Value::Object(
@@ -400,7 +431,7 @@ impl ServerHandler for LarkMcpServer {
             tool_name.as_str(),
             AUTH_STATUS_TOOL | AUTH_LOGIN_TOOL | AUTH_POLL_TOOL
         ) {
-            return self.call_auth_tool(&tool_name, value).await;
+            return self.call_auth_tool(&tool_name, value, context.peer).await;
         }
 
         // Every IM tool resolves the app from the thread binding. An unbound
@@ -1017,6 +1048,9 @@ mod tests {
             list_messages_tool(),
             search_messages_tool(),
             get_chat_tool(),
+            auth_status_tool(),
+            auth_login_tool(),
+            auth_poll_tool(),
         ] {
             assert_eq!(tool.input_schema.get("type"), Some(&json!("object")));
         }

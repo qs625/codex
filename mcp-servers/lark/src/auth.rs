@@ -60,13 +60,49 @@ pub async fn start_login(app_id: &str, now: i64) -> Result<LoginStart> {
     })
 }
 
-/// Poll (complete) a device-flow login. `lark-cli` blocks until the user
-/// authorizes or the window expires; the caller bounds it with a timeout.
-pub async fn poll_login(app_id: &str, device_code: &str) -> Result<Value> {
+/// Outcome of a device-flow poll.
+#[derive(Debug)]
+pub enum PollOutcome {
+    /// Authorization completed; the payload carries the resulting identities.
+    Authorized(Value),
+    /// Still waiting for the user (device code not yet approved).
+    Pending,
+    /// The device code is invalid/expired/denied; the pending row must be dropped.
+    Failed(String),
+}
+
+/// Poll (complete) a device-flow login. `lark-cli` exits 0 for both success and
+/// a typed `{"ok":false,...}` failure, so the outcome must be read from the JSON
+/// body, never from the process exit code alone.
+pub async fn poll_login(app_id: &str, device_code: &str) -> Result<PollOutcome> {
     let argv = auth_poll_argv(app_id, device_code);
-    run_json(&argv)
+    let value = run_json(&argv)
         .await
-        .context("lark-cli auth login --device-code failed")
+        .context("lark-cli auth login --device-code failed")?;
+    Ok(classify_poll(value))
+}
+
+fn classify_poll(value: Value) -> PollOutcome {
+    if value.get("ok").and_then(Value::as_bool) != Some(false) {
+        return PollOutcome::Authorized(value);
+    }
+    let error = value.get("error");
+    let error_type = error
+        .and_then(|e| e.get("type"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let message = error
+        .and_then(|e| e.get("message"))
+        .and_then(Value::as_str)
+        .unwrap_or("authorization failed")
+        .to_string();
+    // `authorization_pending`/`slow_down` keep waiting; everything else is a
+    // terminal failure (invalid/expired device code, denied, etc.).
+    if error_type.contains("pending") || error_type.contains("slow_down") {
+        PollOutcome::Pending
+    } else {
+        PollOutcome::Failed(message)
+    }
 }
 
 /// Read the auth summary for `app_id` (bot/user readiness, expiry).
@@ -121,4 +157,30 @@ pub async fn list_apps() -> Result<Vec<String>> {
         }
     }
     Ok(apps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn success_payload_is_authorized() {
+        assert!(matches!(
+            classify_poll(json!({"ok": true, "identities": {}})),
+            PollOutcome::Authorized(_)
+        ));
+    }
+
+    #[test]
+    fn pending_and_invalid_are_classified_from_error_type() {
+        assert!(matches!(
+            classify_poll(json!({"ok": false, "error": {"type": "authorization_pending", "message": "wait"}})),
+            PollOutcome::Pending
+        ));
+        match classify_poll(json!({"ok": false, "error": {"type": "authentication", "subtype": "unknown", "message": "The device_code is invalid."}})) {
+            PollOutcome::Failed(message) => assert!(message.contains("invalid")),
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
 }

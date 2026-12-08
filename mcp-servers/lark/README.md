@@ -20,8 +20,9 @@ it shares is `lark-cli`'s own credential store (`~/.lark-cli`).
   never increases the number of lark processes.
 
 - **stdio (legacy/tests)** — `morpheus-lark-mcp --stdio` (or `LARK_MCP_STDIO=1`).
-  stdio sessions carry no thread identity, so IM tools return a typed error;
-  only the auth/status tools and `tools/list` are meaningful there.
+  stdio sessions carry no thread identity, so every tool call (IM and auth)
+  returns an `invalid_request` error; stdio is only useful for `tools/list` and
+  transport-level tests.
 
 ### Listen address
 
