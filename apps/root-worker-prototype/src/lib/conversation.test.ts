@@ -1096,6 +1096,11 @@ test("non-text reply failures also fold as tool rows", () => {
   const markdown = markdownEntries.find((entry) => entry.id === "reply-md");
   assert.equal(markdown?.kind, "tool");
   assert.equal(markdown?.replyCard, undefined);
+  const markdownCell = foldConversationActivity(
+    buildConversationCells(markdownEntries),
+    { threadStreaming: false },
+  ).find((cell) => cell.entries.some((entry) => entry.id === "reply-md"));
+  assert.equal(markdownCell!.kind, "activityFold");
 
   const postEntries = buildConversationEntries(
     makeThread([
@@ -1110,6 +1115,11 @@ test("non-text reply failures also fold as tool rows", () => {
   assert.equal(post?.kind, "tool");
   assert.equal(post?.replyCard, undefined);
   assert.equal(postEntries.some((entry) => entry.replyCard), false);
+  const postCell = foldConversationActivity(
+    buildConversationCells(postEntries),
+    { threadStreaming: false },
+  ).find((cell) => cell.entries.some((entry) => entry.id === "reply-md"));
+  assert.equal(postCell!.kind, "activityFold");
 });
 
 test("reply card and adjacent same-turn tool calls stay in separate cells", () => {
