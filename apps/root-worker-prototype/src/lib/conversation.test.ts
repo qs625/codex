@@ -985,6 +985,30 @@ test("legacy input_id replies still replay as their original card or client row"
   assert.equal(clientRow!.text, "pong");
 });
 
+test("legacy input_id reply folds as a tool row when its inbound input is gone", () => {
+  // Compaction may drop the inbound input from inputSourceById; the old
+  // behavior folded the reply as a tool row, so do not re-project it as a
+  // client reply row just because source is absent.
+  const orphanedLegacy = {
+    type: "mcpToolCall" as const,
+    id: "reply-orphan",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "gone-input", content: { type: "text", text: "pong" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const entry = buildConversationEntries(makeThread([orphanedLegacy])).find(
+    (candidate) => candidate.id === "reply-orphan",
+  );
+  assert.ok(entry, "expected a tool entry");
+  assert.equal(entry!.kind, "tool");
+  assert.equal(entry!.replyRow, undefined);
+  assert.equal(entry!.replyCard, undefined);
+});
+
 test("reply card resolves source/message_id case and whitespace like the server", () => {
   const larkInput = {
     type: "mcpInput" as const,
