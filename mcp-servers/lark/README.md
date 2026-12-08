@@ -4,8 +4,15 @@ Feishu/Lark IM tools backed by the locally installed `lark-cli`.
 
 The server is a **standalone product**: its own workspace, its own state
 directory, and its own process. It does **not** depend on Codex/Morpheus config
-or state, and never writes under any host product's directories. The only thing
-it shares is `lark-cli`'s own credential store (`~/.lark-cli`).
+or state, and never writes under any host product's directories.
+
+Apps that the MCP creates itself (`lark_auth_login` on an unbound thread) are
+appended to the user's **real** `~/.lark-cli` config as a unique named profile
+(`config init --new --name morpheus-bot-<unique>`), so many bots coexist without
+colliding. Every later `lark-cli` call for that app targets it with
+`--profile <name>`. Agent-context vars (`OPENCLAW_*`/`HERMES_*`) are stripped so
+`config init` writes to the normal config (and, on macOS, the app secret goes to
+the login Keychain — see the install-time note).
 
 ## Transports
 
@@ -35,6 +42,8 @@ The server owns `~/.lark-mcp/` (0700):
 
 - `state.db` (0600) — SQLite: `thread_bindings` + `pending_auth`.
 - `logs/lark-mcp.log` — durable log (also mirrored to stderr).
+- `created-apps/config-init-*.log` — stdout/stderr of in-flight `config init`
+  children (diagnostics only; safe to delete).
 
 Resolution precedence: `LARK_MCP_HOME` → `XDG_STATE_HOME/lark-mcp` →
 `~/.lark-mcp`. The directory and DB are created on first start with 0700/0600.
@@ -49,7 +58,8 @@ server maps `thread → app_id` entirely on its own; the client never stores or
 passes a bot/app identity.
 
 - An IM tool on an **unbound** thread returns a typed `lark_not_bound` error
-  (with the list of known `app_id`s), never a global default app.
+  telling the caller to run `lark_auth_login` (which creates a new bot), never a
+  global default app.
 - Two threads can bind different `app_id`s and never affect each other.
 
 ## Tools
@@ -60,13 +70,34 @@ IM tools (unchanged): `lark_send_message`, `lark_reply_message`,
 Auth tools (per thread):
 
 - `lark_auth_status` — bound app + `lark-cli auth status` summary.
-- `lark_auth_login({ app_id })` — starts device flow; returns
-  `verification_url` + `device_code` + `expires_at` (10 min) and persists the
-  pending authorization.
-- `lark_auth_poll` — completes the pending device flow; on success writes the
-  binding and clears the pending row atomically.
+- `lark_auth_login` — **takes no arguments**. The server checks the thread's
+  binding: already bound → `status=already_bound` and creates nothing; unbound →
+  creates a brand-new bot by running `lark-cli config init --new` against the real
+  config with a unique profile name and returns `status=needs_setup` +
+  `verification_url` + `expires_at`
+  (10 min). The creation child is supervised (pid recorded; killed on timeout,
+  shutdown, or a stale pending row reaped on startup) and creation is serialized
+  (one child at a time).
+- `lark_auth_poll` — completes the pending creation; success requires the child
+  to exit 0 **and** `profile list` to show the new app, after which the binding
+  is written, the profile name recorded, and inbound push re-targeted to the new
+  app.
 
-Typed error codes: `lark_not_bound`, `lark_auth_pending`, `lark_auth_failed`.
+Typed error codes: `lark_not_bound`, `lark_auth_pending`, `lark_auth_failed`,
+`lark_create_busy`.
+
+`lark_not_bound` no longer returns `available_apps`; an unbound thread should
+call `lark_auth_login` directly to create a bot.
+
+## Install-time note: macOS Keychain
+
+Because created apps live in the real `~/.lark-cli` config, on macOS the app
+secret is stored in the login Keychain. If the MCP process runs in a context
+where the login Keychain is not reachable, `config init` may prompt or fail.
+The supported one-time fix (run once from an interactive Terminal) is
+`lark-cli config keychain-downgrade`, which materializes the master key into
+`~/Library/Application Support/lark-cli/master.key.file`. This is an install-time
+operation, not something the MCP runs.
 
 ## Running under launchd (macOS)
 

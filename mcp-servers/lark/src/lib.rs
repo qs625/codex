@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod cli;
+pub mod create;
 pub mod events;
 pub mod router;
 pub mod server;

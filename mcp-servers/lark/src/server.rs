@@ -132,6 +132,8 @@ pub struct LarkMcpServer {
     /// Process-wide inbound router shared across all sessions. Owns the single
     /// per-app `event consume` consumer and routes messages to threads.
     router: Arc<InboundRouter>,
+    /// Process-wide creator for brand-new apps (`lark-cli config init --new`).
+    creator: Arc<crate::create::AppCreator>,
     /// Thread-scoped state store, shared across all sessions of one process.
     store: Arc<crate::store::Store>,
     /// The thread this session belongs to, captured from `initialize`'s
@@ -152,6 +154,7 @@ impl LarkMcpServer {
         identity: Identity,
         store: Arc<crate::store::Store>,
         router: Arc<InboundRouter>,
+        creator: Arc<crate::create::AppCreator>,
     ) -> Self {
         Self {
             identity,
@@ -166,6 +169,7 @@ impl LarkMcpServer {
                 auth_poll_tool(),
             ]),
             router,
+            creator,
             store,
             thread_id: Mutex::new(None),
             registration: std::sync::Mutex::new(None),
@@ -203,17 +207,16 @@ impl LarkMcpServer {
         })
     }
 
-    /// Build a typed `lark_not_bound` tool error listing the apps the thread can
-    /// bind to via `lark_auth_login`.
+    /// Build a typed `lark_not_bound` tool error for an unbound thread. Creating
+    /// a new bot is driven by `lark_auth_login`, not by business tools, so this
+    /// just tells the caller to log in first.
     async fn not_bound_result(&self, thread_id: &str) -> Result<CallToolResult, McpError> {
-        let apps = crate::auth::list_apps().await.unwrap_or_default();
         let payload = serde_json::json!({
             "ok": false,
             "error": {
                 "code": "lark_not_bound",
-                "message": "This thread has no bound Feishu/Lark app. Call lark_auth_login with one of the available apps.",
+                "message": "This thread has no bound Feishu/Lark app. Call lark_auth_login to create one.",
                 "thread_id": thread_id,
-                "available_apps": apps,
             }
         });
         Ok(typed_tool_error(payload))
@@ -233,9 +236,11 @@ impl LarkMcpServer {
                     .get_binding(&thread_id)
                     .await
                     .map_err(store_error)?;
-                let app_id = binding.as_ref().map(|b| b.app_id.clone());
-                let summary = match app_id.as_deref() {
-                    Some(app_id) => crate::auth::status(app_id).await.ok(),
+                let summary = match binding.as_ref() {
+                    Some(b) => {
+                        let profile = b.profile_name.clone().unwrap_or_else(|| b.app_id.clone());
+                        crate::auth::status(&profile).await.ok()
+                    }
                     None => None,
                 };
                 let payload = serde_json::json!({
@@ -258,29 +263,43 @@ impl LarkMcpServer {
                 Ok(typed_tool_ok(payload))
             }
             AUTH_LOGIN_TOOL => {
-                let args: AuthLoginArgs = parse_args(value)?;
-                let app_id = args.app_id;
-                match crate::auth::start_login(&app_id, crate::store::now_unix_seconds()).await {
-                    Ok(start) => {
-                        let pending = crate::store::PendingAuth {
-                            thread_id: thread_id.clone(),
-                            app_id: app_id.clone(),
-                            device_code: start.device_code.clone(),
-                            verification_url: start.verification_url.clone(),
-                            expires_at: start.expires_at,
-                        };
-                        if let Err(err) = self.store.upsert_pending(&pending).await {
-                            return Err(store_error(err));
-                        }
-                        let payload = serde_json::json!({
-                            "ok": true,
-                            "thread_id": thread_id,
-                            "app_id": app_id,
-                            "verification_url": start.verification_url,
-                            "device_code": start.device_code,
-                            "expires_at": start.expires_at,
-                        });
-                        Ok(typed_tool_ok(payload))
+                // `lark_auth_login` takes no arguments: the server decides based
+                // on the thread's binding. `deny_unknown_fields` on `NoArgs`
+                // already rejects any `app_id` the caller might pass.
+                parse_args::<NoArgs>(value)?;
+                let existing = self
+                    .store
+                    .get_binding(&thread_id)
+                    .await
+                    .map_err(store_error)?;
+                if let Some(binding) = existing {
+                    // Already bound: do not create a second app.
+                    return Ok(typed_tool_ok(serde_json::json!({
+                        "ok": true,
+                        "status": "already_bound",
+                        "thread_id": thread_id,
+                        "app_id": binding.app_id,
+                    })));
+                }
+                match self.creator.start(&thread_id).await {
+                    Ok(crate::create::StartOutcome::Pending {
+                        verification_url,
+                        expires_at,
+                    }) => Ok(typed_tool_ok(serde_json::json!({
+                        "ok": true,
+                        "status": "needs_setup",
+                        "thread_id": thread_id,
+                        "verification_url": verification_url,
+                        "expires_at": expires_at,
+                    }))),
+                    Ok(crate::create::StartOutcome::Busy) => {
+                        Ok(typed_tool_error(serde_json::json!({
+                            "ok": false,
+                            "error": {
+                                "code": "lark_create_busy",
+                                "message": "Another app creation is already in progress; poll it or retry shortly.",
+                            }
+                        })))
                     }
                     Err(err) => Ok(typed_tool_error(serde_json::json!({
                         "ok": false,
@@ -300,56 +319,65 @@ impl LarkMcpServer {
                             "ok": false,
                             "error": {
                                 "code": "lark_auth_pending",
-                                "message": "No pending authorization for this thread (start with lark_auth_login).",
+                                "message": "No pending app creation for this thread (start with lark_auth_login).",
                             }
                         })));
                     }
                     Err(err) => return Err(store_error(err)),
                 };
-                match crate::auth::poll_login(&pending.app_id, &pending.device_code).await {
-                    Ok(crate::auth::PollOutcome::Authorized(value)) => {
-                        let bot_open_id = value
-                            .get("identities")
-                            .and_then(|i| i.get("bot"))
-                            .and_then(|b| b.get("openId"))
-                            .and_then(Value::as_str)
-                            .map(str::to_string);
+                if pending.mode != crate::store::PendingMode::Create {
+                    // A leftover device-flow row from an older version has no
+                    // creation child to poll; drop it so the caller restarts.
+                    let _ = self.store.delete_pending(&thread_id).await;
+                    return Ok(typed_tool_error(serde_json::json!({
+                        "ok": false,
+                        "error": {
+                            "code": "lark_auth_pending",
+                            "message": "Stale pending authorization cleared; call lark_auth_login again.",
+                        }
+                    })));
+                }
+                match self.creator.poll(&thread_id).await {
+                    Ok(crate::create::PollOutcome::Created {
+                        app_id,
+                        profile_name,
+                    }) => {
                         if let Err(err) = self
                             .store
-                            .complete_auth(
+                            .complete_auth_with_profile(
                                 &thread_id,
-                                &pending.app_id,
-                                bot_open_id.as_deref(),
+                                &app_id,
+                                None,
                                 &crate::store::now_iso(),
+                                Some(&profile_name),
                             )
                             .await
                         {
                             return Err(store_error(err));
                         }
                         // Re-target inbound push to the newly bound app so the
-                        // thread immediately receives its own bot's events
-                        // instead of the app the consumer started with.
-                        self.retarget_subscriber(Some(pending.app_id.clone()), peer)
+                        // thread immediately receives its own bot's events.
+                        self.retarget_subscriber(Some(app_id.clone()), Some(profile_name), peer)
                             .await;
                         Ok(typed_tool_ok(serde_json::json!({
                             "ok": true,
+                            "status": "bound",
                             "thread_id": thread_id,
-                            "app_id": pending.app_id,
+                            "app_id": app_id,
                             "bound": true,
                         })))
                     }
-                    Ok(crate::auth::PollOutcome::Pending) => {
+                    Ok(crate::create::PollOutcome::Pending) => {
                         Ok(typed_tool_error(serde_json::json!({
                             "ok": false,
                             "error": {
                                 "code": "lark_auth_pending",
-                                "message": "Authorization is still pending; ask the user to finish and poll again.",
+                                "message": "App creation is still pending; ask the user to finish and poll again.",
+                                "verification_url": pending.verification_url,
                             }
                         })))
                     }
-                    Ok(crate::auth::PollOutcome::Failed(message)) => {
-                        // A terminal failure (invalid/expired/denied code) drops
-                        // the pending row so the user starts a fresh login.
+                    Ok(crate::create::PollOutcome::Failed(message)) => {
                         let _ = self.store.delete_pending(&thread_id).await;
                         Ok(typed_tool_error(serde_json::json!({
                             "ok": false,
@@ -357,10 +385,8 @@ impl LarkMcpServer {
                         })))
                     }
                     Err(err) => {
-                        // A non-zero `auth login --device-code` exit is terminal
-                        // for this device code (invalid/expired/denied): drop the
-                        // pending row so the user starts a fresh login.
-                        let _ = self.store.delete_pending(&thread_id).await;
+                        // An internal poll error must not destroy the pending
+                        // row or its app; the caller can retry.
                         Ok(typed_tool_error(serde_json::json!({
                             "ok": false,
                             "error": { "code": "lark_auth_failed", "message": err.to_string() }
@@ -381,6 +407,7 @@ impl LarkMcpServer {
     async fn retarget_subscriber(
         &self,
         app_id: Option<String>,
+        profile_name: Option<String>,
         peer: rmcp::service::Peer<RoleServer>,
     ) {
         // Respect the capability gate: a session that never declared `mcp-input`
@@ -399,7 +426,9 @@ impl LarkMcpServer {
             self.unregister_current();
             return;
         }
-        let handle = self.router.register_thread(&thread_id, app_id, peer);
+        let handle = self
+            .router
+            .register_thread(&thread_id, app_id, profile_name, peer);
         if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
             *guard = Some((thread_id, handle));
         }
@@ -495,11 +524,12 @@ impl ServerHandler for LarkMcpServer {
         }
 
         // Every IM tool resolves the app from the thread binding. An unbound
-        // thread gets a typed `lark_not_bound` (with the known apps), never a
-        // silent fallback to a global default app.
+        // thread gets a typed `lark_not_bound` telling it to run
+        // `lark_auth_login` (which creates a new bot), never a silent fallback
+        // to a global default app.
         let thread_id = self.require_thread_id().await?;
-        let app_id = match self.store.get_binding(&thread_id).await {
-            Ok(Some(binding)) => binding.app_id,
+        let binding = match self.store.get_binding(&thread_id).await {
+            Ok(Some(binding)) => binding,
             Ok(None) => return self.not_bound_result(&thread_id).await,
             Err(err) => {
                 return Err(McpError::internal_error(
@@ -522,7 +552,11 @@ impl ServerHandler for LarkMcpServer {
                 ));
             }
         };
-        let argv = crate::cli::with_profile(argv, &app_id);
+        let profile = binding
+            .profile_name
+            .clone()
+            .unwrap_or_else(|| binding.app_id.clone());
+        let argv = crate::cli::with_profile(argv, &profile);
         let structured = run_json(&argv).await.map_err(|err| {
             McpError::internal_error(format!("lark-cli invocation failed: {err}"), None)
         })?;
@@ -587,14 +621,8 @@ impl ServerHandler for LarkMcpServer {
             // Scope inbound push to the thread's bound app when one exists, so a
             // per-thread bot receives its own events rather than the CLI's
             // currently-active app.
-            let app_id = self
-                .store
-                .get_binding(&thread_id)
-                .await
-                .ok()
-                .flatten()
-                .map(|binding| binding.app_id);
-            if app_id.is_none() {
+            let binding = self.store.get_binding(&thread_id).await.ok().flatten();
+            let Some(binding) = binding else {
                 // Unbound thread: nothing to consume yet. Auth retarget will
                 // register once an app is bound.
                 tracing::info!(
@@ -602,10 +630,17 @@ impl ServerHandler for LarkMcpServer {
                     "inbound Lark push deferred until the thread binds an app"
                 );
                 return;
-            }
-            let handle = self
-                .router
-                .register_thread(&thread_id, app_id, context.peer.clone());
+            };
+            let profile = binding
+                .profile_name
+                .clone()
+                .unwrap_or(binding.app_id.clone());
+            let handle = self.router.register_thread(
+                &thread_id,
+                Some(binding.app_id),
+                Some(profile),
+                context.peer.clone(),
+            );
             if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
                 *guard = Some((thread_id.clone(), handle));
             }
@@ -638,13 +673,6 @@ fn typed_tool_error(payload: Value) -> CallToolResult {
 
 fn store_error(err: anyhow::Error) -> McpError {
     McpError::internal_error(format!("lark state store error: {err}"), None)
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct AuthLoginArgs {
-    /// The Feishu/Lark app id to bind this thread to (e.g. `cli_xxx`).
-    app_id: String,
 }
 
 fn message_body(text: Option<String>, markdown: Option<String>) -> Result<MessageBody, McpError> {
@@ -802,10 +830,14 @@ fn auth_login_tool() -> Tool {
     let mut tool = Tool::new(
         Cow::Borrowed(AUTH_LOGIN_TOOL),
         Cow::Borrowed(
-            "Start a device-flow login for an app_id and bind it to this thread. \
-             Returns a verification_url and device_code; finish with lark_auth_poll.",
+            "Create a brand-new Feishu/Lark bot for this thread. Takes no arguments: \
+             the server checks whether the thread is already bound. On an unbound \
+             thread it starts `lark-cli config init --new` against the real config \
+             with a unique profile name and returns status=needs_setup with a verification_url for \
+             the user to complete in the browser; finish with lark_auth_poll. On an \
+             already-bound thread it returns status=already_bound and creates nothing.",
         ),
-        Arc::new(schema::input_schema_for::<AuthLoginArgs>()),
+        Arc::new(schema::input_schema_for::<NoArgs>()),
     );
     tool.annotations = Some(ToolAnnotations::new().open_world(true));
     tool
@@ -815,8 +847,10 @@ fn auth_poll_tool() -> Tool {
     let mut tool = Tool::new(
         Cow::Borrowed(AUTH_POLL_TOOL),
         Cow::Borrowed(
-            "Complete a pending device-flow login for this thread; on success the \
-             app is bound and the pending authorization is cleared.",
+            "Complete a pending app creation for this thread. Succeeds only when \
+             the creation child has exited 0 and the new app is visible in \
+             `profile list`; then the thread is bound to it and inbound push is \
+             re-targeted to it.",
         ),
         Arc::new(schema::input_schema_for::<NoArgs>()),
     );
@@ -838,7 +872,11 @@ mod tests {
             futures_lite_block_on(crate::store::Store::open_in_memory()).expect("in-memory store"),
         );
         let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
-        LarkMcpServer::new(Identity::Bot, store, router)
+        let creator = Arc::new(crate::create::AppCreator::new(
+            Arc::clone(&store),
+            &std::env::temp_dir(),
+        ));
+        LarkMcpServer::new(Identity::Bot, store, router, creator)
     }
 
     #[tokio::test]
@@ -858,7 +896,11 @@ mod tests {
     async fn unbound_thread_payload_is_typed_lark_not_bound() {
         let store = Arc::new(crate::store::Store::open_in_memory().await.unwrap());
         let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
-        let server = LarkMcpServer::new(Identity::Bot, store, router);
+        let creator = Arc::new(crate::create::AppCreator::new(
+            Arc::clone(&store),
+            &std::env::temp_dir(),
+        ));
+        let server = LarkMcpServer::new(Identity::Bot, store, router, creator);
         let result = server.not_bound_result("thread-x").await.unwrap();
         let payload = result.structured_content.unwrap();
         assert_eq!(payload["ok"], json!(false));
