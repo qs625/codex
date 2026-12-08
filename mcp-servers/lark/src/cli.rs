@@ -295,12 +295,16 @@ pub fn get_chat_argv(identity: Identity, chat_id: &str) -> Vec<String> {
 /// Build the `lark-cli event consume` argv for the inbound push subscriber.
 ///
 /// `event consume` rejects `--format`, so this builder omits it.
-pub fn event_consume_argv(identity: Identity) -> Vec<String> {
-    base_argv(
+pub fn event_consume_argv(identity: Identity, app_id: Option<&str>) -> Vec<String> {
+    let mut argv = base_argv(
         &["event", "consume", "im.message.receive_v1"],
         identity,
         /*with_json_format*/ false,
-    )
+    );
+    if let Some(app_id) = app_id {
+        push_profile(&mut argv, app_id);
+    }
+    argv
 }
 
 /// Hard ceiling for a single `lark-cli` tool invocation.

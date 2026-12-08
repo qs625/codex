@@ -489,11 +489,24 @@ impl ServerHandler for LarkMcpServer {
                 );
                 return;
             }
+            // Scope inbound push to the thread's bound app when one exists, so a
+            // per-thread bot receives its own events rather than the CLI's
+            // currently-active app. Resolve it before taking the subscriber lock.
+            let app_id = match self.thread_id().await {
+                Some(thread_id) => self
+                    .store
+                    .get_binding(&thread_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|binding| binding.app_id),
+                None => None,
+            };
             let mut guard = self.subscriber.lock().await;
             if guard.is_some() {
                 return;
             }
-            let subscriber = Subscriber::spawn(context.peer);
+            let subscriber = Subscriber::spawn(context.peer, app_id);
             *guard = Some(subscriber);
             tracing::info!("inbound Lark message push enabled");
         }
