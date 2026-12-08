@@ -157,6 +157,29 @@ test("placement stays right after the cell when nothing new merged into it", () 
   assert.equal(placement.cells, cells);
 });
 
+test("placement never splits an activity-fold cell", () => {
+  const fold: ConversationCell = {
+    id: "activity-fold:t1",
+    kind: "activityFold",
+    entries: [
+      ...toolCell("t1", ["tool-a"]).entries,
+      ...toolCell("t2", ["tool-b"]).entries,
+    ],
+    activityFold: {
+      cells: [toolCell("t1", ["tool-a"]), toolCell("t2", ["tool-b"])],
+      inProgress: false,
+    },
+  };
+  const cells = [fold];
+  const placement = placeRetryRowAfterAnchor(cells, {
+    cellId: "activity-fold:t1",
+    entryId: "tool-a",
+  });
+  // The fold stays intact (no head/tail split) and the row lands after it.
+  assert.equal(placement.extraRowIndex, 0);
+  assert.equal(placement.cells, cells);
+});
+
 test("placement falls back to the anchor cell id, then to the tail", () => {
   const cells = [
     toolCell("turn-1", ["tool-a"]),

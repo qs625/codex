@@ -128,6 +128,12 @@ export function placeRetryRowAfterAnchor(
   }
 
   const cell = cells[anchoredCellIndex]!;
+  // Activity-fold cells render from `activityFold.cells`, not `entries`, so
+  // splitting them by `entries` would duplicate the fold body and desync the
+  // count. Keep the whole fold intact and place the retry row after it.
+  if (cell.kind === "activityFold") {
+    return { cells, extraRowIndex: anchoredCellIndex };
+  }
   const entryIndex = cell.entries.findIndex(
     (entry) => entry.id === anchor.entryId,
   );

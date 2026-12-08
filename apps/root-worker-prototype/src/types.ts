@@ -1120,12 +1120,42 @@ export type ConversationEntry = {
     inputId: string;
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
   };
+  replyCard?: {
+    /// Thread id used only to route a resend; never shown.
+    threadId: string;
+    /// ok + error.code drive the rendering branch; the message is shown as the
+    /// human-readable reason but never parsed for behavior.
+    status: "delivered" | "unsupported_content" | "unavailable" | "invalid" | "not_found";
+    /// The original inbound input id, used only to replay the same content on
+    /// "resend" (never shown in the UI).
+    inputId: string;
+    sourceLabel: string;
+    quotedText?: string;
+    reason?: string;
+    /// Only `unavailable` offers "resend this content".
+    canResend: boolean;
+  };
 };
 
 export type ConversationCell = {
   id: string;
-  kind: "message" | "event" | "tool" | "artifact" | "compact" | "context" | "mcpInput";
+  kind:
+    | "message"
+    | "event"
+    | "tool"
+    | "artifact"
+    | "compact"
+    | "context"
+    | "mcpInput"
+    | "activityFold";
   entries: ConversationEntry[];
+  /// Present on `activityFold` cells: the run of consecutive left-side activity
+  /// cells collapsed into one outer fold block. `entries` mirrors the flattened
+  /// child entries so search and focus keep working.
+  activityFold?: {
+    cells: ConversationCell[];
+    inProgress: boolean;
+  };
 };
 
 export type InjectedContextSelection = {

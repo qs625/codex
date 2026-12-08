@@ -5,13 +5,15 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import {
+  ActivityFoldRow,
   ApprovalRequestsPanel,
   ArtifactRow,
   CompactRow,
   ContextRow,
   EventRow,
   MessageRow,
-  McpInputRow,
+  McpInputClusterRow,
+  ReplyCardRow,
   ThinkingIndicator,
   ToolRow,
 } from "./Conversation";
@@ -282,56 +284,159 @@ test("annotation input inspector marks legacy model provenance unavailable", () 
 });
 import { MarkdownImageBasePathProvider } from "../lib/markdown";
 
-test("mcp input row shows source chip, input id, body, and attachments", () => {
+test("mcp input cluster shows right-aligned source header, body, and attachments without inline id", () => {
   const markup = renderToStaticMarkup(
-    <McpInputRow
-      entry={{
-        id: "mcp-input-1",
-        kind: "mcpInput",
-        author: "system",
-        role: "system",
-        text: "iPad 上这个侧栏怎么收起？",
-        timestamp: "16:31",
-        attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
-        mcpInput: {
-          serverName: "lark",
-          inputId: "om_018J8KD",
-          source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-1",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "iPad 上这个侧栏怎么收起？",
+          timestamp: "16:31",
+          attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
+          mcpInput: {
+            serverName: "lark",
+            inputId: "om_018J8KD",
+            source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
+          },
         },
-      }}
+      ]}
     />,
   );
   assert.match(markup, /data-conversation-row="mcp-input"/);
+  assert.match(markup, /mcp-input-row-user/);
   assert.match(markup, /data-mcp-input-kind="external_app"/);
-  assert.match(markup, /External source/);
-  assert.match(markup, /飞书/);
-  assert.match(markup, /om_018J8KD/);
+  assert.match(markup, /External app · 飞书/);
+  // The id is retained as provenance but not shown inline.
+  assert.match(markup, /data-mcp-input-id="om_018J8KD"/);
+  assert.doesNotMatch(markup, />om_018J8KD</);
   assert.match(markup, /iPad 上这个侧栏怎么收起/);
   assert.match(markup, /侧栏交互说明\.pdf/);
   assert.doesNotMatch(markup, /role="button"/);
 });
 
-test("mcp input row without source falls back to server name", () => {
+test("mcp input cluster renders client source as You without an icon", () => {
   const markup = renderToStaticMarkup(
-    <McpInputRow
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "user-msg-1",
+          kind: "mcpInput",
+          author: "You",
+          role: "system",
+          text: "hello",
+          timestamp: "09:00",
+          attachments: [],
+          mcpInput: {
+            serverName: "client",
+            inputId: "user-msg-1",
+            source: { kind: "client" },
+          },
+        },
+      ]}
+    />,
+  );
+  assert.match(markup, /data-mcp-input-kind="client"/);
+  assert.match(markup, />You</);
+  assert.doesNotMatch(markup, /mcp-input-source-icon/);
+});
+
+test("activity fold renders a collapsed header with count and in-progress state", () => {
+  const entries = [
+    {
+      id: "t1",
+      kind: "tool" as const,
+      author: "agent",
+      role: "system" as const,
+      text: "t1",
+      timestamp: "12:00",
+      attachments: [],
+      toolName: "read_file",
+      toolStatus: "completed",
+    },
+  ];
+  const markup = renderToStaticMarkup(
+    <ActivityFoldRow
+      entries={entries}
+      cells={[{ id: "tool-cell", kind: "tool", entries }]}
+      inProgress
+      isOpen={false}
+      onToggleOpen={() => {}}
+      isToolOpen={false}
+      onToolToggleOpen={() => {}}
+      selectedToolEntryId={null}
+      inspectableToolTransactionIds={undefined}
+      isToolInspectorOpen={false}
+      onSelectToolTransaction={undefined}
+      onNavigateToAgent={undefined}
+      onOpenUserLink={() => {}}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="activity-fold"/);
+  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /1 activity/);
+  assert.match(markup, /in progress/);
+  // Collapsed: the child body is hidden.
+  assert.match(markup, /class="fold-body" hidden=""/);
+});
+
+test("reply card renders delivered state with quote and no resend", () => {
+  const markup = renderToStaticMarkup(
+    <ReplyCardRow
       entry={{
-        id: "mcp-input-2",
-        kind: "mcpInput",
-        author: "system",
+        id: "reply-1",
+        kind: "tool",
+        author: "agent",
         role: "system",
-        text: "legacy input",
-        timestamp: "",
+        text: "reply · delivered",
+        timestamp: "12:00",
         attachments: [],
-        mcpInput: {
-          serverName: "github",
-          inputId: "evt-1",
+        replyCard: {
+          threadId: "thread-1",
+          inputId: "lark-in-1",
+          status: "delivered",
+          sourceLabel: "飞书",
+          quotedText: "got it",
+          canResend: false,
         },
       }}
     />,
   );
-  assert.match(markup, /github/);
-  assert.match(markup, /evt-1/);
-  assert.match(markup, /legacy input/);
+  assert.match(markup, /data-conversation-row="reply-card"/);
+  assert.match(markup, /data-reply-status="delivered"/);
+  assert.match(markup, /Delivered/);
+  assert.match(markup, /飞书/);
+  assert.match(markup, /got it/);
+  assert.doesNotMatch(markup, /reply-card-resend/);
+});
+
+test("reply card offers resend only for unavailable", () => {
+  const markup = renderToStaticMarkup(
+    <ReplyCardRow
+      entry={{
+        id: "reply-2",
+        kind: "tool",
+        author: "agent",
+        role: "system",
+        text: "reply · unavailable",
+        timestamp: "12:00",
+        attachments: [],
+        replyCard: {
+          threadId: "thread-1",
+          inputId: "lark-in-1",
+          status: "unavailable",
+          sourceLabel: "飞书",
+          reason: "network down",
+          canResend: true,
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /Not delivered/);
+  assert.match(markup, /reply-card-resend/);
+  assert.match(markup, /Resend this content/);
 });
 
 test("context row is selectable and does not borrow tool execution status", () => {
@@ -1655,7 +1760,7 @@ test("composer rerenders preserve the default-shallow virtual list boundary", ()
   );
   assert.match(
     appSource,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*foldConversationActivity\([\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\)[\s\S]*\}, \[selectedThread, locale\]\);/,
   );
 });
 

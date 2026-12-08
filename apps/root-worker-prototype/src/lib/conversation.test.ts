@@ -8,6 +8,7 @@ import {
 } from "./conversation";
 import { findVisibleInjectedContextItem } from "./contextInspector";
 import { buildConversationCells } from "./conversationCompact";
+import { foldConversationActivity } from "./conversationActivityFold";
 import { filterConversationCellsForDisplay } from "./conversationPresentation";
 import { buildConversationSearchResults } from "./conversationSearch";
 import {
@@ -558,6 +559,309 @@ test("ordinary user input preserves its item id, summaries and empty filtering",
       }
     }
   }
+});
+
+test("plain user message projects to a client input row keyed by item id", () => {
+  const item = {
+    type: "userMessage" as const,
+    id: "user-input-1",
+    content: [{ type: "text" as const, text: "ship it" }],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "mcpInput");
+  assert.equal(entries[0]?.mcpInput?.inputId, item.id);
+  assert.deepEqual(entries[0]?.mcpInput?.source, { kind: "client" });
+  assert.equal(entries[0]?.text, "ship it");
+});
+
+test("goal context user message stays a read-only user row, not a client input", () => {
+  const item = {
+    type: "userMessage" as const,
+    id: "goal-ctx-1",
+    content: [
+      {
+        type: "text" as const,
+        text: "<goal_context>\nContinue working on the objective.\n</goal_context>",
+      },
+    ],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "message");
+  assert.equal(entries[0]?.role, "user");
+  assert.equal(entries[0]?.mcpInput, undefined);
+});
+
+test("consecutive same-source inputs merge; client never merges with other sources", () => {
+  const clientInput = (id: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "You",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: { serverName: "client", inputId: id, source: { kind: "client" as const } },
+  });
+  const externalInput = (id: string, label: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "system",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: {
+      serverName: "lark",
+      inputId: id,
+      source: { kind: "external_app" as const, label },
+    },
+  });
+
+  const cells = buildConversationCells([
+    clientInput("c1"),
+    clientInput("c2"),
+    externalInput("e1", "飞书"),
+    externalInput("e2", "飞书"),
+    externalInput("e3", "Slack"),
+  ]);
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1", "c2"], ["e1", "e2"], ["e3"]],
+  );
+
+  // client adjacent to external never merges
+  const mixed = buildConversationCells([
+    clientInput("c1"),
+    externalInput("e1", "飞书"),
+  ]);
+  assert.deepEqual(
+    mixed.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1"], ["e1"]],
+  );
+});
+
+test("folds each run of activity between messages into one activityFold cell", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed",
+  });
+  const message = (id: string) => ({
+    id,
+    kind: "message" as const,
+    author: "Agent",
+    role: "agent" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+  });
+  const input = (id: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "You",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: { serverName: "client", inputId: id, source: { kind: "client" as const } },
+  });
+
+  const cells = buildConversationCells([
+    tool("t1"),
+    tool("t2"),
+    message("m1"),
+    tool("t3"),
+    input("i1"),
+    message("m2"),
+  ]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.deepEqual(
+    folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [
+      ["activityFold", ["t1", "t2"]],
+      ["message", ["m1"]],
+      ["activityFold", ["t3"]],
+      ["mcpInput", ["i1"]],
+      ["message", ["m2"]],
+    ],
+  );
+});
+
+test("reply to an external-app input projects a delivered card; client reply stays a tool row", () => {
+  const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    result: {
+      content: [],
+      structuredContent: { ok: true, input_id: "lark-in-1", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+    ...overrides,
+  });
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const entries = buildConversationEntries(
+    makeThread([larkInput, replyCall()]),
+  );
+  const card = entries.find((entry) => entry.replyCard);
+  assert.ok(card, "expected a reply card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.quotedText, "got it");
+  assert.equal(card.replyCard!.canResend, false);
+});
+
+test("unsupported_content and unavailable reply errors map to distinct card states", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const replyCall = (code: string) => ({
+    type: "mcpToolCall" as const,
+    id: `reply-${code}`,
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "artifact", title: "x" } },
+    result: null,
+    error: { message: "boom" },
+    durationMs: 5,
+  });
+  // failed replies carry the error in the structured content of a successful
+  // MCP result in production; emulate via result content JSON.
+  const withPayload = (code: string) => {
+    const base = replyCall(code);
+    return {
+      ...base,
+      result: {
+        content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message: "boom" } }) }],
+        structuredContent: null,
+        _meta: null,
+      },
+    };
+  };
+  const unsupported = buildConversationEntries(
+    makeThread([larkInput, withPayload("unsupported_content")]),
+  ).find((entry) => entry.replyCard);
+  assert.equal(unsupported?.replyCard?.status, "unsupported_content");
+  assert.equal(unsupported?.replyCard?.canResend, false);
+
+  const unavailable = buildConversationEntries(
+    makeThread([larkInput, withPayload("unavailable")]),
+  ).find((entry) => entry.replyCard);
+  assert.equal(unavailable?.replyCard?.status, "unavailable");
+  assert.equal(unavailable?.replyCard?.canResend, true);
+});
+
+test("reply card and adjacent same-turn tool calls stay in separate cells", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const tool = {
+    type: "builtinToolCall" as const,
+    id: "tool-2",
+    tool: "read_file",
+    status: "completed" as const,
+    arguments: {},
+    output: {},
+  };
+  const cells = buildConversationCells(
+    buildConversationEntries(makeThread([larkInput, replyCall, tool])),
+  );
+  const replyCells = cells.filter((cell) =>
+    cell.entries.some((entry) => entry.replyCard),
+  );
+  const toolCells = cells.filter((cell) =>
+    cell.entries.some((entry) => entry.id === "tool-2"),
+  );
+  assert.equal(replyCells.length, 1);
+  assert.equal(replyCells[0]!.entries.length, 1);
+  assert.equal(toolCells.length, 1);
+  assert.ok(!toolCells[0]!.entries.some((entry) => entry.replyCard));
+});
+
+test("fold cell id is anchored on the first item so a growing tail keeps its open state", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed" as const,
+  });
+  const first = foldConversationActivity(
+    buildConversationCells([tool("t1"), tool("t2")]),
+    { threadStreaming: true },
+  );
+  const grown = foldConversationActivity(
+    buildConversationCells([tool("t1"), tool("t2"), tool("t3")]),
+    { threadStreaming: true },
+  );
+  assert.equal(first[0]?.kind, "activityFold");
+  assert.equal(grown[0]?.kind, "activityFold");
+  assert.equal(first[0]?.id, grown[0]?.id);
+});
+
+test("system event rows (recovery) are not folded as activity", () => {
+  const recovery = {
+    id: "rec-1",
+    kind: "event" as const,
+    author: "system",
+    role: "system" as const,
+    text: "Runtime recovered",
+    timestamp: "",
+    attachments: [],
+  };
+  const cells = buildConversationCells([recovery]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.equal(folded[0]?.kind, "event");
+  assert.equal(folded[0]?.id, "rec-1");
 });
 
 test("mixed annotations keep original indices across malformed input and selections", () => {
@@ -1735,8 +2039,8 @@ test("keeps restart recovery payload out of command input facts", () => {
 
   const matchingUserMessages = entries.filter(
     (entry) =>
-      entry.kind === "message" &&
-      entry.role === "user" &&
+      entry.kind === "mcpInput" &&
+      entry.mcpInput?.source?.kind === "client" &&
       entry.text === prompt,
   );
   const matchingToolEntries = entries.filter(
@@ -1786,8 +2090,8 @@ test("preserves independent same-text user messages as separate bubbles", () => 
     entries
       .filter(
         (entry) =>
-          entry.kind === "message" &&
-          entry.role === "user" &&
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client" &&
           entry.text === prompt,
       )
       .map((entry) => entry.id),
@@ -3446,7 +3750,7 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
       },
       {
         id: "user-1",
-        kind: "message",
+        kind: "mcpInput",
         entries: ["user-1"],
       },
       {
@@ -4459,7 +4763,7 @@ test("keeps lifecycle chronology between surrounding messages", () => {
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
     [
-      ["user-1", "message", "wait for worker"],
+      ["user-1", "mcpInput", "wait for worker"],
       ["status-1", "tool", "worker finished"],
       ["agent-1", "message", "The worker is done."],
     ],
@@ -5147,7 +5451,11 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
 
   assert.deepEqual(
     state.entries
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => [entry.id, entry.text]),
     [["item-16", followupPrompt]],
   );
@@ -5155,7 +5463,9 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     state.cells
       .filter((cell) =>
         cell.entries.some(
-          (entry) => entry.kind === "message" && entry.role === "user",
+          (entry) =>
+            entry.kind === "mcpInput" &&
+            entry.mcpInput?.source?.kind === "client",
         ),
       )
       .map((cell) => cell.id),
@@ -5166,7 +5476,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["item-16", "message"],
+      ["item-16", "mcpInput"],
     ],
   );
   assert.deepEqual(

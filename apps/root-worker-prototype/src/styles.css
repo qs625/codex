@@ -9808,6 +9808,17 @@ button.input-fact-content {
   margin-top: 18px;
 }
 
+/* Inbound inputs sit on the right like the user's own messages. The cluster
+   reuses `.message-row-user` geometry (row-reverse, no avatar, flex 0 1 76%,
+   16px radius); only the source header differs. */
+.mcp-input-row.mcp-input-row-user {
+  flex-direction: row-reverse;
+}
+
+.mcp-input-row.mcp-input-row-user .mcp-input-main {
+  flex: 0 1 76%;
+}
+
 .mcp-input-main {
   display: flex;
   flex-direction: column;
@@ -9815,73 +9826,246 @@ button.input-fact-content {
   min-width: 0;
 }
 
-.mcp-input-byline {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  row-gap: 6px;
+.mcp-input-head {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 4px;
 }
 
-.mcp-input-chip {
+.mcp-input-source {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 2px 8px;
-  border: 1px solid rgba(180, 83, 9, 0.28);
-  border-radius: 999px;
-  background: rgba(255, 247, 237, 0.9);
-  color: #9a3412;
-  font-size: 11.5px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.mcp-input-byline > strong {
   color: #44403c;
   font-size: 12.5px;
   font-weight: 700;
 }
 
-.mcp-input-chip-kind {
-  color: #b45309;
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
+.mcp-input-source-icon {
+  display: inline-flex;
+  align-items: center;
+  color: currentColor;
 }
 
-.mcp-input-chip-label {
-  font-weight: 650;
-  overflow-wrap: anywhere;
-}
-
-.mcp-input-id {
-  min-width: 0;
-  font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
-  color: #57534e;
-  overflow-wrap: anywhere;
-  word-break: break-all;
-  white-space: normal;
+.mcp-input-source-icon svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .mcp-input-time {
-  margin-left: auto;
   color: #78716c;
   font-size: 11.5px;
   white-space: nowrap;
 }
 
-.mcp-input-card {
+.mcp-input-stack {
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mcp-input-bubble {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(16, 24, 40, 0.08);
-  border-radius: 14px;
+  max-width: 100%;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+/* Outer "N activities" fold: a single borderless header line aligned to the
+   message body column (42px avatar column + 14px gap). Expanded, it reveals the
+   child activity rows unchanged, indented with a thin left rule. */
+.activity-fold {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.activity-fold + *,
+* + .activity-fold {
+  margin-top: 18px;
+}
+
+.fold-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px 5px 56px;
+  border: 0;
+  background: transparent;
+  color: #57534e;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold-head:hover .fold-title {
+  color: #292524;
+}
+
+.fold-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid #a8a29e;
+  border-radius: 999px;
+}
+
+.fold-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.fold-time {
+  margin-left: auto;
+  color: #a8a29e;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fold-body {
+  margin-left: 56px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(16, 24, 40, 0.14);
+}
+
+@media (max-width: 720px) {
+  .fold-head {
+    padding-left: 8px;
+  }
+
+  .fold-time {
+    display: none;
+  }
+
+  .fold-body {
+    margin-left: 0;
+    padding-left: 8px;
+  }
+}
+
+/* Reply result card (external-app sources). Delivered = success, warning =
+   unsupported content, blocked = not delivered / invalid. */
+.reply-card-row {
+  align-items: flex-start;
+}
+
+.reply-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.72);
+}
+
+.reply-card-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.reply-card-tool {
+  font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  font-size: 11.5px;
+  color: #78716c;
+}
+
+.reply-card-head strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.reply-card-done .reply-card-head strong {
+  color: #15803d;
+}
+
+.reply-card-warning .reply-card-head strong {
+  color: #b45309;
+}
+
+.reply-card-blocked .reply-card-head strong {
+  color: #b42318;
+}
+
+.reply-card-source {
+  color: #57534e;
+  font-size: 12px;
+}
+
+.reply-card-head time {
+  margin-left: auto;
+  color: #a8a29e;
+  font-size: 11.5px;
+}
+
+.reply-card-quote {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 2px solid rgba(16, 24, 40, 0.16);
+  color: #44403c;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reply-card-reason {
+  margin: 0;
+  color: #78716c;
+  font-size: 12px;
+}
+
+.reply-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.reply-card-resend-error {
+  color: #b42318;
+  font-size: 11.5px;
+}
+
+.reply-card-resend:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.reply-card-resend {
+  padding: 4px 10px;
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  border-radius: 7px;
+  background: #ffffff;
+  color: #292524;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reply-card-resend:hover {
+  background: #f5f5f4;
+}
+
+.mcp-input-row[data-mcp-input-kind="client"] .mcp-input-bubble {
+  background: rgba(250, 250, 249, 0.88);
 }
 
 .mcp-input-body {
@@ -9890,8 +10074,8 @@ button.input-fact-content {
 }
 
 @media (max-width: 720px) {
-  .mcp-input-time {
-    margin-left: 0;
+  .mcp-input-row.mcp-input-row-user .mcp-input-main {
+    flex-basis: min(90%, calc(100% - 56px));
   }
 }
 

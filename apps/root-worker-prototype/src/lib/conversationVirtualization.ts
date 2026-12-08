@@ -10,6 +10,7 @@ const DEFAULT_ARTIFACT_ROW_HEIGHT = 420;
 const DEFAULT_COMPACT_ROW_HEIGHT = 156;
 const DEFAULT_CONTEXT_ROW_HEIGHT = 132;
 const DEFAULT_MCP_INPUT_ROW_HEIGHT = 220;
+const DEFAULT_ACTIVITY_FOLD_ROW_HEIGHT = 40;
 const TEXT_LINE_HEIGHT = 22;
 const TEXT_CHARS_PER_LINE = 72;
 const TOOL_CHARS_PER_LINE = 84;
@@ -43,6 +44,11 @@ export type ConversationExtraRow = {
 };
 
 export function estimateConversationCellHeight(cell: ConversationCell): number {
+  if (cell.kind === "activityFold") {
+    // Collapsed by default: a single header row. Expansion is measured.
+    return DEFAULT_ACTIVITY_FOLD_ROW_HEIGHT;
+  }
+
   if (cell.kind === "event") {
     return DEFAULT_EVENT_ROW_HEIGHT;
   }

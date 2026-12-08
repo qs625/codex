@@ -63,6 +63,13 @@ function shouldMergeConversationEntry(
     return false;
   }
 
+  if (kind === "mcpInput" && nextEntry.kind === "mcpInput") {
+    // Consecutive same-source inputs merge into one cluster. `external_app`
+    // additionally requires the same label; client inputs never merge with any
+    // other source (they only merge with each other).
+    return mcpInputSourceKey(previousEntry) === mcpInputSourceKey(nextEntry);
+  }
+
   if (kind === "mcpInput" || nextEntry.kind === "mcpInput") {
     return false;
   }
@@ -73,6 +80,12 @@ function shouldMergeConversationEntry(
 
   if (kind === "tool" && nextEntry.kind === "tool") {
     if (previousEntry.turnId !== nextEntry.turnId) {
+      return false;
+    }
+    // Reply result cards are first-class rows; never merge them into a tool
+    // group (the renderer shows one ReplyCardRow per cell and would drop the
+    // other entries).
+    if (previousEntry.replyCard || nextEntry.replyCard) {
       return false;
     }
     // Patch entries only merge inside a known turn: two entries whose turn id
@@ -146,4 +159,16 @@ function isStandaloneNotificationEntry(entry: ConversationEntry) {
     entry.toolCategory === "childCompletion" ||
     entry.toolCategory === "subagentNotification"
   );
+}
+
+/// Identity used to decide whether two adjacent `mcpInput` entries belong to the
+/// same cluster. `external_app` sources must also match on `label`; other kinds
+/// merge on kind alone.
+function mcpInputSourceKey(entry: ConversationEntry): string {
+  const source = entry.mcpInput?.source;
+  const kind = source?.kind ?? "unknown";
+  if (kind === "external_app") {
+    return `${kind}:${source?.label?.trim() ?? ""}`;
+  }
+  return kind;
 }
