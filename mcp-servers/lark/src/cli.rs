@@ -141,6 +141,64 @@ fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) ->
     argv
 }
 
+/// Append `--profile <appId>` so a call targets one specific app's credentials.
+/// Profile names are the app ids in `lark-cli`, so an explicit app selection is
+/// exactly `--profile <appId>`.
+fn push_profile(argv: &mut Vec<String>, app_id: &str) {
+    argv.push("--profile".to_string());
+    argv.push(app_id.to_string());
+}
+
+/// Insert `--profile <appId>` for the IM argv builders, keeping the `--as`
+/// identity selection intact.
+pub fn with_profile(mut argv: Vec<String>, app_id: &str) -> Vec<String> {
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `auth` commands do not accept `--as` (they operate on the app's token store,
+/// not a sending identity), so build their argv without it.
+fn auth_base_argv(subcommand: &[&str]) -> Vec<String> {
+    let mut argv: Vec<String> = vec!["lark-cli".to_string()];
+    argv.extend(subcommand.iter().copied().map(str::to_string));
+    argv
+}
+
+/// `lark-cli auth status --json --profile <appId>`.
+pub fn auth_status_argv(app_id: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["auth", "status"]);
+    argv.push("--json".to_string());
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `lark-cli auth login --no-wait --json --domain all --profile <appId>`.
+pub fn auth_login_argv(app_id: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["auth", "login"]);
+    argv.push("--no-wait".to_string());
+    argv.push("--json".to_string());
+    argv.push("--domain".to_string());
+    argv.push("all".to_string());
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `lark-cli auth login --device-code <code> --json --profile <appId>`.
+pub fn auth_poll_argv(app_id: &str, device_code: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["auth", "login"]);
+    argv.push("--device-code".to_string());
+    argv.push(device_code.to_string());
+    argv.push("--json".to_string());
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `lark-cli profile list` — the apps `lark-cli` knows about, used to guide an
+/// unbound thread (and to validate `auth_login(app_id)`).
+pub fn profile_list_argv() -> Vec<String> {
+    auth_base_argv(&["profile", "list"])
+}
+
 /// `lark_send_message` -> `lark-cli im +messages-send`.
 pub fn send_message_argv(
     identity: Identity,
@@ -237,16 +295,25 @@ pub fn get_chat_argv(identity: Identity, chat_id: &str) -> Vec<String> {
 /// Build the `lark-cli event consume` argv for the inbound push subscriber.
 ///
 /// `event consume` rejects `--format`, so this builder omits it.
-pub fn event_consume_argv(identity: Identity) -> Vec<String> {
-    base_argv(
+pub fn event_consume_argv(identity: Identity, app_id: Option<&str>) -> Vec<String> {
+    let mut argv = base_argv(
         &["event", "consume", "im.message.receive_v1"],
         identity,
         /*with_json_format*/ false,
-    )
+    );
+    if let Some(app_id) = app_id {
+        push_profile(&mut argv, app_id);
+    }
+    argv
 }
 
 /// Hard ceiling for a single `lark-cli` tool invocation.
 pub const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// A bounded device-flow poll window. `lark-cli auth login --device-code`
+/// blocks until the user authorizes, so we poll for a short window and treat a
+/// timeout as "still pending" rather than a failure.
+pub const AUTH_POLL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Execute a `lark-cli` argv and parse its JSON stdout.
 ///
@@ -254,6 +321,13 @@ pub const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 /// MCP server's JSON-RPC stream, and the call is bounded by [`TOOL_TIMEOUT`] so
 /// a wedged CLI cannot hang the tool forever.
 pub async fn run_json(argv: &[String]) -> Result<Value> {
+    run_json_with_timeout(argv, TOOL_TIMEOUT).await
+}
+
+/// Like [`run_json`] but with an explicit timeout. On timeout it returns an
+/// error whose [`is_timeout`] is true, so callers can distinguish "still
+/// running" from a real failure.
+pub async fn run_json_with_timeout(argv: &[String], timeout: Duration) -> Result<Value> {
     let (program, args) = argv
         .split_first()
         .context("lark-cli argv must not be empty")?;
@@ -265,9 +339,9 @@ pub async fn run_json(argv: &[String]) -> Result<Value> {
         .kill_on_drop(true)
         .spawn()
         .with_context(|| format!("failed to spawn {program}"))?;
-    let output = match tokio::time::timeout(TOOL_TIMEOUT, child.wait_with_output()).await {
+    let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
         Ok(result) => result.with_context(|| format!("failed to run {program}"))?,
-        Err(_) => anyhow::bail!("lark-cli timed out after {}s", TOOL_TIMEOUT.as_secs()),
+        Err(_) => return Err(anyhow::Error::new(LarkCliTimeout)),
     };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -282,9 +356,38 @@ pub async fn run_json(argv: &[String]) -> Result<Value> {
         .with_context(|| format!("failed to parse lark-cli JSON output: {}", stdout.trim()))
 }
 
+/// Marker error for a bounded `lark-cli` timeout. Callers use [`is_timeout`] to
+/// tell "still running" apart from a real failure.
+#[derive(Debug)]
+pub struct LarkCliTimeout;
+
+impl std::fmt::Display for LarkCliTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("lark-cli timed out")
+    }
+}
+
+impl std::error::Error for LarkCliTimeout {}
+
+/// Whether an error from [`run_json_with_timeout`] is a timeout.
+pub fn is_timeout(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<LarkCliTimeout>().is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn run_json_with_timeout_marks_timeout_distinctly() {
+        // `sleep` never prints JSON; a short timeout must surface as a timeout,
+        // not a generic failure, so poll_login can map it to "pending".
+        let argv = vec!["sleep".to_string(), "5".to_string()];
+        let err = run_json_with_timeout(&argv, Duration::from_millis(50))
+            .await
+            .expect_err("should time out");
+        assert!(is_timeout(&err));
+    }
 
     #[test]
     fn text_body_uses_content_not_text_flag() {

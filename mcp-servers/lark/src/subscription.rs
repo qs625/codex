@@ -60,25 +60,29 @@ impl Subscriber {
     /// `lark-cli`, so the subscriber always runs as bot regardless of the
     /// outbound sending identity. The `restart_allowed` flag is shared with the
     /// loop and guarantees at most one restart across the server lifetime.
-    pub fn spawn(peer: Peer<RoleServer>) -> Self {
+    pub fn spawn(peer: Peer<RoleServer>, app_id: Option<String>) -> Self {
         let restart_allowed = Arc::new(AtomicBool::new(true));
         let task = tokio::spawn(async move {
-            run_supervisor(peer, restart_allowed).await;
+            run_supervisor(peer, app_id, restart_allowed).await;
         });
         Self { task }
     }
 }
 
-async fn run_supervisor(peer: Peer<RoleServer>, restart_allowed: Arc<AtomicBool>) {
+async fn run_supervisor(
+    peer: Peer<RoleServer>,
+    app_id: Option<String>,
+    restart_allowed: Arc<AtomicBool>,
+) {
     let identity = Identity::Bot;
-    if let Err(err) = run_once(identity, peer.clone()).await {
+    if let Err(err) = run_once(identity, app_id.as_deref(), peer.clone()).await {
         tracing::warn!(error = %err, "lark-cli event consumer exited with error");
     }
 
     // Exactly one restart for the server lifetime.
     if restart_allowed.swap(false, Ordering::SeqCst) {
         tracing::info!("restarting lark-cli event consumer once after exit");
-        if let Err(err) = run_once(identity, peer).await {
+        if let Err(err) = run_once(identity, app_id.as_deref(), peer).await {
             tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
         }
     } else {
@@ -90,8 +94,12 @@ async fn run_supervisor(peer: Peer<RoleServer>, restart_allowed: Arc<AtomicBool>
 
 /// Spawn the CLI, wait for the ready marker, then stream events until the
 /// process exits.
-async fn run_once(identity: Identity, peer: Peer<RoleServer>) -> anyhow::Result<()> {
-    let argv = event_consume_argv(identity);
+async fn run_once(
+    identity: Identity,
+    app_id: Option<&str>,
+    peer: Peer<RoleServer>,
+) -> anyhow::Result<()> {
+    let argv = event_consume_argv(identity, app_id);
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| anyhow::anyhow!("lark-cli argv must not be empty"))?;
@@ -220,7 +228,7 @@ mod tests {
 
     #[test]
     fn event_consume_argv_targets_receive_event() {
-        let argv = event_consume_argv(Identity::Bot);
+        let argv = event_consume_argv(Identity::Bot, None);
         assert_eq!(
             argv,
             vec![
@@ -232,5 +240,8 @@ mod tests {
                 "bot"
             ]
         );
+        // A bound thread scopes the consumer to its app via --profile.
+        let scoped = event_consume_argv(Identity::Bot, Some("cli_x"));
+        assert!(scoped.windows(2).any(|w| w == ["--profile", "cli_x"]));
     }
 }
