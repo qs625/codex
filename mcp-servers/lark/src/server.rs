@@ -43,8 +43,8 @@ use crate::cli::reply_message_argv;
 use crate::cli::run_json;
 use crate::cli::search_messages_argv;
 use crate::cli::send_message_argv;
+use crate::router::InboundRouter;
 use crate::schema;
-use crate::subscription::Subscriber;
 use crate::subscription::mcp_input_declared;
 
 pub const SEND_MESSAGE_TOOL: &str = "lark_send_message";
@@ -129,12 +129,18 @@ struct GetChatArgs {
 pub struct LarkMcpServer {
     identity: Identity,
     tools: Arc<Vec<Tool>>,
-    subscriber: Mutex<Option<Subscriber>>,
+    /// Process-wide inbound router shared across all sessions. Owns the single
+    /// per-app `event consume` consumer and routes messages to threads.
+    router: Arc<InboundRouter>,
     /// Thread-scoped state store, shared across all sessions of one process.
     store: Arc<crate::store::Store>,
     /// The thread this session belongs to, captured from `initialize`'s
     /// `meta.threadId`. `None` in stdio mode or before initialize.
     thread_id: Mutex<Option<String>>,
+    /// The (thread_id, handle) this session is registered under, so `Drop`
+    /// can unregister without awaiting the tokio mutex and without deleting a
+    /// newer session's peer.
+    registration: std::sync::Mutex<Option<(String, crate::router::SessionHandle)>>,
     /// Whether the client declared the `mcp-input` capability. Captured during
     /// `initialize` (where the client capabilities are authoritative) so that
     /// `on_initialized` does not depend on peer-info timing.
@@ -142,7 +148,11 @@ pub struct LarkMcpServer {
 }
 
 impl LarkMcpServer {
-    pub fn new(identity: Identity, store: Arc<crate::store::Store>) -> Self {
+    pub fn new(
+        identity: Identity,
+        store: Arc<crate::store::Store>,
+        router: Arc<InboundRouter>,
+    ) -> Self {
         Self {
             identity,
             tools: Arc::new(vec![
@@ -155,9 +165,10 @@ impl LarkMcpServer {
                 auth_login_tool(),
                 auth_poll_tool(),
             ]),
-            subscriber: Mutex::new(None),
+            router,
             store,
             thread_id: Mutex::new(None),
+            registration: std::sync::Mutex::new(None),
             mcp_input_declared: AtomicBool::new(false),
         }
     }
@@ -364,22 +375,56 @@ impl LarkMcpServer {
         }
     }
 
-    /// Replace the running inbound subscriber so it consumes events for `app_id`
-    /// (or the legacy global consumer when `None`). Used when a thread binds to
-    /// an app mid-session, so inbound push matches outbound immediately.
+    /// Re-register this thread with the shared router under `app_id` (or the
+    /// legacy default consumer when `None`). Used when a thread binds to an app
+    /// mid-session, so inbound push matches outbound immediately.
     async fn retarget_subscriber(
         &self,
         app_id: Option<String>,
         peer: rmcp::service::Peer<RoleServer>,
     ) {
-        let mut guard = self.subscriber.lock().await;
-        if guard.is_none() {
-            // Inbound push was not enabled for this session; nothing to retarget.
+        // Respect the capability gate: a session that never declared `mcp-input`
+        // must not become a delivery target (its client would drop the pushes).
+        if !self.mcp_input_declared_cached() {
             return;
         }
-        // Dropping the old Subscriber aborts its `event consume` task.
-        *guard = Some(Subscriber::spawn(peer, app_id));
+        let Some(thread_id) = self.thread_id().await else {
+            // No thread identity: nothing to route to.
+            return;
+        };
+        if app_id.is_none() {
+            // Unbinding: drop any existing registration for this thread so a
+            // stale peer is not left behind. Re-registering `None` is refused
+            // by the router anyway, so this is the only way to clear it.
+            self.unregister_current();
+            return;
+        }
+        let handle = self.router.register_thread(&thread_id, app_id, peer);
+        if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
+            *guard = Some((thread_id, handle));
+        }
         tracing::info!("inbound Lark message push re-targeted to the bound app");
+    }
+
+    /// Remove this session's current registration (if any), then forget it.
+    fn unregister_current(&self) {
+        let registration = match self.registration.lock() {
+            Ok(mut guard) => guard.take(),
+            Err(_) => return,
+        };
+        if let Some((thread_id, handle)) = registration {
+            self.router.unregister_thread(&thread_id, &handle);
+        }
+    }
+}
+
+impl Drop for LarkMcpServer {
+    fn drop(&mut self) {
+        // The session is ending; stop routing to its (now dead) peer so the
+        // consumer never pushes into a closed session and is reclaimed once the
+        // last thread for its app leaves. The session handle ensures an old
+        // session never deletes a newer session registered under the same thread.
+        self.unregister_current();
     }
 }
 
@@ -529,26 +574,40 @@ impl ServerHandler for LarkMcpServer {
                 );
                 return;
             }
+            // Only thread-scoped HTTP sessions participate in inbound routing.
+            // The legacy stdio transport has no thread identity and is not a
+            // delivery target (it is used only for tools/list and transport
+            // tests); do not register it.
+            let Some(thread_id) = self.thread_id().await else {
+                tracing::info!("no thread identity; inbound Lark push not registered");
+                return;
+            };
             // Scope inbound push to the thread's bound app when one exists, so a
             // per-thread bot receives its own events rather than the CLI's
-            // currently-active app. Resolve it before taking the subscriber lock.
-            let app_id = match self.thread_id().await {
-                Some(thread_id) => self
-                    .store
-                    .get_binding(&thread_id)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|binding| binding.app_id),
-                None => None,
-            };
-            let mut guard = self.subscriber.lock().await;
-            if guard.is_some() {
+            // currently-active app.
+            let app_id = self
+                .store
+                .get_binding(&thread_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|binding| binding.app_id);
+            if app_id.is_none() {
+                // Unbound thread: nothing to consume yet. Auth retarget will
+                // register once an app is bound.
+                tracing::info!(
+                    thread_id = %thread_id,
+                    "inbound Lark push deferred until the thread binds an app"
+                );
                 return;
             }
-            let subscriber = Subscriber::spawn(context.peer, app_id);
-            *guard = Some(subscriber);
-            tracing::info!("inbound Lark message push enabled");
+            let handle = self
+                .router
+                .register_thread(&thread_id, app_id, context.peer.clone());
+            if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
+                *guard = Some((thread_id.clone(), handle));
+            }
+            tracing::info!(thread_id = %thread_id, "inbound Lark message push registered");
         }
     }
 }
@@ -776,7 +835,8 @@ mod tests {
         let store = Arc::new(
             futures_lite_block_on(crate::store::Store::open_in_memory()).expect("in-memory store"),
         );
-        LarkMcpServer::new(Identity::Bot, store)
+        let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
+        LarkMcpServer::new(Identity::Bot, store, router)
     }
 
     #[tokio::test]
@@ -795,7 +855,8 @@ mod tests {
     #[tokio::test]
     async fn unbound_thread_payload_is_typed_lark_not_bound() {
         let store = Arc::new(crate::store::Store::open_in_memory().await.unwrap());
-        let server = LarkMcpServer::new(Identity::Bot, store);
+        let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
+        let server = LarkMcpServer::new(Identity::Bot, store, router);
         let result = server.not_bound_result("thread-x").await.unwrap();
         let payload = result.structured_content.unwrap();
         assert_eq!(payload["ok"], json!(false));

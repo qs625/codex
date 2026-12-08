@@ -75,6 +75,14 @@ pub struct PendingAuth {
     pub expires_at: i64,
 }
 
+/// A Feishu chat pinned to one Morpheus thread for inbound routing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatRoute {
+    pub chat_id: String,
+    pub thread_id: String,
+    pub app_id: Option<String>,
+}
+
 /// Thread-scoped state store. Cheap to clone (the pool is an `Arc` internally).
 #[derive(Clone)]
 pub struct Store {
@@ -233,6 +241,46 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// The thread a Feishu chat is pinned to, if any.
+    pub async fn get_chat_route(&self, chat_id: &str) -> Result<Option<ChatRoute>> {
+        let row = sqlx::query_as::<_, (String, String, Option<String>)>(
+            "SELECT chat_id, thread_id, app_id FROM chat_routes WHERE chat_id = ?",
+        )
+        .bind(chat_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(chat_id, thread_id, app_id)| ChatRoute {
+            chat_id,
+            thread_id,
+            app_id,
+        }))
+    }
+
+    /// Pin a chat to a thread. Idempotent: an existing pin is left in place so a
+    /// chat never migrates to a different thread mid-conversation. Returns
+    /// `true` when this call created the pin, `false` when one already existed.
+    pub async fn upsert_chat_route(
+        &self,
+        chat_id: &str,
+        thread_id: &str,
+        app_id: Option<&str>,
+    ) -> Result<bool> {
+        let now = now_iso();
+        let result = sqlx::query(
+            "INSERT INTO chat_routes (chat_id, thread_id, app_id, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?) \
+             ON CONFLICT(chat_id) DO NOTHING",
+        )
+        .bind(chat_id)
+        .bind(thread_id)
+        .bind(app_id)
+        .bind(&now)
+        .bind(&now)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
     }
 
     /// Complete a successful authorization: write the binding and drop the
@@ -413,6 +461,42 @@ mod tests {
             "cli_a"
         );
         assert!(store.get_pending("t1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn chat_route_persists_across_reopen_and_never_repoints() {
+        let dir = std::env::temp_dir().join(format!("lark-route-{}", uuid_like()));
+        {
+            let store = Store::open(&dir).await.unwrap();
+            assert!(store.get_chat_route("oc_1").await.unwrap().is_none());
+            store
+                .upsert_chat_route("oc_1", "thread-a", Some("cli_a"))
+                .await
+                .unwrap();
+            store.close().await;
+        }
+        {
+            let store = Store::open(&dir).await.unwrap();
+            let route = store.get_chat_route("oc_1").await.unwrap().unwrap();
+            assert_eq!(route.thread_id, "thread-a");
+            assert_eq!(route.app_id.as_deref(), Some("cli_a"));
+            // Re-pinning an existing chat is a no-op: it stays on its thread.
+            store
+                .upsert_chat_route("oc_1", "thread-b", Some("cli_a"))
+                .await
+                .unwrap();
+            assert_eq!(
+                store
+                    .get_chat_route("oc_1")
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .thread_id,
+                "thread-a"
+            );
+            store.close().await;
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

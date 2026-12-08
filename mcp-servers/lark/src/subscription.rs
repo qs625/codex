@@ -1,33 +1,33 @@
-//! Inbound push subscriber: drives `lark-cli event consume` and forwards each
-//! decoded message into the MCP client as an `mcp-input` notification.
+//! Inbound push subscriber: drives `lark-cli event consume` and hands each
+//! decoded message to the process-wide [`crate::router::InboundRouter`], which
+//! routes it to exactly one MCP session.
 //!
 //! Lifecycle contract:
-//! - Only started when the client declared the `mcp-input` capability extension
-//!   (see [`mcp_input_declared`]).
+//! - One consumer per app for the whole process (lark-cli splits events across
+//!   concurrent consumers, so there must never be more than one). The router
+//!   reference-counts registered threads and owns the consumer lifecycle.
 //! - stdin is held open (not dropped) so the CLI never sees EOF and shuts down.
 //! - stderr is read until the `[event] ready event_key=` marker appears; only
 //!   then do we start reading stdout. This avoids racing the handshake.
 //! - stdout is parsed as NDJSON, one event per line.
-//! - On unexpected exit the subscriber restarts exactly once within the server
-//!   lifetime; further exits are logged and left dead (no infinite restart).
+//! - On unexpected exit the consumer restarts exactly once; after a further
+//!   exit it asks the router to rebuild it on a delay (see
+//!   [`crate::router::InboundRouter::on_consumer_stopped`]) rather than
+//!   restarting unboundedly in-place.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use rmcp::model::CustomNotification;
 use rmcp::model::ExtensionCapabilities;
-use rmcp::model::ServerNotification;
-use rmcp::service::Peer;
-use rmcp::service::RoleServer;
 use tokio::io::AsyncBufReadExt;
 use tokio::process::Command;
 
 use crate::cli::Identity;
 use crate::cli::event_consume_argv;
-use crate::events::notification_params;
 use crate::events::parse_event_line;
+use crate::router::InboundRouter;
 
 /// Canonical capability extension key the client advertises to enable inbound
 /// server-pushed inputs.
@@ -44,7 +44,7 @@ pub fn mcp_input_declared(extensions: Option<&ExtensionCapabilities>) -> bool {
     extensions.is_some_and(|extensions| extensions.contains_key(MCP_INPUT_EXTENSION_KEY))
 }
 
-/// Handle to the running subscriber task. Dropping the server aborts the task.
+/// Handle to the running consumer task. Dropping it aborts the task.
 pub struct Subscriber {
     task: tokio::task::JoinHandle<()>,
 }
@@ -56,33 +56,49 @@ impl Drop for Subscriber {
 }
 
 impl Subscriber {
-    /// Spawn the subscriber loop. Inbound `im.message.receive_v1` is bot-only in
-    /// `lark-cli`, so the subscriber always runs as bot regardless of the
-    /// outbound sending identity. The `restart_allowed` flag is shared with the
-    /// loop and guarantees at most one restart across the server lifetime.
-    pub fn spawn(peer: Peer<RoleServer>, app_id: Option<String>) -> Self {
+    /// Spawn the consumer loop for one app. Inbound `im.message.receive_v1` is
+    /// bot-only in `lark-cli`, so the consumer always runs as bot regardless of
+    /// the outbound sending identity. The `restart_allowed` flag guarantees at
+    /// most one restart across the consumer's lifetime.
+    pub fn spawn(router: Arc<InboundRouter>, app_id: Option<String>) -> Self {
         let restart_allowed = Arc::new(AtomicBool::new(true));
         let task = tokio::spawn(async move {
-            run_supervisor(peer, app_id, restart_allowed).await;
+            run_supervisor(router, app_id, restart_allowed).await;
         });
         Self { task }
+    }
+
+    /// Whether the consumer task has finished (exited after its restart budget).
+    /// The router uses this to respawn a consumer instead of treating a dead
+    /// handle as alive forever.
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
+    /// A no-op subscriber handle for tests that only exercise routing/refcount
+    /// without launching a real `lark-cli` child.
+    #[cfg(test)]
+    pub fn idle() -> Self {
+        Self {
+            task: tokio::spawn(async {}),
+        }
     }
 }
 
 async fn run_supervisor(
-    peer: Peer<RoleServer>,
+    router: Arc<InboundRouter>,
     app_id: Option<String>,
     restart_allowed: Arc<AtomicBool>,
 ) {
     let identity = Identity::Bot;
-    if let Err(err) = run_once(identity, app_id.as_deref(), peer.clone()).await {
+    if let Err(err) = run_once(identity, app_id.as_deref(), Arc::clone(&router)).await {
         tracing::warn!(error = %err, "lark-cli event consumer exited with error");
     }
 
     // Exactly one restart for the server lifetime.
     if restart_allowed.swap(false, Ordering::SeqCst) {
         tracing::info!("restarting lark-cli event consumer once after exit");
-        if let Err(err) = run_once(identity, app_id.as_deref(), peer).await {
+        if let Err(err) = run_once(identity, app_id.as_deref(), Arc::clone(&router)).await {
             tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
         }
     } else {
@@ -90,6 +106,11 @@ async fn run_supervisor(
             "lark-cli event consumer exited again; not restarting (restart budget spent)"
         );
     }
+
+    // The consumer is now stopped (restart budget spent). Ask the router to
+    // rebuild it on a delay so inbound push recovers even if no new session
+    // registers; reconcile leaves a newer consumer alone if one exists.
+    router.on_consumer_stopped(app_id);
 }
 
 /// Spawn the CLI, wait for the ready marker, then stream events until the
@@ -97,7 +118,7 @@ async fn run_supervisor(
 async fn run_once(
     identity: Identity,
     app_id: Option<&str>,
-    peer: Peer<RoleServer>,
+    router: Arc<InboundRouter>,
 ) -> anyhow::Result<()> {
     let argv = event_consume_argv(identity, app_id);
     let (program, args) = argv
@@ -173,15 +194,7 @@ async fn run_once(
         let Some(message) = parse_event_line(&line) else {
             continue;
         };
-        let params = notification_params(&message);
-        let notification = CustomNotification::new(MCP_INPUT_METHOD, Some(params));
-        if let Err(err) = peer
-            .send_notification(ServerNotification::CustomNotification(notification))
-            .await
-        {
-            tracing::warn!(error = %err, "failed to forward lark message push");
-            break;
-        }
+        router.dispatch(app_id, &message).await;
     }
 
     let status = child.wait().await;

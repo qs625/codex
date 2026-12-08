@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod cli;
 pub mod events;
+pub mod router;
 pub mod server;
 pub mod store;
 pub mod subscription;
