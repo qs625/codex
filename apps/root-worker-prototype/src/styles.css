@@ -3405,7 +3405,8 @@ body.macos-window-chrome
 .event-row,
 .tool-row,
 .artifact-row,
-.compact-row {
+.compact-row,
+.mcp-input-row {
   display: flex;
   align-items: flex-start;
   gap: 14px;
@@ -9809,8 +9810,9 @@ button.input-fact-content {
 }
 
 /* Inbound inputs sit on the right like the user's own messages. The cluster
-   reuses `.message-row-user` geometry (row-reverse, no avatar, flex 0 1 76%,
-   16px radius); only the source header differs. */
+   reuses `.message-row-user` geometry (row-reverse, no avatar, narrower main,
+   16px radius); only the source header differs. `.mcp-input-row` also joins the
+   flex row group above so `flex-direction`/`flex-basis` actually apply. */
 .mcp-input-row.mcp-input-row-user {
   flex-direction: row-reverse;
 }
