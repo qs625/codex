@@ -141,6 +141,64 @@ fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) ->
     argv
 }
 
+/// Append `--profile <appId>` so a call targets one specific app's credentials.
+/// Profile names are the app ids in `lark-cli`, so an explicit app selection is
+/// exactly `--profile <appId>`.
+fn push_profile(argv: &mut Vec<String>, app_id: &str) {
+    argv.push("--profile".to_string());
+    argv.push(app_id.to_string());
+}
+
+/// Insert `--profile <appId>` for the IM argv builders, keeping the `--as`
+/// identity selection intact.
+pub fn with_profile(mut argv: Vec<String>, app_id: &str) -> Vec<String> {
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `auth` commands do not accept `--as` (they operate on the app's token store,
+/// not a sending identity), so build their argv without it.
+fn auth_base_argv(subcommand: &[&str]) -> Vec<String> {
+    let mut argv: Vec<String> = vec!["lark-cli".to_string()];
+    argv.extend(subcommand.iter().copied().map(str::to_string));
+    argv
+}
+
+/// `lark-cli auth status --json --profile <appId>`.
+pub fn auth_status_argv(app_id: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["auth", "status"]);
+    argv.push("--json".to_string());
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `lark-cli auth login --no-wait --json --domain all --profile <appId>`.
+pub fn auth_login_argv(app_id: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["auth", "login"]);
+    argv.push("--no-wait".to_string());
+    argv.push("--json".to_string());
+    argv.push("--domain".to_string());
+    argv.push("all".to_string());
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `lark-cli auth login --device-code <code> --json --profile <appId>`.
+pub fn auth_poll_argv(app_id: &str, device_code: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["auth", "login"]);
+    argv.push("--device-code".to_string());
+    argv.push(device_code.to_string());
+    argv.push("--json".to_string());
+    push_profile(&mut argv, app_id);
+    argv
+}
+
+/// `lark-cli profile list` — the apps `lark-cli` knows about, used to guide an
+/// unbound thread (and to validate `auth_login(app_id)`).
+pub fn profile_list_argv() -> Vec<String> {
+    auth_base_argv(&["profile", "list"])
+}
+
 /// `lark_send_message` -> `lark-cli im +messages-send`.
 pub fn send_message_argv(
     identity: Identity,

@@ -1,5 +1,12 @@
+use std::sync::Arc;
+
+use anyhow::Context;
 use rmcp::ServiceExt;
 use rmcp::transport::io::stdio;
+use rmcp::transport::streamable_http_server::StreamableHttpServerConfig;
+use rmcp::transport::streamable_http_server::StreamableHttpService;
+use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
+use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::SubscriberExt;
@@ -7,18 +14,126 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use lark::Identity;
 use lark::LarkMcpServer;
+use lark::Store;
+
+const DEFAULT_LISTEN: &str = "127.0.0.1:8790";
+const MCP_PATH: &str = "/mcp";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // Logs must go to stderr: stdout is the MCP JSON-RPC transport.
-    let fmt_layer = tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")));
-    let _ = tracing_subscriber::registry().with(fmt_layer).try_init();
+    let home = lark::store::state_home_from_env();
+    init_logging(&home);
 
+    let store = Arc::new(Store::open(&home).await?);
+
+    // Default transport is the standalone HTTP service (one process for all
+    // threads). `--stdio` (or LARK_MCP_STDIO=1) selects the legacy stdio
+    // transport, used by tests and local stdio wiring.
+    if stdio_requested() {
+        run_stdio(store).await
+    } else {
+        run_http(store, resolve_listen_addr()).await
+    }
+}
+
+/// Logs always go to stderr (stdout may be the MCP stdio transport) and, when
+/// the state home is writable, also to `~/.lark-mcp/logs/lark-mcp.log` so a
+/// launchd-managed process keeps a durable log without external redirection.
+fn init_logging(home: &std::path::Path) {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let stderr_layer = tracing_subscriber::fmt::layer()
+        .with_writer(std::io::stderr)
+        .with_filter(filter.clone());
+
+    let logs_dir = lark::store::logs_dir(home);
+    let file_layer = std::fs::create_dir_all(&logs_dir).ok().and_then(|()| {
+        let _ = lark::store::ensure_private_dir(&logs_dir);
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(logs_dir.join("lark-mcp.log"))
+            .ok()
+    });
+
+    match file_layer {
+        Some(file) => {
+            let file_layer = tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(file))
+                .with_filter(filter);
+            let _ = tracing_subscriber::registry()
+                .with(stderr_layer)
+                .with(file_layer)
+                .try_init();
+        }
+        None => {
+            let _ = tracing_subscriber::registry().with(stderr_layer).try_init();
+        }
+    }
+}
+
+fn stdio_requested() -> bool {
+    if std::env::args().any(|arg| arg == "--stdio") {
+        return true;
+    }
+    matches!(std::env::var("LARK_MCP_STDIO"), Ok(value) if !value.trim().is_empty() && value != "0")
+}
+
+fn resolve_listen_addr() -> String {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--listen"
+            && let Some(value) = args.next()
+        {
+            return value;
+        }
+        if let Some(value) = arg.strip_prefix("--listen=") {
+            return value.to_string();
+        }
+    }
+    match std::env::var("LARK_MCP_LISTEN") {
+        Ok(value) if !value.trim().is_empty() => value,
+        _ => DEFAULT_LISTEN.to_string(),
+    }
+}
+
+async fn run_stdio(store: Arc<Store>) -> anyhow::Result<()> {
     let identity = Identity::from_env();
-    let server = LarkMcpServer::new(identity);
+    let server = LarkMcpServer::new(identity, store);
     let running = server.serve(stdio()).await?;
     running.waiting().await?;
+    Ok(())
+}
+
+async fn run_http(store: Arc<Store>, addr: String) -> anyhow::Result<()> {
+    let identity = Identity::from_env();
+    let cancellation_token = CancellationToken::new();
+
+    // A fresh `LarkMcpServer` per session keeps the captured `threadId` isolated
+    // while the SQLite store is shared across all sessions in this one process.
+    let service: StreamableHttpService<LarkMcpServer, LocalSessionManager> =
+        StreamableHttpService::new(
+            {
+                let store = Arc::clone(&store);
+                move || Ok(LarkMcpServer::new(identity, Arc::clone(&store)))
+            },
+            Arc::new(LocalSessionManager::default()),
+            StreamableHttpServerConfig {
+                stateful_mode: true,
+                cancellation_token: cancellation_token.child_token(),
+                ..Default::default()
+            },
+        );
+
+    let router = axum::Router::new().nest_service(MCP_PATH, service);
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .with_context(|| format!("bind lark MCP HTTP listener on {addr}"))?;
+    let local = listener.local_addr()?;
+    tracing::info!(%local, path = MCP_PATH, "lark MCP HTTP service listening");
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async move { cancellation_token.cancelled_owned().await })
+        .await
+        .context("lark MCP HTTP server exited")?;
     Ok(())
 }

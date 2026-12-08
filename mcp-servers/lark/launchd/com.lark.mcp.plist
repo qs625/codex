@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.lark.mcp</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__LARK_MCP_BIN__</string>
+    <string>--listen</string>
+    <string>127.0.0.1:8790</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>LARK_MCP_HOME</key>
+    <string>__LARK_MCP_HOME__</string>
+    <key>RUST_LOG</key>
+    <string>info</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardErrorPath</key>
+  <string>__LARK_MCP_HOME__/logs/launchd.err.log</string>
+  <key>StandardOutPath</key>
+  <string>__LARK_MCP_HOME__/logs/launchd.out.log</string>
+</dict>
+</plist>
