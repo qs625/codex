@@ -394,6 +394,8 @@ test("reply card renders delivered state with quote and no resend", () => {
         timestamp: "12:00",
         attachments: [],
         replyCard: {
+          threadId: "thread-1",
+          inputId: "lark-in-1",
           status: "delivered",
           sourceLabel: "飞书",
           quotedText: "got it",
@@ -422,6 +424,8 @@ test("reply card offers resend only for unavailable", () => {
         timestamp: "12:00",
         attachments: [],
         replyCard: {
+          threadId: "thread-1",
+          inputId: "lark-in-1",
           status: "unavailable",
           sourceLabel: "飞书",
           reason: "network down",

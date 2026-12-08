@@ -82,6 +82,12 @@ function shouldMergeConversationEntry(
     if (previousEntry.turnId !== nextEntry.turnId) {
       return false;
     }
+    // Reply result cards are first-class rows; never merge them into a tool
+    // group (the renderer shows one ReplyCardRow per cell and would drop the
+    // other entries).
+    if (previousEntry.replyCard || nextEntry.replyCard) {
+      return false;
+    }
     // Patch entries only merge inside a known turn: two entries whose turn id
     // is unknown may belong to different turns, so keep them separate.
     if (

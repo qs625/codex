@@ -438,7 +438,7 @@ test("HTTP rejects browser-origin and non-JSON POSTs before any tool side effect
 test("actual main adapter uses owned, selected, then any existing host without UI activation", async () => {
   const { createBrowserPanelTabLifecycle } = require("./browserPanelTabs.cjs");
   const source = readFileSync(path.join(__dirname, "main.cjs"), "utf8");
-  const start = source.indexOf("const browserMcpTools = createBrowserMcpTools(");
+  const start = source.indexOf("const browserMcpAdapter = {");
   const end = source.indexOf("const browserMcpServer =", start);
   const windows = [{ id: 1, isDestroyed: () => false }, { id: 2, isDestroyed: () => false }];
   const panels = new Map();

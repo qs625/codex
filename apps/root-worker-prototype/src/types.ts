@@ -1121,9 +1121,14 @@ export type ConversationEntry = {
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
   };
   replyCard?: {
+    /// Thread id used only to route a resend; never shown.
+    threadId: string;
     /// ok + error.code drive the rendering branch; the message is shown as the
     /// human-readable reason but never parsed for behavior.
     status: "delivered" | "unsupported_content" | "unavailable" | "invalid" | "not_found";
+    /// The original inbound input id, used only to replay the same content on
+    /// "resend" (never shown in the UI).
+    inputId: string;
     sourceLabel: string;
     quotedText?: string;
     reason?: string;

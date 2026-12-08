@@ -80,6 +80,7 @@ const invokeChannels = {
       readGitSnapshot readGitCommitFiles readGitCommitFileDiff readGitFileDiff
       lspDefinition lspStatus openLink sendMessage
       interruptTurn respondServerRequest rejectServerRequest requestMicrophoneAccess
+      resendReply
     `,
   ),
   ...invokeChannelGroup(

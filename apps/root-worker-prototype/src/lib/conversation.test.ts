@@ -779,6 +779,91 @@ test("unsupported_content and unavailable reply errors map to distinct card stat
   assert.equal(unavailable?.replyCard?.canResend, true);
 });
 
+test("reply card and adjacent same-turn tool calls stay in separate cells", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const tool = {
+    type: "builtinToolCall" as const,
+    id: "tool-2",
+    tool: "read_file",
+    status: "completed" as const,
+    arguments: {},
+    output: {},
+  };
+  const cells = buildConversationCells(
+    buildConversationEntries(makeThread([larkInput, replyCall, tool])),
+  );
+  const replyCells = cells.filter((cell) =>
+    cell.entries.some((entry) => entry.replyCard),
+  );
+  const toolCells = cells.filter((cell) =>
+    cell.entries.some((entry) => entry.id === "tool-2"),
+  );
+  assert.equal(replyCells.length, 1);
+  assert.equal(replyCells[0]!.entries.length, 1);
+  assert.equal(toolCells.length, 1);
+  assert.ok(!toolCells[0]!.entries.some((entry) => entry.replyCard));
+});
+
+test("fold cell id is anchored on the first item so a growing tail keeps its open state", () => {
+  const tool = (id: string) => ({
+    id,
+    kind: "tool" as const,
+    author: "agent",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    toolName: "read_file",
+    toolStatus: "completed" as const,
+  });
+  const first = foldConversationActivity(
+    buildConversationCells([tool("t1"), tool("t2")]),
+    { threadStreaming: true },
+  );
+  const grown = foldConversationActivity(
+    buildConversationCells([tool("t1"), tool("t2"), tool("t3")]),
+    { threadStreaming: true },
+  );
+  assert.equal(first[0]?.kind, "activityFold");
+  assert.equal(grown[0]?.kind, "activityFold");
+  assert.equal(first[0]?.id, grown[0]?.id);
+});
+
+test("system event rows (recovery) are not folded as activity", () => {
+  const recovery = {
+    id: "rec-1",
+    kind: "event" as const,
+    author: "system",
+    role: "system" as const,
+    text: "Runtime recovered",
+    timestamp: "",
+    attachments: [],
+  };
+  const cells = buildConversationCells([recovery]);
+  const folded = foldConversationActivity(cells, { threadStreaming: false });
+  assert.equal(folded[0]?.kind, "event");
+  assert.equal(folded[0]?.id, "rec-1");
+});
+
 test("mixed annotations keep original indices across malformed input and selections", () => {
   const annotation = {
     type: "conversationAnnotation",

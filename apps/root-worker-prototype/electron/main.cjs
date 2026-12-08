@@ -5,7 +5,7 @@ const { createRendererOutputCapture } = require("./rendererOutputCapture.cjs");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
-const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
+const { createBrowserMcpTools, callReplyTool } = require("./browserMcpTools.cjs");
 const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
@@ -365,7 +365,7 @@ const appServerClient = new AppServerClient({
 // `reply` MCP tool uses it to resolve `input_id` -> source/ref; the model never
 // supplies thread identity or the input list.
 const clientInputIndex = createClientInputIndex();
-const browserMcpTools = createBrowserMcpTools({
+const browserMcpAdapter = {
   ownershipChanged: tab => {
     const panel = browserPanelForTab(tab);
     if (panel) captureBrowserWindowNavigation(panel);
@@ -453,7 +453,8 @@ const browserMcpTools = createBrowserMcpTools({
   },
   appExit: (code) =>
     exitPayloadAfterOwnedChildrenStopped(code, "Runtime restart"),
-});
+};
+const browserMcpTools = createBrowserMcpTools(browserMcpAdapter);
 const browserMcpServer = createBrowserMcpServer(browserMcpTools, {
   onSseConnect: (threadId) => {
     // A thread just became reachable: flush any schedule fires that could not
@@ -1399,6 +1400,23 @@ function registerIpcHandler(channel, handler) {
 ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
 );
+
+// Renderer-initiated resend for a failed `reply` card. Reuses the same reply
+// dispatch as the MCP tool so the platform transport and typed errors match
+// exactly; it never creates a new input or opens a modal.
+ipcMain.handle("codex:resendReply", async (_event, payload = {}) => {
+  const threadId = typeof payload.threadId === "string" ? payload.threadId : "";
+  const inputId = typeof payload.inputId === "string" ? payload.inputId : "";
+  const text = typeof payload.text === "string" ? payload.text : "";
+  if (!threadId || !inputId || !text.trim()) {
+    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, inputId, and text" } };
+  }
+  const result = await callReplyTool(
+    { input_id: inputId, content: { type: "text", text } },
+    { threadId, adapter: browserMcpAdapter },
+  );
+  return result?.mcpResult?.structuredContent ?? { ok: false, error: { code: "unavailable", message: "Empty reply result." } };
+});
 
 ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
   const window = applicationWindowForEvent(windows, event);

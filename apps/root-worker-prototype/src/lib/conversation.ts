@@ -279,6 +279,7 @@ export function buildConversationState(
               timestamp,
               eventCommandLookup,
               inputSourceById,
+              threadId: thread.id,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
                 displayItem.operation === "childCompletion" &&
@@ -698,6 +699,7 @@ function buildConversationItemEntries(
     timestamp,
     eventCommandLookup = new Map(),
     inputSourceById = new Map(),
+    threadId = "",
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
@@ -711,6 +713,7 @@ function buildConversationItemEntries(
         text: string;
       }
     >;
+    threadId?: string;
     suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
@@ -1038,6 +1041,7 @@ function buildConversationItemEntries(
         author,
         timestamp,
         inputSourceById,
+        threadId,
       );
       if (replyCardEntry) {
         return [replyCardEntry];
@@ -1588,6 +1592,7 @@ function buildReplyCardEntry(
     string,
     { kind: "client" | "agent" | "event" | "external_app"; label?: string; text: string }
   >,
+  threadId: string,
 ): ConversationEntry | null {
   if (item.server !== MORPHEUS_BROWSER_SERVER_NAME || item.tool !== "reply") {
     return null;
@@ -1618,6 +1623,8 @@ function buildReplyCardEntry(
     attachments: [],
     replyCard: {
       status,
+      threadId,
+      inputId,
       sourceLabel,
       ...(quotedText ? { quotedText } : {}),
       ...(reason ? { reason } : {}),

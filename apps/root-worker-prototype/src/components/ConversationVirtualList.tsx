@@ -522,6 +522,9 @@ export const ConversationVirtualList = memo(function ConversationVirtualList({
     setToolCellOpenOverrides((current) =>
       retainLiveToolCellOpenOverrides(current, indexedCellsById),
     );
+    setFoldOpenOverrides((current) =>
+      retainLiveToolCellOpenOverrides(current, indexedCellsById),
+    );
   }, [indexedCellsById]);
 
   const layout = useMemo(

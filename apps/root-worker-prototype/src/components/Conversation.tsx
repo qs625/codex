@@ -819,11 +819,43 @@ export const ReplyCardRow = memo(function ReplyCardRow({
   entry: ConversationEntry;
 }) {
   const { t } = useI18n("conversation");
+  const [resendState, setResendState] = useState<
+    "idle" | "sending" | "sent" | "failed"
+  >("idle");
+  const [resendError, setResendError] = useState<string | null>(null);
   const card = entry.replyCard;
   if (!card) {
     return null;
   }
   const { status, sourceLabel, quotedText, reason, canResend } = card;
+  const handleResend = async () => {
+    if (resendState === "sending" || !quotedText) return;
+    const resend =
+      typeof window === "undefined" ? undefined : window.codexDesktop?.resendReply;
+    if (!resend) {
+      setResendState("failed");
+      setResendError(t("replyResendUnavailable"));
+      return;
+    }
+    setResendState("sending");
+    setResendError(null);
+    try {
+      const result = await resend({
+        threadId: card.threadId,
+        inputId: card.inputId,
+        text: quotedText,
+      });
+      if (result?.ok) {
+        setResendState("sent");
+      } else {
+        setResendState("failed");
+        setResendError(result?.error?.message ?? null);
+      }
+    } catch (error) {
+      setResendState("failed");
+      setResendError(error instanceof Error ? error.message : null);
+    }
+  };
   const title =
     status === "delivered"
       ? t("replyDelivered")
@@ -863,9 +895,17 @@ export const ReplyCardRow = memo(function ReplyCardRow({
         {reason ? <p className="reply-card-reason">{reason}</p> : null}
         {canResend ? (
           <div className="reply-card-actions">
-            <button type="button" className="reply-card-resend">
-              {t("replyResend")}
+            <button
+              type="button"
+              className="reply-card-resend"
+              disabled={resendState === "sending" || resendState === "sent"}
+              onClick={handleResend}
+            >
+              {resendState === "sent" ? t("replyDelivered") : t("replyResend")}
             </button>
+            {resendState === "failed" && resendError ? (
+              <span className="reply-card-resend-error">{resendError}</span>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -1,20 +1,29 @@
 import type { ConversationCell } from "../types";
 
 /// Left-side activity that collapses under the outer "N activities" block:
-/// tool groups, patches, reasoning rows, and command/event activity. Messages,
-/// inbound inputs, artifacts, compactions, and injected context stay in place.
+/// tool groups, patches, and command activity. Messages, inbound inputs,
+/// artifacts, compactions, injected context, and system rows (recovery/error
+/// banners, plan, goal, review mode, web search, …) stay visible so users keep
+/// seeing runtime health signals while the block is collapsed.
 function isActivityCell(cell: ConversationCell): boolean {
   // A reply result card is a first-class visible row, not left-side activity.
   if (cell.entries.some((entry) => entry.replyCard)) {
     return false;
   }
-  return cell.kind === "tool" || cell.kind === "event";
+  if (cell.kind === "tool") {
+    return true;
+  }
+  // Only command activity rows fold; other `event` rows are system notices.
+  return (
+    cell.kind === "event" &&
+    cell.entries.some((entry) => entry.inputFact?.kind === "command")
+  );
 }
 
+/// Fold id anchored on the segment's first cell, which is stable while the tail
+/// keeps growing, so a user-expanded streaming segment never resets to collapsed.
 function foldCellId(cells: ConversationCell[]): string {
-  const first = cells[0];
-  const last = cells[cells.length - 1];
-  return `activity-fold:${first?.id ?? "?"}..${last?.id ?? "?"}`;
+  return `activity-fold:${cells[0]?.id ?? "?"}`;
 }
 
 /**
