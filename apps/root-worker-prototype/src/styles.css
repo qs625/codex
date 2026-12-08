@@ -5515,14 +5515,14 @@ button.input-fact-content {
 .tool-button {
   width: 34px;
   height: 34px;
-  border-radius: 12px;
+  border-radius: 50%;
   color: #57534e;
 }
 
 .send-button {
   width: 44px;
   height: 44px;
-  border-radius: 14px;
+  border-radius: 50%;
   color: #ffffff;
   background: linear-gradient(180deg, #6b7280 0%, #52525b 100%);
   box-shadow: 0 12px 24px rgba(82, 82, 91, 0.24);
@@ -5545,7 +5545,7 @@ button.input-fact-content {
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 14px;
+  border-radius: 50%;
   border: 1px solid rgba(16, 24, 40, 0.12);
   background: #fafaf9;
   color: #57534e;
