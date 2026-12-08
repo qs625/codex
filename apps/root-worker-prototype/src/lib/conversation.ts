@@ -1614,17 +1614,32 @@ function buildReplyCardEntry(
   }
   const args = objectOrNull(item.arguments);
   // Replies are addressed by source, not by a per-input id. `client` is the
-  // default; `lark` carries the inbound platform message id.
+  // default; `lark` carries the inbound platform message id. Normalize exactly
+  // like the server (trim + lowercase) so `source: "Lark"` still resolves.
+  const rawSource =
+    typeof args?.source === "string" ? args.source.trim().toLowerCase() : "";
+  const messageId =
+    typeof args?.message_id === "string" ? args.message_id.trim() : "";
+  // Legacy persisted replies carried `{input_id, content}` with no source. Keep
+  // replaying them as their original card instead of degrading to a client row.
+  const legacyInputId =
+    typeof args?.input_id === "string" ? args.input_id.trim() : "";
+  if (!rawSource && !messageId && legacyInputId) {
+    const legacy = inputSourceById.get(legacyInputId);
+    if (legacy) {
+      return buildLegacyReplyCardEntry(item, legacy, {
+        author,
+        timestamp,
+        threadId,
+      });
+    }
+  }
   const sourceKind =
-    typeof args?.source === "string" && args.source.trim()
-      ? args.source.trim()
-      : "client";
+    rawSource || (messageId ? "lark" : "client");
   const isClient = sourceKind === "client";
   if (!isClient && sourceKind !== "lark") {
     return null;
   }
-  const messageId =
-    typeof args?.message_id === "string" ? args.message_id : "";
   // For Lark, find the inbound input by its platform message id so the card can
   // quote readable body text instead of raw structured JSON.
   const source = messageId
@@ -1687,6 +1702,73 @@ function buildReplyCardEntry(
   // invalid_arguments, unsupported_source, unknown) is just a failed tool call.
   // Returning null lets the caller emit the plain tool row.
   return null;
+}
+
+/// Replay a legacy `{input_id, content}` reply (written before replies were
+/// addressed by source) using the same visible outcome it had originally:
+/// client text was the agent's reply row, external-app success was a delivered
+/// card. Only `completed` payloads reach here; failures still fold as tool rows.
+function buildLegacyReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  legacy: {
+    kind: "client" | "agent" | "event" | "external_app";
+    label?: string;
+    text: string;
+  },
+  {
+    author,
+    timestamp,
+    threadId,
+  }: { author: string; timestamp: string; threadId: string },
+): ConversationEntry | null {
+  if (legacy.kind !== "client" && legacy.kind !== "external_app") {
+    return null;
+  }
+  const payload = replyPayload(item);
+  if (payload?.ok !== true) {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  const content = objectOrNull(args?.content);
+  const isClient = legacy.kind === "client";
+  if (
+    isClient &&
+    content?.type === "text" &&
+    typeof content.text === "string" &&
+    content.text.trim()
+  ) {
+    return {
+      id: item.id,
+      kind: "message" as const,
+      author,
+      role: "agent" as const,
+      text: content.text,
+      timestamp,
+      attachments: [],
+      replyRow: true,
+    };
+  }
+  const quotedText = summarizeReplyContent(content);
+  return {
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text: "reply · delivered",
+    timestamp,
+    attachments: [],
+    replyCard: {
+      status: "delivered",
+      threadId,
+      messageId: "",
+      sourceLabel:
+        legacy.label?.trim() ||
+        getTranslator("conversation")(isClient ? "you" : "externalSource"),
+      ...(quotedText ? { quotedText } : {}),
+      ...(args?.reply_in_thread === true ? { replyInThread: true } : {}),
+      canResend: false,
+    },
+  };
 }
 
 /// Human-readable quote for a delivered reply card, per content type.

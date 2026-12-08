@@ -257,10 +257,13 @@ async function callReplyTool(input, { adapter } = {}) {
   if (!content || typeof content !== "object" || Array.isArray(content)) {
     return replyError("invalid_arguments", "reply requires a content object");
   }
-  const source =
-    typeof input?.source === "string" && input.source.trim()
-      ? input.source.trim().toLowerCase()
-      : "client";
+  const explicitSource =
+    typeof input?.source === "string" ? input.source.trim().toLowerCase() : "";
+  const messageId =
+    typeof input?.message_id === "string" ? input.message_id.trim() : "";
+  // A lark message id without an explicit source still means a lark reply; do
+  // not silently fall back to client and report success without delivering.
+  const source = explicitSource || (messageId ? "lark" : "client");
   const replyInThread = input?.reply_in_thread === true;
   const idempotencyKey =
     typeof input?.idempotency_key === "string" && input.idempotency_key.trim()
@@ -270,7 +273,7 @@ async function callReplyTool(input, { adapter } = {}) {
     return callClientReply(content);
   }
   if (source === "lark") {
-    return callLarkReply(content, input, { adapter, replyInThread, idempotencyKey });
+    return callLarkReply(content, messageId, { adapter, replyInThread, idempotencyKey });
   }
   return replyError(
     "invalid_arguments",
@@ -311,9 +314,7 @@ function callClientReply(content) {
 
 // Feishu/Lark replies are addressed by the inbound message id, which the model
 // reads from the input's structured text (`message.id`).
-async function callLarkReply(content, input, { adapter, replyInThread, idempotencyKey }) {
-  const messageId =
-    typeof input?.message_id === "string" ? input.message_id.trim() : "";
+async function callLarkReply(content, messageId, { adapter, replyInThread, idempotencyKey }) {
   if (!messageId) {
     return replyError(
       "invalid_arguments",
@@ -772,7 +773,7 @@ function createBrowserMcpTools(adapter) {
         return artifactCallResult(normalizeArtifactArguments(input));
       }
       if (toolName === REPLY_TOOL_NAME) {
-        return callReplyTool(input, { threadId, adapter });
+        return callReplyTool(input, { adapter });
       }
       if (isScheduleToolName(toolName)) {
         let store = null;

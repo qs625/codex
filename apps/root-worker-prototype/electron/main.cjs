@@ -1432,7 +1432,7 @@ ipcMain.handle("codex:resendReply", async (_event, payload = {}) => {
       content,
       ...(payload.replyInThread === true ? { reply_in_thread: true } : {}),
     },
-    { threadId, adapter: browserMcpAdapter },
+    { adapter: browserMcpAdapter },
   );
   return result?.mcpResult?.structuredContent ?? { ok: false, error: { code: "unavailable", message: "Empty reply result." } };
 });
