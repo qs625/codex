@@ -2,8 +2,6 @@
 
 use super::*;
 use crate::config::RolloutConfig;
-use crate::session_index::SessionIndexEntry;
-use crate::session_index::append_session_index_entry;
 use chrono::TimeZone;
 use pretty_assertions::assert_eq;
 use protocol::ThreadId;
@@ -3849,7 +3847,8 @@ async fn list_threads_filesystem_asc_paginates_legacy_flat_segmented_heads() -> 
 }
 
 #[tokio::test]
-async fn list_threads_filesystem_search_paginates_same_timestamp_ties() -> std::io::Result<()> {
+async fn list_threads_filesystem_search_without_db_returns_unfiltered_filesystem_results()
+-> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
     let timestamp = "2025-01-03T18-00-00";
@@ -3860,17 +3859,11 @@ async fn list_threads_filesystem_search_paginates_same_timestamp_ties() -> std::
     ];
     for id in ids {
         write_session_file(home.path(), timestamp, id)?;
-        append_session_index_entry(
-            home.path(),
-            &SessionIndexEntry {
-                id: ThreadId::from_string(&id.to_string()).expect("thread id"),
-                thread_name: "Hello matching title".to_string(),
-                updated_at: "2025-01-03T18:00:01Z".to_string(),
-            },
-        )
-        .await?;
     }
 
+    // Titles live only in SQLite now. With no state DB the filesystem search
+    // fallback cannot filter by title, so it returns the unfiltered scan
+    // (graceful degradation, never a panic) instead of reading a sidecar index.
     let default_provider = config.model_provider_id.clone();
     let page1 = RolloutRecorder::list_threads(
         /*state_db_ctx*/ None,

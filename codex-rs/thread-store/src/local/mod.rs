@@ -65,8 +65,6 @@ pub struct LocalThreadStore {
     live_recorders: Arc<Mutex<HashMap<ThreadId, RolloutRecorder>>>,
     thread_name_locks: Arc<Mutex<HashMap<ThreadId, Arc<Mutex<()>>>>>,
     #[cfg(test)]
-    fail_next_title_index_updates: Arc<Mutex<usize>>,
-    #[cfg(test)]
     pub(crate) metadata_projection_reads: Arc<std::sync::atomic::AtomicUsize>,
     #[cfg(test)]
     live_writer_history_reads: Arc<std::sync::atomic::AtomicUsize>,
@@ -193,8 +191,6 @@ impl LocalThreadStore {
             live_recorders: Arc::new(Mutex::new(HashMap::new())),
             thread_name_locks: Arc::new(Mutex::new(HashMap::new())),
             #[cfg(test)]
-            fail_next_title_index_updates: Arc::new(Mutex::new(0)),
-            #[cfg(test)]
             metadata_projection_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             #[cfg(test)]
             live_writer_history_reads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
@@ -287,21 +283,6 @@ impl LocalThreadStore {
                 .clone()
         };
         lock.lock_owned().await
-    }
-
-    #[cfg(test)]
-    pub(super) async fn fail_next_title_index_updates(&self, count: usize) {
-        *self.fail_next_title_index_updates.lock().await = count;
-    }
-
-    #[cfg(test)]
-    pub(super) async fn consume_title_index_update_failure(&self) -> bool {
-        let mut failures = self.fail_next_title_index_updates.lock().await;
-        if *failures == 0 {
-            return false;
-        }
-        *failures -= 1;
-        true
     }
 
     pub(super) async fn insert_live_recorder(

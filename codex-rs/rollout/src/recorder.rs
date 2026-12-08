@@ -46,7 +46,6 @@ use super::list::get_threads;
 use super::list::get_threads_in_root;
 use super::list::resume_head_line_is_inert;
 use super::metadata;
-use super::session_index::find_thread_names_by_ids;
 use crate::config::RolloutConfigView;
 use crate::default_client::originator;
 use crate::state_db;
@@ -528,36 +527,42 @@ impl RolloutRecorder {
         )
         .await;
         if let Some(db_page) = db_page {
-            if search_term.is_some() && (!db_page.items.is_empty() || cursor.is_some()) {
-                for item in &db_page.items {
-                    state_db::reconcile_rollout(
+            if search_term.is_some() {
+                // Search is DB-authoritative: titles live only in SQLite, so the
+                // file-backed scan cannot pre-filter by title. Warm the DB by
+                // repairing the scanned files, then return the SQLite page
+                // (possibly empty) rather than the unfiltered filesystem scan.
+                if !db_page.items.is_empty() || cursor.is_some() {
+                    for item in &db_page.items {
+                        state_db::reconcile_rollout(
+                            state_db_ctx.as_deref(),
+                            item.rollout_path.as_path(),
+                            default_provider,
+                            /*builder*/ None,
+                            &[],
+                            Some(archived),
+                            /*new_thread_memory_mode*/ None,
+                        )
+                        .await;
+                    }
+                    if let Some(repaired_db_page) = state_db::list_threads_db(
                         state_db_ctx.as_deref(),
-                        item.rollout_path.as_path(),
-                        default_provider,
-                        /*builder*/ None,
-                        &[],
-                        Some(archived),
-                        /*new_thread_memory_mode*/ None,
+                        codex_home,
+                        page_size,
+                        cursor,
+                        sort_key,
+                        sort_direction,
+                        allowed_sources,
+                        model_providers,
+                        cwd_filters,
+                        archived,
+                        search_term,
+                        /*validate_rollout_paths*/ true,
                     )
-                    .await;
-                }
-                if let Some(repaired_db_page) = state_db::list_threads_db(
-                    state_db_ctx.as_deref(),
-                    codex_home,
-                    page_size,
-                    cursor,
-                    sort_key,
-                    sort_direction,
-                    allowed_sources,
-                    model_providers,
-                    cwd_filters,
-                    archived,
-                    search_term,
-                    /*validate_rollout_paths*/ true,
-                )
-                .await
-                {
-                    return Ok(repaired_db_page.into());
+                    .await
+                    {
+                        return Ok(repaired_db_page.into());
+                    }
                 }
                 return Ok(db_page.into());
             }
@@ -3123,27 +3128,15 @@ async fn list_threads_from_files_asc(
 }
 
 async fn filter_thread_items_by_search_term(
-    codex_home: &Path,
-    items: &mut Vec<ThreadItem>,
+    _codex_home: &Path,
+    _items: &mut Vec<ThreadItem>,
     search_term: Option<&str>,
 ) -> std::io::Result<()> {
-    let Some(search_term) = search_term else {
-        return Ok(());
-    };
-
-    // The file-backed fallback only has the thread title in the sidecar session index.
-    // Match the SQLite path's title substring filter so search pagination behaves the same
-    // whether the state DB is available or not.
-    let thread_ids = items
-        .iter()
-        .filter_map(|item| item.thread_id)
-        .collect::<HashSet<_>>();
-    let thread_names = find_thread_names_by_ids(codex_home, &thread_ids).await?;
-    items.retain(|item| {
-        item.thread_id
-            .and_then(|thread_id| thread_names.get(&thread_id))
-            .is_some_and(|title| title.contains(search_term))
-    });
+    // Titles live only in SQLite. The file-backed fallback has no title source,
+    // so it cannot apply a title substring filter; returning the unfiltered
+    // list is the graceful degradation (never a panic). The app-server
+    // production path always has SQLite and filters titles there.
+    let _ = search_term;
     Ok(())
 }
 
