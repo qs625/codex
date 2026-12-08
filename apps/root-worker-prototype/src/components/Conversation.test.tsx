@@ -11,7 +11,7 @@ import {
   ContextRow,
   EventRow,
   MessageRow,
-  McpInputRow,
+  McpInputClusterRow,
   ThinkingIndicator,
   ToolRow,
 } from "./Conversation";
@@ -282,56 +282,63 @@ test("annotation input inspector marks legacy model provenance unavailable", () 
 });
 import { MarkdownImageBasePathProvider } from "../lib/markdown";
 
-test("mcp input row shows source chip, input id, body, and attachments", () => {
+test("mcp input cluster shows right-aligned source header, body, and attachments without inline id", () => {
   const markup = renderToStaticMarkup(
-    <McpInputRow
-      entry={{
-        id: "mcp-input-1",
-        kind: "mcpInput",
-        author: "system",
-        role: "system",
-        text: "iPad 上这个侧栏怎么收起？",
-        timestamp: "16:31",
-        attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
-        mcpInput: {
-          serverName: "lark",
-          inputId: "om_018J8KD",
-          source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "mcp-input-1",
+          kind: "mcpInput",
+          author: "system",
+          role: "system",
+          text: "iPad 上这个侧栏怎么收起？",
+          timestamp: "16:31",
+          attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
+          mcpInput: {
+            serverName: "lark",
+            inputId: "om_018J8KD",
+            source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
+          },
         },
-      }}
+      ]}
     />,
   );
   assert.match(markup, /data-conversation-row="mcp-input"/);
+  assert.match(markup, /mcp-input-row-user/);
   assert.match(markup, /data-mcp-input-kind="external_app"/);
-  assert.match(markup, /External source/);
-  assert.match(markup, /飞书/);
-  assert.match(markup, /om_018J8KD/);
+  assert.match(markup, /External source · 飞书/);
+  // The id is retained as provenance but not shown inline.
+  assert.match(markup, /data-mcp-input-id="om_018J8KD"/);
+  assert.doesNotMatch(markup, />om_018J8KD</);
   assert.match(markup, /iPad 上这个侧栏怎么收起/);
   assert.match(markup, /侧栏交互说明\.pdf/);
   assert.doesNotMatch(markup, /role="button"/);
 });
 
-test("mcp input row without source falls back to server name", () => {
+test("mcp input cluster renders client source as You without an icon", () => {
   const markup = renderToStaticMarkup(
-    <McpInputRow
-      entry={{
-        id: "mcp-input-2",
-        kind: "mcpInput",
-        author: "system",
-        role: "system",
-        text: "legacy input",
-        timestamp: "",
-        attachments: [],
-        mcpInput: {
-          serverName: "github",
-          inputId: "evt-1",
+    <McpInputClusterRow
+      entries={[
+        {
+          id: "user-msg-1",
+          kind: "mcpInput",
+          author: "You",
+          role: "system",
+          text: "hello",
+          timestamp: "09:00",
+          attachments: [],
+          mcpInput: {
+            serverName: "client",
+            inputId: "user-msg-1",
+            source: { kind: "client" },
+          },
         },
-      }}
+      ]}
     />,
   );
-  assert.match(markup, /github/);
-  assert.match(markup, /evt-1/);
-  assert.match(markup, /legacy input/);
+  assert.match(markup, /data-mcp-input-kind="client"/);
+  assert.match(markup, />You</);
+  assert.doesNotMatch(markup, /mcp-input-source-icon/);
 });
 
 test("context row is selectable and does not borrow tool execution status", () => {

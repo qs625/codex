@@ -39,6 +39,8 @@ import {
   type OpenRecordedPatch,
 } from "./FileChangeRow";
 import {
+  BellIcon,
+  ChatBubbleIcon,
   CodeIcon,
   DocumentIcon,
   GearIcon,
@@ -94,7 +96,7 @@ type ContextRowProps = {
 };
 
 type McpInputRowProps = {
-  entry: ConversationEntry;
+  entries: ConversationEntry[];
 };
 
 type ApprovalRequestsPanelProps = {
@@ -1906,71 +1908,95 @@ export const ContextRow = memo(function ContextRow({
   );
 }, areContextRowPropsEqual);
 
-export const McpInputRow = memo(function McpInputRow({
-  entry,
+/**
+ * All inbound inputs render on the right, in the same geometry as the user's
+ * own messages (`message-row-user`). Consecutive same-source inputs are merged
+ * upstream into one cell, so this row shows a single source header followed by
+ * the stack of bubbles. `input_id` is never shown inline; it stays as
+ * `data-mcp-input-id` for provenance and accessibility.
+ */
+export const McpInputClusterRow = memo(function McpInputClusterRow({
+  entries,
 }: McpInputRowProps) {
   const { t: tConversation } = useI18n("conversation");
-  const input = entry.mcpInput;
-  const sourceLabel =
-    input?.source?.label?.trim() ||
-    input?.serverName ||
-    tConversation("mcpInput");
-  const sourceKindLabel = mcpInputSourceKindLabel(input?.source?.kind);
+  const first = entries[0];
+  const source = first?.mcpInput?.source;
+  const kind = source?.kind;
+  const label = source?.label?.trim();
+  const heading = mcpInputClusterHeading(kind, label);
+  const icon = mcpInputClusterIcon(kind);
+  const firstTimestamp = first?.timestamp ?? "";
 
   return (
     <article
-      className="mcp-input-row tool-row"
+      className="mcp-input-row mcp-input-row-user message-row-user"
       data-conversation-row="mcp-input"
-      data-conversation-entry-ids={entry.id}
-      data-mcp-input-kind={input?.source?.kind ?? "unknown"}
+      data-conversation-entry-ids={entries.map((entry) => entry.id).join(" ")}
+      data-mcp-input-kind={kind ?? "unknown"}
     >
-      <div className="conversation-leading-column" aria-hidden="true" />
       <div className="message-main mcp-input-main">
-        <div className="mcp-input-byline">
-          <strong>{tConversation("mcpInput")}</strong>
-          <span
-            className="mcp-input-chip"
-            title={sourceLabel}
-            aria-label={`${sourceKindLabel}: ${sourceLabel}`}
-          >
-            <span className="mcp-input-chip-kind">{sourceKindLabel}</span>
-            <span className="mcp-input-chip-label">{sourceLabel}</span>
-          </span>
-          <code className="mcp-input-id">{input?.inputId ?? ""}</code>
-          {entry.attachments.length > 0 ? (
-            <span className="tool-v3-summary-badge done">
-              {tConversation("attachmentCount", {
-                count: entry.attachments.length,
-              })}
-            </span>
-          ) : null}
-          <time className="mcp-input-time">{entry.timestamp}</time>
+        <div className="message-head mcp-input-head">
+          <strong className="mcp-input-source">
+            {icon}
+            <span>{heading}</span>
+          </strong>
+          <time className="mcp-input-time">{firstTimestamp}</time>
         </div>
-        <div className="mcp-input-card">
-          <div className="mcp-input-body">
-            <MarkdownContent text={entry.text} />
-          </div>
-          <ConversationAttachments entry={entry} />
+        <div className="message-stack mcp-input-stack">
+          {entries.map((entry) => (
+            <div
+              key={entry.id}
+              className="message-bubble mcp-input-bubble"
+              data-mcp-input-id={entry.mcpInput?.inputId ?? ""}
+              title={
+                entry.mcpInput?.inputId
+                  ? `input ${entry.mcpInput.inputId}`
+                  : undefined
+              }
+            >
+              <div className="mcp-input-body">
+                <MarkdownContent text={entry.text} />
+              </div>
+              <ConversationAttachments entry={entry} />
+            </div>
+          ))}
         </div>
       </div>
     </article>
   );
 });
 
-function mcpInputSourceKindLabel(
+function mcpInputClusterHeading(
   kind: "client" | "agent" | "event" | "external_app" | undefined,
+  label: string | undefined,
 ) {
   const t = getTranslator("conversation");
   switch (kind) {
     case "client":
-      return t("clientSource");
+      return t("you");
     case "agent":
-      return t("agentSource");
+      return label ? `${t("agentSource")} · ${label}` : t("agentSource");
     case "event":
-      return t("eventSource");
+      return label ? `${t("eventSource")} · ${label}` : t("eventSource");
     case "external_app":
     default:
-      return t("externalSource");
+      return label ? `${t("externalSource")} · ${label}` : t("externalSource");
+  }
+}
+
+function mcpInputClusterIcon(
+  kind: "client" | "agent" | "event" | "external_app" | undefined,
+) {
+  switch (kind) {
+    case "client":
+      return null;
+    case "agent":
+      return <span className="mcp-input-source-icon"><RobotIcon /></span>;
+    case "event":
+      return <span className="mcp-input-source-icon"><BellIcon /></span>;
+    case "external_app":
+    default:
+      return <span className="mcp-input-source-icon"><ChatBubbleIcon /></span>;
   }
 }
 

@@ -66,6 +66,55 @@ export function formatUserInputContent(
   );
 }
 
+// Mirror of the backend's contextual-user markers
+// (`codex-rs/context-manager/src/contextual_user_message.rs`). Contextual user
+// messages (e.g. `<goal_context>…</goal_context>` produced by
+// `record_goal_context`) are model-only context, not something the user typed.
+// They must keep rendering as a read-only historical user row, never as a
+// client input owned by the user.
+const CONTEXTUAL_USER_MARKERS: ReadonlyArray<readonly [string, string]> = [
+  ["<agents_instructions>", "</agents_instructions>"],
+  ["<environment_context>", "</environment_context>"],
+  ["<multiagent_context>", "</multiagent_context>"],
+  ["<runtime_activity>", "</runtime_activity>"],
+  ["<skill>", "</skill>"],
+  ["<user_shell_command>", "</user_shell_command>"],
+  ["<turn_aborted>", "</turn_aborted>"],
+  ["<subagent_notification>", "</subagent_notification>"],
+  ["<goal_context>", "</goal_context>"],
+  ["<async_event>", "</async_event>"],
+];
+
+function isWrappedMarker(text: string, start: string, end: string): boolean {
+  if (!start || !end) {
+    return false;
+  }
+  const trimmedStart = text.trimStart();
+  const trimmedEnd = trimmedStart.trimEnd();
+  return (
+    trimmedStart.slice(0, start.length).toLowerCase() === start.toLowerCase() &&
+    trimmedEnd.slice(trimmedEnd.length - end.length).toLowerCase() ===
+      end.toLowerCase()
+  );
+}
+
+/**
+ * True when a `userMessage` is actually model-only context (goal continuation,
+ * environment context, etc.) rather than a message the user authored. Such
+ * items must not be projected into a client input row.
+ */
+export function isContextualUserMessageContent(
+  content: ConversationUserInputContent,
+): boolean {
+  return content.some(
+    (item) =>
+      item.type === "text" &&
+      CONTEXTUAL_USER_MARKERS.some(([start, end]) =>
+        isWrappedMarker(item.text ?? "", start, end),
+      ),
+  );
+}
+
 export function annotationFromUserInput(
   annotation: ConversationUserInputContent[number],
 ): ConversationAnnotationUserInput | null {

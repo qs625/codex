@@ -43,6 +43,7 @@ import {
   attachmentsFromUserInput,
   annotationFromUserInput,
   formatUserInputContent,
+  isContextualUserMessageContent,
 } from "./conversationUserInput";
 import {
   extractEventDrivenSummaryDetails,
@@ -1255,6 +1256,17 @@ function buildUserMessageEntries(
 ) {
   const annotations = item.content.map(annotationFromUserInput);
   if (!annotations.some((annotation) => annotation !== null)) {
+    // A plain user message is the client's own input: project it as a
+    // `source.kind = "client"` input row (right-aligned, headed "You") using
+    // the backend-generated stable `item.id` as its `input_id`. Contextual
+    // model-only messages (goal continuation, environment context, …) are not
+    // something the user typed, so they keep rendering as read-only user rows.
+    if (!isContextualUserMessageContent(item.content)) {
+      const clientInput = buildClientInputEntry(item, timestamp);
+      if (clientInput) {
+        return [clientInput];
+      }
+    }
     const entry = buildOrdinaryUserMessageEntry(item.id, item.content, timestamp);
     return entry.text ? [entry] : [];
   }
@@ -1303,6 +1315,38 @@ function buildUserMessageEntries(
   });
   flushOrdinaryInputs(item.content.length);
   return entries;
+}
+
+/// Projects a client-authored user message into a right-aligned input row.
+///
+/// This is a display-only projection: the model still sees the original
+/// `ResponseItem::Message`, and the durable rollout bytes are unchanged. The
+/// `input_id` is the backend-generated `UserMessageItem.id`, which is stable
+/// across resume because `thread/read` rebuilds display items from the
+/// persisted typed `ItemCompleted` event, not from re-parsed response items.
+function buildClientInputEntry(
+  item: Extract<ThreadItem, { type: "userMessage" }>,
+  timestamp: string,
+): ConversationEntry | null {
+  const text = formatUserInputContent(item.content);
+  const attachments = attachmentsFromUserInput(item.content);
+  if (!text && attachments.length === 0) {
+    return null;
+  }
+  return {
+    id: item.id,
+    kind: "mcpInput",
+    author: getTranslator("conversation")("you"),
+    role: "system",
+    text,
+    timestamp,
+    attachments,
+    mcpInput: {
+      serverName: "client",
+      inputId: item.id,
+      source: { kind: "client" },
+    },
+  };
 }
 
 function buildOrdinaryUserMessageEntry(

@@ -560,6 +560,87 @@ test("ordinary user input preserves its item id, summaries and empty filtering",
   }
 });
 
+test("plain user message projects to a client input row keyed by item id", () => {
+  const item = {
+    type: "userMessage" as const,
+    id: "user-input-1",
+    content: [{ type: "text" as const, text: "ship it" }],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "mcpInput");
+  assert.equal(entries[0]?.mcpInput?.inputId, item.id);
+  assert.deepEqual(entries[0]?.mcpInput?.source, { kind: "client" });
+  assert.equal(entries[0]?.text, "ship it");
+});
+
+test("goal context user message stays a read-only user row, not a client input", () => {
+  const item = {
+    type: "userMessage" as const,
+    id: "goal-ctx-1",
+    content: [
+      {
+        type: "text" as const,
+        text: "<goal_context>\nContinue working on the objective.\n</goal_context>",
+      },
+    ],
+  };
+  const entries = buildConversationEntries(makeThread([item]));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.kind, "message");
+  assert.equal(entries[0]?.role, "user");
+  assert.equal(entries[0]?.mcpInput, undefined);
+});
+
+test("consecutive same-source inputs merge; client never merges with other sources", () => {
+  const clientInput = (id: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "You",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: { serverName: "client", inputId: id, source: { kind: "client" as const } },
+  });
+  const externalInput = (id: string, label: string) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "system",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: {
+      serverName: "lark",
+      inputId: id,
+      source: { kind: "external_app" as const, label },
+    },
+  });
+
+  const cells = buildConversationCells([
+    clientInput("c1"),
+    clientInput("c2"),
+    externalInput("e1", "飞书"),
+    externalInput("e2", "飞书"),
+    externalInput("e3", "Slack"),
+  ]);
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1", "c2"], ["e1", "e2"], ["e3"]],
+  );
+
+  // client adjacent to external never merges
+  const mixed = buildConversationCells([
+    clientInput("c1"),
+    externalInput("e1", "飞书"),
+  ]);
+  assert.deepEqual(
+    mixed.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["c1"], ["e1"]],
+  );
+});
+
 test("mixed annotations keep original indices across malformed input and selections", () => {
   const annotation = {
     type: "conversationAnnotation",
@@ -1735,8 +1816,8 @@ test("keeps restart recovery payload out of command input facts", () => {
 
   const matchingUserMessages = entries.filter(
     (entry) =>
-      entry.kind === "message" &&
-      entry.role === "user" &&
+      entry.kind === "mcpInput" &&
+      entry.mcpInput?.source?.kind === "client" &&
       entry.text === prompt,
   );
   const matchingToolEntries = entries.filter(
@@ -1786,8 +1867,8 @@ test("preserves independent same-text user messages as separate bubbles", () => 
     entries
       .filter(
         (entry) =>
-          entry.kind === "message" &&
-          entry.role === "user" &&
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client" &&
           entry.text === prompt,
       )
       .map((entry) => entry.id),
@@ -3446,7 +3527,7 @@ test("groups consecutive agent messages without crossing semantic boundaries", (
       },
       {
         id: "user-1",
-        kind: "message",
+        kind: "mcpInput",
         entries: ["user-1"],
       },
       {
@@ -4459,7 +4540,7 @@ test("keeps lifecycle chronology between surrounding messages", () => {
   assert.deepEqual(
     entries.map((entry) => [entry.id, entry.kind, entry.text]),
     [
-      ["user-1", "message", "wait for worker"],
+      ["user-1", "mcpInput", "wait for worker"],
       ["status-1", "tool", "worker finished"],
       ["agent-1", "message", "The worker is done."],
     ],
@@ -5147,7 +5228,11 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
 
   assert.deepEqual(
     state.entries
-      .filter((entry) => entry.kind === "message" && entry.role === "user")
+      .filter(
+        (entry) =>
+          entry.kind === "mcpInput" &&
+          entry.mcpInput?.source?.kind === "client",
+      )
       .map((entry) => [entry.id, entry.text]),
     [["item-16", followupPrompt]],
   );
@@ -5155,7 +5240,9 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     state.cells
       .filter((cell) =>
         cell.entries.some(
-          (entry) => entry.kind === "message" && entry.role === "user",
+          (entry) =>
+            entry.kind === "mcpInput" &&
+            entry.mcpInput?.source?.kind === "client",
         ),
       )
       .map((cell) => cell.id),
@@ -5166,7 +5253,7 @@ test("renders the backend-projected compact-triggering turn from the marker", ()
     [
       ["compact-1", "compact"],
       ["ctx-1", "context"],
-      ["item-16", "message"],
+      ["item-16", "mcpInput"],
     ],
   );
   assert.deepEqual(

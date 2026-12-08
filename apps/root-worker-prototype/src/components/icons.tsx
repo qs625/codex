@@ -238,3 +238,20 @@ export function GridIcon() {
     </svg>
   );
 }
+
+export function BellIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6.5 16.5c.9-1 1.3-2.2 1.3-3.8V10a4.2 4.2 0 0 1 8.4 0v2.7c0 1.6.4 2.8 1.3 3.8Z" />
+      <path d="M10 19a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
+
+export function ChatBubbleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4.5 6.5A2 2 0 0 1 6.5 4.5h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H6.5a2 2 0 0 1-2-2Z" />
+    </svg>
+  );
+}

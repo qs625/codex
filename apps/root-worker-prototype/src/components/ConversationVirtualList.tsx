@@ -20,8 +20,8 @@ import {
   CompactRow,
   ContextRow,
   EventRow,
+  McpInputClusterRow,
   MessageRow,
-  McpInputRow,
   ToolRow,
 } from "./Conversation";
 import {
@@ -1086,7 +1086,7 @@ function renderConversationCell(
   }
 
   if (cell.kind === "mcpInput") {
-    return <McpInputRow entry={cell.entries[0]} />;
+    return <McpInputClusterRow entries={cell.entries} />;
   }
 
   if (cell.kind === "tool") {
