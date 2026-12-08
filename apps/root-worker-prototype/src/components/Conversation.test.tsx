@@ -13,6 +13,7 @@ import {
   EventRow,
   MessageRow,
   McpInputClusterRow,
+  ReplyCardRow,
   ThinkingIndicator,
   ToolRow,
 } from "./Conversation";
@@ -379,6 +380,59 @@ test("activity fold renders a collapsed header with count and in-progress state"
   assert.match(markup, /in progress/);
   // Collapsed: the child body is hidden.
   assert.match(markup, /class="fold-body" hidden=""/);
+});
+
+test("reply card renders delivered state with quote and no resend", () => {
+  const markup = renderToStaticMarkup(
+    <ReplyCardRow
+      entry={{
+        id: "reply-1",
+        kind: "tool",
+        author: "agent",
+        role: "system",
+        text: "reply · delivered",
+        timestamp: "12:00",
+        attachments: [],
+        replyCard: {
+          status: "delivered",
+          sourceLabel: "飞书",
+          quotedText: "got it",
+          canResend: false,
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /data-conversation-row="reply-card"/);
+  assert.match(markup, /data-reply-status="delivered"/);
+  assert.match(markup, /Delivered/);
+  assert.match(markup, /飞书/);
+  assert.match(markup, /got it/);
+  assert.doesNotMatch(markup, /reply-card-resend/);
+});
+
+test("reply card offers resend only for unavailable", () => {
+  const markup = renderToStaticMarkup(
+    <ReplyCardRow
+      entry={{
+        id: "reply-2",
+        kind: "tool",
+        author: "agent",
+        role: "system",
+        text: "reply · unavailable",
+        timestamp: "12:00",
+        attachments: [],
+        replyCard: {
+          status: "unavailable",
+          sourceLabel: "飞书",
+          reason: "network down",
+          canResend: true,
+        },
+      }}
+    />,
+  );
+  assert.match(markup, /Not delivered/);
+  assert.match(markup, /reply-card-resend/);
+  assert.match(markup, /Resend this content/);
 });
 
 test("context row is selectable and does not borrow tool execution status", () => {

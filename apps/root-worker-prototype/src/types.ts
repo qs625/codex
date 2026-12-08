@@ -1120,6 +1120,16 @@ export type ConversationEntry = {
     inputId: string;
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
   };
+  replyCard?: {
+    /// ok + error.code drive the rendering branch; the message is shown as the
+    /// human-readable reason but never parsed for behavior.
+    status: "delivered" | "unsupported_content" | "unavailable" | "invalid" | "not_found";
+    sourceLabel: string;
+    quotedText?: string;
+    reason?: string;
+    /// Only `unavailable` offers "resend this content".
+    canResend: boolean;
+  };
 };
 
 export type ConversationCell = {

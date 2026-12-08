@@ -23,6 +23,7 @@ import {
   EventRow,
   McpInputClusterRow,
   MessageRow,
+  ReplyCardRow,
   ToolRow,
 } from "./Conversation";
 import {
@@ -1133,6 +1134,10 @@ function renderConversationCell(
   }
 
   if (cell.kind === "tool") {
+    const replyCard = cell.entries.find((entry) => entry.replyCard);
+    if (replyCard) {
+      return <ReplyCardRow entry={replyCard} />;
+    }
     return (
       <ToolRow
         entries={cell.entries}

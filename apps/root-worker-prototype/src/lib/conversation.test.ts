@@ -695,6 +695,90 @@ test("folds each run of activity between messages into one activityFold cell", (
   );
 });
 
+test("reply to an external-app input projects a delivered card; client reply stays a tool row", () => {
+  const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
+    type: "mcpToolCall" as const,
+    id: "reply-1",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    result: {
+      content: [],
+      structuredContent: { ok: true, input_id: "lark-in-1", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+    ...overrides,
+  });
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const entries = buildConversationEntries(
+    makeThread([larkInput, replyCall()]),
+  );
+  const card = entries.find((entry) => entry.replyCard);
+  assert.ok(card, "expected a reply card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.quotedText, "got it");
+  assert.equal(card.replyCard!.canResend, false);
+});
+
+test("unsupported_content and unavailable reply errors map to distinct card states", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const replyCall = (code: string) => ({
+    type: "mcpToolCall" as const,
+    id: `reply-${code}`,
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "artifact", title: "x" } },
+    result: null,
+    error: { message: "boom" },
+    durationMs: 5,
+  });
+  // failed replies carry the error in the structured content of a successful
+  // MCP result in production; emulate via result content JSON.
+  const withPayload = (code: string) => {
+    const base = replyCall(code);
+    return {
+      ...base,
+      result: {
+        content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code, message: "boom" } }) }],
+        structuredContent: null,
+        _meta: null,
+      },
+    };
+  };
+  const unsupported = buildConversationEntries(
+    makeThread([larkInput, withPayload("unsupported_content")]),
+  ).find((entry) => entry.replyCard);
+  assert.equal(unsupported?.replyCard?.status, "unsupported_content");
+  assert.equal(unsupported?.replyCard?.canResend, false);
+
+  const unavailable = buildConversationEntries(
+    makeThread([larkInput, withPayload("unavailable")]),
+  ).find((entry) => entry.replyCard);
+  assert.equal(unavailable?.replyCard?.status, "unavailable");
+  assert.equal(unavailable?.replyCard?.canResend, true);
+});
+
 test("mixed annotations keep original indices across malformed input and selections", () => {
   const annotation = {
     type: "conversationAnnotation",

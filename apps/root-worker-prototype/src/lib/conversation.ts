@@ -82,6 +82,14 @@ type ConversationCompactionBoundary = {
 
 type ConversationProjectionFacts = {
   eventCommandLookup: Map<string, string>;
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      text: string;
+    }
+  >;
   historyItemIds: Set<string>;
   canonicalToolsItemId: string | undefined;
   latestCompactBoundary: ConversationCompactionBoundary | null;
@@ -128,6 +136,7 @@ export function buildConversationState(
   const {
     canonicalToolsItemId,
     eventCommandLookup,
+    inputSourceById,
     historyItemIds,
     latestCompactBoundary,
     supersededCompactSummaryIds,
@@ -265,10 +274,11 @@ export function buildConversationState(
         previousFlatItem.item === displayItem &&
         previousFlatItem.timestamp === timestamp
           ? previousFlatItem.entries
-          : buildConversationItemEntries(displayItem, {
+            : buildConversationItemEntries(displayItem, {
               author,
               timestamp,
               eventCommandLookup,
+              inputSourceById,
               suppressLegacyChildCompletion:
                 displayItem.type === "collabAgentMessage" &&
                 displayItem.operation === "childCompletion" &&
@@ -528,6 +538,14 @@ function collectConversationProjectionFacts(
   thread: Thread,
 ): ConversationProjectionFacts {
   const eventCommandLookup = new Map<string, string>();
+  const inputSourceById = new Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      text: string;
+    }
+  >();
   const historyItemIds = new Set<string>();
   let canonicalToolsItemId: string | undefined;
   let latestCompactBoundary: ConversationCompactionBoundary | null = null;
@@ -544,6 +562,18 @@ function collectConversationProjectionFacts(
     for (let itemIndex = 0; itemIndex < turn.items.length; itemIndex += 1) {
       const item = turn.items[itemIndex]!;
       historyItemIds.add(item.id);
+      if (item.type === "userMessage" && !isContextualUserMessageContent(item.content)) {
+        inputSourceById.set(item.id, {
+          kind: "client",
+          text: formatUserInputContent(item.content),
+        });
+      } else if (item.type === "mcpInput" && item.source?.kind) {
+        inputSourceById.set(item.inputId, {
+          kind: item.source.kind,
+          ...(item.source.label ? { label: item.source.label } : {}),
+          text: item.text ?? "",
+        });
+      }
       if (item.type === "eventCommandCall") {
         eventCommandLookup.set(item.subscriptionId, item.id);
       }
@@ -593,6 +623,7 @@ function collectConversationProjectionFacts(
 
   return {
     eventCommandLookup,
+    inputSourceById,
     historyItemIds,
     canonicalToolsItemId,
     latestCompactBoundary,
@@ -666,11 +697,20 @@ function buildConversationItemEntries(
     author,
     timestamp,
     eventCommandLookup = new Map(),
+    inputSourceById = new Map(),
     suppressLegacyChildCompletion = false,
   }: {
     author: string;
     timestamp: string;
     eventCommandLookup?: Map<string, string>;
+    inputSourceById?: Map<
+      string,
+      {
+        kind: "client" | "agent" | "event" | "external_app";
+        label?: string;
+        text: string;
+      }
+    >;
     suppressLegacyChildCompletion?: boolean;
   },
 ): ConversationEntry[] {
@@ -992,6 +1032,15 @@ function buildConversationItemEntries(
       );
       if (artifactEntry) {
         return [artifactEntry];
+      }
+      const replyCardEntry = buildReplyCardEntry(
+        item,
+        author,
+        timestamp,
+        inputSourceById,
+      );
+      if (replyCardEntry) {
+        return [replyCardEntry];
       }
     }
     const structuredOutput =
@@ -1520,6 +1569,110 @@ function summarizeArtifactCard(
       ? `${title} • ${mimeType} • ${source.url}`
       : `${title} • ${mimeType}`;
   return summary.length > 96 ? summary.slice(0, 96) : summary;
+}
+
+/**
+ * Projects a `reply` MCP call into a reply card for external-app sources.
+ *
+ * - Client inputs never draw a reply card (the agent message is the reply).
+ * - Success: `{ ok: true }` → "delivered" card with the source label + quote.
+ * - Failure branches on the typed `error.code`; only `unavailable` offers
+ *   resend. `unsupported_source` never reaches the renderer (the server rejects
+ *   agent/event sources) but is treated as an ordinary tool row if seen.
+ */
+function buildReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+  inputSourceById: Map<
+    string,
+    { kind: "client" | "agent" | "event" | "external_app"; label?: string; text: string }
+  >,
+): ConversationEntry | null {
+  if (item.server !== MORPHEUS_BROWSER_SERVER_NAME || item.tool !== "reply") {
+    return null;
+  }
+  const args = objectOrNull(item.arguments);
+  const inputId = typeof args?.input_id === "string" ? args.input_id : "";
+  const source = inputId ? inputSourceById.get(inputId) : undefined;
+  // Only external-app sources get a reply card. Client/agent/event inputs either
+  // never reply here or are rejected by the server.
+  if (!source || source.kind !== "external_app") {
+    return null;
+  }
+  const sourceLabel = source.label?.trim() || getTranslator("conversation")("externalSource");
+  const content = objectOrNull(args?.content);
+  const quotedText =
+    content?.type === "text" && typeof content.text === "string"
+      ? content.text.trim()
+      : undefined;
+
+  const payload = replyPayload(item);
+  const card = (status: NonNullable<ConversationEntry["replyCard"]>["status"], reason?: string, canResend = false): ConversationEntry => ({
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text: `reply · ${status}`,
+    timestamp,
+    attachments: [],
+    replyCard: {
+      status,
+      sourceLabel,
+      ...(quotedText ? { quotedText } : {}),
+      ...(reason ? { reason } : {}),
+      canResend,
+    },
+  });
+
+  if (payload?.ok === true) {
+    return card("delivered");
+  }
+  const code = payload?.error?.code;
+  switch (code) {
+    case "unsupported_content":
+      return card("unsupported_content", payload?.error?.message);
+    case "unavailable":
+      return card("unavailable", payload?.error?.message, true);
+    case "input_not_found":
+      return card("not_found", payload?.error?.message);
+    case "invalid_arguments":
+      return card("invalid", payload?.error?.message);
+    case "unsupported_source":
+      return null;
+    default:
+      // A failed reply with no recognizable typed code: keep it as a plain tool
+      // row rather than inventing a card state.
+      return null;
+  }
+}
+
+/// Extracts the structured `reply` payload (`{ok}` / `{ok:false,error}`) from
+/// the persisted MCP result. The server always returns it as structuredContent.
+function replyPayload(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+): { ok?: boolean; error?: { code?: string; message?: string } } | null {
+  const result = item.result as {
+    content?: unknown[];
+    structuredContent?: unknown;
+  } | null;
+  const structured = objectOrNull(result?.structuredContent);
+  if (structured && typeof structured.ok === "boolean") {
+    return structured as { ok?: boolean; error?: { code?: string; message?: string } };
+  }
+  const first = result?.content?.[0];
+  const text = typeof first === "string" ? first : objectOrNull(first)?.text;
+  if (typeof text === "string") {
+    try {
+      const parsed = objectOrNull(JSON.parse(text));
+      if (parsed && typeof parsed.ok === "boolean") {
+        return parsed as { ok?: boolean; error?: { code?: string; message?: string } };
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 function buildContextCompactionEntry(

@@ -4,6 +4,10 @@ import type { ConversationCell } from "../types";
 /// tool groups, patches, reasoning rows, and command/event activity. Messages,
 /// inbound inputs, artifacts, compactions, and injected context stay in place.
 function isActivityCell(cell: ConversationCell): boolean {
+  // A reply result card is a first-class visible row, not left-side activity.
+  if (cell.entries.some((entry) => entry.replyCard)) {
+    return false;
+  }
   return cell.kind === "tool" || cell.kind === "event";
 }
 

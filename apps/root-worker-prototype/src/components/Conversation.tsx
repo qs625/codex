@@ -807,6 +807,72 @@ export const EventRow = memo(function EventRow({
   );
 }, areEventRowPropsEqual);
 
+/**
+ * Reply result card for external-app sources. Shows the delivery state, source,
+ * quoted content, and (only for `unavailable`) a "resend this content" action.
+ * No ref / target chip / input_id is shown; ownership stays with the input
+ * cluster on the right.
+ */
+export const ReplyCardRow = memo(function ReplyCardRow({
+  entry,
+}: {
+  entry: ConversationEntry;
+}) {
+  const { t } = useI18n("conversation");
+  const card = entry.replyCard;
+  if (!card) {
+    return null;
+  }
+  const { status, sourceLabel, quotedText, reason, canResend } = card;
+  const title =
+    status === "delivered"
+      ? t("replyDelivered")
+      : status === "unsupported_content"
+        ? t("replyUnsupportedContent")
+        : status === "unavailable"
+          ? t("replyUnavailable")
+          : status === "not_found"
+            ? t("replyInputInvalid")
+            : t("replyInvalid");
+  const tone =
+    status === "delivered"
+      ? "done"
+      : status === "unavailable" || status === "invalid" || status === "not_found"
+        ? "blocked"
+        : "warning";
+  return (
+    <article
+      className={`event-row reply-card-row reply-card-${tone}`}
+      data-conversation-row="reply-card"
+      data-reply-status={status}
+      data-conversation-entry-ids={entry.id}
+    >
+      <div className="event-icon">
+        <ChatBubbleIcon />
+      </div>
+      <div className="reply-card">
+        <div className="reply-card-head">
+          <span className="reply-card-tool">reply</span>
+          <strong>{title}</strong>
+          <span className="reply-card-source">{sourceLabel}</span>
+          <time>{entry.timestamp}</time>
+        </div>
+        {quotedText ? (
+          <blockquote className="reply-card-quote">{quotedText}</blockquote>
+        ) : null}
+        {reason ? <p className="reply-card-reason">{reason}</p> : null}
+        {canResend ? (
+          <div className="reply-card-actions">
+            <button type="button" className="reply-card-resend">
+              {t("replyResend")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </article>
+  );
+}, areEventRowPropsEqual);
+
 export const ToolRow = memo(function ToolRow({
   entries,
   isOpen,
