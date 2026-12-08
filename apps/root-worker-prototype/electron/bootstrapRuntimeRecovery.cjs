@@ -48,7 +48,7 @@ function createBootstrapRecoveryLogger(home, io = fs) {
         for (const key of counts) {
           if (Number.isSafeInteger(facts[key]) && facts[key] >= 0) entry[key] = facts[key];
         }
-        for (const key of ["root_present", "root_candidate", "is_self",
+        for (const key of ["root_present", "root_candidate",
           "root_explicit_available", "root_backend_eligible"]) {
           if (typeof facts[key] === "boolean") entry[key] = facts[key];
         }

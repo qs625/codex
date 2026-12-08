@@ -302,7 +302,7 @@ test("a broken stagger clock reports the candidate instead of dropping it", asyn
   );
 });
 
-test("is_self is submitted first, then most-recently-updated", async () => {
+test("candidates are submitted most-recently-updated first, regardless of agent path", async () => {
   const clock = manualClock();
   const sent = [];
   const coordinator = createThreadAutoResumeCoordinator({
@@ -318,15 +318,16 @@ test("is_self is submitted first, then most-recently-updated", async () => {
     { id: "new", lifecycleStatus: restartInterrupted, updatedAt: 9 },
   ]);
   await flush();
-  assert.deepEqual(sent, ["self"]);
+  // `/self` is not special-cased: the newest thread goes first.
+  assert.deepEqual(sent, ["new"]);
   clock.fire(0);
   await flush();
   clock.fire(0);
   await flush();
   const result = await done;
-  assert.deepEqual(sent, ["self", "new", "old"]);
-  assert.deepEqual(result.resumedThreadIds, ["self", "new", "old"]);
-  assert.equal(result.focusThreadId, "self");
+  assert.deepEqual(sent, ["new", "self", "old"]);
+  assert.deepEqual(result.resumedThreadIds, ["new", "self", "old"]);
+  assert.equal(result.focusThreadId, "new");
 });
 
 test("a failed send is reported and does not stop the remaining candidates", async () => {
@@ -467,4 +468,24 @@ test("candidate selection deduplicates the startup snapshot by thread id", () =>
     ]).map((thread) => [thread.id, thread.updatedAt]),
     [["b", 3], ["a", 2]],
   );
+});
+
+test("equal updatedAt keeps snapshot order regardless of agent path", () => {
+  // A tie must not be broken by identity: `/self` gets no priority, so the
+  // stable sort leaves the snapshot order untouched.
+  for (const threads of [
+    [
+      { id: "self", agentPath: "/self", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+      { id: "other", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+    ],
+    [
+      { id: "other", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+      { id: "self", agentPath: "/self", lifecycleStatus: restartInterrupted, updatedAt: 5 },
+    ],
+  ]) {
+    assert.deepEqual(
+      pickAutoResumeCandidates(threads).map((thread) => thread.id),
+      threads.map((thread) => thread.id),
+    );
+  }
 });

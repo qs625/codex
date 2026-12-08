@@ -69,7 +69,6 @@ function createThreadAutoResumeCoordinator({
     const tasks = candidates.map(async (thread, index) => {
       const facts = {
         attempt_index: index,
-        is_self: thread.agentPath === "/self",
       };
       if (index > 0 && staggerMs > 0) {
         try {
@@ -142,8 +141,8 @@ function createThreadAutoResumeCoordinator({
 }
 
 // Deduplicate the startup snapshot by thread id, keep only interrupted threads,
-// and put the self thread first so the current conversation resumes before the
-// background ones.
+// and order them most-recently-updated first. Recovery order is intentionally
+// independent of agent identity: no thread gets a special priority.
 function pickAutoResumeCandidates(threads = []) {
   const representatives = new Map();
   for (const thread of threads) {
@@ -160,14 +159,9 @@ function pickAutoResumeCandidates(threads = []) {
   }
   return [...representatives.values()]
     .filter(isRecoveryCandidate)
-    .sort((left, right) => {
-      const leftSelf = left.agentPath === "/self" ? 1 : 0;
-      const rightSelf = right.agentPath === "/self" ? 1 : 0;
-      if (leftSelf !== rightSelf) {
-        return rightSelf - leftSelf;
-      }
-      return (right.updatedAt ?? 0) - (left.updatedAt ?? 0);
-    });
+    .sort(
+      (left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0),
+    );
 }
 
 function isRecoveryCandidate(thread) {
