@@ -66,6 +66,13 @@ impl Subscriber {
         Self { task }
     }
 
+    /// Whether the consumer task has finished (exited after its restart budget).
+    /// The router uses this to respawn a consumer instead of treating a dead
+    /// handle as alive forever.
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
     /// A no-op subscriber handle for tests that only exercise routing/refcount
     /// without launching a real `lark-cli` child.
     #[cfg(test)]

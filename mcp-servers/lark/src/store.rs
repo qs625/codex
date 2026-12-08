@@ -259,15 +259,16 @@ impl Store {
     }
 
     /// Pin a chat to a thread. Idempotent: an existing pin is left in place so a
-    /// chat never migrates to a different thread mid-conversation.
+    /// chat never migrates to a different thread mid-conversation. Returns
+    /// `true` when this call created the pin, `false` when one already existed.
     pub async fn upsert_chat_route(
         &self,
         chat_id: &str,
         thread_id: &str,
         app_id: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let now = now_iso();
-        sqlx::query(
+        let result = sqlx::query(
             "INSERT INTO chat_routes (chat_id, thread_id, app_id, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?) \
              ON CONFLICT(chat_id) DO NOTHING",
@@ -279,7 +280,7 @@ impl Store {
         .bind(&now)
         .execute(&self.pool)
         .await?;
-        Ok(())
+        Ok(result.rows_affected() > 0)
     }
 
     /// Complete a successful authorization: write the binding and drop the
