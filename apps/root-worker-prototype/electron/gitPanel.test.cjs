@@ -12,6 +12,7 @@ const {
   buildGitCommitFilesArgs,
   buildGitLogArgs,
   buildGitRefsArgs,
+  configureGitPanelTransport,
   isValidCommitHash,
   languageFromPath,
   normalizeGitPath,
@@ -23,6 +24,49 @@ const {
   readGitFileDiff,
   readGitSnapshot,
 } = require("./gitPanel.cjs");
+
+// The panel talks to git and the working tree through the app-server protocol.
+// Tests run the same protocol surface against the local machine so the real-git
+// coverage below stays meaningful without an app-server process.
+configureGitPanelTransport(localProtocolTransport);
+
+async function localProtocolTransport(method, params = {}) {
+  if (method === "command/exec") {
+    return runLocalCommand(params);
+  }
+  if (method === "fs/getMetadata") {
+    const stat = fs.statSync(params.path);
+    return {
+      isDirectory: stat.isDirectory(),
+      isFile: stat.isFile(),
+    };
+  }
+  if (method === "fs/readFile") {
+    return {
+      dataBase64: fs.readFileSync(params.path).toString("base64"),
+    };
+  }
+  throw new Error(`Unsupported test transport method: ${method}`);
+}
+
+function runLocalCommand({ command, cwd, timeoutMs }) {
+  const [executable, ...args] = command;
+  try {
+    const stdout = execFileSync(executable, args, {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      timeout: timeoutMs ?? 5000,
+    });
+    return { exitCode: 0, stdout, stderr: "" };
+  } catch (error) {
+    return {
+      exitCode: typeof error?.status === "number" ? error.status : 1,
+      stdout: typeof error?.stdout === "string" ? error.stdout : "",
+      stderr: typeof error?.stderr === "string" ? error.stderr : "",
+    };
+  }
+}
 
 test("parseGitGraph reads git graph commit records", () => {
   const graph = parseGitGraph(
@@ -327,6 +371,47 @@ test("readGitSnapshot includes the caller-spelled tree root", async (t) => {
   assert.equal(snapshot.available, true);
   assert.equal(snapshot.root, fs.realpathSync(repo));
   assert.equal(snapshot.treeRoot, repo);
+});
+
+test("readGitSnapshot treats exactly-cap output as success and over-cap as failure", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("Windows sandbox does not accept a custom output cap");
+    return;
+  }
+  const repo = path.resolve("workspace");
+  const logStdout = (size) => "x".repeat(size);
+  let logOutput = logStdout(1024 * 1024);
+  configureGitPanelTransport(async (method, params = {}) => {
+    assert.equal(method, "command/exec");
+    assert.equal(params.outputBytesCap, 1024 * 1024 + 1);
+    const command = params.command.join(" ");
+    if (command === "git rev-parse --show-toplevel") {
+      return { exitCode: 0, stdout: repo, stderr: "" };
+    }
+    if (command === "git rev-parse --show-prefix") {
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (command === "git branch --show-current") {
+      return { exitCode: 0, stdout: "main\n", stderr: "" };
+    }
+    if (command === "git status --porcelain=v1 -z") {
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }
+    if (command.startsWith("git log")) {
+      return { exitCode: 0, stdout: logOutput, stderr: "" };
+    }
+    return { exitCode: 0, stdout: "", stderr: "" };
+  });
+  t.after(() => configureGitPanelTransport(localProtocolTransport));
+
+  const atCap = await readGitSnapshot(repo);
+  assert.equal(atCap.available, true);
+  assert.equal(atCap.error, null);
+
+  logOutput = logStdout(1024 * 1024 + 1);
+  const overCap = await readGitSnapshot(repo);
+  assert.equal(overCap.available, true);
+  assert.equal(overCap.error, "Git snapshot is incomplete.");
 });
 
 test("readGitCommitFileDiff reads modified files from a commit", async (t) => {

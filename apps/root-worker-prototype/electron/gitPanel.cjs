@@ -1,7 +1,4 @@
-const { execFile } = require("node:child_process");
-const fs = require("node:fs/promises");
 const path = require("node:path");
-const { promisify } = require("node:util");
 const gitPanelParsing = require("./gitPanelParsing.cjs");
 
 const {
@@ -19,9 +16,31 @@ const {
   parseGitStatus,
 } = gitPanelParsing;
 
-const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 5000;
 const GIT_DIFF_TEXT_MAX_BYTES = 1024 * 1024;
+// Windows sandbox rejects a custom `outputBytesCap`, so only request a cap on
+// platforms where the executor honors it. Ask for one extra byte so a payload
+// that exactly fills the preview limit is still a success.
+const GIT_OUTPUT_CAP_SUPPORTED = process.platform !== "win32";
+const GIT_OUTPUT_CAP = GIT_OUTPUT_CAP_SUPPORTED
+  ? GIT_DIFF_TEXT_MAX_BYTES + 1
+  : null;
+
+let requestAppServer = null;
+
+// Git and working-tree reads are served by the app-server so the panel works
+// the same way against a remote backend. The executor is injected once by
+// Electron main; tests inject a local executor to keep real-git coverage.
+function configureGitPanelTransport(request) {
+  requestAppServer = request;
+}
+
+function requireGitPanelTransport() {
+  if (typeof requestAppServer !== "function") {
+    throw new Error("Git panel transport is not configured.");
+  }
+  return requestAppServer;
+}
 
 async function readGitSnapshot(cwd, options = {}) {
   if (typeof cwd !== "string" || !cwd.trim()) {
@@ -389,44 +408,68 @@ function unavailableFileDiff(reason, context = {}) {
 }
 
 async function runGit(cwd, args) {
+  const request = requireGitPanelTransport();
   try {
-    const { stdout } = await execFileAsync("git", args, {
-      cwd,
-      encoding: "utf8",
-      maxBuffer: 1024 * 1024,
-      timeout: GIT_TIMEOUT_MS,
+    const result = await request("command/exec", {
+      command: ["git", ...args],
+      cwd: path.resolve(cwd),
+      timeoutMs: GIT_TIMEOUT_MS,
+      ...(GIT_OUTPUT_CAP_SUPPORTED ? { outputBytesCap: GIT_OUTPUT_CAP } : {}),
     });
-    return { ok: true, stdout };
+    const stdout = typeof result?.stdout === "string" ? result.stdout : "";
+    const stderr = typeof result?.stderr === "string" ? result.stderr : "";
+    return {
+      ok: result?.exitCode === 0 && !outputWasCapped(stdout),
+      stdout,
+      stderr,
+    };
   } catch (error) {
     return {
       ok: false,
-      stdout: typeof error?.stdout === "string" ? error.stdout : "",
-      stderr: typeof error?.stderr === "string" ? error.stderr : "",
+      stdout: "",
+      stderr: error instanceof Error ? error.message : String(error),
     };
   }
 }
 
 async function runGitBuffer(cwd, args) {
+  const request = requireGitPanelTransport();
   try {
-    const { stdout } = await execFileAsync("git", args, {
-      cwd,
-      encoding: "buffer",
-      maxBuffer: GIT_DIFF_TEXT_MAX_BYTES,
-      timeout: GIT_TIMEOUT_MS,
+    const result = await request("command/exec", {
+      command: ["git", ...args],
+      cwd: path.resolve(cwd),
+      timeoutMs: GIT_TIMEOUT_MS,
+      ...(GIT_OUTPUT_CAP_SUPPORTED ? { outputBytesCap: GIT_OUTPUT_CAP } : {}),
     });
-    return { ok: true, stdout };
+    const stdout = typeof result?.stdout === "string" ? result.stdout : "";
+    return {
+      ok: result?.exitCode === 0 && !outputWasCapped(stdout),
+      stdout: Buffer.from(stdout, "utf8"),
+    };
   } catch (error) {
     return {
       ok: false,
-      stdout: Buffer.isBuffer(error?.stdout) ? error.stdout : Buffer.alloc(0),
-      stderr: Buffer.isBuffer(error?.stderr)
-        ? error.stderr.toString("utf8")
-        : typeof error?.stderr === "string"
-          ? error.stderr
-          : "",
+      stdout: Buffer.alloc(0),
+      stderr: error instanceof Error ? error.message : String(error),
       code: error?.code ?? null,
     };
   }
+}
+
+// The buffered `command/exec` response has no truncation flag, so a captured
+// payload beyond the preview limit is treated as a failure. This mirrors the
+// previous `maxBuffer` behavior, where oversized git output rejected instead of
+// silently returning a partial diff. On platforms without a custom cap the
+// server's default cap equals our limit, so a full payload may already be
+// truncated and is treated as a failure.
+function outputWasCapped(stdout) {
+  const capturedBytes = Buffer.byteLength(stdout, "utf8");
+  // Without a custom cap the server default is exactly our limit, so a payload
+  // at the limit may already be truncated; prefer a false positive over
+  // silently rendering a partial diff.
+  return GIT_OUTPUT_CAP_SUPPORTED
+    ? capturedBytes > GIT_DIFF_TEXT_MAX_BYTES
+    : capturedBytes >= GIT_DIFF_TEXT_MAX_BYTES;
 }
 
 async function readGitTextObject(root, spec) {
@@ -434,23 +477,31 @@ async function readGitTextObject(root, spec) {
   if (!result.ok) {
     throw new Error("Failed to read Git object content.");
   }
+  // `command/exec` returns decoded text, so byte-for-byte fidelity is only
+  // guaranteed for UTF-8 content. Binary blobs that contain a NUL byte are
+  // still detected as binary by `bufferToGitPreviewText`.
   return bufferToGitPreviewText(result.stdout);
 }
 
 async function readWorkingTreeText(root, gitPath) {
+  const request = requireGitPanelTransport();
   const target = path.resolve(root, gitPath);
   const relative = path.relative(root, target);
   if (relative.startsWith("..") || path.isAbsolute(relative)) {
     throw new Error("Git path escapes the repository root.");
   }
-  const stat = await fs.stat(target);
-  if (!stat.isFile()) {
+  // `fs/getMetadata` carries no size, so oversized files are read once and then
+  // rejected. The server caps a single read well above this preview limit.
+  const metadata = await request("fs/getMetadata", { path: target });
+  if (!metadata?.isFile) {
     throw new Error("Changed path is not a file.");
   }
-  if (stat.size > GIT_DIFF_TEXT_MAX_BYTES) {
+  const { dataBase64 } = await request("fs/readFile", { path: target });
+  const buffer = Buffer.from(dataBase64 ?? "", "base64");
+  if (buffer.length > GIT_DIFF_TEXT_MAX_BYTES) {
     throw new Error("File is too large to preview as a diff.");
   }
-  return bufferToGitPreviewText(await fs.readFile(target));
+  return bufferToGitPreviewText(buffer);
 }
 
 function bufferToGitPreviewText(buffer) {
@@ -494,6 +545,7 @@ async function readCommitUnifiedDiff(root, hash, file) {
 
 module.exports = {
   ...gitPanelParsing,
+  configureGitPanelTransport,
   readGitFileDiff,
   readGitCommitFileDiff,
   readGitCommitFiles,
