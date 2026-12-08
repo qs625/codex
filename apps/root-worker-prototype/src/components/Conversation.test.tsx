@@ -543,6 +543,16 @@ test("inbound input cluster is narrower than ordinary user messages", () => {
     new URL("../styles.css", import.meta.url),
     "utf8",
   );
+  // The input row must join the flex row group, otherwise `flex-basis` /
+  // `flex-direction` are inert and the bubble spans the full width.
+  const flexGroup = styles.match(
+    /\.message-row,\s*\.event-row,[\s\S]*?\{[^}]*display:\s*flex;[^}]*\}/,
+  )?.[0];
+  assert.ok(flexGroup, "expected the shared flex row group rule");
+  assert.match(flexGroup!, /\.mcp-input-row[\s,{]/);
+  assert.match(flexGroup!, /display:\s*flex;/);
+  assert.match(flexGroup!, /align-items:\s*flex-start;/);
+  assert.match(flexGroup!, /max-width:\s*100%;/);
   // The input cluster narrows to 62%; ordinary user messages keep 76%.
   assert.match(
     styles,
@@ -551,6 +561,11 @@ test("inbound input cluster is narrower than ordinary user messages", () => {
   assert.match(
     styles,
     /\.message-row-user \.message-main \{[^}]*flex: 0 1 76%;/,
+  );
+  // Narrow screens keep the smaller basis too.
+  assert.match(
+    styles,
+    /@media \(max-width: 720px\) \{\s*\.mcp-input-row\.mcp-input-row-user \.mcp-input-main \{[^}]*flex-basis: min\(78%,/,
   );
 });
 
