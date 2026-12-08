@@ -232,19 +232,18 @@ pub(super) fn hook_input_message_text(user_message: &UserMessageItem) -> String 
         [UserInput::Text { text, .. }, rest @ ..]
             if protocol::mcp_input::parse_client_provenance_envelope(text).is_some() =>
         {
-            let body = rest
+            // Only the trailing `Text` parts are the hook-visible body. Image-only
+            // client input has no text after the envelope, so this is the empty
+            // string (matching the pre-envelope hook contract) rather than the
+            // envelope JSON that `message()` would otherwise re-join.
+            rest
                 .iter()
                 .filter_map(|input| match input {
                     UserInput::Text { text, .. } => Some(text.as_str()),
                     _ => None,
                 })
                 .collect::<Vec<_>>()
-                .join("\n");
-            if body.is_empty() {
-                user_message.message()
-            } else {
-                body
-            }
+                .join("\n")
         }
         _ => user_message.message(),
     }

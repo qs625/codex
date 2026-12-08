@@ -9102,4 +9102,21 @@ fn hook_input_text_strips_only_the_client_envelope() {
         crate::session::turn::hook_input_message_text(&with_mcp),
         mcp_text
     );
+
+    // Image-only client input has no trailing text: the hook must see the empty
+    // string, never the envelope JSON.
+    let image_only = UserMessageItem::new(&[
+        UserInput::Text {
+            text: protocol::mcp_input::render_provenance_envelope("client", "user-msg-2"),
+            text_elements: Vec::new(),
+        },
+        UserInput::Image {
+            image_url: "data:image/png;base64,AAAA".to_string(),
+            attachment_id: None,
+        },
+    ]);
+    assert_eq!(
+        crate::session::turn::hook_input_message_text(&image_only),
+        ""
+    );
 }
