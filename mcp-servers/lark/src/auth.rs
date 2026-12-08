@@ -76,10 +76,13 @@ pub enum PollOutcome {
 /// body, never from the process exit code alone.
 pub async fn poll_login(app_id: &str, device_code: &str) -> Result<PollOutcome> {
     let argv = auth_poll_argv(app_id, device_code);
-    let value = run_json(&argv)
-        .await
-        .context("lark-cli auth login --device-code failed")?;
-    Ok(classify_poll(value))
+    match crate::cli::run_json_with_timeout(&argv, crate::cli::AUTH_POLL_TIMEOUT).await {
+        Ok(value) => Ok(classify_poll(value)),
+        // `--device-code` blocks until the user authorizes; a bounded poll that
+        // times out means "still pending", not a failure.
+        Err(err) if crate::cli::is_timeout(&err) => Ok(PollOutcome::Pending),
+        Err(err) => Err(err).context("lark-cli auth login --device-code failed"),
+    }
 }
 
 fn classify_poll(value: Value) -> PollOutcome {

@@ -310,12 +310,24 @@ pub fn event_consume_argv(identity: Identity, app_id: Option<&str>) -> Vec<Strin
 /// Hard ceiling for a single `lark-cli` tool invocation.
 pub const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// A bounded device-flow poll window. `lark-cli auth login --device-code`
+/// blocks until the user authorizes, so we poll for a short window and treat a
+/// timeout as "still pending" rather than a failure.
+pub const AUTH_POLL_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Execute a `lark-cli` argv and parse its JSON stdout.
 ///
 /// stdin is set to null so the child can never read (and thereby steal) the
 /// MCP server's JSON-RPC stream, and the call is bounded by [`TOOL_TIMEOUT`] so
 /// a wedged CLI cannot hang the tool forever.
 pub async fn run_json(argv: &[String]) -> Result<Value> {
+    run_json_with_timeout(argv, TOOL_TIMEOUT).await
+}
+
+/// Like [`run_json`] but with an explicit timeout. On timeout it returns an
+/// error whose [`is_timeout`] is true, so callers can distinguish "still
+/// running" from a real failure.
+pub async fn run_json_with_timeout(argv: &[String], timeout: Duration) -> Result<Value> {
     let (program, args) = argv
         .split_first()
         .context("lark-cli argv must not be empty")?;
@@ -327,9 +339,9 @@ pub async fn run_json(argv: &[String]) -> Result<Value> {
         .kill_on_drop(true)
         .spawn()
         .with_context(|| format!("failed to spawn {program}"))?;
-    let output = match tokio::time::timeout(TOOL_TIMEOUT, child.wait_with_output()).await {
+    let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
         Ok(result) => result.with_context(|| format!("failed to run {program}"))?,
-        Err(_) => anyhow::bail!("lark-cli timed out after {}s", TOOL_TIMEOUT.as_secs()),
+        Err(_) => return Err(anyhow::Error::new(LarkCliTimeout)),
     };
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -344,9 +356,38 @@ pub async fn run_json(argv: &[String]) -> Result<Value> {
         .with_context(|| format!("failed to parse lark-cli JSON output: {}", stdout.trim()))
 }
 
+/// Marker error for a bounded `lark-cli` timeout. Callers use [`is_timeout`] to
+/// tell "still running" apart from a real failure.
+#[derive(Debug)]
+pub struct LarkCliTimeout;
+
+impl std::fmt::Display for LarkCliTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("lark-cli timed out")
+    }
+}
+
+impl std::error::Error for LarkCliTimeout {}
+
+/// Whether an error from [`run_json_with_timeout`] is a timeout.
+pub fn is_timeout(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<LarkCliTimeout>().is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn run_json_with_timeout_marks_timeout_distinctly() {
+        // `sleep` never prints JSON; a short timeout must surface as a timeout,
+        // not a generic failure, so poll_login can map it to "pending".
+        let argv = vec!["sleep".to_string(), "5".to_string()];
+        let err = run_json_with_timeout(&argv, Duration::from_millis(50))
+            .await
+            .expect_err("should time out");
+        assert!(is_timeout(&err));
+    }
 
     #[test]
     fn text_body_uses_content_not_text_flag() {
