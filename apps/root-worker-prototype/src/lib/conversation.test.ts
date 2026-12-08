@@ -126,6 +126,70 @@ test("mcp input without text falls back to a content summary", () => {
   }
 });
 
+test("lark structured input renders the body and exposes chat/thread facts", () => {
+  const structured = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_group", type: "group" },
+    thread: { thread_id: "omt_1", root_id: "om_root", reply_to: "om_parent" },
+    sender: { id: "ou_alice", type: "user" },
+    message: { id: "om_1", type: "text", create_time: "1700000000000" },
+    mentions: [],
+    text: "话题里的正文",
+  });
+  const thread = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-om_1",
+      serverName: "lark",
+      inputId: "om_1",
+      source: { kind: "external_app", label: "飞书", ref: "om_1" },
+      text: structured,
+      content: {},
+    },
+  ]);
+  const entry = buildConversationEntries(thread)[0]!;
+  assert.equal(entry.kind, "mcpInput");
+  assert.equal(entry.text, "话题里的正文", "body must come from the envelope text field");
+  assert.deepEqual(entry.mcpInput?.lark, {
+    chatId: "oc_group",
+    chatType: "group",
+    threadId: "omt_1",
+    senderType: "user",
+  });
+});
+
+test("lark structured input with bad JSON or wrong shape falls back to raw text", () => {
+  const badJson = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-bad",
+      serverName: "lark",
+      inputId: "om_bad",
+      source: { kind: "external_app", label: "飞书", ref: "om_bad" },
+      text: "{not json",
+      content: {},
+    },
+  ]);
+  const badEntry = buildConversationEntries(badJson)[0]!;
+  assert.equal(badEntry.text, "{not json");
+  assert.equal(badEntry.mcpInput?.lark, undefined);
+
+  const wrongShape = makeThread([
+    {
+      type: "mcpInput",
+      id: "mcp-input-plain",
+      serverName: "lark",
+      inputId: "om_plain",
+      source: { kind: "external_app", label: "飞书", ref: "om_plain" },
+      text: "just a plain message",
+      content: {},
+    },
+  ]);
+  const plainEntry = buildConversationEntries(wrongShape)[0]!;
+  assert.equal(plainEntry.text, "just a plain message");
+  assert.equal(plainEntry.mcpInput?.lark, undefined);
+});
+
 test("tool rows without their own time fall back to the turn clock", () => {
   const thread = makeThread([
     { type: "agentMessage", id: "before", text: "before", phase: null, memoryCitation: null },
@@ -642,6 +706,38 @@ test("consecutive same-source inputs merge; client never merges with other sourc
   );
 });
 
+test("same-label lark inputs from different chats or threads do not merge", () => {
+  const larkInput = (
+    id: string,
+    chatId: string | null,
+    threadId: string | null,
+  ) => ({
+    id,
+    kind: "mcpInput" as const,
+    author: "system",
+    role: "system" as const,
+    text: id,
+    timestamp: "",
+    attachments: [],
+    mcpInput: {
+      serverName: "lark",
+      inputId: id,
+      source: { kind: "external_app" as const, label: "飞书" },
+      lark: { chatId, chatType: "group" as const, threadId, senderType: "user" },
+    },
+  });
+  const cells = buildConversationCells([
+    larkInput("a", "oc_one", null),
+    larkInput("b", "oc_two", null), // different chat
+    larkInput("c", "oc_two", "omt_x"), // different thread
+    larkInput("d", "oc_two", "omt_x"), // same chat + thread: merges with c
+  ]);
+  assert.deepEqual(
+    cells.map((cell) => cell.entries.map((entry) => entry.id)),
+    [["a"], ["b"], ["c", "d"]],
+  );
+});
+
 test("folds agent thinking (tools + agent prose) between visible rows into one activityFold cell", () => {
   const tool = (id: string) => ({
     id,
@@ -945,6 +1041,63 @@ test("unsupported_content and unavailable reply errors map to distinct card stat
   ).find((entry) => entry.replyCard);
   assert.equal(unavailable?.replyCard?.status, "unavailable");
   assert.equal(unavailable?.replyCard?.canResend, true);
+});
+
+test("non-text reply failures keep resend usable and preserve content + thread", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const failedReply = (content: Record<string, unknown>, replyInThread?: boolean) => ({
+    type: "mcpToolCall" as const,
+    id: "reply-md",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "failed" as const,
+    arguments: {
+      input_id: "lark-in-1",
+      content,
+      ...(replyInThread ? { reply_in_thread: true } : {}),
+    },
+    result: {
+      content: [{ type: "text", text: JSON.stringify({ ok: false, error: { code: "unavailable", message: "boom" } }) }],
+      structuredContent: null,
+      _meta: null,
+    },
+    error: { message: "boom" },
+    durationMs: 5,
+  });
+
+  const markdown = buildConversationEntries(
+    makeThread([larkInput, failedReply({ type: "markdown", markdown: "**hi**" }, true)]),
+  ).find((entry) => entry.replyCard);
+  assert.equal(markdown?.replyCard?.status, "unavailable");
+  assert.equal(markdown?.replyCard?.canResend, true);
+  // Resend must not be a dead button: the quote and the replayable content exist.
+  assert.equal(markdown?.replyCard?.quotedText, "**hi**");
+  assert.deepEqual(markdown?.replyCard?.resendContent, { type: "markdown", markdown: "**hi**" });
+  assert.equal(markdown?.replyCard?.replyInThread, true);
+
+  const post = buildConversationEntries(
+    makeThread([
+      larkInput,
+      failedReply({
+        type: "post",
+        content: '{"zh_cn":{"content":[[{"tag":"text","text":"hello"}]]}}',
+      }),
+    ]),
+  ).find((entry) => entry.replyCard);
+  assert.equal(post?.replyCard?.canResend, true);
+  assert.equal(post?.replyCard?.quotedText, "hello");
+  assert.deepEqual(post?.replyCard?.resendContent, {
+    type: "post",
+    content: '{"zh_cn":{"content":[[{"tag":"text","text":"hello"}]]}}',
+  });
 });
 
 test("reply card and adjacent same-turn tool calls stay in separate cells", () => {

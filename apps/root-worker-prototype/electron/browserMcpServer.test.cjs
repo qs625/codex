@@ -791,11 +791,98 @@ test("reply sends external app text through the source transport", async () => {
     assert.equal(reply.result.isError, false);
     assert.equal(reply.result.structuredContent.delivered, true);
     assert.deepEqual(replies, [
-      { source: { kind: "external_app", label: "飞书", ref: "om_1" }, ref: "om_1", text: "收到" },
+      {
+        source: { kind: "external_app", label: "飞书", ref: "om_1" },
+        ref: "om_1",
+        body: { type: "text", text: "收到" },
+        replyInThread: false,
+        idempotencyKey: undefined,
+      },
     ]);
   } finally {
     await server.stop();
   }
+});
+
+test("reply passes reply_in_thread and idempotency_key through to the transport", async () => {
+  const { tools, replies } = makeClientToolTools({
+    inputs: {
+      "A:om_thread": { source: { kind: "external_app", label: "飞书", ref: "om_thread" } },
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          input_id: "om_thread",
+          reply_in_thread: true,
+          idempotency_key: "abc-123",
+          content: { type: "text", text: "收到" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].replyInThread, true);
+    assert.equal(replies[0].idempotencyKey, "abc-123");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply rejects a lark content type with a missing required field", async () => {
+  const { tools, replies } = makeClientToolTools({
+    inputs: {
+      "A:om_1": { source: { kind: "external_app", label: "飞书", ref: "om_1" } },
+    },
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { input_id: "om_1", content: { type: "video", video: "file_v" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
+    assert.deepEqual(replies, []);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply tool schema advertises reply_in_thread, idempotency_key, and all lark content types", async () => {
+  const { tools } = makeClientToolTools();
+  const tool = tools.tools.find((entry) => entry.name === "reply");
+  assert.ok(tool, "reply tool must be published");
+  assert.ok(tool.inputSchema.properties.reply_in_thread, "reply_in_thread is exposed");
+  assert.equal(tool.inputSchema.properties.reply_in_thread.type, "boolean");
+  assert.ok(tool.inputSchema.properties.idempotency_key, "idempotency_key is exposed");
+  assert.equal(tool.inputSchema.properties.idempotency_key.maxLength, 50);
+  const contentTypes = tool.inputSchema.properties.content.anyOf
+    .map((branch) => branch.properties.type.enum[0])
+    .sort();
+  assert.deepEqual(contentTypes, [
+    "artifact",
+    "audio",
+    "file",
+    "image",
+    "markdown",
+    "post",
+    "text",
+    "video",
+  ]);
+  assert.match(tool.description, /quote/i);
+  assert.match(tool.description, /reply_in_thread/);
 });
 
 test("reply rejects artifact content for lark without pretending success", async () => {

@@ -1119,6 +1119,16 @@ export type ConversationEntry = {
     serverName: string;
     inputId: string;
     source?: Extract<ThreadItem, { type: "mcpInput" }>["source"];
+    /// Facts parsed from a Lark structured `text` envelope. Present only when
+    /// the inbound `text` is the `source: "lark"` JSON the server emits; the
+    /// body itself stays in `entry.text`. Used for source chips and `data-*`
+    /// audit attributes, never for reply routing.
+    lark?: {
+      chatId: string | null;
+      chatType: "p2p" | "group" | null;
+      threadId: string | null;
+      senderType: string | null;
+    };
   };
   replyCard?: {
     /// Thread id used only to route a resend; never shown.
@@ -1131,6 +1141,11 @@ export type ConversationEntry = {
     inputId: string;
     sourceLabel: string;
     quotedText?: string;
+    /// Original reply content, replayed verbatim on resend so non-text replies
+    /// (markdown/post/media) are not downgraded to plain text.
+    resendContent?: Record<string, unknown>;
+    /// Preserve thread replies across resend.
+    replyInThread?: boolean;
     reason?: string;
     /// Only `unavailable` offers "resend this content".
     canResend: boolean;

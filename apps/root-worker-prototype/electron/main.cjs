@@ -11,7 +11,7 @@ const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
 const { createClientInputIndex } = require("./clientInputIndex.cjs");
-const { sendLarkTextReply } = require("./larkReply.cjs");
+const { sendLarkReply } = require("./larkReply.cjs");
 const {
   ProjectTaskStore,
   normalizeProjectPath,
@@ -430,10 +430,15 @@ const browserMcpAdapter = {
   // `reply` routing: the index is a read-only view of inputs the client has
   // already received, and Feishu/Lark text replies go back through lark-cli.
   lookupInput: (threadId, inputId) => clientInputIndex.lookup(threadId, inputId),
-  sendExternalReply: ({ source, ref, text }) => {
+  sendExternalReply: ({ source, ref, body, replyInThread, idempotencyKey }) => {
     const label = String(source?.label ?? "").toLowerCase();
     if (label === "lark" || label === "feishu" || label === "飞书") {
-      return sendLarkTextReply({ messageId: ref, text });
+      return sendLarkReply({
+        messageId: ref,
+        body,
+        replyInThread,
+        idempotencyKey,
+      });
     }
     return Promise.resolve({
       ok: false,
@@ -1407,12 +1412,17 @@ ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
 ipcMain.handle("codex:resendReply", async (_event, payload = {}) => {
   const threadId = typeof payload.threadId === "string" ? payload.threadId : "";
   const inputId = typeof payload.inputId === "string" ? payload.inputId : "";
-  const text = typeof payload.text === "string" ? payload.text : "";
-  if (!threadId || !inputId || !text.trim()) {
-    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, inputId, and text" } };
+  const content =
+    payload.content && typeof payload.content === "object" ? payload.content : null;
+  if (!threadId || !inputId || !content || typeof content.type !== "string") {
+    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, inputId, and content" } };
   }
   const result = await callReplyTool(
-    { input_id: inputId, content: { type: "text", text } },
+    {
+      input_id: inputId,
+      content,
+      ...(payload.replyInThread === true ? { reply_in_thread: true } : {}),
+    },
     { threadId, adapter: browserMcpAdapter },
   );
   return result?.mcpResult?.structuredContent ?? { ok: false, error: { code: "unavailable", message: "Empty reply result." } };

@@ -74,14 +74,26 @@ const REPLY_TOOL_NAME = "reply";
 const replyTool = {
   name: REPLY_TOOL_NAME,
   description:
-    "Reply to an inbound input by its input_id. This is the only channel that delivers an answer to the user for an inbound input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving an input you must call reply with its input_id or the user sees no answer. Dispatch happens here, not in the renderer: external_app inputs (currently Feishu/Lark) send text back through the owning platform, client text is rendered as the visible reply row, client artifact content reuses the publish_artifact rendering and MIME whitelist, and agent/event inputs cannot be replied to.",
+    "Reply to an inbound input by its input_id. This is the only channel that delivers an answer to the user for an inbound input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving an input you must call reply with its input_id or the user sees no answer. Dispatch happens here, not in the renderer: external_app inputs (currently Feishu/Lark) send back through the owning platform, client text is rendered as the visible reply row, client artifact content reuses the publish_artifact rendering and MIME whitelist, and agent/event inputs cannot be replied to. For Feishu/Lark the content.type picks the transport: text (plain text), markdown (auto-converted to a post), post (raw Feishu post JSON), image/file/video/audio (uploaded key or http(s) URL; local paths are rejected, upload first), or artifact (local render only, not delivered to Lark). There is no separate quote field: a reply automatically quotes the parent message, so to quote a different message reply to that message. When the inbound Lark input is inside a thread (its structured text has a non-null thread.thread_id), set reply_in_thread=true to answer inside the same thread; leave it false for direct messages and normal group chat. Idempotency keys are optional (<=50 chars) and prevent duplicate sends for an hour.",
   inputSchema: schema({
     input_id: {
       type: "string",
       description: "The input_id of the inbound input being answered.",
     },
+    reply_in_thread: {
+      type: "boolean",
+      description:
+        "Feishu/Lark only. Reply inside the original thread. Set true when the inbound message is a thread message (structured text thread.thread_id is non-null); keep false for direct messages and normal group chat.",
+    },
+    idempotency_key: {
+      type: "string",
+      description:
+        "Feishu/Lark only. Optional idempotency key (<=50 characters); the same key will not send twice within an hour.",
+      maxLength: 50,
+    },
     content: {
-      description: "Reply payload. Text is sent to the source; artifact is rendered locally.",
+      description:
+        "Reply payload, discriminated by type. text/markdown/post/image/file/video/audio are delivered to Feishu/Lark; artifact is rendered locally only.",
       anyOf: [
         {
           type: "object",
@@ -90,6 +102,95 @@ const replyTool = {
           properties: {
             type: { type: "string", enum: ["text"] },
             text: { type: "string", description: "Reply text." },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "markdown"],
+          properties: {
+            type: { type: "string", enum: ["markdown"] },
+            markdown: {
+              type: "string",
+              description:
+                "Markdown text; lark-cli converts it to a post (supports headings, lists, links, code blocks).",
+            },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "content"],
+          properties: {
+            type: { type: "string", enum: ["post"] },
+            content: {
+              type: "string",
+              description:
+                "Raw Feishu post message JSON (a JSON-encoded string), e.g. {\"zh_cn\":{\"title\":\"...\",\"content\":[[{\"tag\":\"text\",\"text\":\"...\"}]]}}.",
+            },
+            msgType: {
+              type: "string",
+              description: "Feishu msg_type for the JSON body; defaults to post.",
+            },
+            attachments: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "Optional file keys (file_xxx) for the post attachment zone. Post content only.",
+            },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "image"],
+          properties: {
+            type: { type: "string", enum: ["image"] },
+            image: {
+              type: "string",
+              description: "Uploaded image key (img_xxx) or http(s) URL. Local paths are not supported.",
+            },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "file"],
+          properties: {
+            type: { type: "string", enum: ["file"] },
+            file: {
+              type: "string",
+              description: "Uploaded file key (file_xxx) or http(s) URL. Local paths are not supported.",
+            },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "video", "videoCover"],
+          properties: {
+            type: { type: "string", enum: ["video"] },
+            video: {
+              type: "string",
+              description: "Uploaded video file key (file_xxx) or http(s) URL.",
+            },
+            videoCover: {
+              type: "string",
+              description: "Uploaded cover image key (img_xxx) or http(s) URL. Required.",
+            },
+          },
+        },
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["type", "audio"],
+          properties: {
+            type: { type: "string", enum: ["audio"] },
+            audio: {
+              type: "string",
+              description:
+                "Uploaded audio key (file_xxx) or http(s) URL. Feishu audio messages must be Opus; use type=file for other audio formats.",
+            },
           },
         },
         {
@@ -161,6 +262,11 @@ async function callReplyTool(input, { threadId, adapter }) {
     );
   }
   const kind = entry?.source?.kind;
+  const replyInThread = input?.reply_in_thread === true;
+  const idempotencyKey =
+    typeof input?.idempotency_key === "string" && input.idempotency_key.trim()
+      ? input.idempotency_key.trim()
+      : undefined;
   if (kind === "agent" || kind === "event") {
     return replyError(
       "unsupported_source",
@@ -204,21 +310,19 @@ async function callReplyTool(input, { threadId, adapter }) {
       );
     }
     if (content.type === "artifact") {
-      // Artifact replies reuse publish_artifact's whitelist, but Feishu/Lark
-      // delivery is text-only in v1: do not silently drop the artifact.
+      // Artifact replies reuse publish_artifact's whitelist for local rendering,
+      // but artifacts are not delivered to Feishu/Lark: do not silently drop it.
       return replyError(
         "unsupported_content",
-        "Feishu/Lark replies currently support text only; artifact content is not delivered to this source.",
+        "Artifact content is rendered locally and is not delivered to Feishu/Lark; use text, markdown, post, or a media type to send a Lark reply.",
       );
     }
-    if (content.type !== "text") {
+    const body = normalizeLarkReplyContent(content);
+    if (!body) {
       return replyError(
         "invalid_arguments",
-        "reply content.type must be 'text' or 'artifact'",
+        "reply content.type must be one of text, markdown, post, image, file, video, audio, or artifact",
       );
-    }
-    if (typeof content.text !== "string" || !content.text.trim()) {
-      return replyError("invalid_arguments", "text reply requires non-empty text");
     }
     const ref = entry?.source?.ref;
     if (typeof ref !== "string" || !ref) {
@@ -229,7 +333,13 @@ async function callReplyTool(input, { threadId, adapter }) {
     }
     const delivered =
       typeof adapter.sendExternalReply === "function"
-        ? await adapter.sendExternalReply({ source: entry.source, ref, text: content.text })
+        ? await adapter.sendExternalReply({
+            source: entry.source,
+            ref,
+            body,
+            replyInThread,
+            idempotencyKey,
+          })
         : { ok: false, error: { code: "unavailable", message: "No external reply transport." } };
     if (delivered?.ok === true) {
       return replyResult({ ok: true, input_id: inputId, delivered: true }, false);
@@ -243,6 +353,46 @@ async function callReplyTool(input, { threadId, adapter }) {
     }, true);
   }
   return replyError("unsupported_source", "Unknown input source.");
+}
+
+/// Lark reply content types the transport understands.
+const LARK_REPLY_CONTENT_TYPES = new Set([
+  "text",
+  "markdown",
+  "post",
+  "image",
+  "file",
+  "video",
+  "audio",
+]);
+
+/// Tool-boundary validation: reject unknown types and missing required fields
+/// here so the model gets a typed `invalid_arguments` even before dispatch.
+/// `larkReply.cjs` re-validates (sizes, media path rules, idempotency length) as
+/// the transport's own guard, since it also serves the resend path directly.
+function normalizeLarkReplyContent(content) {
+  if (!LARK_REPLY_CONTENT_TYPES.has(content.type)) {
+    return null;
+  }
+  const nonEmpty = (value) => typeof value === "string" && value.trim();
+  switch (content.type) {
+    case "text":
+      return nonEmpty(content.text) ? content : null;
+    case "markdown":
+      return nonEmpty(content.markdown) ? content : null;
+    case "post":
+      return nonEmpty(content.content) ? content : null;
+    case "image":
+      return nonEmpty(content.image) ? content : null;
+    case "file":
+      return nonEmpty(content.file) ? content : null;
+    case "video":
+      return nonEmpty(content.video) && nonEmpty(content.videoCover) ? content : null;
+    case "audio":
+      return nonEmpty(content.audio) ? content : null;
+    default:
+      return null;
+  }
 }
 
 // Render a `manage_project_tasks` outcome as a complete MCP CallToolResult.

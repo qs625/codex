@@ -760,7 +760,8 @@ declare global {
       resendReply: (payload: {
         threadId: string;
         inputId: string;
-        text: string;
+        content: Record<string, unknown>;
+        replyInThread?: boolean;
       }) => Promise<{
         ok: boolean;
         error?: { code?: string; message?: string };

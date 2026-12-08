@@ -7,8 +7,11 @@
 //! `content` string, and assorted metadata. We map it to the protocol's
 //! `{ inputId, text, content }` params:
 //! - `inputId` = Feishu `message_id` (stable and replayable).
-//! - `text` = human-readable message body (text extraction; unknown types get a
-//!   single-line placeholder).
+//! - `text` = a structured JSON envelope (`source: "lark"`) that carries the
+//!   chat/thread/sender/message facts plus the human-readable body in its
+//!   `text` field. The kernel renders `text` verbatim, so the model gets the
+//!   full conversation context it needs to reply (e.g. inside a thread).
+//!   Unknown message types keep a single-line placeholder body.
 //! - `content` = the raw event JSON (truncated) as the compatibility fallback.
 //!
 //! Both `text` and `content` are always emitted. The kernel renders `text`
@@ -47,12 +50,90 @@ pub fn parse_event_line(line: &str) -> Option<InboundMessage> {
         .map(str::trim)
         .filter(|id| !id.is_empty())?
         .to_string();
-    let text = extract_text(object);
+    let body = extract_text(object);
+    let text = structured_text(object, &input_id, &body);
     Some(InboundMessage {
         input_id,
         text,
         content: truncate_content(&value),
     })
+}
+
+/// Field name used by the structured `text` envelope.
+const STRUCTURED_SOURCE: &str = "lark";
+
+/// Serialize the inbound message into the structured `text` envelope the model
+/// reads. The human-readable body lives in `text`; every other field is a
+/// stable fact the model can use to address a reply (chat type, thread ids,
+/// sender, message type/time, mentions). Missing fields are `null` rather than
+/// omitted so the shape stays stable across events.
+pub fn structured_text(
+    object: &serde_json::Map<String, Value>,
+    message_id: &str,
+    body: &str,
+) -> String {
+    let chat_type = match string_field(object, "chat_type").as_deref() {
+        Some("p2p") => Value::String("p2p".to_string()),
+        Some("group") => Value::String("group".to_string()),
+        _ => Value::Null,
+    };
+    json!({
+        "source": STRUCTURED_SOURCE,
+        "chat": {
+            "id": string_field_or_null(object, "chat_id"),
+            "type": chat_type,
+        },
+        "thread": {
+            "thread_id": string_field_or_null(object, "thread_id"),
+            "root_id": string_field_or_null(object, "root_id"),
+            "reply_to": string_field_or_null(object, "reply_to"),
+        },
+        "sender": {
+            "id": string_field_or_null(object, "sender_id"),
+            "type": string_field_or_null(object, "sender_type"),
+        },
+        "message": {
+            "id": message_id,
+            "type": string_field_or_null(object, "message_type"),
+            "create_time": string_field_or_null(object, "create_time"),
+        },
+        "mentions": compact_mentions(object),
+        "text": body,
+    })
+    .to_string()
+}
+
+fn string_field(object: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+    object
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn string_field_or_null(object: &serde_json::Map<String, Value>, key: &str) -> Value {
+    string_field(object, key).map_or(Value::Null, Value::String)
+}
+
+/// Keep only the compact mention facts (`id`, `name`, `key`), dropping anything
+/// else the event might carry.
+fn compact_mentions(object: &serde_json::Map<String, Value>) -> Value {
+    let Some(Value::Array(items)) = object.get("mentions") else {
+        return Value::Array(Vec::new());
+    };
+    let mentions = items
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|mention| {
+            json!({
+                "id": string_field_or_null(mention, "id"),
+                "name": string_field_or_null(mention, "name"),
+                "key": string_field_or_null(mention, "key"),
+            })
+        })
+        .collect::<Vec<_>>();
+    Value::Array(mentions)
 }
 
 /// Extract a human-readable body from the event object.
@@ -168,6 +249,11 @@ pub fn notification_params(message: &InboundMessage) -> Value {
 mod tests {
     use super::*;
 
+    fn parsed_text(line: &str) -> serde_json::Value {
+        let message = parse_event_line(line).expect("event should parse");
+        serde_json::from_str(&message.text).expect("text must be structured JSON")
+    }
+
     #[test]
     fn maps_text_message_to_input_id_and_text() {
         let line = json!({
@@ -177,26 +263,43 @@ mod tests {
             "message_type": "text",
             "content": "hello from lark",
             "chat_id": "oc_x",
-            "sender_id": "ou_y"
+            "chat_type": "p2p",
+            "sender_id": "ou_y",
+            "sender_type": "user",
+            "create_time": "1700000000000"
         })
         .to_string();
 
         let message = parse_event_line(&line).expect("text event should parse");
         assert_eq!(message.input_id, "om_123");
-        assert_eq!(message.text, "hello from lark");
         assert_eq!(message.content["message_id"], json!("om_123"));
+        let text: Value = serde_json::from_str(&message.text).expect("structured json");
+        assert_eq!(text["source"], json!("lark"));
+        assert_eq!(text["text"], json!("hello from lark"));
+        assert_eq!(text["chat"]["id"], json!("oc_x"));
+        assert_eq!(text["chat"]["type"], json!("p2p"));
+        assert_eq!(text["sender"]["id"], json!("ou_y"));
+        assert_eq!(text["sender"]["type"], json!("user"));
+        assert_eq!(text["message"]["id"], json!("om_123"));
+        assert_eq!(text["message"]["type"], json!("text"));
+        assert_eq!(text["message"]["create_time"], json!("1700000000000"));
+        assert_eq!(text["mentions"], json!([]));
     }
 
     #[test]
     fn notification_params_always_include_text_and_content() {
         let message = InboundMessage {
             input_id: "om_1".to_string(),
-            text: "hi".to_string(),
+            text: structured_text(&serde_json::Map::new(), "om_1", "hi"),
             content: json!({"message_id": "om_1"}),
         };
         let params = notification_params(&message);
         assert_eq!(params["inputId"], json!("om_1"));
-        assert_eq!(params["text"], json!("hi"));
+        let text: Value =
+            serde_json::from_str(params["text"].as_str().expect("text is a string"))
+                .expect("structured json");
+        assert_eq!(text["source"], json!("lark"));
+        assert_eq!(text["text"], json!("hi"));
         assert_eq!(params["content"]["message_id"], json!("om_1"));
         assert_eq!(params["source"]["kind"], json!("external_app"));
         assert_eq!(params["source"]["label"], json!("飞书"));
@@ -213,7 +316,14 @@ mod tests {
         .to_string();
         let message = parse_event_line(&line).expect("image event should parse");
         assert_eq!(message.input_id, "om_9");
-        assert!(message.text.contains("unsupported message type: image"));
+        let text: Value = serde_json::from_str(&message.text).expect("structured json");
+        assert!(
+            text["text"]
+                .as_str()
+                .expect("body is a string")
+                .contains("unsupported message type: image")
+        );
+        assert_eq!(text["message"]["type"], json!("image"));
     }
 
     #[test]
@@ -230,8 +340,9 @@ mod tests {
             }
         })
         .to_string();
-        let message = parse_event_line(&line).expect("post event should parse");
-        assert_eq!(message.text, "first line second line");
+        let text = parsed_text(&line);
+        assert_eq!(text["text"], json!("first line second line"));
+        assert_eq!(text["message"]["type"], json!("post"));
     }
 
     #[test]
@@ -244,6 +355,9 @@ mod tests {
         .to_string();
         let message = parse_event_line(&line).expect("legacy id should parse");
         assert_eq!(message.input_id, "om_legacy");
+        let text: Value = serde_json::from_str(&message.text).expect("structured json");
+        assert_eq!(text["message"]["id"], json!("om_legacy"));
+        assert_eq!(text["text"], json!("legacy"));
     }
 
     #[test]
@@ -266,5 +380,136 @@ mod tests {
         let message = parse_event_line(&line).expect("big event should parse");
         assert_eq!(message.content["truncated"], json!(true));
         assert!(message.content["raw"].as_str().unwrap().chars().count() <= MAX_CONTENT_CHARS);
+    }
+
+    #[test]
+    fn p2p_message_serializes_chat_sender_and_message_facts() {
+        let line = json!({
+            "message_id": "om_p2p",
+            "message_type": "text",
+            "content": "私聊正文",
+            "chat_id": "oc_p2p",
+            "chat_type": "p2p",
+            "sender_id": "ou_alice",
+            "sender_type": "user",
+            "create_time": "1700000000123"
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(text["chat"]["type"], json!("p2p"));
+        assert_eq!(text["chat"]["id"], json!("oc_p2p"));
+        assert_eq!(text["sender"]["id"], json!("ou_alice"));
+        assert_eq!(text["sender"]["type"], json!("user"));
+        assert_eq!(text["thread"]["thread_id"], Value::Null);
+        assert_eq!(text["text"], json!("私聊正文"));
+    }
+
+    #[test]
+    fn group_message_with_mentions_keeps_compact_mention_facts() {
+        let line = json!({
+            "message_id": "om_group",
+            "message_type": "text",
+            "content": "@_user_1 帮我看下",
+            "chat_id": "oc_group",
+            "chat_type": "group",
+            "sender_id": "ou_bob",
+            "sender_type": "user",
+            "mentions": [
+                {"id": "ou_alice", "name": "Alice", "key": "@_user_1", "tenant_key": "t"},
+                {"id": "ou_carol", "name": "Carol", "key": "@_user_2"}
+            ]
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(text["chat"]["type"], json!("group"));
+        assert_eq!(text["mentions"][0]["id"], json!("ou_alice"));
+        assert_eq!(text["mentions"][0]["name"], json!("Alice"));
+        assert_eq!(text["mentions"][0]["key"], json!("@_user_1"));
+        assert_eq!(text["mentions"].as_array().unwrap().len(), 2);
+        assert!(
+            text["mentions"][0].get("tenant_key").is_none(),
+            "non-compact mention fields must be dropped"
+        );
+        assert_eq!(text["text"], json!("@_user_1 帮我看下"));
+    }
+
+    #[test]
+    fn thread_message_serializes_thread_root_and_reply_to() {
+        let line = json!({
+            "message_id": "om_thread",
+            "message_type": "text",
+            "content": "话题内回复",
+            "chat_id": "oc_group",
+            "chat_type": "group",
+            "thread_id": "omt_abc",
+            "root_id": "om_root",
+            "reply_to": "om_parent",
+            "sender_id": "ou_dave",
+            "sender_type": "user"
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(text["thread"]["thread_id"], json!("omt_abc"));
+        assert_eq!(text["thread"]["root_id"], json!("om_root"));
+        assert_eq!(text["thread"]["reply_to"], json!("om_parent"));
+    }
+
+    #[test]
+    fn missing_optional_fields_degrade_to_null_without_dropping_body() {
+        let line = json!({
+            "message_id": "om_sparse",
+            "message_type": "text",
+            "content": "只有正文"
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(text["source"], json!("lark"));
+        assert_eq!(text["text"], json!("只有正文"));
+        assert_eq!(text["chat"]["id"], Value::Null);
+        assert_eq!(text["chat"]["type"], Value::Null);
+        assert_eq!(text["thread"]["thread_id"], Value::Null);
+        assert_eq!(text["thread"]["root_id"], Value::Null);
+        assert_eq!(text["thread"]["reply_to"], Value::Null);
+        assert_eq!(text["sender"]["id"], Value::Null);
+        assert_eq!(text["sender"]["type"], Value::Null);
+        assert_eq!(text["message"]["id"], json!("om_sparse"));
+        assert_eq!(text["message"]["create_time"], Value::Null);
+        assert_eq!(text["mentions"], json!([]));
+    }
+
+    #[test]
+    fn unknown_chat_type_is_null_not_a_bogus_enum_value() {
+        let line = json!({
+            "message_id": "om_weird",
+            "message_type": "text",
+            "content": "hi",
+            "chat_type": "channel"
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(text["chat"]["type"], Value::Null);
+        assert_eq!(text["text"], json!("hi"));
+    }
+
+    #[test]
+    fn missing_message_type_is_null_but_body_keeps_placeholder() {
+        let line = json!({
+            "message_id": "om_notype",
+            "content": "whatever"
+        })
+        .to_string();
+        let text = parsed_text(&line);
+        assert_eq!(
+            text["message"]["type"],
+            Value::Null,
+            "missing message_type must be null, not a bogus 'unknown' string"
+        );
+        assert!(
+            text["text"]
+                .as_str()
+                .expect("body is a string")
+                .contains("unsupported message type: unknown"),
+            "placeholder body still names the unknown type"
+        );
     }
 }
