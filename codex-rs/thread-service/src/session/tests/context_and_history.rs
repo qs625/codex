@@ -8961,3 +8961,145 @@ async fn recorded_user_prompt_keeps_original_image_bytes_in_rollout() {
         .expect("persisted image");
     assert_eq!(image_url, original_url);
 }
+
+/// Text parts of every user message in the live model history (the same
+/// `ResponseItem`s sent to the model). Pre-existing contextual user messages
+/// (environment/multi-agent context) are included, so callers select the
+/// message they recorded.
+async fn recorded_user_message_texts(session: &Session) -> Vec<Vec<String>> {
+    session
+        .clone_prompt_history_items()
+        .await
+        .iter()
+        .filter_map(|item| match item {
+            ResponseItem::Message { role, content, .. } if role == "user" => Some(
+                content
+                    .iter()
+                    .filter_map(|part| match part {
+                        ContentItem::InputText { text } => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Selects the recorded user message whose text parts contain `body`.
+fn find_user_message_with_body<'a>(
+    messages: &'a [Vec<String>],
+    body: &str,
+) -> &'a [String] {
+    messages
+        .iter()
+        .find(|parts| parts.iter().any(|part| part == body))
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| panic!("no user message contains {body:?}: {messages:?}"))
+}
+
+async fn set_thread_source(session: &Session, thread_source: protocol::protocol::ThreadSource) {
+    session
+        .state
+        .lock()
+        .await
+        .session_configuration
+        .thread_source = Some(thread_source);
+}
+
+async fn record_text_user_prompt(session: &Session, context: &TurnContext, text: &str) {
+    let input = vec![UserInput::Text {
+        text: text.to_string(),
+        text_elements: Vec::new(),
+    }];
+    let projected = model_input::project_user_input(input.clone());
+    session
+        .record_user_prompt_and_emit_turn_item(
+            context,
+            &input,
+            ResponseItem::from(projected.response_input_item),
+            projected.model_input_provenance,
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn client_thread_user_input_carries_visible_client_envelope() {
+    let (session, context) = crate::test_support::make_session_and_context_with(
+        Some(protocol::protocol::SessionSource::VSCode),
+        |_| {},
+    )
+    .await;
+    set_thread_source(&session, protocol::protocol::ThreadSource::User).await;
+
+    record_text_user_prompt(&session, &context, "hello there").await;
+
+    let messages = recorded_user_message_texts(&session).await;
+    let texts = find_user_message_with_body(&messages, "hello there");
+    let [envelope, body, ..] = texts else {
+        panic!("expected envelope + body, got {texts:?}");
+    };
+    let input_id = protocol::mcp_input::parse_client_provenance_envelope(envelope)
+        .expect("client envelope with input id");
+    assert!(!input_id.is_empty());
+    assert_eq!(body, "hello there");
+}
+
+#[tokio::test]
+async fn non_client_threads_do_not_get_a_client_envelope() {
+    // Sub-agent thread (thread_source = Subagent).
+    let (subagent, sub_context) = crate::test_support::make_session_and_context_with(
+        Some(protocol::protocol::SessionSource::VSCode),
+        |_| {},
+    )
+    .await;
+    set_thread_source(&subagent, protocol::protocol::ThreadSource::Subagent).await;
+    record_text_user_prompt(&subagent, &sub_context, "child input").await;
+    let sub_messages = recorded_user_message_texts(&subagent).await;
+    let sub_texts = find_user_message_with_body(&sub_messages, "child input");
+    assert!(
+        sub_texts
+            .iter()
+            .all(|text| protocol::mcp_input::parse_client_provenance_envelope(text).is_none()),
+        "sub-agent input must not get a client envelope: {sub_texts:?}"
+    );
+    assert_eq!(sub_texts, ["child input".to_string()]);
+
+    // Exec-sourced thread with thread_source = User: still not an App client.
+    let (exec, exec_context) = crate::test_support::make_session_and_context_with(
+        Some(protocol::protocol::SessionSource::Exec),
+        |_| {},
+    )
+    .await;
+    set_thread_source(&exec, protocol::protocol::ThreadSource::User).await;
+    record_text_user_prompt(&exec, &exec_context, "exec input").await;
+    let exec_messages = recorded_user_message_texts(&exec).await;
+    let exec_texts = find_user_message_with_body(&exec_messages, "exec input");
+    assert_eq!(exec_texts, ["exec input".to_string()]);
+}
+
+#[test]
+fn hook_input_text_strips_only_the_client_envelope() {
+    let with_client = UserMessageItem::new(&[
+        UserInput::Text {
+            text: protocol::mcp_input::render_provenance_envelope("client", "user-msg-1"),
+            text_elements: Vec::new(),
+        },
+        UserInput::Text {
+            text: "real body".to_string(),
+            text_elements: Vec::new(),
+        },
+    ]);
+    assert_eq!(crate::session::turn::hook_input_message_text(&with_client), "real body");
+
+    // A real MCP input envelope (different serverName) must be preserved verbatim.
+    let mcp_text = protocol::mcp_input::render_provenance_envelope("lark", "om_1");
+    let with_mcp = UserMessageItem::new(&[UserInput::Text {
+        text: mcp_text.clone(),
+        text_elements: Vec::new(),
+    }]);
+    assert_eq!(
+        crate::session::turn::hook_input_message_text(&with_mcp),
+        mcp_text
+    );
+}
