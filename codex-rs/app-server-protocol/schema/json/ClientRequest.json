@@ -2603,9 +2603,6 @@
             "null"
           ]
         },
-        "inputId": {
-          "type": "string"
-        },
         "kind": {
           "$ref": "#/definitions/McpInputKind"
         },
@@ -2632,7 +2629,6 @@
         }
       },
       "required": [
-        "inputId",
         "kind",
         "serverName"
       ],
@@ -2650,18 +2646,12 @@
       ]
     },
     "McpInputSource": {
-      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\") and `ref` is the platform-native message id used later for reply routing.",
+      "description": "Structured provenance claim for an inbound input.\n\nThis is declarative data reported by the pushing server, not a verified identity. `label` is a human-readable source name (e.g. \"Feishu\"). Any platform-native id (e.g. a Lark `message.id`) belongs to that server's own structured body, never to this protocol source.",
       "properties": {
         "kind": {
           "$ref": "#/definitions/McpInputSourceKind"
         },
         "label": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ref": {
           "type": [
             "string",
             "null"
@@ -3791,7 +3781,7 @@
           "type": "object"
         },
         {
-          "description": "Model-context record for an input an MCP server pushed into the agent context out of band. The durable copy carries the structured provenance (`server_name`, `input_id`) for display/audit and future reply routing or deduplication. Deduplication is intentionally not implemented yet, so a repeated `input_id` is treated as an independent input.",
+          "description": "Model-context record for an input an MCP server pushed into the agent context out of band. The durable copy carries the structured provenance (`server_name`, `source`) for display/audit; the backend derives `source` from the connection name, never from the server payload.",
           "properties": {
             "id": {
               "type": [

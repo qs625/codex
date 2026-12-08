@@ -87,7 +87,9 @@ type ConversationProjectionFacts = {
     {
       kind: "client" | "agent" | "event" | "external_app";
       label?: string;
-      ref?: string;
+      /// Raw structured `text` of an MCP input, kept so Lark replies can match
+      /// their inbound message by parsing `message.id` from Lark's own body.
+      rawText?: string;
       text: string;
     }
   >;
@@ -545,7 +547,7 @@ function collectConversationProjectionFacts(
     {
       kind: "client" | "agent" | "event" | "external_app";
       label?: string;
-      ref?: string;
+      rawText?: string;
       text: string;
     }
   >();
@@ -576,12 +578,18 @@ function collectConversationProjectionFacts(
         const rawText = item.text ?? "";
         const lark =
           item.source.kind === "external_app" ? parseLarkInputText(rawText) : null;
-        inputSourceById.set(item.inputId, {
+        const sourceEntry = {
           kind: item.source.kind,
           ...(item.source.label ? { label: item.source.label } : {}),
-          ...(item.source.ref ? { ref: item.source.ref } : {}),
+          ...(rawText ? { rawText } : {}),
           text: lark ? lark.text : rawText,
-        });
+        };
+        inputSourceById.set(item.id, sourceEntry);
+        // A pre-refactor lark reply stored the platform message id as its
+        // `input_id`; index that too so genuine old replies still replay.
+        if (lark?.messageId) {
+          inputSourceById.set(lark.messageId, sourceEntry);
+        }
       }
       if (item.type === "eventCommandCall") {
         eventCommandLookup.set(item.subscriptionId, item.id);
@@ -1405,7 +1413,6 @@ function buildClientInputEntry(
     attachments,
     mcpInput: {
       serverName: "client",
-      inputId: item.id,
       source: { kind: "client" },
     },
   };
@@ -1603,7 +1610,7 @@ function buildReplyCardEntry(
     {
       kind: "client" | "agent" | "event" | "external_app";
       label?: string;
-      ref?: string;
+      rawText?: string;
       text: string;
     }
   >,
@@ -1625,6 +1632,9 @@ function buildReplyCardEntry(
   const legacyInputId =
     typeof args?.input_id === "string" ? args.input_id.trim() : "";
   if (!rawSource && !messageId && legacyInputId) {
+    // Real pre-refactor replies stored the server's own input id. Client
+    // replies used the user-message id (indexed directly); lark replies used
+    // the platform message id, which is indexed from the lark body too.
     const legacy = inputSourceById.get(legacyInputId);
     // Keep the old fold semantics when the legacy inbound input is no longer
     // known (e.g. compacted away): do not re-project it as a client reply row.
@@ -1644,11 +1654,13 @@ function buildReplyCardEntry(
     return null;
   }
   // For Lark, find the inbound input by its platform message id so the card can
-  // quote readable body text instead of raw structured JSON.
+  // quote readable body text instead of raw structured JSON. The id lives only
+  // in Lark's own structured body (`message.id`), never in the protocol source.
   const source = messageId
     ? [...inputSourceById.values()].find(
         (candidate) =>
-          candidate.kind === "external_app" && candidate.ref === messageId,
+          candidate.kind === "external_app" &&
+          parseLarkMessageId(candidate.rawText) === messageId,
       )
     : undefined;
   const sourceLabel =
@@ -3027,7 +3039,6 @@ function buildMcpInputEntry(
     attachments,
     mcpInput: {
       serverName: item.serverName,
-      inputId: item.inputId,
       ...(item.source ? { source: item.source } : {}),
       ...(lark
         ? {
@@ -3049,6 +3060,7 @@ type ParsedLarkInput = {
   chatType: "p2p" | "group" | null;
   threadId: string | null;
   senderType: string | null;
+  messageId: string | null;
 };
 
 /// Parse the Lark server's structured `text` envelope. Returns `null` for any
@@ -3079,6 +3091,7 @@ function parseLarkInputText(raw: string | null): ParsedLarkInput | null {
   const chat = objectOrNull(root.chat);
   const thread = objectOrNull(root.thread);
   const sender = objectOrNull(root.sender);
+  const message = objectOrNull(root.message);
   const rawChatType = stringOrNull(chat?.type);
   const chatType =
     rawChatType === "p2p" || rawChatType === "group" ? rawChatType : null;
@@ -3088,7 +3101,14 @@ function parseLarkInputText(raw: string | null): ParsedLarkInput | null {
     chatType,
     threadId: stringOrNull(thread?.thread_id),
     senderType: stringOrNull(sender?.type),
+    messageId: stringOrNull(message?.id),
   };
+}
+
+/// Read only the platform message id from a Lark structured body, so a Lark
+/// reply card can match its inbound input without any protocol-level `ref`.
+function parseLarkMessageId(raw: string | null | undefined): string | null {
+  return parseLarkInputText(raw ?? null)?.messageId ?? null;
 }
 
 /// Compact summary of the opaque `content` fallback used when an input has no

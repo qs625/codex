@@ -294,7 +294,6 @@ mod tests {
         let ThreadItem::McpInput {
             id,
             server_name,
-            input_id,
             source,
             text,
             attachments,
@@ -309,13 +308,11 @@ mod tests {
         // Provenance facts drive the remote source chip and must survive.
         assert_eq!(id, "mcp-input-1");
         assert_eq!(server_name, "lark");
-        assert_eq!(input_id, "om_1");
         assert_eq!(
             source,
             &Some(McpInputSource {
                 kind: McpInputSourceKind::ExternalApp,
                 label: Some("Feishu".to_string()),
-                r#ref: Some("om_1".to_string()),
             })
         );
 
@@ -444,11 +441,9 @@ mod tests {
         ThreadItem::McpInput {
             id: "mcp-input-1".to_string(),
             server_name: "lark".to_string(),
-            input_id: "om_1".to_string(),
             source: Some(McpInputSource {
                 kind: McpInputSourceKind::ExternalApp,
                 label: Some("Feishu".to_string()),
-                r#ref: Some("om_1".to_string()),
             }),
             text,
             attachments,

@@ -620,7 +620,6 @@ mod tests {
             input: McpInput {
                 kind: McpInputKind::McpServer,
                 server_name: "server".to_string(),
-                input_id: "input".to_string(),
                 text: None,
                 attachments: vec![
                     McpAttachment {

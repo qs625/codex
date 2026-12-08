@@ -57,12 +57,14 @@ impl McpInputSink for SessionMcpInputSink {
             let Some(session) = session.upgrade() else {
                 return Err(anyhow::anyhow!("thread no longer exists"));
             };
+            // Assign a stable display id once, at the push source, so a
+            // replayed mcp-input keeps the same id across `thread/read` (the
+            // projection fallbacks still cover legacy `None` rollouts).
             let response_item = protocol::models::ResponseItem::McpInput {
-                id: None,
+                id: Some(format!("mcp-input-{}", uuid::Uuid::new_v4())),
                 input: protocol::mcp_input::McpInput {
                     kind: protocol::mcp_input::McpInputKind::McpServer,
                     server_name: input.server_name,
-                    input_id: input.input_id,
                     text: input.text,
                     attachments: input.attachments,
                     content: input.content,

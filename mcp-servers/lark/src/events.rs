@@ -235,17 +235,13 @@ fn truncate_content(value: &Value) -> Value {
 
 /// Build the MCP `mcp-input` notification params from an inbound message.
 ///
-/// Always emits both `text` and `content` per the compatibility contract.
+/// Emits only the body (`text` + `content`); the backend derives provenance and
+/// there is no server-supplied input id. The platform `message.id` lives inside
+/// the structured `text` body.
 pub fn notification_params(message: &InboundMessage) -> Value {
     json!({
-        "inputId": message.input_id,
         "text": message.text,
         "content": message.content,
-        "source": {
-            "kind": "external_app",
-            "label": "飞书",
-            "ref": message.input_id,
-        },
     })
 }
 
@@ -299,15 +295,14 @@ mod tests {
             content: json!({"message_id": "om_1"}),
         };
         let params = notification_params(&message);
-        assert_eq!(params["inputId"], json!("om_1"));
+        // Server pushes carry only the body; no input id or provenance source.
+        assert!(params.get("inputId").is_none());
+        assert!(params.get("source").is_none());
         let text: Value = serde_json::from_str(params["text"].as_str().expect("text is a string"))
             .expect("structured json");
         assert_eq!(text["source"], json!("lark"));
         assert_eq!(text["text"], json!("hi"));
         assert_eq!(params["content"]["message_id"], json!("om_1"));
-        assert_eq!(params["source"]["kind"], json!("external_app"));
-        assert_eq!(params["source"]["label"], json!("飞书"));
-        assert_eq!(params["source"]["ref"], json!("om_1"));
     }
 
     #[test]

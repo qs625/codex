@@ -30,15 +30,12 @@ const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct McpInputNotificationParams {
-    input_id: String,
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     attachments: Vec<protocol::mcp_input::McpAttachment>,
     #[serde(default)]
     content: Value,
-    #[serde(default)]
-    source: Option<protocol::mcp_input::McpInputSource>,
 }
 
 #[derive(Clone)]
@@ -162,11 +159,9 @@ impl ElicitationClientService {
             }
         };
         let payload = mcp_types::McpInputPayload {
-            input_id: params.input_id,
             text: params.text,
             attachments: params.attachments,
             content: params.content,
-            source: params.source,
         };
         if let Err(err) = send_mcp_input(payload).await {
             tracing::warn!("failed to admit MCP input into thread context: {err}");
@@ -323,13 +318,12 @@ mod tests {
 
         let custom = rmcp::model::CustomNotification::new(
             MCP_INPUT_METHOD,
-            Some(json!({"inputId": "evt-1", "content": {"hello": "world"}})),
+            Some(json!({"content": {"hello": "world"}})),
         );
         service.handle_custom_notification(&custom).await;
 
         let captured = captured.lock().unwrap().clone();
         assert_eq!(captured.len(), 1);
-        assert_eq!(captured[0].input_id, "evt-1");
         assert_eq!(captured[0].content, json!({"hello": "world"}));
         assert_eq!(captured[0].text, None);
         assert!(captured[0].attachments.is_empty());
@@ -343,7 +337,6 @@ mod tests {
         let custom = rmcp::model::CustomNotification::new(
             MCP_INPUT_METHOD,
             Some(json!({
-                "inputId": "evt-2",
                 "text": "hello body",
                 "attachments": [{"kind": "image", "dataUrl": "data:image/png;base64,AAAA"}],
                 "content": null,

@@ -298,8 +298,7 @@ test("mcp input cluster shows right-aligned source header, body, and attachments
           attachments: [{ kind: "file", label: "侧栏交互说明.pdf", path: "/tmp/a.pdf" }],
           mcpInput: {
             serverName: "lark",
-            inputId: "om_018J8KD",
-            source: { kind: "external_app", label: "飞书", ref: "om_018J8KD" },
+            source: { kind: "external_app", label: "飞书" },
           },
         },
       ]}
@@ -309,9 +308,6 @@ test("mcp input cluster shows right-aligned source header, body, and attachments
   assert.match(markup, /mcp-input-row-user/);
   assert.match(markup, /data-mcp-input-kind="external_app"/);
   assert.match(markup, /External app · 飞书/);
-  // The id is retained as provenance but not shown inline.
-  assert.match(markup, /data-mcp-input-id="om_018J8KD"/);
-  assert.doesNotMatch(markup, />om_018J8KD</);
   assert.match(markup, /iPad 上这个侧栏怎么收起/);
   assert.match(markup, /侧栏交互说明\.pdf/);
   assert.doesNotMatch(markup, /role="button"/);
@@ -331,7 +327,6 @@ test("mcp input cluster renders client source as You without an icon", () => {
           attachments: [],
           mcpInput: {
             serverName: "client",
-            inputId: "user-msg-1",
             source: { kind: "client" },
           },
         },
@@ -357,8 +352,7 @@ test("mcp input cluster shows lark chat/thread chips and audit data attributes",
           attachments: [],
           mcpInput: {
             serverName: "lark",
-            inputId: "om_thread",
-            source: { kind: "external_app", label: "飞书", ref: "om_thread" },
+            source: { kind: "external_app", label: "飞书" },
             lark: {
               chatId: "oc_group",
               chatType: "group",
@@ -396,8 +390,7 @@ test("mcp input cluster shows direct-message chip for p2p", () => {
           attachments: [],
           mcpInput: {
             serverName: "lark",
-            inputId: "om_p2p",
-            source: { kind: "external_app", label: "飞书", ref: "om_p2p" },
+            source: { kind: "external_app", label: "飞书" },
             lark: { chatId: "oc_p2p", chatType: "p2p", threadId: null, senderType: "user" },
           },
         },

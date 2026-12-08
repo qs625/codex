@@ -90,7 +90,6 @@ impl Default for McpInputLimits {
 pub struct McpInput {
     pub kind: McpInputKind,
     pub server_name: String,
-    pub input_id: String,
     /// Optional human-readable body. When present, it is rendered as the main
     /// text instead of the opaque `content` JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,8 +119,9 @@ pub struct McpInput {
 /// Structured provenance claim for an inbound input.
 ///
 /// This is declarative data reported by the pushing server, not a verified
-/// identity. `label` is a human-readable source name (e.g. "Feishu") and
-/// `ref` is the platform-native message id used later for reply routing.
+/// identity. `label` is a human-readable source name (e.g. "Feishu"). Any
+/// platform-native id (e.g. a Lark `message.id`) belongs to that server's own
+/// structured body, never to this protocol source.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct McpInputSource {
@@ -129,9 +129,6 @@ pub struct McpInputSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub r#ref: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, TS, JsonSchema)]
@@ -184,7 +181,6 @@ impl McpInput {
         struct LegacyEnvelope<'a> {
             kind: McpInputKind,
             server_name: &'a str,
-            input_id: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
             text: Option<&'a str>,
             #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -195,7 +191,6 @@ impl McpInput {
         serde_json::to_string(&LegacyEnvelope {
             kind: self.kind,
             server_name: &self.server_name,
-            input_id: &self.input_id,
             text: self.text.as_deref(),
             attachments: &self.attachments,
             content: &self.content,
@@ -204,7 +199,7 @@ impl McpInput {
 
     /// Envelope line marking the provenance of a rendered MCP input.
     fn provenance_envelope(&self) -> String {
-        render_provenance_envelope(&self.server_name, &self.input_id)
+        render_provenance_envelope(&self.server_name)
     }
 
     /// Legacy rendering: the legacy `McpInput` fields (everything except
@@ -213,8 +208,8 @@ impl McpInput {
     pub fn render_message_text(&self) -> String {
         let body = self.legacy_envelope_body().unwrap_or_else(|_| {
             format!(
-                r#"{{"kind":"mcp_server","serverName":"{}","inputId":"{}","content":null}}"#,
-                self.server_name, self.input_id
+                r#"{{"kind":"mcp_server","serverName":"{}","content":null}}"#,
+                self.server_name
             )
         });
         format!("{START_MARKER}{body}{END_MARKER}")
@@ -299,38 +294,40 @@ impl McpInput {
     }
 }
 
-/// Renders the canonical `<mcp_input>{...}</mcp_input>` provenance envelope for
-/// one input. This is the single source of the envelope format: MCP input
-/// rendering and the client-input provenance injection both go through it so
-/// the shape can never drift between the two.
-pub fn render_provenance_envelope(server_name: &str, input_id: &str) -> String {
-    let body = serde_json::json!({
-        "kind": "mcp_server",
-        "serverName": server_name,
-        "inputId": input_id,
-    });
+/// Renders the canonical `<mcp_input>{"source":"<name>"}</mcp_input>`
+/// provenance envelope for one input. This is the single source of the envelope
+/// format: MCP input rendering and the client-input provenance injection both go
+/// through it so the shape can never drift between the two.
+///
+/// The envelope carries only the origin `source`; no server name or input id.
+/// Any platform-specific addressing data (e.g. a Lark `message.id`) belongs to
+/// the originating server's own structured body, never to this envelope.
+pub fn render_provenance_envelope(source: &str) -> String {
+    let body = serde_json::json!({ "source": source });
     format!("{START_MARKER}{body}{END_MARKER}")
 }
 
-/// Recognizes exactly the client-input provenance envelope rendered by
-/// [`render_provenance_envelope`] with `server_name == "client"`, returning the
-/// embedded input id. Used to strip the envelope from model-facing text where a
-/// pure body is required (e.g. hook `input_messages`) without touching any real
-/// server-pushed MCP input, whose `serverName` is never `"client"`.
-pub fn parse_client_provenance_envelope(text: &str) -> Option<String> {
+/// Recognizes exactly a `{"source":"client"}` provenance envelope rendered by
+/// [`render_provenance_envelope`], returning `true`. Used to strip the envelope
+/// from model-facing text where a pure body is required (e.g. hook
+/// `input_messages`) without touching any real server-pushed MCP input, whose
+/// source is never `"client"`.
+pub fn is_client_provenance_envelope(text: &str) -> bool {
     let trimmed = text.trim();
-    let body = trimmed
-        .strip_prefix(START_MARKER)?
-        .strip_suffix(END_MARKER)?;
-    let parsed: serde_json::Value = serde_json::from_str(body).ok()?;
-    let object = parsed.as_object()?;
-    if object.get("kind")?.as_str()? != "mcp_server" {
-        return None;
-    }
-    if object.get("serverName")?.as_str()? != "client" {
-        return None;
-    }
-    object.get("inputId")?.as_str().map(str::to_string)
+    let Some(body) = trimmed
+        .strip_prefix(START_MARKER)
+        .and_then(|rest| rest.strip_suffix(END_MARKER))
+    else {
+        return false;
+    };
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    parsed
+        .as_object()
+        .and_then(|object| object.get("source"))
+        .and_then(serde_json::Value::as_str)
+        == Some("client")
 }
 
 fn attachment_display_name(attachment: &McpAttachment) -> &str {
@@ -376,36 +373,32 @@ mod tests {
     use super::McpInput;
     use super::McpInputCapabilities;
     use super::McpInputKind;
-    use super::parse_client_provenance_envelope;
+    use super::is_client_provenance_envelope;
     use super::render_provenance_envelope;
     use crate::models::ContentItem;
     use crate::models::ResponseItem;
 
     #[test]
-    fn provenance_envelope_round_trips_client_id() {
-        let envelope = render_provenance_envelope("client", "user-msg-1");
-        assert_eq!(
-            envelope,
-            r#"<mcp_input>{"inputId":"user-msg-1","kind":"mcp_server","serverName":"client"}</mcp_input>"#
-        );
-        assert_eq!(
-            parse_client_provenance_envelope(&envelope).as_deref(),
-            Some("user-msg-1")
-        );
-        // A real server-pushed MCP input is not a client envelope.
-        assert_eq!(
-            parse_client_provenance_envelope(&render_provenance_envelope("lark", "om_1")),
-            None
-        );
+    fn provenance_envelope_carries_only_source() {
+        let envelope = render_provenance_envelope("client");
+        assert_eq!(envelope, r#"<mcp_input>{"source":"client"}</mcp_input>"#);
+        assert!(is_client_provenance_envelope(&envelope));
+        // No server name or input id ever appears in the envelope.
+        assert!(!envelope.contains("serverName"));
+        assert!(!envelope.contains("inputId"));
+
+        // A non-client source is not a client envelope.
+        assert!(!is_client_provenance_envelope(&render_provenance_envelope(
+            "lark"
+        )));
         // Ordinary text is never an envelope.
-        assert_eq!(parse_client_provenance_envelope("hello"), None);
+        assert!(!is_client_provenance_envelope("hello"));
     }
 
     fn content_only_input() -> McpInput {
         McpInput {
             kind: McpInputKind::McpServer,
             server_name: "github".to_string(),
-            input_id: "evt-1".to_string(),
             text: None,
             attachments: Vec::new(),
             content: serde_json::json!({"hello": "world"}),
@@ -421,8 +414,10 @@ mod tests {
         let text = input.render_message_text();
         assert!(text.starts_with("<mcp_input>"));
         assert!(text.ends_with("</mcp_input>"));
+        // Content-only pushes keep the legacy envelope: it is the whole body,
+        // so it still carries the server name. There is no server input id.
         assert!(text.contains("\"serverName\":\"github\""));
-        assert!(text.contains("\"inputId\":\"evt-1\""));
+        assert!(!text.contains("\"inputId\""));
         assert!(text.contains("\"content\":{\"hello\":\"world\"}"));
     }
 
@@ -453,7 +448,9 @@ mod tests {
         };
         assert!(envelope.starts_with("<mcp_input>"));
         assert!(envelope.ends_with("</mcp_input>"));
-        assert!(envelope.contains("\"serverName\":\"github\""));
+        assert!(envelope.contains("\"source\":\"github\""));
+        assert!(!envelope.contains("\"serverName\""));
+        assert!(!envelope.contains("\"inputId\""));
         assert!(!envelope.contains("\"content\""));
         assert_eq!(
             content[1],
@@ -598,7 +595,6 @@ mod tests {
         with_source.source = Some(super::McpInputSource {
             kind: super::McpInputSourceKind::ExternalApp,
             label: Some("飞书".to_string()),
-            r#ref: Some("om_1".to_string()),
         });
 
         // Rendering is unaffected by provenance: `source` never enters the
@@ -611,7 +607,6 @@ mod tests {
             with_source.render_message_text(),
             legacy.render_message_text()
         );
-        assert!(!with_source.render_message_text().contains("om_1"));
 
         // The structured facts survive a serialize/deserialize round-trip.
         let value = serde_json::to_value(&with_source).expect("input serializes");
@@ -620,9 +615,10 @@ mod tests {
             serde_json::json!({
                 "kind": "external_app",
                 "label": "飞书",
-                "ref": "om_1",
             })
         );
+        // The protocol source carries no platform id.
+        assert!(value["source"].get("ref").is_none());
         let parsed: McpInput = serde_json::from_value(value).expect("input deserializes");
         assert_eq!(parsed.source, with_source.source);
     }
@@ -662,7 +658,6 @@ mod tests {
         let McpInput {
             kind: _,
             server_name: _,
-            input_id: _,
             text: _,
             attachments: _,
             content: _,

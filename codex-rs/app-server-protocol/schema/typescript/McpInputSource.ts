@@ -7,7 +7,8 @@ import type { McpInputSourceKind } from "./McpInputSourceKind";
  * Structured provenance claim for an inbound input.
  *
  * This is declarative data reported by the pushing server, not a verified
- * identity. `label` is a human-readable source name (e.g. "Feishu") and
- * `ref` is the platform-native message id used later for reply routing.
+ * identity. `label` is a human-readable source name (e.g. "Feishu"). Any
+ * platform-native id (e.g. a Lark `message.id`) belongs to that server's own
+ * structured body, never to this protocol source.
  */
-export type McpInputSource = { kind: McpInputSourceKind, label?: string, ref?: string, };
+export type McpInputSource = { kind: McpInputSourceKind, label?: string, };

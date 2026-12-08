@@ -230,7 +230,7 @@ where
 pub(super) fn hook_input_message_text(user_message: &UserMessageItem) -> String {
     match user_message.content.as_slice() {
         [UserInput::Text { text, .. }, rest @ ..]
-            if protocol::mcp_input::parse_client_provenance_envelope(text).is_some() =>
+            if protocol::mcp_input::is_client_provenance_envelope(text) =>
         {
             // Only the trailing `Text` parts are the hook-visible body. Image-only
             // client input has no text after the envelope, so this is the empty

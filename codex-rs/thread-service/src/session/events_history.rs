@@ -4770,21 +4770,12 @@ impl Session {
         // UI-only `text_elements` are preserved. `ResponseItem::Message` does not carry
         // those spans, and `record_response_item_and_emit_turn_item` would drop them.
         //
-        // The typed `UserMessageItem` is the single authority for this input's id:
-        // its id is reused as the model-visible `<mcp_input>` inputId below, so the
-        // id the client sees in `thread/read` is exactly the id the model sees.
         let turn_item = TurnItem::UserMessage(UserMessageItem::with_model_input_provenance(
             input,
             model_input_provenance,
         ));
-        let user_message_id = match &turn_item {
-            TurnItem::UserMessage(item) => Some(item.id.clone()),
-            _ => None,
-        };
-        if let Some(input_id) = user_message_id.as_deref()
-            && client_input_provenance_applies(self, turn_context).await
-        {
-            inject_client_input_provenance(&mut response_item, input_id);
+        if client_input_provenance_applies(self, turn_context).await {
+            inject_client_input_provenance(&mut response_item);
         }
         self.record_conversation_items(turn_context, std::slice::from_ref(&response_item))
             .await;
@@ -4795,7 +4786,7 @@ impl Session {
 }
 
 /// Whether this turn is a user-authored client thread that should get a
-/// model-visible `serverName: "client"` provenance envelope.
+/// model-visible `{"source":"client"}` provenance envelope.
 ///
 /// `thread_source == User` is the authoritative classifier (persisted on the
 /// thread and used by the client when it creates the thread). `SessionSource`
@@ -4810,14 +4801,14 @@ async fn client_input_provenance_applies(sess: &Session, turn_context: &TurnCont
 }
 
 /// Prefixes the model-visible user message with the canonical
-/// `<mcp_input>{"kind":"mcp_server","serverName":"client","inputId":"…"}</mcp_input>`
-/// envelope so the model can address this exact input. Display projection reads
-/// the typed `UserMessageItem` (from `UserInput`), so it never sees this part.
-fn inject_client_input_provenance(response_item: &mut ResponseItem, input_id: &str) {
+/// `<mcp_input>{"source":"client"}</mcp_input>` envelope so the model knows the
+/// input came from the App client. Display projection reads the typed
+/// `UserMessageItem` (from `UserInput`), so it never sees this part.
+fn inject_client_input_provenance(response_item: &mut ResponseItem) {
     let ResponseItem::Message { content, .. } = response_item else {
         return;
     };
-    let envelope = protocol::mcp_input::render_provenance_envelope("client", input_id);
+    let envelope = protocol::mcp_input::render_provenance_envelope("client");
     content.insert(0, ContentItem::InputText { text: envelope });
 }
 

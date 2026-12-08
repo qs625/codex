@@ -8754,9 +8754,8 @@ async fn record_context_updates_bootstrap_persists_full_sections_when_no_durable
 
 /// An MCP server push admitted through the session sink becomes a pending
 /// `ResponseItem::McpInput` with connection-bound provenance, and the provider
-/// projection renders the `<mcp_input>` marker with server_name and input_id.
-/// Repeating the same input_id is treated as an independent input (dedup is
-/// intentionally out of scope).
+/// projection renders the `<mcp_input>` marker with the connection-bound source.
+/// Each push is treated as an independent input (there is no input id or dedup).
 #[tokio::test]
 async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     let (mut session, context) = make_session_and_context().await;
@@ -8767,7 +8766,6 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     let sink = session.mcp_input_sink();
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
-        input_id: "evt-1".to_string(),
         text: None,
         attachments: Vec::new(),
         content: serde_json::json!({"hello": "world"}),
@@ -8777,7 +8775,6 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     .expect("push should be admitted");
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
-        input_id: "evt-1".to_string(),
         text: None,
         attachments: Vec::new(),
         content: serde_json::json!({"hello": "again"}),
@@ -8797,7 +8794,6 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     assert_eq!(inputs.len(), 2, "both pushes are independent pending inputs");
     assert_eq!(inputs[0].kind, protocol::mcp_input::McpInputKind::McpServer);
     assert_eq!(inputs[0].server_name, "github");
-    assert_eq!(inputs[0].input_id, "evt-1");
     assert_eq!(inputs[0].content, serde_json::json!({"hello": "world"}));
     assert_eq!(inputs[1].content, serde_json::json!({"hello": "again"}));
 
@@ -8811,8 +8807,9 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     };
     assert!(text.starts_with("<mcp_input>"));
     assert!(text.ends_with("</mcp_input>"));
+    // Content-only push keeps the legacy envelope: server name, no input id.
     assert!(text.contains("\"serverName\":\"github\""));
-    assert!(text.contains("\"inputId\":\"evt-1\""));
+    assert!(!text.contains("\"inputId\""));
 
     // Durability: once drained into history (as a turn would), the input is
     // written to the rollout, so it survives restart and replays. `pending`
@@ -8835,8 +8832,49 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
         "both MCP inputs must be persisted to the durable rollout"
     );
     assert_eq!(persisted[0].server_name, "github");
-    assert_eq!(persisted[0].input_id, "evt-1");
     assert_eq!(persisted[0].content, serde_json::json!({"hello": "world"}));
+}
+
+/// A pushed MCP input is assigned a stable id at the push source, so projecting
+/// the same persisted item twice (e.g. two `thread/read` replays) yields the
+/// same display id instead of a fresh uuid each time.
+#[tokio::test]
+async fn mcp_input_push_assigns_a_stable_id_across_projections() {
+    let (mut session, _context) = make_session_and_context().await;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+
+    session
+        .mcp_input_sink()
+        .push(mcp_types::McpInputPush {
+            server_name: "github".to_string(),
+            text: Some("hi".to_string()),
+            attachments: Vec::new(),
+            content: serde_json::json!({}),
+            source: None,
+        })
+        .await
+        .expect("push should be admitted");
+
+    let response_item = session
+        .get_pending_input()
+        .await
+        .into_iter()
+        .find_map(|item| match item {
+            PendingInputItem::ResponseItem(item @ ResponseItem::McpInput { .. }) => Some(item),
+            _ => None,
+        })
+        .expect("pushed mcp input");
+    let ResponseItem::McpInput { id: Some(id), .. } = &response_item else {
+        panic!("push source must assign a display id");
+    };
+    assert!(id.starts_with("mcp-input-"));
+
+    let project_id = |item: &ResponseItem| match turn_items::parse_turn_item(item) {
+        Some(TurnItem::McpInput(input)) => input.id,
+        other => panic!("expected a projected McpInput item, got {other:?}"),
+    };
+    assert_eq!(project_id(&response_item), project_id(&response_item));
 }
 
 /// A push carrying the new `text`/`attachments` fields projects to a message
@@ -8851,7 +8889,6 @@ async fn mcp_input_sink_projects_text_and_image_attachments() {
     let sink = session.mcp_input_sink();
     sink.push(mcp_types::McpInputPush {
         server_name: "github".to_string(),
-        input_id: "evt-text".to_string(),
         text: Some("deploy finished".to_string()),
         attachments: vec![protocol::mcp_input::McpAttachment {
             kind: Some("image".to_string()),
@@ -8886,7 +8923,10 @@ async fn mcp_input_sink_projects_text_and_image_attachments() {
     };
     assert!(envelope.starts_with("<mcp_input>"));
     assert!(envelope.ends_with("</mcp_input>"));
-    assert!(envelope.contains("\"serverName\":\"github\""));
+    // Text-bearing push renders a source-only envelope (no server name/id).
+    assert!(envelope.contains("\"source\":\"github\""));
+    assert!(!envelope.contains("\"serverName\""));
+    assert!(!envelope.contains("\"inputId\""));
     assert!(!envelope.contains("legacy"));
     assert_eq!(
         content[1],
@@ -9039,9 +9079,11 @@ async fn client_thread_user_input_carries_visible_client_envelope() {
     let [envelope, body, ..] = texts else {
         panic!("expected envelope + body, got {texts:?}");
     };
-    let input_id = protocol::mcp_input::parse_client_provenance_envelope(envelope)
-        .expect("client envelope with input id");
-    assert!(!input_id.is_empty());
+    assert_eq!(
+        envelope,
+        r#"<mcp_input>{"source":"client"}</mcp_input>"#,
+        "client envelope carries only the source, no server name or input id"
+    );
     assert_eq!(body, "hello there");
 }
 
@@ -9060,7 +9102,7 @@ async fn non_client_threads_do_not_get_a_client_envelope() {
     assert!(
         sub_texts
             .iter()
-            .all(|text| protocol::mcp_input::parse_client_provenance_envelope(text).is_none()),
+            .all(|text| !protocol::mcp_input::is_client_provenance_envelope(text)),
         "sub-agent input must not get a client envelope: {sub_texts:?}"
     );
     assert_eq!(sub_texts, ["child input".to_string()]);
@@ -9082,7 +9124,7 @@ async fn non_client_threads_do_not_get_a_client_envelope() {
 fn hook_input_text_strips_only_the_client_envelope() {
     let with_client = UserMessageItem::new(&[
         UserInput::Text {
-            text: protocol::mcp_input::render_provenance_envelope("client", "user-msg-1"),
+            text: protocol::mcp_input::render_provenance_envelope("client"),
             text_elements: Vec::new(),
         },
         UserInput::Text {
@@ -9092,8 +9134,8 @@ fn hook_input_text_strips_only_the_client_envelope() {
     ]);
     assert_eq!(crate::session::turn::hook_input_message_text(&with_client), "real body");
 
-    // A real MCP input envelope (different serverName) must be preserved verbatim.
-    let mcp_text = protocol::mcp_input::render_provenance_envelope("lark", "om_1");
+    // A real MCP input envelope (a different source) must be preserved verbatim.
+    let mcp_text = protocol::mcp_input::render_provenance_envelope("lark");
     let with_mcp = UserMessageItem::new(&[UserInput::Text {
         text: mcp_text.clone(),
         text_elements: Vec::new(),
@@ -9107,7 +9149,7 @@ fn hook_input_text_strips_only_the_client_envelope() {
     // string, never the envelope JSON.
     let image_only = UserMessageItem::new(&[
         UserInput::Text {
-            text: protocol::mcp_input::render_provenance_envelope("client", "user-msg-2"),
+            text: protocol::mcp_input::render_provenance_envelope("client"),
             text_elements: Vec::new(),
         },
         UserInput::Image {
