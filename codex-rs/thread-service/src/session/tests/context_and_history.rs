@@ -8835,6 +8835,48 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
     assert_eq!(persisted[0].content, serde_json::json!({"hello": "world"}));
 }
 
+/// A pushed MCP input is assigned a stable id at the push source, so projecting
+/// the same persisted item twice (e.g. two `thread/read` replays) yields the
+/// same display id instead of a fresh uuid each time.
+#[tokio::test]
+async fn mcp_input_push_assigns_a_stable_id_across_projections() {
+    let (mut session, _context) = make_session_and_context().await;
+    let session = Arc::new(session);
+    let _ = session.self_weak.set(Arc::downgrade(&session));
+
+    session
+        .mcp_input_sink()
+        .push(mcp_types::McpInputPush {
+            server_name: "github".to_string(),
+            text: Some("hi".to_string()),
+            attachments: Vec::new(),
+            content: serde_json::json!({}),
+            source: None,
+        })
+        .await
+        .expect("push should be admitted");
+
+    let response_item = session
+        .get_pending_input()
+        .await
+        .into_iter()
+        .find_map(|item| match item {
+            PendingInputItem::ResponseItem(item @ ResponseItem::McpInput { .. }) => Some(item),
+            _ => None,
+        })
+        .expect("pushed mcp input");
+    let ResponseItem::McpInput { id: Some(id), .. } = &response_item else {
+        panic!("push source must assign a display id");
+    };
+    assert!(id.starts_with("mcp-input-"));
+
+    let project_id = |item: &ResponseItem| match turn_items::parse_turn_item(item) {
+        Some(TurnItem::McpInput(input)) => input.id,
+        other => panic!("expected a projected McpInput item, got {other:?}"),
+    };
+    assert_eq!(project_id(&response_item), project_id(&response_item));
+}
+
 /// A push carrying the new `text`/`attachments` fields projects to a message
 /// whose body is the text (not the inlined content JSON), and image attachments
 /// with a data URL become `InputImage` parts.
