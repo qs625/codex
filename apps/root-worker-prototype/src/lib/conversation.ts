@@ -1586,13 +1586,9 @@ function summarizeArtifactCard(
  * - Client text success: `{ ok: true }` + `content.type === "text"` → a visible
  *   agent message row carrying `content.text` (`replyRow`), never a tool row.
  *   Client artifact success is handled earlier as an artifact row.
- * - Client failure: a visible blocked card with the typed `error.code` status,
- *   no resend (the client content already lives in the right-hand input).
- * - External-app sources keep the delivered / unsupported / unavailable cards;
- *   only `unavailable` offers resend.
- * - `unsupported_source` never reaches the renderer for client/external inputs
- *   (the server rejects agent/event sources) but is treated as an ordinary tool
- *   row if seen.
+ * - External-app success keeps the delivered card.
+ * - Any failure is not a visible reply: it falls back to the ordinary tool row
+ *   so it folds with other tool calls, like every other failed tool call.
  */
 function buildReplyCardEntry(
   item: Extract<ThreadItem, { type: "mcpToolCall" }>,
@@ -1622,11 +1618,9 @@ function buildReplyCardEntry(
   const content = objectOrNull(args?.content);
   const quotedText = summarizeReplyContent(content);
   const replyInThread = args?.reply_in_thread === true;
-  const resendContent =
-    content && typeof content.type === "string" ? content : undefined;
 
   const payload = replyPayload(item);
-  const card = (status: NonNullable<ConversationEntry["replyCard"]>["status"], reason?: string, canResend = false): ConversationEntry => ({
+  const card = (status: NonNullable<ConversationEntry["replyCard"]>["status"]): ConversationEntry => ({
     id: item.id,
     kind: "tool" as const,
     author,
@@ -1640,10 +1634,8 @@ function buildReplyCardEntry(
       inputId,
       sourceLabel,
       ...(quotedText ? { quotedText } : {}),
-      ...(resendContent ? { resendContent } : {}),
       ...(replyInThread ? { replyInThread } : {}),
-      ...(reason ? { reason } : {}),
-      canResend,
+      canResend: false,
     },
   });
 
@@ -1670,31 +1662,15 @@ function buildReplyCardEntry(
     }
     return card("delivered");
   }
-  const code = payload?.error?.code;
-  switch (code) {
-    case "unsupported_content":
-      return card("unsupported_content", payload?.error?.message);
-    case "unavailable":
-      // Client replies are not resent through a transport; the content already
-      // lives in the right-hand input.
-      return card("unavailable", payload?.error?.message, !isClient);
-    case "input_not_found":
-      return card("not_found", payload?.error?.message);
-    case "invalid_arguments":
-      return card("invalid", payload?.error?.message);
-    case "unsupported_source":
-      return null;
-    default:
-      // A failed reply with no recognizable typed code: keep it as a plain tool
-      // row rather than inventing a card state.
-      return null;
-  }
+  // Every failure code (unsupported_content, unavailable, input_not_found,
+  // invalid_arguments, unsupported_source, unknown) is just a failed tool call.
+  // Returning null lets the caller emit the plain tool row.
+  return null;
 }
 
-/// Human-readable quote for a reply card, per content type. Used both to show
-/// what was sent and to replay text on resend; media/post replies get a short
-/// summary instead of a dead button. Returns `undefined` only when the content
-/// has nothing quotable, in which case the card must not offer resend.
+/// Human-readable quote for a delivered reply card, per content type.
+/// Media/post replies get a short summary. Returns `undefined` only when the
+/// content has nothing quotable.
 function summarizeReplyContent(content: Record<string, unknown> | null): string | undefined {
   if (!content) {
     return undefined;
