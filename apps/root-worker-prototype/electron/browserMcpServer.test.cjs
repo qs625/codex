@@ -854,6 +854,55 @@ test("reply with source=lark requires message_id", async () => {
   }
 });
 
+test("reply with message_id but no source infers lark instead of silently acking", async () => {
+  const { tools, replies } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { message_id: "om_infer", content: { type: "text", text: "hi" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.delivered, true);
+    assert.equal(reply.result.structuredContent.source, "lark");
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].ref, "om_infer");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply normalizes source case and message_id whitespace", async () => {
+  const { tools, replies } = makeClientToolTools();
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: " Lark ",
+          message_id: "  om_padded  ",
+          content: { type: "text", text: "hi" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.message_id, "om_padded");
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].ref, "om_padded");
+  } finally {
+    await server.stop();
+  }
+});
+
 test("reply rejects a lark content type with a missing required field", async () => {
   const { tools, replies } = makeClientToolTools();
   const { server, post } = startTaskServer(tools);

@@ -930,6 +930,99 @@ test("lark reply addressed by message.id finds the inbound body for its card", (
   assert.equal(card.replyCard!.quotedText, "shipping");
 });
 
+test("legacy input_id replies still replay as their original card or client row", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-1",
+    serverName: "lark",
+    inputId: "lark-in-1",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_1" },
+    text: "hi",
+    content: null,
+  };
+  const legacyLark = {
+    type: "mcpToolCall" as const,
+    id: "reply-legacy-lark",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    result: {
+      content: [],
+      structuredContent: { ok: true, input_id: "lark-in-1", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const userMessage = {
+    type: "userMessage" as const,
+    id: "user-1",
+    content: [{ type: "text" as const, text: "ping" }],
+  };
+  const legacyClient = {
+    type: "mcpToolCall" as const,
+    id: "reply-legacy-client",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    result: { content: [], structuredContent: { ok: true }, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(
+    makeThread([larkInput, legacyLark, userMessage, legacyClient]),
+  );
+  const larkCard = entries.find((entry) => entry.id === "reply-legacy-lark");
+  assert.ok(larkCard, "legacy lark reply must still project");
+  assert.equal(larkCard!.replyCard?.status, "delivered");
+  assert.equal(larkCard!.replyCard?.sourceLabel, "飞书");
+  assert.equal(larkCard!.replyCard?.quotedText, "got it");
+  const clientRow = entries.find((entry) => entry.id === "reply-legacy-client");
+  assert.equal(clientRow!.kind, "message");
+  assert.equal(clientRow!.replyRow, true);
+  assert.equal(clientRow!.text, "pong");
+});
+
+test("reply card resolves source/message_id case and whitespace like the server", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-7",
+    serverName: "lark",
+    inputId: "om_7",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_7" },
+    text: "hi",
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-7",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: {
+      source: " Lark ",
+      message_id: "  om_7  ",
+      content: { type: "text", text: "ok" },
+    },
+    result: {
+      content: [],
+      structuredContent: { ok: true, source: "lark", message_id: "om_7", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const card = buildConversationEntries(makeThread([larkInput, replyCall])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_7");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+});
+
 test("client text reply projects a visible agent message row, not a tool row", () => {
   const userMessage = {
     type: "userMessage" as const,
