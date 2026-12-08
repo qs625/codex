@@ -431,6 +431,33 @@ const browserMcpAdapter = {
   projectTaskStore: () => getProjectTaskStore(),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
+  // Resolve a client `reply` target by its input id. `inputId == null` selects
+  // the most recent client input (compat path); an unknown explicit id is a
+  // typed failure so the model never silently answers the wrong message.
+  resolveClientInput: (threadId, inputId) => {
+    const ids = clientInputIdsByThread.get(threadId);
+    if (!ids || ids.length === 0) {
+      return {
+        ok: false,
+        error: {
+          code: "input_not_found",
+          message: "No client input is known for this thread yet.",
+        },
+      };
+    }
+    if (inputId == null) {
+      return { ok: true, inputId: ids[ids.length - 1] };
+    }
+    return ids.includes(inputId)
+      ? { ok: true, inputId }
+      : {
+          ok: false,
+          error: {
+            code: "input_not_found",
+            message: `No client input with id ${inputId} is known for this thread.`,
+          },
+        };
+  },
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
   // `reply` routing: client replies need no transport (the agent message is the
@@ -628,6 +655,12 @@ const threadCwdById = new Map();
 // threadId -> agent path, so client-owned tools scope tasks by project
 // membership (`/self/owner_dev` -> `/self`) instead of the dev checkout cwd.
 const threadAgentPathById = new Map();
+// threadId -> ordered client-input ids (oldest -> newest) observed from the
+// thread items the client already receives. Used only to resolve an explicit
+// `reply` input_id (or fall back to the most recent). It mirrors a subset of
+// item ids the client already has; it is not durable state and is cleared when
+// the thread is archived/deleted.
+const clientInputIdsByThread = new Map();
 // Lazily opened client-owned project task store (its own SQLite file under
 // userData; never app-server state).
 let projectTaskStore = null;
@@ -1220,6 +1253,7 @@ appServerClient.on("notification", (notification) => {
     );
   }
   const normalizedNotification = normalizeNotification(notification);
+  rememberClientInputsFromNotification(normalizedNotification);
   routeTerminalNotification(normalizedNotification);
   // The started event carries a server-generated resume capability. Keep it
   // in Electron main-process state rather than exposing it to renderer IPC.
@@ -1372,6 +1406,73 @@ function rememberThreadIdentities(threads) {
   for (const thread of threads ?? []) {
     rememberThreadIdentity(thread);
   }
+}
+
+// Keep the client-input id list in sync with the thread items the client
+// already receives. Only plain `userMessage` items that are not contextual
+// model-only messages are client inputs; their ids match the `<mcp_input>`
+// inputId the model sees. Mirrors the frontend contextual-marker check.
+const CLIENT_INPUT_CONTEXTUAL_MARKERS = [
+  ["<agents_instructions>", "</agents_instructions>"],
+  ["<environment_context>", "</environment_context>"],
+  ["<multiagent_context>", "</multiagent_context>"],
+  ["<runtime_activity>", "</runtime_activity>"],
+  ["<skill>", "</skill>"],
+  ["<user_shell_command>", "</user_shell_command>"],
+  ["<turn_aborted>", "</turn_aborted>"],
+  ["<subagent_notification>", "</subagent_notification>"],
+  ["<goal_context>", "</goal_context>"],
+  ["<async_event>", "</async_event>"],
+];
+
+function isWrappedClientInputMarker(text, start, end) {
+  if (typeof text !== "string" || !start || !end) return false;
+  const trimmedStart = text.trimStart();
+  const trimmedEnd = trimmedStart.trimEnd();
+  return (
+    trimmedStart.slice(0, start.length).toLowerCase() === start.toLowerCase() &&
+    trimmedEnd.slice(trimmedEnd.length - end.length).toLowerCase() ===
+      end.toLowerCase()
+  );
+}
+
+function isContextualClientInputContent(content) {
+  if (!Array.isArray(content)) return false;
+  return content.some(
+    (part) =>
+      part &&
+      part.type === "text" &&
+      CLIENT_INPUT_CONTEXTUAL_MARKERS.some(([start, end]) =>
+        isWrappedClientInputMarker(part.text, start, end),
+      ),
+  );
+}
+
+function rememberClientInputItem(threadId, item) {
+  if (typeof threadId !== "string" || !threadId || !item) return;
+  if (item.type !== "userMessage") return;
+  const id = typeof item.id === "string" ? item.id : "";
+  if (!id) return;
+  if (isContextualClientInputContent(item.content)) return;
+  let ids = clientInputIdsByThread.get(threadId);
+  if (!ids) {
+    ids = [];
+    clientInputIdsByThread.set(threadId, ids);
+  }
+  if (!ids.includes(id)) {
+    ids.push(id);
+  }
+}
+
+function rememberClientInputsFromNotification(notification) {
+  if (
+    notification.method !== "item/started" &&
+    notification.method !== "item/completed"
+  ) {
+    return;
+  }
+  const params = notification.params ?? {};
+  rememberClientInputItem(params.threadId, params.item);
 }
 
 let appServerWasConnected = false;
@@ -1702,6 +1803,7 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   await appServerClient.request("thread/archive", { threadId });
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
+  clientInputIdsByThread.delete(threadId);
   return { ok: true };
 });
 
@@ -1710,6 +1812,7 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   for (const deletedThreadId of response?.deletedThreadIds ?? []) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
+    clientInputIdsByThread.delete(deletedThreadId);
   }
   return response;
 });
@@ -5080,6 +5183,11 @@ async function readThread(threadId, includeTurns, runtime = null) {
     applyPersistedRunConfig,
     runtime,
   );
+  for (const turn of normalized.thread?.turns ?? []) {
+    for (const item of turn?.items ?? []) {
+      rememberClientInputItem(normalized.thread?.id ?? threadId, item);
+    }
+  }
   return normalized;
 }
 

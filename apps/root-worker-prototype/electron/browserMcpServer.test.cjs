@@ -718,9 +718,25 @@ function makeClientToolTools(overrides = {}) {
       replies.push(payload);
       return overrides.sendResult ?? { ok: true };
     },
+    resolveClientInput: overrides.resolveClientInput,
     ...overrides.adapter,
   });
   return { tools, replies };
+}
+
+// Resolver over a fixed ordered list of client input ids, mirroring main.cjs.
+function clientInputResolver(ids) {
+  return (threadId, inputId) => {
+    if (!ids || ids.length === 0) {
+      return { ok: false, error: { code: "input_not_found", message: "none" } };
+    }
+    if (inputId == null) {
+      return { ok: true, inputId: ids[ids.length - 1] };
+    }
+    return ids.includes(inputId)
+      ? { ok: true, inputId }
+      : { ok: false, error: { code: "input_not_found", message: "unknown" } };
+  };
 }
 
 test("tools/call publish_artifact returns the normalized artifact as a typed result", async () => {
@@ -934,7 +950,8 @@ test("reply tool schema is source-addressed and advertises reply_in_thread, idem
   assert.ok(tool, "reply tool must be published");
   assert.deepEqual(tool.inputSchema.properties.source.enum, ["client", "lark"]);
   assert.ok(tool.inputSchema.properties.message_id, "message_id is exposed");
-  assert.equal(tool.inputSchema.properties.input_id, undefined);
+  assert.ok(tool.inputSchema.properties.input_id, "client input_id is exposed");
+  assert.equal(tool.inputSchema.properties.input_id.type, "string");
   assert.deepEqual(tool.inputSchema.required, ["content"]);
   assert.ok(tool.inputSchema.properties.reply_in_thread, "reply_in_thread is exposed");
   assert.equal(tool.inputSchema.properties.reply_in_thread.type, "boolean");
@@ -1015,6 +1032,82 @@ test("reply with the default client source never duplicates a bubble but returns
     });
     assert.equal(artifact.result.isError, false);
     assert.equal(artifact.result.structuredContent.artifact.title, "Card");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply source=client with input_id answers that exact message", async () => {
+  const { tools } = makeClientToolTools({
+    resolveClientInput: clientInputResolver(["user-1", "user-2", "user-3"]),
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: "client",
+          input_id: "user-2",
+          content: { type: "text", text: "answer to the second" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.ok, true);
+    assert.equal(reply.result.structuredContent.input_id, "user-2");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply source=client without input_id answers the most recent input", async () => {
+  const { tools } = makeClientToolTools({
+    resolveClientInput: clientInputResolver(["user-1", "user-2", "user-3"]),
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: { source: "client", content: { type: "text", text: "hi" } },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.input_id, "user-3");
+  } finally {
+    await server.stop();
+  }
+});
+
+test("reply source=client with an unknown input_id fails and does not fall back", async () => {
+  const { tools } = makeClientToolTools({
+    resolveClientInput: clientInputResolver(["user-1", "user-2"]),
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "reply",
+        arguments: {
+          source: "client",
+          input_id: "does-not-exist",
+          content: { type: "text", text: "hi" },
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.isError, true);
+    assert.equal(reply.result.structuredContent.error.code, "input_not_found");
   } finally {
     await server.stop();
   }

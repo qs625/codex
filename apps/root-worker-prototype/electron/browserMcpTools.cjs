@@ -78,7 +78,7 @@ const REPLY_SOURCES = ["client", "lark"];
 const replyTool = {
   name: REPLY_TOOL_NAME,
   description:
-    "Reply to an inbound input, addressed by where it came from. This is the only channel that delivers an answer to the user for an inbound input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving an input you must call reply or the user sees no answer. The `source` field selects the transport and defaults to `client` (the App UI): a client reply needs no addressing, client text becomes the visible reply row, and client artifact content reuses the publish_artifact rendering and MIME whitelist. For an external app (currently Feishu/Lark) pass source=\"lark\" and set `message_id` to the inbound message id from the input's structured text (message.id, e.g. om_...). For Feishu/Lark the content.type picks the transport: text (plain text), markdown (auto-converted to a post), post (raw Feishu post JSON), image/file/video/audio (uploaded key or http(s) URL; local paths are rejected, upload first), or artifact (local render only, not delivered to Lark). There is no separate quote field: a reply automatically quotes the parent message, so to quote a different message reply to that message. When the inbound Lark input is inside a thread (its structured text has a non-null thread.thread_id), set reply_in_thread=true to answer inside the same thread; leave it false for direct messages and normal group chat. Idempotency keys are optional (<=50 chars) and prevent duplicate sends for an hour.",
+    "Reply to an inbound input, addressed by where it came from. This is the only channel that delivers an answer to the user for an inbound input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving an input you must call reply or the user sees no answer. The `source` field selects the transport and defaults to `client` (the App UI): client text becomes the visible reply row and client artifact content reuses the publish_artifact rendering and MIME whitelist. A client input arrives with an <mcp_input>{\"serverName\":\"client\",\"inputId\":...}</mcp_input> envelope; pass that inputId as `input_id` to answer that exact message, or omit it to answer the most recent client input. For an external app (currently Feishu/Lark) pass source=\"lark\" and set `message_id` to the inbound message id from the input's structured text (message.id, e.g. om_...). For Feishu/Lark the content.type picks the transport: text (plain text), markdown (auto-converted to a post), post (raw Feishu post JSON), image/file/video/audio (uploaded key or http(s) URL; local paths are rejected, upload first), or artifact (local render only, not delivered to Lark). There is no separate quote field: a reply automatically quotes the parent message, so to quote a different message reply to that message. When the inbound Lark input is inside a thread (its structured text has a non-null thread.thread_id), set reply_in_thread=true to answer inside the same thread; leave it false for direct messages and normal group chat. Idempotency keys are optional (<=50 chars) and prevent duplicate sends for an hour.",
   inputSchema: schema({
     source: {
       type: "string",
@@ -90,6 +90,11 @@ const replyTool = {
       type: "string",
       description:
         "Lark only, required when source=\"lark\": the inbound message id from the input's structured text (message.id, e.g. om_...).",
+    },
+    input_id: {
+      type: "string",
+      description:
+        "Client only, optional: the inputId from a client input's <mcp_input> envelope. Answers that exact message; omit to answer the most recent client input.",
     },
     reply_in_thread: {
       type: "boolean",
@@ -252,7 +257,7 @@ function artifactCallResult(normalized) {
 // `reply` dispatch, addressed by source. The model never carries a per-input id:
 // client inputs need no addressing, and external-app inputs already carry their
 // platform message id in the inbound text.
-async function callReplyTool(input, { adapter } = {}) {
+async function callReplyTool(input, { adapter, threadId } = {}) {
   const content = input?.content;
   if (!content || typeof content !== "object" || Array.isArray(content)) {
     return replyError("invalid_arguments", "reply requires a content object");
@@ -261,6 +266,8 @@ async function callReplyTool(input, { adapter } = {}) {
     typeof input?.source === "string" ? input.source.trim().toLowerCase() : "";
   const messageId =
     typeof input?.message_id === "string" ? input.message_id.trim() : "";
+  const inputId =
+    typeof input?.input_id === "string" ? input.input_id.trim() : "";
   // A lark message id without an explicit source still means a lark reply; do
   // not silently fall back to client and report success without delivering.
   const source = explicitSource || (messageId ? "lark" : "client");
@@ -270,7 +277,7 @@ async function callReplyTool(input, { adapter } = {}) {
       ? input.idempotency_key.trim()
       : undefined;
   if (source === "client") {
-    return callClientReply(content);
+    return callClientReply(content, inputId, { adapter, threadId });
   }
   if (source === "lark") {
     return callLarkReply(content, messageId, { adapter, replyInThread, idempotencyKey });
@@ -283,7 +290,22 @@ async function callReplyTool(input, { adapter } = {}) {
 
 // The agent's own message already is the reply; never duplicate a text bubble.
 // Artifact content is the one shape that renders locally.
-function callClientReply(content) {
+//
+// `input_id` is optional. When supplied it must resolve to a known client input
+// (typed `input_not_found` otherwise, so the model never silently answers the
+// wrong message); when omitted the most recent client input is the target.
+function callClientReply(content, inputId, { adapter, threadId }) {
+  const resolve =
+    typeof adapter?.resolveClientInput === "function"
+      ? adapter.resolveClientInput(threadId, inputId || null)
+      : null;
+  if (resolve && resolve.ok === false) {
+    return replyError(
+      resolve.error?.code ?? "input_not_found",
+      resolve.error?.message ??
+        `No client input${inputId ? ` with id ${inputId}` : ""} is known for this thread.`,
+    );
+  }
   if (content.type === "artifact") {
     const normalized = normalizeReplyArtifactArguments(content);
     if (!normalized.artifact) {
@@ -294,6 +316,7 @@ function callClientReply(content) {
       source: "client",
       note: "Client input replies need no extra delivery; the agent message itself is the reply.",
       artifact: normalized.artifact,
+      ...(resolve?.inputId ? { input_id: resolve.inputId } : {}),
     }, false);
   }
   if (content.type !== "text") {
@@ -309,6 +332,7 @@ function callClientReply(content) {
     ok: true,
     source: "client",
     note: "Client input replies need no extra delivery; the agent message itself is the reply.",
+    ...(resolve?.inputId ? { input_id: resolve.inputId } : {}),
   }, false);
 }
 
@@ -773,7 +797,7 @@ function createBrowserMcpTools(adapter) {
         return artifactCallResult(normalizeArtifactArguments(input));
       }
       if (toolName === REPLY_TOOL_NAME) {
-        return callReplyTool(input, { adapter });
+        return callReplyTool(input, { adapter, threadId });
       }
       if (isScheduleToolName(toolName)) {
         let store = null;

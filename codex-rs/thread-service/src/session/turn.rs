@@ -220,6 +220,35 @@ where
     }
 }
 
+/// Text handed to `AfterAgent` hooks for one user message.
+///
+/// The model-visible message may be prefixed with a client-input
+/// `<mcp_input>{serverName:"client"}</mcp_input>` provenance envelope. Hooks are
+/// an existing external contract that expects the plain body, so strip exactly
+/// that leading client envelope (and nothing else — a real server-pushed
+/// `mcp_input` uses a different `serverName` and is left intact).
+pub(super) fn hook_input_message_text(user_message: &UserMessageItem) -> String {
+    match user_message.content.as_slice() {
+        [UserInput::Text { text, .. }, rest @ ..]
+            if protocol::mcp_input::parse_client_provenance_envelope(text).is_some() =>
+        {
+            // Only the trailing `Text` parts are the hook-visible body. Image-only
+            // client input has no text after the envelope, so this is the empty
+            // string (matching the pre-envelope hook contract) rather than the
+            // envelope JSON that `message()` would otherwise re-join.
+            rest
+                .iter()
+                .filter_map(|input| match input {
+                    UserInput::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        _ => user_message.message(),
+    }
+}
+
 /// Takes a user message as input and runs a loop where, at each sampling request, the model
 /// replies with either:
 ///
@@ -841,7 +870,7 @@ pub(crate) async fn run_turn_with_model_context_quarantine_state(
                 Some(TurnItem::UserMessage(user_message)) => Some(user_message),
                 _ => None,
             })
-            .map(|user_message| user_message.message())
+            .map(|user_message| hook_input_message_text(&user_message))
             .collect::<Vec<String>>();
         let turn_tool_inputs = match next_tool_inputs.take() {
             Some(tool_inputs) => tool_inputs,

@@ -204,12 +204,7 @@ impl McpInput {
 
     /// Envelope line marking the provenance of a rendered MCP input.
     fn provenance_envelope(&self) -> String {
-        let body = serde_json::json!({
-            "kind": "mcp_server",
-            "serverName": self.server_name,
-            "inputId": self.input_id,
-        });
-        format!("{START_MARKER}{body}{END_MARKER}")
+        render_provenance_envelope(&self.server_name, &self.input_id)
     }
 
     /// Legacy rendering: the legacy `McpInput` fields (everything except
@@ -304,6 +299,40 @@ impl McpInput {
     }
 }
 
+/// Renders the canonical `<mcp_input>{...}</mcp_input>` provenance envelope for
+/// one input. This is the single source of the envelope format: MCP input
+/// rendering and the client-input provenance injection both go through it so
+/// the shape can never drift between the two.
+pub fn render_provenance_envelope(server_name: &str, input_id: &str) -> String {
+    let body = serde_json::json!({
+        "kind": "mcp_server",
+        "serverName": server_name,
+        "inputId": input_id,
+    });
+    format!("{START_MARKER}{body}{END_MARKER}")
+}
+
+/// Recognizes exactly the client-input provenance envelope rendered by
+/// [`render_provenance_envelope`] with `server_name == "client"`, returning the
+/// embedded input id. Used to strip the envelope from model-facing text where a
+/// pure body is required (e.g. hook `input_messages`) without touching any real
+/// server-pushed MCP input, whose `serverName` is never `"client"`.
+pub fn parse_client_provenance_envelope(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let body = trimmed
+        .strip_prefix(START_MARKER)?
+        .strip_suffix(END_MARKER)?;
+    let parsed: serde_json::Value = serde_json::from_str(body).ok()?;
+    let object = parsed.as_object()?;
+    if object.get("kind")?.as_str()? != "mcp_server" {
+        return None;
+    }
+    if object.get("serverName")?.as_str()? != "client" {
+        return None;
+    }
+    object.get("inputId")?.as_str().map(str::to_string)
+}
+
 fn attachment_display_name(attachment: &McpAttachment) -> &str {
     attachment
         .name
@@ -347,8 +376,30 @@ mod tests {
     use super::McpInput;
     use super::McpInputCapabilities;
     use super::McpInputKind;
+    use super::parse_client_provenance_envelope;
+    use super::render_provenance_envelope;
     use crate::models::ContentItem;
     use crate::models::ResponseItem;
+
+    #[test]
+    fn provenance_envelope_round_trips_client_id() {
+        let envelope = render_provenance_envelope("client", "user-msg-1");
+        assert_eq!(
+            envelope,
+            r#"<mcp_input>{"inputId":"user-msg-1","kind":"mcp_server","serverName":"client"}</mcp_input>"#
+        );
+        assert_eq!(
+            parse_client_provenance_envelope(&envelope).as_deref(),
+            Some("user-msg-1")
+        );
+        // A real server-pushed MCP input is not a client envelope.
+        assert_eq!(
+            parse_client_provenance_envelope(&render_provenance_envelope("lark", "om_1")),
+            None
+        );
+        // Ordinary text is never an envelope.
+        assert_eq!(parse_client_provenance_envelope("hello"), None);
+    }
 
     fn content_only_input() -> McpInput {
         McpInput {
