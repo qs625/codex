@@ -87,6 +87,7 @@ type ConversationProjectionFacts = {
     {
       kind: "client" | "agent" | "event" | "external_app";
       label?: string;
+      ref?: string;
       text: string;
     }
   >;
@@ -544,6 +545,7 @@ function collectConversationProjectionFacts(
     {
       kind: "client" | "agent" | "event" | "external_app";
       label?: string;
+      ref?: string;
       text: string;
     }
   >();
@@ -577,6 +579,7 @@ function collectConversationProjectionFacts(
         inputSourceById.set(item.inputId, {
           kind: item.source.kind,
           ...(item.source.label ? { label: item.source.label } : {}),
+          ...(item.source.ref ? { ref: item.source.ref } : {}),
           text: lark ? lark.text : rawText,
         });
       }
@@ -715,6 +718,7 @@ function buildConversationItemEntries(
       {
         kind: "client" | "agent" | "event" | "external_app";
         label?: string;
+        ref?: string;
         text: string;
       }
     >;
@@ -1316,9 +1320,9 @@ function buildUserMessageEntries(
   if (!annotations.some((annotation) => annotation !== null)) {
     // A plain user message is the client's own input: project it as a
     // `source.kind = "client"` input row (right-aligned, headed "You") using
-    // the backend-generated stable `item.id` as its `input_id`. Contextual
-    // model-only messages (goal continuation, environment context, …) are not
-    // something the user typed, so they keep rendering as read-only user rows.
+    // the backend-generated stable `item.id`. Contextual model-only messages
+    // (goal continuation, environment context, …) are not something the user
+    // typed, so they keep rendering as read-only user rows.
     if (!isContextualUserMessageContent(item.content)) {
       const clientInput = buildClientInputEntry(item, timestamp);
       if (clientInput) {
@@ -1379,9 +1383,9 @@ function buildUserMessageEntries(
 ///
 /// This is a display-only projection: the model still sees the original
 /// `ResponseItem::Message`, and the durable rollout bytes are unchanged. The
-/// `input_id` is the backend-generated `UserMessageItem.id`, which is stable
-/// across resume because `thread/read` rebuilds display items from the
-/// persisted typed `ItemCompleted` event, not from re-parsed response items.
+/// row id is the backend-generated `UserMessageItem.id`, which is stable across
+/// resume because `thread/read` rebuilds display items from the persisted typed
+/// `ItemCompleted` event, not from re-parsed response items.
 function buildClientInputEntry(
   item: Extract<ThreadItem, { type: "userMessage" }>,
   timestamp: string,
@@ -1530,7 +1534,7 @@ function buildArtifactEntryFromMcpToolCall(
       : null;
   }
   // `reply` with artifact content: the persisted arguments carry
-  // `{input_id, content: {type:"artifact", ...}}`.
+  // `{source, content: {type:"artifact", ...}}`.
   if (item.tool !== "reply") {
     return null;
   }
@@ -1596,7 +1600,12 @@ function buildReplyCardEntry(
   timestamp: string,
   inputSourceById: Map<
     string,
-    { kind: "client" | "agent" | "event" | "external_app"; label?: string; text: string }
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      ref?: string;
+      text: string;
+    }
   >,
   threadId: string,
 ): ConversationEntry | null {
@@ -1604,16 +1613,28 @@ function buildReplyCardEntry(
     return null;
   }
   const args = objectOrNull(item.arguments);
-  const inputId = typeof args?.input_id === "string" ? args.input_id : "";
-  const source = inputId ? inputSourceById.get(inputId) : undefined;
-  // Only client and external-app sources produce a visible reply here. Agent and
-  // event inputs are rejected by the server.
-  if (!source || (source.kind !== "external_app" && source.kind !== "client")) {
+  // Replies are addressed by source, not by a per-input id. `client` is the
+  // default; `lark` carries the inbound platform message id.
+  const sourceKind =
+    typeof args?.source === "string" && args.source.trim()
+      ? args.source.trim()
+      : "client";
+  const isClient = sourceKind === "client";
+  if (!isClient && sourceKind !== "lark") {
     return null;
   }
-  const isClient = source.kind === "client";
+  const messageId =
+    typeof args?.message_id === "string" ? args.message_id : "";
+  // For Lark, find the inbound input by its platform message id so the card can
+  // quote readable body text instead of raw structured JSON.
+  const source = messageId
+    ? [...inputSourceById.values()].find(
+        (candidate) =>
+          candidate.kind === "external_app" && candidate.ref === messageId,
+      )
+    : undefined;
   const sourceLabel =
-    source.label?.trim() ||
+    source?.label?.trim() ||
     getTranslator("conversation")(isClient ? "you" : "externalSource");
   const content = objectOrNull(args?.content);
   const quotedText = summarizeReplyContent(content);
@@ -1631,7 +1652,7 @@ function buildReplyCardEntry(
     replyCard: {
       status,
       threadId,
-      inputId,
+      messageId,
       sourceLabel,
       ...(quotedText ? { quotedText } : {}),
       ...(replyInThread ? { replyInThread } : {}),

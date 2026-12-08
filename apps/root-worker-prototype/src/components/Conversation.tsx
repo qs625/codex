@@ -813,7 +813,7 @@ export const EventRow = memo(function EventRow({
 /**
  * Reply result card for external-app sources. Shows the delivery state, source,
  * quoted content, and (only for `unavailable`) a "resend this content" action.
- * No ref / target chip / input_id is shown; ownership stays with the input
+ * No ref / target chip / message id is shown; ownership stays with the input
  * cluster on the right.
  */
 export const ReplyCardRow = memo(function ReplyCardRow({
@@ -845,7 +845,7 @@ export const ReplyCardRow = memo(function ReplyCardRow({
     try {
       const result = await resend({
         threadId: card.threadId,
-        inputId: card.inputId,
+        messageId: card.messageId,
         content: resendContent,
         replyInThread: replyInThread === true,
       });

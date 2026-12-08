@@ -848,10 +848,10 @@ test("reply to an external-app input projects a delivered card", () => {
     server: "morpheus_browser",
     tool: "reply",
     status: "completed" as const,
-    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    arguments: { source: "lark", message_id: "om_1", content: { type: "text", text: "got it" } },
     result: {
       content: [],
-      structuredContent: { ok: true, input_id: "lark-in-1", delivered: true },
+      structuredContent: { ok: true, source: "lark", message_id: "om_1", delivered: true },
       _meta: null,
     },
     error: null,
@@ -875,7 +875,59 @@ test("reply to an external-app input projects a delivered card", () => {
   assert.equal(card.replyCard!.status, "delivered");
   assert.equal(card.replyCard!.sourceLabel, "飞书");
   assert.equal(card.replyCard!.quotedText, "got it");
+  assert.equal(card.replyCard!.messageId, "om_1");
   assert.equal(card.replyCard!.canResend, false);
+});
+
+test("lark reply addressed by message.id finds the inbound body for its card", () => {
+  // The model only has the structured envelope text; it replies with
+  // source=lark + message_id (message.id). The card must still quote the
+  // human-readable body, not the raw JSON envelope.
+  const larkEnvelope = JSON.stringify({
+    source: "lark",
+    chat: { id: "oc_1", type: "group" },
+    thread: { thread_id: null, root_id: null, reply_to: null },
+    sender: { id: "ou_1", type: "user" },
+    message: { id: "om_42", type: "text", create_time: "1" },
+    mentions: [],
+    text: "please ship it",
+  });
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-42",
+    serverName: "lark",
+    inputId: "om_42",
+    source: { kind: "external_app" as const, label: "飞书", ref: "om_42" },
+    text: larkEnvelope,
+    content: null,
+  };
+  const replyCall = {
+    type: "mcpToolCall" as const,
+    id: "reply-42",
+    server: "morpheus_browser",
+    tool: "reply",
+    status: "completed" as const,
+    arguments: {
+      source: "lark",
+      message_id: "om_42",
+      content: { type: "text", text: "shipping" },
+    },
+    result: {
+      content: [],
+      structuredContent: { ok: true, source: "lark", message_id: "om_42", delivered: true },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const card = buildConversationEntries(makeThread([larkInput, replyCall])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a reply card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.messageId, "om_42");
+  assert.equal(card.replyCard!.quotedText, "shipping");
 });
 
 test("client text reply projects a visible agent message row, not a tool row", () => {
@@ -890,7 +942,7 @@ test("client text reply projects a visible agent message row, not a tool row", (
     server: "morpheus_browser",
     tool: "reply",
     status: "completed" as const,
-    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    arguments: { content: { type: "text", text: "pong" } },
     result: {
       content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
       structuredContent: { ok: true },
@@ -934,7 +986,7 @@ test("client reply failure falls back to a folded tool row, not a card", () => {
     server: "morpheus_browser",
     tool: "reply",
     status: "failed" as const,
-    arguments: { input_id: "user-1", content: { type: "text", text: "pong" } },
+    arguments: { content: { type: "text", text: "pong" } },
     result: {
       content: [
         {
@@ -979,7 +1031,7 @@ test("client text reply with blank text falls back to a tool row, not an empty m
     server: "morpheus_browser",
     tool: "reply",
     status: "completed" as const,
-    arguments: { input_id: "user-1", content: { type: "text", text: "   " } },
+    arguments: { content: { type: "text", text: "   " } },
     result: {
       content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
       structuredContent: { ok: true },
@@ -1014,7 +1066,7 @@ test("every failed reply code folds as a tool row instead of a card", () => {
     server: "morpheus_browser",
     tool: "reply",
     status: "failed" as const,
-    arguments: { input_id: "lark-in-1", content: { type: "artifact", title: "x" } },
+    arguments: { source: "lark", message_id: "om_1", content: { type: "artifact", title: "x" } },
     result: {
       content: [
         {
@@ -1077,7 +1129,8 @@ test("non-text reply failures also fold as tool rows", () => {
     tool: "reply",
     status: "failed" as const,
     arguments: {
-      input_id: "lark-in-1",
+      source: "lark",
+      message_id: "om_1",
       content,
       ...(replyInThread ? { reply_in_thread: true } : {}),
     },
@@ -1138,7 +1191,7 @@ test("reply card and adjacent same-turn tool calls stay in separate cells", () =
     server: "morpheus_browser",
     tool: "reply",
     status: "completed" as const,
-    arguments: { input_id: "lark-in-1", content: { type: "text", text: "got it" } },
+    arguments: { source: "lark", message_id: "om_1", content: { type: "text", text: "got it" } },
     result: { content: [], structuredContent: { ok: true }, _meta: null },
     error: null,
     durationMs: 5,
@@ -2415,7 +2468,7 @@ test("renders an artifact card from a reply MCP tool call carrying artifact cont
         tool: "reply",
         status: "completed",
         arguments: {
-          input_id: "om_1",
+          source: "client",
           content: {
             type: "artifact",
             title: "Reply card",
