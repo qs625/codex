@@ -15,6 +15,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use lark::Identity;
 use lark::LarkMcpServer;
 use lark::Store;
+use lark::create::AppCreator;
 use lark::router::InboundRouter;
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:8790";
@@ -31,9 +32,9 @@ async fn main() -> anyhow::Result<()> {
     // threads). `--stdio` (or LARK_MCP_STDIO=1) selects the legacy stdio
     // transport, used by tests and local stdio wiring.
     if stdio_requested() {
-        run_stdio(store).await
+        run_stdio(store, home).await
     } else {
-        run_http(store, resolve_listen_addr()).await
+        run_http(store, home, resolve_listen_addr()).await
     }
 }
 
@@ -98,16 +99,19 @@ fn resolve_listen_addr() -> String {
     }
 }
 
-async fn run_stdio(store: Arc<Store>) -> anyhow::Result<()> {
+async fn run_stdio(store: Arc<Store>, home: std::path::PathBuf) -> anyhow::Result<()> {
     let identity = Identity::from_env();
     let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
-    let server = LarkMcpServer::new(identity, store, router);
+    let creator = Arc::new(AppCreator::new(Arc::clone(&store), &home));
+    creator.reconcile_on_start().await?;
+    let server = LarkMcpServer::new(identity, store, router, Arc::clone(&creator));
     let running = server.serve(stdio()).await?;
     running.waiting().await?;
+    creator.shutdown().await;
     Ok(())
 }
 
-async fn run_http(store: Arc<Store>, addr: String) -> anyhow::Result<()> {
+async fn run_http(store: Arc<Store>, home: std::path::PathBuf, addr: String) -> anyhow::Result<()> {
     let identity = Identity::from_env();
     let cancellation_token = CancellationToken::new();
 
@@ -116,6 +120,10 @@ async fn run_http(store: Arc<Store>, addr: String) -> anyhow::Result<()> {
     // inbound message to the one thread that should receive it.
     let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
 
+    // Reap orphaned `config init` children from a previous run before serving.
+    let creator = Arc::new(AppCreator::new(Arc::clone(&store), &home));
+    creator.reconcile_on_start().await?;
+
     // A fresh `LarkMcpServer` per session keeps the captured `threadId` isolated
     // while the SQLite store is shared across all sessions in this one process.
     let service: StreamableHttpService<LarkMcpServer, LocalSessionManager> =
@@ -123,11 +131,13 @@ async fn run_http(store: Arc<Store>, addr: String) -> anyhow::Result<()> {
             {
                 let store = Arc::clone(&store);
                 let router = Arc::clone(&router);
+                let creator = Arc::clone(&creator);
                 move || {
                     Ok(LarkMcpServer::new(
                         identity,
                         Arc::clone(&store),
                         Arc::clone(&router),
+                        Arc::clone(&creator),
                     ))
                 }
             },
@@ -149,5 +159,7 @@ async fn run_http(store: Arc<Store>, addr: String) -> anyhow::Result<()> {
         .with_graceful_shutdown(async move { cancellation_token.cancelled_owned().await })
         .await
         .context("lark MCP HTTP server exited")?;
+    // Graceful shutdown: never leave a blocking `config init` child behind.
+    creator.shutdown().await;
     Ok(())
 }

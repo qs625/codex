@@ -141,9 +141,9 @@ fn base_argv(subcommand: &[&str], identity: Identity, with_json_format: bool) ->
     argv
 }
 
-/// Append `--profile <appId>` so a call targets one specific app's credentials.
-/// Profile names are the app ids in `lark-cli`, so an explicit app selection is
-/// exactly `--profile <appId>`.
+/// Append `--profile <name>` so a call targets one specific app's credentials.
+/// `lark-cli --profile` accepts either a profile name or an app id; created apps
+/// use a unique `morpheus-bot-*` profile name, while older bindings use the app id.
 fn push_profile(argv: &mut Vec<String>, app_id: &str) {
     argv.push("--profile".to_string());
     argv.push(app_id.to_string());
@@ -172,31 +172,29 @@ pub fn auth_status_argv(app_id: &str) -> Vec<String> {
     argv
 }
 
-/// `lark-cli auth login --no-wait --json --domain all --profile <appId>`.
-pub fn auth_login_argv(app_id: &str) -> Vec<String> {
-    let mut argv = auth_base_argv(&["auth", "login"]);
-    argv.push("--no-wait".to_string());
-    argv.push("--json".to_string());
-    argv.push("--domain".to_string());
-    argv.push("all".to_string());
-    push_profile(&mut argv, app_id);
-    argv
-}
-
-/// `lark-cli auth login --device-code <code> --json --profile <appId>`.
-pub fn auth_poll_argv(app_id: &str, device_code: &str) -> Vec<String> {
-    let mut argv = auth_base_argv(&["auth", "login"]);
-    argv.push("--device-code".to_string());
-    argv.push(device_code.to_string());
-    argv.push("--json".to_string());
-    push_profile(&mut argv, app_id);
-    argv
-}
-
-/// `lark-cli profile list` — the apps `lark-cli` knows about, used to guide an
-/// unbound thread (and to validate `auth_login(app_id)`).
+/// `lark-cli profile list` — the apps `lark-cli` knows about, used to discover
+/// the app a `config init --new` child just created.
 pub fn profile_list_argv() -> Vec<String> {
     auth_base_argv(&["profile", "list"])
+}
+
+/// `lark-cli config init --new --name <profile>` — create a brand-new app
+/// (the equivalent of the interactive `config init --new`). The child blocks
+/// until the user completes setup in the browser, so callers must run it in the
+/// background and read the verification URL from its output.
+///
+/// This is run against the user's real `~/.lark-cli` (appended as a unique named
+/// profile), with Agent-context vars stripped so it does not refuse or redirect.
+pub fn config_init_new_argv(profile_name: &str, brand: &str) -> Vec<String> {
+    let mut argv = auth_base_argv(&["config", "init"]);
+    argv.push("--new".to_string());
+    argv.push("--name".to_string());
+    argv.push(profile_name.to_string());
+    argv.push("--brand".to_string());
+    argv.push(brand.to_string());
+    // The user explicitly wants a separate app; bypass the Agent-context refusal.
+    argv.push("--force-init".to_string());
+    argv
 }
 
 /// `lark_send_message` -> `lark-cli im +messages-send`.
@@ -295,14 +293,14 @@ pub fn get_chat_argv(identity: Identity, chat_id: &str) -> Vec<String> {
 /// Build the `lark-cli event consume` argv for the inbound push subscriber.
 ///
 /// `event consume` rejects `--format`, so this builder omits it.
-pub fn event_consume_argv(identity: Identity, app_id: Option<&str>) -> Vec<String> {
+pub fn event_consume_argv(identity: Identity, profile: Option<&str>) -> Vec<String> {
     let mut argv = base_argv(
         &["event", "consume", "im.message.receive_v1"],
         identity,
         /*with_json_format*/ false,
     );
-    if let Some(app_id) = app_id {
-        push_profile(&mut argv, app_id);
+    if let Some(profile) = profile {
+        push_profile(&mut argv, profile);
     }
     argv
 }
@@ -310,36 +308,57 @@ pub fn event_consume_argv(identity: Identity, app_id: Option<&str>) -> Vec<Strin
 /// Hard ceiling for a single `lark-cli` tool invocation.
 pub const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// A bounded device-flow poll window. `lark-cli auth login --device-code`
-/// blocks until the user authorizes, so we poll for a short window and treat a
-/// timeout as "still pending" rather than a failure.
-pub const AUTH_POLL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Agent-context variables that make `lark-cli` refuse `config init` and/or
+/// redirect its config to a per-agent subdirectory. Stripping them makes every
+/// call agree on the user's real `~/.lark-cli` config.
+pub const AGENT_CONTEXT_ENV: &[&str] = &[
+    "OPENCLAW_HOME",
+    "OPENCLAW_STATE_DIR",
+    "OPENCLAW_CONFIG_PATH",
+    "OPENCLAW_SERVICE_MARKER",
+    "OPENCLAW_SERVICE_VERSION",
+    "OPENCLAW_SHELL",
+    "OPENCLAW_CLI",
+    "OPENCLAW_GATEWAY_PORT",
+    "HERMES_HOME",
+    "HERMES_SESSION_KEY",
+    "HERMES_GATEWAY_TOKEN",
+    "HERMES_QUIET",
+    "HERMES_EXEC_ASK",
+];
 
-/// Execute a `lark-cli` argv and parse its JSON stdout.
-///
-/// stdin is set to null so the child can never read (and thereby steal) the
-/// MCP server's JSON-RPC stream, and the call is bounded by [`TOOL_TIMEOUT`] so
-/// a wedged CLI cannot hang the tool forever.
-pub async fn run_json(argv: &[String]) -> Result<Value> {
-    run_json_with_timeout(argv, TOOL_TIMEOUT).await
+/// Strip every Agent-context variable from a `lark-cli` command. With
+/// `OPENCLAW_*`/`HERMES_*` set, `lark-cli` refuses `config init` and redirects
+/// config reads to a per-agent subdirectory; stripping them makes every call
+/// agree on the user's real `~/.lark-cli` config.
+pub fn strip_agent_context(command: &mut tokio::process::Command) {
+    for key in AGENT_CONTEXT_ENV {
+        command.env_remove(key);
+    }
 }
 
-/// Like [`run_json`] but with an explicit timeout. On timeout it returns an
-/// error whose [`is_timeout`] is true, so callers can distinguish "still
-/// running" from a real failure.
-pub async fn run_json_with_timeout(argv: &[String], timeout: Duration) -> Result<Value> {
+/// Execute a `lark-cli` argv and parse its JSON stdout, stripping Agent-context
+/// variables so it reads the user's real config.
+///
+/// stdin is set to null so the child can never read (and thereby steal) the
+/// MCP server's JSON-RPC stream, and the call is bounded by [`TOOL_TIMEOUT`] so a
+/// wedged CLI cannot hang the tool forever.
+pub async fn run_json(argv: &[String]) -> Result<Value> {
     let (program, args) = argv
         .split_first()
         .context("lark-cli argv must not be empty")?;
-    let child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    strip_agent_context(&mut command);
+    let child = command
         .spawn()
         .with_context(|| format!("failed to spawn {program}"))?;
-    let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
+    let output = match tokio::time::timeout(TOOL_TIMEOUT, child.wait_with_output()).await {
         Ok(result) => result.with_context(|| format!("failed to run {program}"))?,
         Err(_) => return Err(anyhow::Error::new(LarkCliTimeout)),
     };
@@ -356,8 +375,7 @@ pub async fn run_json_with_timeout(argv: &[String], timeout: Duration) -> Result
         .with_context(|| format!("failed to parse lark-cli JSON output: {}", stdout.trim()))
 }
 
-/// Marker error for a bounded `lark-cli` timeout. Callers use [`is_timeout`] to
-/// tell "still running" apart from a real failure.
+/// Marker error for a bounded `lark-cli` timeout.
 #[derive(Debug)]
 pub struct LarkCliTimeout;
 
@@ -369,24 +387,19 @@ impl std::fmt::Display for LarkCliTimeout {
 
 impl std::error::Error for LarkCliTimeout {}
 
-/// Whether an error from [`run_json_with_timeout`] is a timeout.
-pub fn is_timeout(err: &anyhow::Error) -> bool {
-    err.downcast_ref::<LarkCliTimeout>().is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn run_json_with_timeout_marks_timeout_distinctly() {
-        // `sleep` never prints JSON; a short timeout must surface as a timeout,
-        // not a generic failure, so poll_login can map it to "pending".
-        let argv = vec!["sleep".to_string(), "5".to_string()];
-        let err = run_json_with_timeout(&argv, Duration::from_millis(50))
-            .await
-            .expect_err("should time out");
-        assert!(is_timeout(&err));
+    #[test]
+    fn config_init_new_argv_requests_a_new_app_and_force_init() {
+        let argv = config_init_new_argv("morpheus-bot", "feishu");
+        assert_eq!(argv[0], "lark-cli");
+        assert_eq!(argv[1], "config");
+        assert_eq!(argv[2], "init");
+        assert!(argv.iter().any(|a| a == "--new"));
+        assert!(argv.iter().any(|a| a == "--force-init"));
+        assert!(argv.windows(2).any(|w| w == ["--name", "morpheus-bot"]));
     }
 
     #[test]

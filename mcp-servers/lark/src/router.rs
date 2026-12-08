@@ -18,7 +18,6 @@
 //!   session ending never leaves a stale `event consume` behind.
 
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -79,31 +78,53 @@ pub struct SessionHandle {
 /// Spawns the single per-app `event consume` consumer. Injectable so tests can
 /// count spawns without launching a real `lark-cli` child.
 pub trait ConsumerSpawner: Send + Sync + 'static {
-    fn spawn(&self, router: Arc<InboundRouter>, app_id: Option<String>) -> Subscriber;
+    fn spawn(
+        &self,
+        router: Arc<InboundRouter>,
+        app_id: Option<String>,
+        profile: Option<String>,
+    ) -> Subscriber;
 }
 
 /// Default spawner: launches the real consumer loop.
 pub struct RealConsumerSpawner;
 
 impl ConsumerSpawner for RealConsumerSpawner {
-    fn spawn(&self, router: Arc<InboundRouter>, app_id: Option<String>) -> Subscriber {
-        Subscriber::spawn(router, app_id)
+    fn spawn(
+        &self,
+        router: Arc<InboundRouter>,
+        app_id: Option<String>,
+        profile: Option<String>,
+    ) -> Subscriber {
+        Subscriber::spawn(router, app_id, profile)
     }
 }
 
 struct RegisteredPeer {
     app_id: Option<String>,
+    /// `lark-cli` profile name for this app (a created app's unique name, or
+    /// the app id). Consumers target it with `--profile`.
+    profile: Option<String>,
     delivery: Arc<dyn Delivery>,
+}
+
+/// Key a consumer is spawned under: the app plus the `lark-cli` profile name it
+/// runs as. Two threads on the same app id but different profiles (a created
+/// app's unique name vs the app id) must not share a consumer.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ConsumerKey {
+    app_id: String,
+    profile: Option<String>,
 }
 
 pub struct InboundRouter {
     store: Arc<Store>,
     peers: Mutex<HashMap<String, RegisteredPeer>>,
-    /// Single consumer per concrete app id. `None` (the CLI default profile) is
+    /// Single consumer per `(app_id, profile)` key. `None` (the CLI default profile) is
     /// deliberately never a key: unbound threads do not register a consumer, so
     /// the default profile and an explicit `--profile <that app>` can never both
     /// subscribe to the same app and split delivery.
-    consumers: Mutex<HashMap<String, Subscriber>>,
+    consumers: Mutex<HashMap<ConsumerKey, Subscriber>>,
     spawner: Arc<dyn ConsumerSpawner>,
 }
 
@@ -132,15 +153,17 @@ impl InboundRouter {
         self: &Arc<Self>,
         thread_id: &str,
         app_id: Option<String>,
+        profile: Option<String>,
         peer: Peer<RoleServer>,
     ) -> Option<SessionHandle> {
-        self.register_thread_delivery(thread_id, app_id, Arc::new(peer))
+        self.register_thread_delivery(thread_id, app_id, profile, Arc::new(peer))
     }
 
     fn register_thread_delivery(
         self: &Arc<Self>,
         thread_id: &str,
         app_id: Option<String>,
+        profile: Option<String>,
         delivery: Arc<dyn Delivery>,
     ) -> Option<SessionHandle> {
         // Unbound: no app to consume, and the default profile is not a separate
@@ -156,6 +179,7 @@ impl InboundRouter {
                 thread_id.to_string(),
                 RegisteredPeer {
                     app_id,
+                    profile,
                     delivery: Arc::clone(&handle.delivery),
                 },
             );
@@ -172,7 +196,19 @@ impl InboundRouter {
         app_id: Option<String>,
         delivery: Arc<dyn Delivery>,
     ) -> Option<SessionHandle> {
-        self.register_thread_delivery(thread_id, app_id, delivery)
+        self.register_thread_delivery(thread_id, app_id, None, delivery)
+    }
+
+    /// Test-only seam: register a thread under an explicit `(app_id, profile)`.
+    #[cfg(test)]
+    fn register_test_thread_profile(
+        self: &Arc<Self>,
+        thread_id: &str,
+        app_id: Option<String>,
+        profile: Option<String>,
+        delivery: Arc<dyn Delivery>,
+    ) -> Option<SessionHandle> {
+        self.register_thread_delivery(thread_id, app_id, profile, delivery)
     }
 
     /// Drop a thread's peer so no further messages are pushed to it. The
@@ -204,28 +240,41 @@ impl InboundRouter {
         };
         // Compute the wanted apps under the same `consumers` lock so a
         // concurrent register/unregister cannot slip an orphan consumer in.
-        let wanted: HashSet<String> = {
+        let wanted: HashMap<ConsumerKey, ()> = {
             let Ok(peers) = self.peers.lock() else {
                 return;
             };
-            peers
-                .values()
-                .filter_map(|entry| entry.app_id.clone())
-                .collect()
+            let mut wanted: HashMap<ConsumerKey, ()> = HashMap::new();
+            for entry in peers.values() {
+                if let Some(app_id) = entry.app_id.clone() {
+                    wanted.insert(
+                        ConsumerKey {
+                            app_id,
+                            profile: entry.profile.clone(),
+                        },
+                        (),
+                    );
+                }
+            }
+            wanted
         };
         // Drop finished consumers so a new registration respawns instead of
         // being blocked forever by a stale (dead) handle.
-        consumers.retain(|app_id, subscriber| wanted.contains(app_id) && !subscriber.is_finished());
-        for app_id in wanted {
-            if consumers.contains_key(&app_id) {
+        consumers.retain(|key, subscriber| wanted.contains_key(key) && !subscriber.is_finished());
+        for key in wanted.into_keys() {
+            if consumers.contains_key(&key) {
                 continue;
             }
-            let subscriber = self.spawner.spawn(Arc::clone(self), Some(app_id.clone()));
+            let subscriber = self.spawner.spawn(
+                Arc::clone(self),
+                Some(key.app_id.clone()),
+                key.profile.clone(),
+            );
             tracing::info!(
-                app = %app_id,
+                app = %key.app_id,
                 "started inbound Lark consumer"
             );
-            consumers.insert(app_id, subscriber);
+            consumers.insert(key, subscriber);
         }
     }
 
@@ -237,20 +286,21 @@ impl InboundRouter {
     /// The delayed task is best-effort: if the runtime is shutting down the
     /// `tokio::spawn` may never run, and if the app's last thread left in the
     /// meantime reconcile is a no-op (nothing to rebuild). Both are harmless.
-    pub fn on_consumer_stopped(self: &Arc<Self>, app_id: Option<String>) {
+    pub fn on_consumer_stopped(self: &Arc<Self>, app_id: Option<String>, profile: Option<String>) {
         let router = Arc::clone(self);
         tokio::spawn(async move {
             tokio::time::sleep(CONSUMER_RESPAWN_DELAY).await;
             if let Some(app_id) = app_id {
+                let key = ConsumerKey { app_id, profile };
                 // Only drop the handle if it is the one that actually finished;
                 // a concurrently spawned replacement must survive.
                 if let Ok(mut consumers) = router.consumers.lock()
                     && consumers
-                        .get(&app_id)
+                        .get(&key)
                         .map(Subscriber::is_finished)
                         .unwrap_or(false)
                 {
-                    consumers.remove(&app_id);
+                    consumers.remove(&key);
                 }
             }
             router.reconcile_consumers();
@@ -455,7 +505,12 @@ mod tests {
     }
 
     impl ConsumerSpawner for CountingSpawner {
-        fn spawn(&self, _router: Arc<InboundRouter>, _app_id: Option<String>) -> Subscriber {
+        fn spawn(
+            &self,
+            _router: Arc<InboundRouter>,
+            _app_id: Option<String>,
+            _profile: Option<String>,
+        ) -> Subscriber {
             self.spawns.fetch_add(1, Ordering::SeqCst);
             Subscriber::idle()
         }
@@ -516,6 +571,32 @@ mod tests {
         router.unregister_thread("t2", &g2);
         router.unregister_thread("t3", &g3);
         assert_eq!(router.consumer_count(), 1); // only cli_b remains
+    }
+
+    #[tokio::test]
+    async fn same_app_different_profile_gets_separate_consumers() {
+        let (spawner, spawns) = spawner();
+        let (router, _store) = router_with(spawner).await;
+        // Same app id, but two different profiles (created apps) must each get
+        // their own consumer so lark-cli does not split events across them.
+        router
+            .register_test_thread_profile(
+                "t1",
+                Some("cli_a".into()),
+                Some("morpheus-bot-1".into()),
+                RecordingDelivery::healthy(),
+            )
+            .unwrap();
+        router
+            .register_test_thread_profile(
+                "t2",
+                Some("cli_a".into()),
+                Some("morpheus-bot-2".into()),
+                RecordingDelivery::healthy(),
+            )
+            .unwrap();
+        assert_eq!(spawns.load(Ordering::SeqCst), 2);
+        assert_eq!(router.consumer_count(), 2);
     }
 
     #[tokio::test]
@@ -627,7 +708,7 @@ mod tests {
         // Consumer exits; the supervisor notifies the router. No new session
         // registers, yet the delayed reconcile rebuilds it.
         tokio::task::yield_now().await; // let the idle handle finish
-        router.on_consumer_stopped(Some("cli_a".into()));
+        router.on_consumer_stopped(Some("cli_a".into()), None);
         // The test delay is 1ms; poll briefly for the respawn.
         for _ in 0..100 {
             if spawns.load(Ordering::SeqCst) >= 2 {

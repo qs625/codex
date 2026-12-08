@@ -2,8 +2,9 @@
 //!
 //! Two things live here and nowhere else:
 //! - `thread_bindings`: which Feishu/Lark app (bot) a thread is bound to.
-//! - `pending_auth`: an in-flight device-flow authorization keyed by thread,
-//!   persisted so a service restart keeps the 10-minute window alive.
+//! - `pending_auth`: an in-flight app creation (or legacy device-flow login)
+//!   keyed by thread, persisted so a service restart keeps the 10-minute window
+//!   alive and can reap an orphaned creation child.
 //!
 //! The client never reads or writes this state; it only sends `meta.threadId`
 //! on `initialize`, and the server derives everything else from it.
@@ -64,6 +65,10 @@ pub struct ThreadBinding {
     pub bot_open_id: Option<String>,
     pub bound_at: String,
     pub updated_at: String,
+    /// The `lark-cli` profile name for this app (a created app's unique name, or
+    /// the app id for an app bound from an existing profile). All later
+    /// `lark-cli` calls target it with `--profile <name>`.
+    pub profile_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +78,112 @@ pub struct PendingAuth {
     pub device_code: String,
     pub verification_url: String,
     pub expires_at: i64,
+    /// Whether this pending row is a device-flow login (`Device`) or a
+    /// brand-new app creation via `lark-cli config init --new` (`Create`).
+    pub mode: PendingMode,
+    /// For `Create`: the **process-group id** of the supervised `lark-cli config
+    /// init` child (spawned with `process_group(0)`, so pgid == child pid), used
+    /// to kill the whole shim→Go tree across restarts and on expiry.
+    pub pid: Option<i32>,
+    /// For `Create`: the unique profile name passed to `--name`, looked up in
+    /// `profile list` once the child exits successfully.
+    pub profile_name: Option<String>,
+}
+
+/// Which lifecycle a `pending_auth` row describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingMode {
+    /// Authorize an already-existing app via device flow.
+    Device,
+    /// Create a brand-new app via `lark-cli config init --new`.
+    Create,
+}
+
+impl PendingMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            PendingMode::Device => "device",
+            PendingMode::Create => "create",
+        }
+    }
+
+    fn from_str(raw: &str) -> Self {
+        match raw {
+            "create" => PendingMode::Create,
+            _ => PendingMode::Device,
+        }
+    }
+}
+
+#[cfg(test)]
+impl PendingAuth {
+    /// A device-flow pending row with the create-only columns left null.
+    pub fn device(
+        thread_id: &str,
+        app_id: &str,
+        device_code: &str,
+        verification_url: &str,
+        expires_at: i64,
+    ) -> Self {
+        Self {
+            thread_id: thread_id.to_string(),
+            app_id: app_id.to_string(),
+            device_code: device_code.to_string(),
+            verification_url: verification_url.to_string(),
+            expires_at,
+            mode: PendingMode::Device,
+            pid: None,
+            profile_name: None,
+        }
+    }
+}
+
+/// Raw column tuple for a `pending_auth` row, decoded into [`PendingAuth`].
+type PendingRow = (
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    Option<i32>,
+    Option<String>,
+);
+
+fn pending_from_row(row: PendingRow) -> PendingAuth {
+    let (thread_id, app_id, device_code, verification_url, expires_at, mode, pid, profile_name) =
+        row;
+    PendingAuth {
+        thread_id,
+        app_id,
+        device_code,
+        verification_url,
+        expires_at,
+        mode: PendingMode::from_str(&mode),
+        pid,
+        profile_name,
+    }
+}
+
+type BindingRow = (
+    String,
+    String,
+    Option<String>,
+    String,
+    String,
+    Option<String>,
+);
+
+fn binding_from_row(row: BindingRow) -> ThreadBinding {
+    let (thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name) = row;
+    ThreadBinding {
+        thread_id,
+        app_id,
+        bot_open_id,
+        bound_at,
+        updated_at,
+        profile_name,
+    }
 }
 
 /// A Feishu chat pinned to one Morpheus thread for inbound routing.
@@ -147,25 +258,18 @@ impl Store {
     }
 
     pub async fn get_binding(&self, thread_id: &str) -> Result<Option<ThreadBinding>> {
-        let row = sqlx::query_as::<_, (String, String, Option<String>, String, String)>(
-            "SELECT thread_id, app_id, bot_open_id, bound_at, updated_at \
+        let row = sqlx::query_as::<_, BindingRow>(
+            "SELECT thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name \
              FROM thread_bindings WHERE thread_id = ?",
         )
         .bind(thread_id)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(
-            |(thread_id, app_id, bot_open_id, bound_at, updated_at)| ThreadBinding {
-                thread_id,
-                app_id,
-                bot_open_id,
-                bound_at,
-                updated_at,
-            },
-        ))
+        Ok(row.map(binding_from_row))
     }
 
-    /// Upsert a thread binding inside its own transaction.
+    /// Upsert a binding that uses the process default `lark-cli` env (an app
+    /// bound from an existing profile).
     pub async fn upsert_binding(
         &self,
         thread_id: &str,
@@ -173,20 +277,38 @@ impl Store {
         bot_open_id: Option<&str>,
         now: &str,
     ) -> Result<()> {
+        self.upsert_binding_with_profile(thread_id, app_id, bot_open_id, now, None)
+            .await
+    }
+
+    /// Upsert a binding that records the `lark-cli` profile name for an app the
+    /// MCP created itself (so later calls target `--profile <name>`). Passing
+    /// `None` means "use the app id as the profile".
+    pub async fn upsert_binding_with_profile(
+        &self,
+        thread_id: &str,
+        app_id: &str,
+        bot_open_id: Option<&str>,
+        now: &str,
+        profile_name: Option<&str>,
+    ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "INSERT INTO thread_bindings (thread_id, app_id, bot_open_id, bound_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?) \
+            "INSERT INTO thread_bindings \
+               (thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name) \
+             VALUES (?, ?, ?, ?, ?, ?) \
              ON CONFLICT(thread_id) DO UPDATE SET \
                app_id = excluded.app_id, \
                bot_open_id = excluded.bot_open_id, \
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at, \
+               profile_name = excluded.profile_name",
         )
         .bind(thread_id)
         .bind(app_id)
         .bind(bot_open_id)
         .bind(now)
         .bind(now)
+        .bind(profile_name)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -194,41 +316,41 @@ impl Store {
     }
 
     pub async fn get_pending(&self, thread_id: &str) -> Result<Option<PendingAuth>> {
-        let row = sqlx::query_as::<_, (String, String, String, String, i64)>(
-            "SELECT thread_id, app_id, device_code, verification_url, expires_at \
+        let row = sqlx::query_as::<_, PendingRow>(
+            "SELECT thread_id, app_id, device_code, verification_url, expires_at, \
+                    mode, pid, profile_name \
              FROM pending_auth WHERE thread_id = ?",
         )
         .bind(thread_id)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(
-            |(thread_id, app_id, device_code, verification_url, expires_at)| PendingAuth {
-                thread_id,
-                app_id,
-                device_code,
-                verification_url,
-                expires_at,
-            },
-        ))
+        Ok(row.map(pending_from_row))
     }
 
     pub async fn upsert_pending(&self, pending: &PendingAuth) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO pending_auth \
-               (thread_id, app_id, device_code, verification_url, expires_at) \
-             VALUES (?, ?, ?, ?, ?) \
+               (thread_id, app_id, device_code, verification_url, expires_at, \
+                mode, pid, profile_name) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
              ON CONFLICT(thread_id) DO UPDATE SET \
                app_id = excluded.app_id, \
                device_code = excluded.device_code, \
                verification_url = excluded.verification_url, \
-               expires_at = excluded.expires_at",
+               expires_at = excluded.expires_at, \
+               mode = excluded.mode, \
+               pid = excluded.pid, \
+               profile_name = excluded.profile_name",
         )
         .bind(&pending.thread_id)
         .bind(&pending.app_id)
         .bind(&pending.device_code)
         .bind(&pending.verification_url)
         .bind(pending.expires_at)
+        .bind(pending.mode.as_str())
+        .bind(pending.pid)
+        .bind(pending.profile_name.as_deref())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -241,6 +363,19 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Every pending row, used at startup to reap orphaned `config init`
+    /// children (a `mode = 'create'` row whose child pid is already gone).
+    pub async fn list_pending(&self) -> Result<Vec<PendingAuth>> {
+        let rows = sqlx::query_as::<_, PendingRow>(
+            "SELECT thread_id, app_id, device_code, verification_url, expires_at, \
+                    mode, pid, profile_name \
+             FROM pending_auth",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(pending_from_row).collect())
     }
 
     /// The thread a Feishu chat is pinned to, if any.
@@ -283,8 +418,8 @@ impl Store {
         Ok(result.rows_affected() > 0)
     }
 
-    /// Complete a successful authorization: write the binding and drop the
-    /// pending row atomically so a poll never leaves half-applied state.
+    /// Complete a binding with the default `lark-cli` env (existing-profile app):
+    /// write the binding and drop the pending row atomically.
     pub async fn complete_auth(
         &self,
         thread_id: &str,
@@ -292,20 +427,37 @@ impl Store {
         bot_open_id: Option<&str>,
         now: &str,
     ) -> Result<()> {
+        self.complete_auth_with_profile(thread_id, app_id, bot_open_id, now, None)
+            .await
+    }
+
+    /// Complete a successful creation: write the binding (recording the profile
+    /// name) and drop the pending row in one transaction.
+    pub async fn complete_auth_with_profile(
+        &self,
+        thread_id: &str,
+        app_id: &str,
+        bot_open_id: Option<&str>,
+        now: &str,
+        profile_name: Option<&str>,
+    ) -> Result<()> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "INSERT INTO thread_bindings (thread_id, app_id, bot_open_id, bound_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?) \
+            "INSERT INTO thread_bindings \
+               (thread_id, app_id, bot_open_id, bound_at, updated_at, profile_name) \
+             VALUES (?, ?, ?, ?, ?, ?) \
              ON CONFLICT(thread_id) DO UPDATE SET \
                app_id = excluded.app_id, \
                bot_open_id = excluded.bot_open_id, \
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at, \
+               profile_name = excluded.profile_name",
         )
         .bind(thread_id)
         .bind(app_id)
         .bind(bot_open_id)
         .bind(now)
         .bind(now)
+        .bind(profile_name)
         .execute(&mut *tx)
         .await?;
         sqlx::query("DELETE FROM pending_auth WHERE thread_id = ?")
@@ -316,13 +468,18 @@ impl Store {
         Ok(())
     }
 
-    /// Remove pending rows whose window has passed. Called on open and before
-    /// reads of a pending row so a stale device_code is never polled.
+    /// Remove expired **device-flow** pending rows. Called on open and before
+    /// reads so a stale device_code is never polled.
+    ///
+    /// Create-mode rows are deliberately excluded: their expiry must be handled
+    /// by the app creator (which kills the child process group first). Deleting
+    /// them here would orphan the child.
     pub async fn cleanup_expired_pending(&self, now: i64) -> Result<u64> {
-        let result = sqlx::query("DELETE FROM pending_auth WHERE expires_at <= ?")
-            .bind(now)
-            .execute(&self.pool)
-            .await?;
+        let result =
+            sqlx::query("DELETE FROM pending_auth WHERE expires_at <= ? AND mode = 'device'")
+                .bind(now)
+                .execute(&self.pool)
+                .await?;
         Ok(result.rows_affected())
     }
 
@@ -405,13 +562,13 @@ mod tests {
         {
             let store = Store::open(&dir).await.unwrap();
             store
-                .upsert_pending(&PendingAuth {
-                    thread_id: "t1".into(),
-                    app_id: "cli_a".into(),
-                    device_code: "dc".into(),
-                    verification_url: "https://x".into(),
-                    expires_at: now_unix_seconds() + 600,
-                })
+                .upsert_pending(&PendingAuth::device(
+                    "t1",
+                    "cli_a",
+                    "dc",
+                    "https://x",
+                    now_unix_seconds() + 600,
+                ))
                 .await
                 .unwrap();
             store.close().await;
@@ -420,13 +577,13 @@ mod tests {
             let store = Store::open(&dir).await.unwrap();
             assert!(store.get_pending("t1").await.unwrap().is_some());
             store
-                .upsert_pending(&PendingAuth {
-                    thread_id: "t2".into(),
-                    app_id: "cli_a".into(),
-                    device_code: "dc2".into(),
-                    verification_url: "https://y".into(),
-                    expires_at: now_unix_seconds() - 1,
-                })
+                .upsert_pending(&PendingAuth::device(
+                    "t2",
+                    "cli_a",
+                    "dc2",
+                    "https://y",
+                    now_unix_seconds() - 1,
+                ))
                 .await
                 .unwrap();
             store
@@ -443,13 +600,13 @@ mod tests {
     async fn complete_auth_writes_binding_and_drops_pending() {
         let store = Store::open_in_memory().await.unwrap();
         store
-            .upsert_pending(&PendingAuth {
-                thread_id: "t1".into(),
-                app_id: "cli_a".into(),
-                device_code: "dc".into(),
-                verification_url: "https://x".into(),
-                expires_at: now_unix_seconds() + 600,
-            })
+            .upsert_pending(&PendingAuth::device(
+                "t1",
+                "cli_a",
+                "dc",
+                "https://x",
+                now_unix_seconds() + 600,
+            ))
             .await
             .unwrap();
         store
@@ -461,6 +618,44 @@ mod tests {
             "cli_a"
         );
         assert!(store.get_pending("t1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn complete_auth_with_profile_round_trips_profile_name() {
+        let store = Store::open_in_memory().await.unwrap();
+        store
+            .complete_auth_with_profile("t1", "cli_a", None, &now_iso(), Some("morpheus-bot-xyz"))
+            .await
+            .unwrap();
+        let binding = store.get_binding("t1").await.unwrap().unwrap();
+        assert_eq!(binding.app_id, "cli_a");
+        assert_eq!(binding.profile_name.as_deref(), Some("morpheus-bot-xyz"));
+    }
+
+    #[tokio::test]
+    async fn cleanup_expired_pending_leaves_create_rows_alone() {
+        let store = Store::open_in_memory().await.unwrap();
+        let now = now_unix_seconds();
+        store
+            .upsert_pending(&PendingAuth::device("dev", "cli_a", "dc", "u", now - 1))
+            .await
+            .unwrap();
+        store
+            .upsert_pending(&PendingAuth {
+                thread_id: "create".into(),
+                app_id: String::new(),
+                device_code: String::new(),
+                verification_url: "u".into(),
+                expires_at: now - 1,
+                mode: PendingMode::Create,
+                pid: Some(1),
+                profile_name: Some("morpheus-bot-x".into()),
+            })
+            .await
+            .unwrap();
+        store.cleanup_expired_pending(now).await.unwrap();
+        assert!(store.get_pending("dev").await.unwrap().is_none());
+        assert!(store.get_pending("create").await.unwrap().is_some());
     }
 
     #[tokio::test]

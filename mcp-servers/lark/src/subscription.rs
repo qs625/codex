@@ -60,10 +60,14 @@ impl Subscriber {
     /// bot-only in `lark-cli`, so the consumer always runs as bot regardless of
     /// the outbound sending identity. The `restart_allowed` flag guarantees at
     /// most one restart across the consumer's lifetime.
-    pub fn spawn(router: Arc<InboundRouter>, app_id: Option<String>) -> Self {
+    pub fn spawn(
+        router: Arc<InboundRouter>,
+        app_id: Option<String>,
+        profile: Option<String>,
+    ) -> Self {
         let restart_allowed = Arc::new(AtomicBool::new(true));
         let task = tokio::spawn(async move {
-            run_supervisor(router, app_id, restart_allowed).await;
+            run_supervisor(router, app_id, profile, restart_allowed).await;
         });
         Self { task }
     }
@@ -88,17 +92,32 @@ impl Subscriber {
 async fn run_supervisor(
     router: Arc<InboundRouter>,
     app_id: Option<String>,
+    profile: Option<String>,
     restart_allowed: Arc<AtomicBool>,
 ) {
     let identity = Identity::Bot;
-    if let Err(err) = run_once(identity, app_id.as_deref(), Arc::clone(&router)).await {
+    if let Err(err) = run_once(
+        identity,
+        app_id.as_deref(),
+        profile.as_deref(),
+        Arc::clone(&router),
+    )
+    .await
+    {
         tracing::warn!(error = %err, "lark-cli event consumer exited with error");
     }
 
     // Exactly one restart for the server lifetime.
     if restart_allowed.swap(false, Ordering::SeqCst) {
         tracing::info!("restarting lark-cli event consumer once after exit");
-        if let Err(err) = run_once(identity, app_id.as_deref(), Arc::clone(&router)).await {
+        if let Err(err) = run_once(
+            identity,
+            app_id.as_deref(),
+            profile.as_deref(),
+            Arc::clone(&router),
+        )
+        .await
+        {
             tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
         }
     } else {
@@ -110,7 +129,7 @@ async fn run_supervisor(
     // The consumer is now stopped (restart budget spent). Ask the router to
     // rebuild it on a delay so inbound push recovers even if no new session
     // registers; reconcile leaves a newer consumer alone if one exists.
-    router.on_consumer_stopped(app_id);
+    router.on_consumer_stopped(app_id, profile);
 }
 
 /// Spawn the CLI, wait for the ready marker, then stream events until the
@@ -118,19 +137,26 @@ async fn run_supervisor(
 async fn run_once(
     identity: Identity,
     app_id: Option<&str>,
+    profile: Option<&str>,
     router: Arc<InboundRouter>,
 ) -> anyhow::Result<()> {
-    let argv = event_consume_argv(identity, app_id);
+    // The consumer targets the profile (a created app's unique name, or the app
+    // id); `app_id` is still passed to `dispatch` for routing/pinning.
+    let argv = event_consume_argv(identity, profile);
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| anyhow::anyhow!("lark-cli argv must not be empty"))?;
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
+        .kill_on_drop(true);
+    // Always strip Agent-context vars so the consumer reads the user's real
+    // config (where created apps are appended as named profiles).
+    crate::cli::strip_agent_context(&mut command);
+    let mut child = command.spawn()?;
 
     // Hold stdin open for the whole process lifetime so the CLI never observes
     // EOF and shuts the consumer down. We never write to it; dropping it at the
