@@ -1114,7 +1114,7 @@ test("inter-agent rows never fold and split surrounding activity runs", () => {
     collabMessage("m-child", "childCompletion"),
     collabToolCall("t-spawn", "spawnAgent"),
     collabToolCall("t-send", "sendInput"),
-    collabToolCall("t-wait", "wait"),
+    collabToolCall("t-resume", "resumeAgent"),
     collabStatus("s-active", { type: "active", activeFlags: [] }),
     collabStatus("s-waiting", { type: "waiting", reason: "child" }),
     collabStatus("s-final", {
@@ -1184,6 +1184,86 @@ test("inter-agent rows never merge into an adjacent tool group", () => {
   assert.deepEqual(
     cells.map((cell) => cell.entries.map((entry) => entry.id)),
     [["c1"], ["spawn-1"], ["c2"]],
+  );
+});
+
+test("plain agent-query tools fold and merge like ordinary tools", () => {
+  const command = (id: string) => ({
+    type: "commandExecution" as const,
+    id,
+    command: "pwd",
+    cwd: "/tmp/project",
+    status: "completed" as const,
+    aggregatedOutput: null,
+    exitCode: 0,
+    durationMs: 10,
+  });
+  const readAgent = {
+    type: "builtinToolCall" as const,
+    id: "read-agent-1",
+    tool: "read_agent",
+    status: "completed",
+    arguments: { target: "/self/worker" },
+    output: "status",
+  };
+  const collabToolCall = (id: string, tool: string) => ({
+    type: "collabAgentToolCall" as const,
+    id,
+    tool,
+    status: "completed",
+    senderThreadId: "thread-1",
+    senderPath: "/root",
+    receiverThreadIds: ["thread-2"],
+    receiverPaths: ["/self/worker"],
+    prompt: null,
+    model: null,
+    reasoningEffort: null,
+    agentsStates: {},
+  });
+  const listAgents = collabToolCall("list-1", "listAgents");
+  const wait = collabToolCall("wait-1", "wait");
+  const closeAgent = collabToolCall("close-1", "closeAgent");
+  const agentMessage = (id: string) => ({
+    type: "agentMessage" as const,
+    id,
+    text: `thinking ${id}`,
+    phase: null,
+    memoryCitation: null,
+  });
+
+  // Each query tool sits between two activity rows: it must fold into the same
+  // run as its neighbors (never a visible inter-agent row).
+  for (const item of [readAgent, listAgents, wait, closeAgent]) {
+    const entries = buildConversationEntries(
+      makeThread([command(`${item.id}-c1`), item, agentMessage(`${item.id}-a1`)]),
+    );
+    // The category is still `multiAgent`, but it must not decide visibility.
+    const projected = entries.find((entry) => entry.id === item.id);
+    assert.equal(projected?.toolCategory, "multiAgent", item.id);
+    assert.equal(projected?.interAgent, undefined, item.id);
+    const folded = foldConversationActivity(
+      buildConversationCells(entries),
+      { threadStreaming: false },
+    );
+    assert.deepEqual(
+      folded.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+      [
+        [
+          "activityFold",
+          [`${item.id}-c1`, item.id, `${item.id}-a1`],
+        ],
+      ],
+      `${item.id}: query tool should fold with neighbors`,
+    );
+  }
+
+  // `list_agents` (collab) merges into one tool group with an adjacent command.
+  const cells = buildConversationCells(
+    buildConversationEntries(makeThread([command("c1"), listAgents])),
+  );
+  assert.deepEqual(
+    cells.map((cell) => [cell.kind, cell.entries.map((entry) => entry.id)]),
+    [["tool", ["c1", "list-1"]]],
   );
 });
 
