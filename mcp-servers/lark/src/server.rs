@@ -137,10 +137,10 @@ pub struct LarkMcpServer {
     /// The thread this session belongs to, captured from `initialize`'s
     /// `meta.threadId`. `None` in stdio mode or before initialize.
     thread_id: Mutex<Option<String>>,
-    /// The (thread_id, generation) this session is registered under, so `Drop`
+    /// The (thread_id, handle) this session is registered under, so `Drop`
     /// can unregister without awaiting the tokio mutex and without deleting a
     /// newer session's peer.
-    registration: std::sync::Mutex<Option<(String, u64)>>,
+    registration: std::sync::Mutex<Option<(String, crate::router::SessionHandle)>>,
     /// Whether the client declared the `mcp-input` capability. Captured during
     /// `initialize` (where the client capabilities are authoritative) so that
     /// `on_initialized` does not depend on peer-info timing.
@@ -392,11 +392,29 @@ impl LarkMcpServer {
             // No thread identity: nothing to route to.
             return;
         };
-        let generation = self.router.register_thread(&thread_id, app_id, peer);
-        if let (Some(generation), Ok(mut guard)) = (generation, self.registration.lock()) {
-            *guard = Some((thread_id, generation));
+        if app_id.is_none() {
+            // Unbinding: drop any existing registration for this thread so a
+            // stale peer is not left behind. Re-registering `None` is refused
+            // by the router anyway, so this is the only way to clear it.
+            self.unregister_current();
+            return;
+        }
+        let handle = self.router.register_thread(&thread_id, app_id, peer);
+        if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
+            *guard = Some((thread_id, handle));
         }
         tracing::info!("inbound Lark message push re-targeted to the bound app");
+    }
+
+    /// Remove this session's current registration (if any), then forget it.
+    fn unregister_current(&self) {
+        let registration = match self.registration.lock() {
+            Ok(mut guard) => guard.take(),
+            Err(_) => return,
+        };
+        if let Some((thread_id, handle)) = registration {
+            self.router.unregister_thread(&thread_id, &handle);
+        }
     }
 }
 
@@ -404,15 +422,9 @@ impl Drop for LarkMcpServer {
     fn drop(&mut self) {
         // The session is ending; stop routing to its (now dead) peer so the
         // consumer never pushes into a closed session and is reclaimed once the
-        // last thread for its app leaves. The generation token ensures an old
+        // last thread for its app leaves. The session handle ensures an old
         // session never deletes a newer session registered under the same thread.
-        let registration = match self.registration.lock() {
-            Ok(guard) => guard.clone(),
-            Err(_) => return,
-        };
-        if let Some((thread_id, generation)) = registration {
-            self.router.unregister_thread(&thread_id, generation);
-        }
+        self.unregister_current();
     }
 }
 
@@ -562,13 +574,14 @@ impl ServerHandler for LarkMcpServer {
                 );
                 return;
             }
-            // Only thread-scoped HTTP sessions can receive routed inbound push.
-            // Stdio has no thread identity; register it under a synthetic key so
-            // its single session still receives inbound push.
-            let thread_id = self
-                .thread_id()
-                .await
-                .unwrap_or_else(|| crate::router::STDIO_THREAD_ID.to_string());
+            // Only thread-scoped HTTP sessions participate in inbound routing.
+            // The legacy stdio transport has no thread identity and is not a
+            // delivery target (it is used only for tools/list and transport
+            // tests); do not register it.
+            let Some(thread_id) = self.thread_id().await else {
+                tracing::info!("no thread identity; inbound Lark push not registered");
+                return;
+            };
             // Scope inbound push to the thread's bound app when one exists, so a
             // per-thread bot receives its own events rather than the CLI's
             // currently-active app.
@@ -588,11 +601,11 @@ impl ServerHandler for LarkMcpServer {
                 );
                 return;
             }
-            let generation = self
+            let handle = self
                 .router
                 .register_thread(&thread_id, app_id, context.peer.clone());
-            if let (Some(generation), Ok(mut guard)) = (generation, self.registration.lock()) {
-                *guard = Some((thread_id.clone(), generation));
+            if let (Some(handle), Ok(mut guard)) = (handle, self.registration.lock()) {
+                *guard = Some((thread_id.clone(), handle));
             }
             tracing::info!(thread_id = %thread_id, "inbound Lark message push registered");
         }

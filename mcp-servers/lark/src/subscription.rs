@@ -96,7 +96,7 @@ async fn run_supervisor(
     // Exactly one restart for the server lifetime.
     if restart_allowed.swap(false, Ordering::SeqCst) {
         tracing::info!("restarting lark-cli event consumer once after exit");
-        if let Err(err) = run_once(identity, app_id.as_deref(), router).await {
+        if let Err(err) = run_once(identity, app_id.as_deref(), Arc::clone(&router)).await {
             tracing::warn!(error = %err, "lark-cli event consumer restart exited with error");
         }
     } else {
@@ -104,6 +104,11 @@ async fn run_supervisor(
             "lark-cli event consumer exited again; not restarting (restart budget spent)"
         );
     }
+
+    // The consumer is now stopped (restart budget spent). Ask the router to
+    // rebuild it on a delay so inbound push recovers even if no new session
+    // registers; reconcile leaves a newer consumer alone if one exists.
+    router.on_consumer_stopped(app_id);
 }
 
 /// Spawn the CLI, wait for the ready marker, then stream events until the
