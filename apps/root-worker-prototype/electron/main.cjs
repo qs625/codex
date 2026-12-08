@@ -176,11 +176,19 @@ const {
 } = require("./reviewImagePreview.cjs");
 const { writeLocalFileTarget } = require("./localFileWrite.cjs");
 const {
-  createLocalDirectoryWatch,
+  createBackendDirectoryWatchManager,
   createLocalDirectoryWatchCoordinator,
+  nextDirectoryWatchConnectedState,
+  shouldReconnectDirectoryWatches,
 } = require("./localDirectoryWatch.cjs");
+const {
+  isSameOrDescendantDirectory,
+  listLocalDirectory: listLocalDirectoryViaAppServer,
+  resolveLocalDirectoryPath: resolveLocalDirectoryPathViaAppServer,
+} = require("./localDirectoryListing.cjs");
 const { languageForFilePath } = require("./filePreviewLanguages.cjs");
 const {
+  configureGitPanelTransport,
   readGitCommitFileDiff,
   readGitCommitFiles,
   readGitFileDiff,
@@ -361,6 +369,9 @@ async function exitPayloadAfterOwnedChildrenStopped(code, reason) {
 const appServerClient = new AppServerClient({
   autoStart: false,
 });
+configureGitPanelTransport((method, params) =>
+  appServerClient.request(method, params),
+);
 // Read-only index of inbound inputs already received by this client. The
 // `reply` MCP tool uses it to resolve `input_id` -> source/ref; the model never
 // supplies thread identity or the input list.
@@ -641,6 +652,9 @@ const browserMcpLocalFiles = createBrowserMcpLocalFiles({
 });
 const reviewImageAssetRegistry = createReviewImageAssetRegistry();
 const localDirectoryWatchCoordinator = createLocalDirectoryWatchCoordinator();
+const backendDirectoryWatchManager = createBackendDirectoryWatchManager({
+  request: (method, params) => appServerClient.request(method, params),
+});
 const localDirectoryWatchOwnerByWebContentsId = new Map();
 let autoResumeCoordinator = null;
 let bootstrapRuntimeRecovery = null;
@@ -1192,6 +1206,13 @@ function broadcast(channel, payload) {
 }
 
 appServerClient.on("notification", (notification) => {
+  if (
+    notification.method === "fs/changed" &&
+    backendDirectoryWatchManager.handleNotification(notification.params)
+  ) {
+    // Directory watches are consumed here, not broadcast to every renderer.
+    return;
+  }
   if (notification.method === "thread/started") {
     const thread = notification.params?.thread ?? null;
     rememberThreadIdentity(thread);
@@ -1373,13 +1394,19 @@ function rememberClientInputsFromNotification(notification) {
   clientInputIndex.rememberItem(params.threadId, params.item);
 }
 
+let appServerWasConnected = false;
 appServerClient.on("status", (status) => {
   if (!status.connected) {
+    appServerWasConnected = false;
     for (const panel of terminalPanelsByWindowId.values()) {
       markRunningTerminalsLost(panel.state);
       sendTerminalPanelState(panel);
     }
   } else {
+    if (shouldReconnectDirectoryWatches(appServerWasConnected, status)) {
+      void backendDirectoryWatchManager.reconnect();
+    }
+    appServerWasConnected = nextDirectoryWatchConnectedState(status);
     for (const panel of terminalPanelsByWindowId.values()) {
       void refreshTerminalPanelSessions(panel);
     }
@@ -2383,7 +2410,17 @@ ipcMain.handle("codex:readLocalFile", async (event, target, options = {}) => {
 registerIpcHandler("codex:writeLocalFile", (target, content) =>
   writeLocalFileTarget(target, content, defaultWorkspace),
 );
-registerIpcHandler("codex:listLocalDirectory", listLocalDirectoryTarget);
+// Listing a directory is also the moment the renderer may expand it. Register
+// the directory on the renderer's active backend watch so nested changes keep
+// reaching the tree without widening the IPC surface.
+ipcMain.handle("codex:listLocalDirectory", async (event, target) => {
+  const listing = await listLocalDirectoryTarget(target);
+  const active = localDirectoryWatchCoordinator.getActive(event.sender.id);
+  if (active && isSameOrDescendantDirectory(active.watch.rootPath, listing.path)) {
+    await active.watch.addDirectory(listing.path);
+  }
+  return listing;
+});
 ipcMain.handle("codex:fileTree:watch", async (event, target) => {
   const sender = event.sender;
   const senderId = sender.id;
@@ -2394,10 +2431,10 @@ ipcMain.handle("codex:fileTree:watch", async (event, target) => {
     target,
     createWatch: (rootPath) => {
       const watchId = randomUUID();
-      const watch = createLocalDirectoryWatch({
+      const watch = backendDirectoryWatchManager.createWatch({
         rootPath,
-        watchDirectory: nodeFs.watch,
-        onChange: (changedPaths) => {
+        watchId,
+        onChanged: (changedPaths) => {
           if (
             sender.isDestroyed() ||
             !localDirectoryWatchCoordinator.isActive(senderId, watchId)
@@ -2429,6 +2466,7 @@ ipcMain.handle("codex:fileTree:watch", async (event, target) => {
   }
   return result;
 });
+
 ipcMain.handle("codex:fileTree:unwatch", async (event, watchId) => {
   localDirectoryWatchCoordinator.stop(event.sender.id, watchId);
   return { ok: true };
@@ -5809,39 +5847,19 @@ async function readLocalImageTarget(target) {
 }
 
 async function listLocalDirectoryTarget(target) {
-  const directoryPath = await resolveLocalDirectoryPath(target);
-  const entries = await fs.readdir(directoryPath, { withFileTypes: true });
-  return {
-    path: directoryPath,
-    entries: entries
-      .filter((entry) => entry.isDirectory() || entry.isFile())
-      .map((entry) => ({
-        path: path.join(directoryPath, entry.name),
-        name: entry.name,
-        kind: entry.isDirectory() ? "directory" : "file",
-      }))
-      .sort(
-        (left, right) =>
-          Number(left.kind === "file") - Number(right.kind === "file") ||
-          left.name.localeCompare(right.name),
-      ),
-  };
+  return listLocalDirectoryViaAppServer({
+    defaultWorkspace,
+    request: (method, params) => appServerClient.request(method, params),
+    target,
+  });
 }
 
 async function resolveLocalDirectoryPath(target) {
-  if (typeof target !== "string" || !target.trim()) {
-    throw new Error("Cannot browse an empty directory path");
-  }
-
-  const trimmed = target.trim();
-  const directoryPath = path.isAbsolute(trimmed)
-    ? trimmed
-    : path.resolve(defaultWorkspace, trimmed);
-  const stat = await fs.stat(directoryPath);
-  if (!stat.isDirectory()) {
-    throw new Error("Only directories can be browsed");
-  }
-  return directoryPath;
+  return resolveLocalDirectoryPathViaAppServer({
+    defaultWorkspace,
+    request: (method, params) => appServerClient.request(method, params),
+    target,
+  });
 }
 
 function stopLocalDirectoryWatch(webContentsId) {
