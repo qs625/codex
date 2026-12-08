@@ -4084,7 +4084,7 @@ test("workspace conversation tabs use concrete thread labels and preserve layout
     /reconcileThreadTreeSelectionReveal\(\{/,
     /suppressThreadTreeSelectionReveal\(current, threadId\)/,
     /setThreadTreeExpansionPreference\(/,
-    /const conversationCells = useMemo\(\(\) => \{[\s\S]*buildConversationState\([\s\S]*selectedThread[\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\);[\s\S]*\}, \[selectedThread, locale\]\);/,
+    /const conversationCells = useMemo\(\(\) => \{[\s\S]*buildConversationState\([\s\S]*selectedThread[\s\S]*foldConversationActivity\([\s\S]*filterConversationCellsForDisplay\(nextConversationState\.cells\)[\s\S]*\}, \[selectedThread, locale\]\);/,
     /const tabsByThreadId = new Map\([\s\S]*syncConversationWorkspaceTabs\([\s\S]*\}, \[workspaceTabThreadsKey, locale\]\);/,
     /catch \(sendError\) \{\s*setError\(sendError instanceof UiError \? sendError : toErrorMessage\(sendError\)\);/,
   ]);
