@@ -1582,21 +1582,40 @@ mod tests {
         assert!(server.require_thread_id(None).await.is_err());
     }
 
-    /// `threadId` survives the JSON-RPC wire format into the request params
-    /// `_meta`. Both transports (stdio and streamable HTTP) share this framing,
-    /// so this covers the client→server contract the shared connection relies
-    /// on.
+    /// `threadId` survives the full JSON-RPC request framing into the request
+    /// metadata the server reads.
+    ///
+    /// This mirrors the real path: rmcp deserializes the whole
+    /// `Request<CallToolRequestMethod, _>` and lifts `params._meta` into the
+    /// request `extensions` (not into `params.meta`), then the server reads it
+    /// via `GetMeta::get_meta()` on the context. Both transports (stdio and
+    /// streamable HTTP) share this framing, so this covers the client→server
+    /// contract.
     #[test]
     fn thread_id_reads_from_call_tool_request_meta() {
         let raw = serde_json::json!({
-            "name": "lark_reply_message",
-            "arguments": { "message_id": "om_x", "text": "hi" },
-            "_meta": { "threadId": "thread-42" }
+            "method": "tools/call",
+            "params": {
+                "name": "lark_reply_message",
+                "arguments": { "message_id": "om_x", "text": "hi" },
+                "_meta": { "threadId": "thread-42" }
+            }
         });
-        let params: CallToolRequestParams =
-            serde_json::from_value(raw).expect("valid call_tool params");
-        let meta = params.meta.expect("_meta present");
-        assert_eq!(thread_id_from_meta(&meta).as_deref(), Some("thread-42"));
+        let request: rmcp::model::Request<
+            rmcp::model::CallToolRequestMethod,
+            CallToolRequestParams,
+        > = serde_json::from_value(raw).expect("valid tools/call request");
+        // The `_meta` is lifted to the request extensions, which is exactly what
+        // rmcp hands to the server as `RequestContext.meta`.
+        assert!(
+            request.params.meta.is_none(),
+            "rmcp lifts _meta out of params"
+        );
+        let meta = request
+            .extensions
+            .get::<rmcp::model::Meta>()
+            .expect("_meta lifted into request extensions");
+        assert_eq!(thread_id_from_meta(meta).as_deref(), Some("thread-42"));
     }
 
     #[test]
