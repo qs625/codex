@@ -64,8 +64,35 @@ passes a bot/app identity.
 
 ## Tools
 
-IM tools (unchanged): `lark_send_message`, `lark_reply_message`,
-`lark_list_messages`, `lark_search_messages`, `lark_get_chat`.
+IM tools: `lark_send_message`, `lark_reply_message`, `lark_list_messages`,
+`lark_search_messages`, `lark_get_chat`, `lark_upload_file`.
+
+`lark_send_message` / `lark_reply_message` accept exactly one content field:
+
+- `text` — plain text.
+- `markdown` — markdown, sent as a `post` message; may carry `attachments`.
+- `post` — raw `post` content JSON (e.g. `{"zh_cn":{"title":"T","content":[...]}}`);
+  may carry `attachments`.
+- `interactive` — raw interactive-card JSON, sent with `--msg-type interactive`.
+  The card JSON is passed through verbatim (no structured DSL).
+- `image` / `file` / `video` / `audio` — an `img_...`/`file_...` key from
+  `lark_upload_file`, or an http(s) URL. `video` also requires `video_cover`
+  (an `img_...` key or http(s) URL). Local paths are rejected: upload first.
+
+`attachments` (repeatable `file_...` keys) only applies to `markdown`/`post`.
+`idempotency_key` (<= 50 chars) dedupes a send/reply within 1 hour.
+
+`lark_upload_file {path, kind, file_name?}` uploads a local file via the IM
+endpoints and returns the key to pass to send/reply:
+
+- `kind: "image"` -> `img_...` (usable for `image` / `video_cover`).
+- `kind: "file"` -> generic `file_...` attachment.
+- `kind: "audio"` -> Opus voice `file_...`.
+- `kind: "video"` -> MP4 `file_...`.
+
+Argument validation failures are returned as typed tool errors
+(`lark_invalid_argument`, `lark_upload_invalid_path`) with a `message` that
+explains the fix.
 
 Auth tools (per thread):
 

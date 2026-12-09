@@ -33,9 +33,11 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 use crate::cli::Identity;
+use crate::cli::MAX_IDEMPOTENCY_KEY_LEN;
 use crate::cli::MessageBody;
 use crate::cli::MessageOrder;
 use crate::cli::Recipient;
+use crate::cli::UploadKind;
 use crate::cli::clamp_limit;
 use crate::cli::get_chat_argv;
 use crate::cli::list_messages_argv;
@@ -43,6 +45,7 @@ use crate::cli::reply_message_argv;
 use crate::cli::run_json;
 use crate::cli::search_messages_argv;
 use crate::cli::send_message_argv;
+use crate::cli::upload_file_argv;
 use crate::router::InboundRouter;
 use crate::schema;
 use crate::subscription::mcp_input_declared;
@@ -52,6 +55,7 @@ pub const REPLY_MESSAGE_TOOL: &str = "lark_reply_message";
 pub const LIST_MESSAGES_TOOL: &str = "lark_list_messages";
 pub const SEARCH_MESSAGES_TOOL: &str = "lark_search_messages";
 pub const GET_CHAT_TOOL: &str = "lark_get_chat";
+pub const UPLOAD_FILE_TOOL: &str = "lark_upload_file";
 pub const AUTH_STATUS_TOOL: &str = "lark_auth_status";
 pub const AUTH_LOGIN_TOOL: &str = "lark_auth_login";
 pub const AUTH_POLL_TOOL: &str = "lark_auth_poll";
@@ -63,10 +67,33 @@ struct SendMessageArgs {
     chat_id: Option<String>,
     /// Target user open id (`ou_...`). Mutually exclusive with `chat_id`.
     user_id: Option<String>,
-    /// Plain-text body. Mutually exclusive with `markdown`.
+    /// Plain-text body. Mutually exclusive with every other content field.
     text: Option<String>,
-    /// Markdown body. Mutually exclusive with `text`.
+    /// Markdown body, sent as a `post` message. Mutually exclusive with every
+    /// other content field.
     markdown: Option<String>,
+    /// Raw `post` content JSON (e.g. `{"zh_cn":{"title":"T","content":[...]}}`).
+    /// Mutually exclusive with every other content field.
+    post: Option<String>,
+    /// Raw interactive card JSON, sent with `--msg-type interactive`.
+    /// Mutually exclusive with every other content field.
+    interactive: Option<String>,
+    /// Pre-uploaded `img_...` image key or http(s) URL.
+    image: Option<String>,
+    /// Pre-uploaded `file_...` key or http(s) URL, sent as a file message.
+    file: Option<String>,
+    /// Pre-uploaded `file_...` key or http(s) URL, sent as a video. Requires
+    /// `video_cover`.
+    video: Option<String>,
+    /// Pre-uploaded `img_...` cover key or http(s) URL for `video`.
+    video_cover: Option<String>,
+    /// Pre-uploaded `file_...` Opus key or http(s) URL, sent as a voice message.
+    audio: Option<String>,
+    /// Attachment-zone file/folder keys (`file_...`) for a markdown or post body.
+    #[serde(default)]
+    attachments: Vec<String>,
+    /// Idempotency key, max 50 characters (dedupes sends within 1 hour).
+    idempotency_key: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -74,13 +101,71 @@ struct SendMessageArgs {
 struct ReplyMessageArgs {
     /// Message id to reply to (`om_...`).
     message_id: String,
-    /// Plain-text body. Mutually exclusive with `markdown`.
+    /// Plain-text body. Mutually exclusive with every other content field.
     text: Option<String>,
-    /// Markdown body. Mutually exclusive with `text`.
+    /// Markdown body, sent as a `post` message. Mutually exclusive with every
+    /// other content field.
     markdown: Option<String>,
+    /// Raw `post` content JSON. Mutually exclusive with every other content field.
+    post: Option<String>,
+    /// Raw interactive card JSON, sent with `--msg-type interactive`.
+    /// Mutually exclusive with every other content field.
+    interactive: Option<String>,
+    /// Pre-uploaded `img_...` image key or http(s) URL.
+    image: Option<String>,
+    /// Pre-uploaded `file_...` key or http(s) URL, sent as a file message.
+    file: Option<String>,
+    /// Pre-uploaded `file_...` key or http(s) URL, sent as a video. Requires
+    /// `video_cover`.
+    video: Option<String>,
+    /// Pre-uploaded `img_...` cover key or http(s) URL for `video`.
+    video_cover: Option<String>,
+    /// Pre-uploaded `file_...` Opus key or http(s) URL, sent as a voice message.
+    audio: Option<String>,
+    /// Attachment-zone file/folder keys (`file_...`) for a markdown or post body.
+    #[serde(default)]
+    attachments: Vec<String>,
+    /// Idempotency key, max 50 characters (dedupes sends within 1 hour).
+    idempotency_key: Option<String>,
     /// Reply inside the message thread instead of the main chat stream.
     #[serde(default)]
     reply_in_thread: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum UploadKindArg {
+    /// Image, returned as an `img_...` key.
+    Image,
+    /// Generic file attachment, returned as a `file_...` key.
+    File,
+    /// Opus voice audio, returned as a `file_...` key.
+    Audio,
+    /// MP4 video, returned as a `file_...` key.
+    Video,
+}
+
+impl From<UploadKindArg> for UploadKind {
+    fn from(value: UploadKindArg) -> Self {
+        match value {
+            UploadKindArg::Image => UploadKind::Image,
+            UploadKindArg::File => UploadKind::File,
+            UploadKindArg::Audio => UploadKind::Audio,
+            UploadKindArg::Video => UploadKind::Video,
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UploadFileArgs {
+    /// Local file path to upload. Resolved against the server's working
+    /// directory; must be an existing regular file.
+    path: String,
+    /// What the file is for; picks the upload endpoint and key prefix.
+    kind: UploadKindArg,
+    /// Uploaded file name. Defaults to the path's file name.
+    file_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
@@ -164,6 +249,7 @@ impl LarkMcpServer {
                 list_messages_tool(),
                 search_messages_tool(),
                 get_chat_tool(),
+                upload_file_tool(),
                 auth_status_tool(),
                 auth_login_tool(),
                 auth_poll_tool(),
@@ -539,9 +625,23 @@ impl ServerHandler for LarkMcpServer {
             }
         };
 
+        // Argument validation errors are returned as typed tool errors (not
+        // JSON-RPC errors) so the model can see the stable `code` and correct
+        // the call. Uploading is a write, so it goes through the same bound-app
+        // path as sends.
         let argv = match tool_name.as_str() {
-            SEND_MESSAGE_TOOL => send_argv(self.identity, value)?,
-            REPLY_MESSAGE_TOOL => reply_argv(self.identity, value)?,
+            SEND_MESSAGE_TOOL => match send_argv(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
+            REPLY_MESSAGE_TOOL => match reply_argv(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
+            UPLOAD_FILE_TOOL => match upload_argv(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
             LIST_MESSAGES_TOOL => list_argv(self.identity, value)?,
             SEARCH_MESSAGES_TOOL => search_argv(self.identity, value)?,
             GET_CHAT_TOOL => get_chat_argv_for(self.identity, value)?,
@@ -675,58 +775,382 @@ fn store_error(err: anyhow::Error) -> McpError {
     McpError::internal_error(format!("lark state store error: {err}"), None)
 }
 
-fn message_body(text: Option<String>, markdown: Option<String>) -> Result<MessageBody, McpError> {
-    match (text, markdown) {
-        (Some(text), None) if !text.trim().is_empty() => Ok(MessageBody::Text(text)),
-        (None, Some(markdown)) if !markdown.trim().is_empty() => {
-            Ok(MessageBody::Markdown(markdown))
+/// Typed validation failure for a send/reply/upload argument set.
+///
+/// Each variant carries a stable machine-readable `code` so callers can branch
+/// on the failure without parsing prose. The message tells the model exactly
+/// how to correct the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ArgError {
+    RecipientMissing,
+    RecipientConflict,
+    BodyMissing,
+    BodyConflict,
+    BodyEmpty,
+    VideoCoverMissing,
+    VideoCoverWithoutVideo,
+    AttachmentsNeedPost,
+    IdempotencyKeyEmpty,
+    IdempotencyKeyTooLong(usize),
+    InvalidMedia {
+        field: &'static str,
+        expected: &'static str,
+    },
+    InvalidJson {
+        field: &'static str,
+    },
+    MalformedArgs(String),
+    UploadNotFound(String),
+    UploadNotAFile(String),
+    UploadMissingName,
+}
+
+impl ArgError {
+    fn code(&self) -> &'static str {
+        match self {
+            ArgError::RecipientMissing
+            | ArgError::RecipientConflict
+            | ArgError::BodyMissing
+            | ArgError::BodyConflict
+            | ArgError::BodyEmpty
+            | ArgError::VideoCoverMissing
+            | ArgError::VideoCoverWithoutVideo
+            | ArgError::AttachmentsNeedPost
+            | ArgError::IdempotencyKeyEmpty
+            | ArgError::IdempotencyKeyTooLong(_)
+            | ArgError::InvalidMedia { .. }
+            | ArgError::InvalidJson { .. }
+            | ArgError::MalformedArgs(_) => "lark_invalid_argument",
+            ArgError::UploadNotFound(_)
+            | ArgError::UploadNotAFile(_)
+            | ArgError::UploadMissingName => "lark_upload_invalid_path",
         }
-        (Some(_), None) | (None, Some(_)) => Err(McpError::invalid_params(
-            "message body must not be empty",
-            None,
-        )),
-        (Some(_), Some(_)) => Err(McpError::invalid_params(
-            "provide exactly one of `text` or `markdown`, not both",
-            None,
-        )),
-        (None, None) => Err(McpError::invalid_params(
-            "one of `text` or `markdown` is required",
-            None,
-        )),
+    }
+
+    fn message(&self) -> String {
+        match self {
+            ArgError::RecipientMissing => "one of `chat_id` or `user_id` is required".to_string(),
+            ArgError::RecipientConflict => {
+                "provide exactly one of `chat_id` or `user_id`, not both".to_string()
+            }
+            ArgError::BodyMissing => {
+                "one content field is required: `text`, `markdown`, `post`, `interactive`, \
+                 `image`, `file`, `video`, or `audio`"
+                    .to_string()
+            }
+            ArgError::BodyConflict => {
+                "provide exactly one content field (`text`, `markdown`, `post`, `interactive`, \
+                 `image`, `file`, `video`, or `audio`), not several"
+                    .to_string()
+            }
+            ArgError::BodyEmpty => "message body must not be empty".to_string(),
+            ArgError::VideoCoverMissing => {
+                "`video` requires `video_cover` (an `img_...` key or http(s) URL)".to_string()
+            }
+            ArgError::VideoCoverWithoutVideo => {
+                "`video_cover` is only valid together with `video`".to_string()
+            }
+            ArgError::AttachmentsNeedPost => {
+                "`attachments` is only valid with `markdown` or `post` (the post attachment zone)"
+                    .to_string()
+            }
+            ArgError::IdempotencyKeyEmpty => "`idempotency_key` must not be empty".to_string(),
+            ArgError::IdempotencyKeyTooLong(len) => format!(
+                "`idempotency_key` is {len} characters; the maximum is {MAX_IDEMPOTENCY_KEY_LEN}"
+            ),
+            ArgError::InvalidMedia { field, expected } => format!(
+                "`{field}` must be {expected}; upload the file first with lark_upload_file \
+                 and pass the returned key"
+            ),
+            ArgError::InvalidJson { field } => {
+                format!("`{field}` must be a JSON object string")
+            }
+            ArgError::MalformedArgs(detail) => format!("invalid arguments: {detail}"),
+            ArgError::UploadNotFound(path) => {
+                format!("upload path does not exist: {path}")
+            }
+            ArgError::UploadNotAFile(path) => {
+                format!("upload path is not a regular file: {path}")
+            }
+            ArgError::UploadMissingName => {
+                "could not derive a file name; pass `file_name`".to_string()
+            }
+        }
+    }
+
+    fn into_tool_error(self) -> CallToolResult {
+        typed_tool_error(serde_json::json!({
+            "ok": false,
+            "error": { "code": self.code(), "message": self.message() }
+        }))
     }
 }
 
-fn send_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
-    let args: SendMessageArgs = parse_args(value)?;
+impl std::fmt::Display for ArgError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message())
+    }
+}
+
+/// Validate a pre-uploaded media reference: a lark key of `prefix` or an
+/// http(s) URL. Local paths (absolute or relative) are rejected so the send
+/// tools never read arbitrary local files.
+fn validate_media(field: &'static str, prefix: &str, value: String) -> Result<String, ArgError> {
+    let trimmed = value.trim();
+    let is_key = trimmed.starts_with(prefix);
+    let is_url = trimmed.starts_with("http://") || trimmed.starts_with("https://");
+    if is_key || is_url {
+        // Return the trimmed value so surrounding whitespace never reaches the
+        // CLI as part of a key/URL.
+        Ok(trimmed.to_string())
+    } else {
+        Err(ArgError::InvalidMedia {
+            field,
+            expected: if prefix == "img_" {
+                "an `img_...` key or an http(s) URL"
+            } else {
+                "a `file_...` key or an http(s) URL"
+            },
+        })
+    }
+}
+
+/// Require that `field` is a JSON object string. This also guarantees the value
+/// starts with `{`, so `lark-cli` never treats it as `@file`/stdin.
+fn validate_json_object(field: &'static str, value: String) -> Result<String, ArgError> {
+    match serde_json::from_str::<Value>(&value) {
+        Ok(Value::Object(_)) => Ok(value),
+        _ => Err(ArgError::InvalidJson { field }),
+    }
+}
+
+fn validate_attachments(attachments: Vec<String>) -> Result<Vec<String>, ArgError> {
+    for attachment in &attachments {
+        if !attachment.starts_with("file_") {
+            return Err(ArgError::InvalidMedia {
+                field: "attachments",
+                expected: "`file_...` keys",
+            });
+        }
+    }
+    Ok(attachments)
+}
+
+fn validate_idempotency_key(key: Option<String>) -> Result<Option<String>, ArgError> {
+    match key {
+        None => Ok(None),
+        Some(key) => {
+            let len = key.chars().count();
+            if key.trim().is_empty() {
+                Err(ArgError::IdempotencyKeyEmpty)
+            } else if len > MAX_IDEMPOTENCY_KEY_LEN {
+                Err(ArgError::IdempotencyKeyTooLong(len))
+            } else {
+                Ok(Some(key))
+            }
+        }
+    }
+}
+
+/// The content fields a caller may set, collected before mutual-exclusion
+/// checks. Kept as a struct so send and reply share one validator.
+struct ContentArgs {
+    text: Option<String>,
+    markdown: Option<String>,
+    post: Option<String>,
+    interactive: Option<String>,
+    image: Option<String>,
+    file: Option<String>,
+    video: Option<String>,
+    video_cover: Option<String>,
+    audio: Option<String>,
+    attachments: Vec<String>,
+}
+
+impl ContentArgs {
+    fn message_body(self) -> Result<MessageBody, ArgError> {
+        let ContentArgs {
+            text,
+            markdown,
+            post,
+            interactive,
+            image,
+            file,
+            video,
+            video_cover,
+            audio,
+            attachments,
+        } = self;
+
+        let content_count = [
+            text.is_some(),
+            markdown.is_some(),
+            post.is_some(),
+            interactive.is_some(),
+            image.is_some(),
+            file.is_some(),
+            video.is_some(),
+            audio.is_some(),
+        ]
+        .into_iter()
+        .filter(|set| *set)
+        .count();
+
+        match content_count {
+            0 => return Err(ArgError::BodyMissing),
+            1 => {}
+            _ => return Err(ArgError::BodyConflict),
+        }
+
+        let has_cover = video_cover.is_some();
+        let body = if let Some(text) = text {
+            if text.trim().is_empty() {
+                return Err(ArgError::BodyEmpty);
+            }
+            if !attachments.is_empty() {
+                return Err(ArgError::AttachmentsNeedPost);
+            }
+            MessageBody::Text(text)
+        } else if let Some(markdown) = markdown {
+            if markdown.trim().is_empty() {
+                return Err(ArgError::BodyEmpty);
+            }
+            MessageBody::Markdown {
+                markdown,
+                attachments: validate_attachments(attachments)?,
+            }
+        } else if let Some(post) = post {
+            MessageBody::Post {
+                post_json: validate_json_object("post", post)?,
+                attachments: validate_attachments(attachments)?,
+            }
+        } else if let Some(card) = interactive {
+            if !attachments.is_empty() {
+                return Err(ArgError::AttachmentsNeedPost);
+            }
+            MessageBody::Interactive(validate_json_object("interactive", card)?)
+        } else if let Some(image) = image {
+            if !attachments.is_empty() {
+                return Err(ArgError::AttachmentsNeedPost);
+            }
+            MessageBody::Image(validate_media("image", "img_", image)?)
+        } else if let Some(file) = file {
+            if !attachments.is_empty() {
+                return Err(ArgError::AttachmentsNeedPost);
+            }
+            MessageBody::File(validate_media("file", "file_", file)?)
+        } else if let Some(video) = video {
+            if !attachments.is_empty() {
+                return Err(ArgError::AttachmentsNeedPost);
+            }
+            let cover = video_cover.ok_or(ArgError::VideoCoverMissing)?;
+            MessageBody::Video {
+                video: validate_media("video", "file_", video)?,
+                cover: validate_media("video_cover", "img_", cover)?,
+            }
+        } else if let Some(audio) = audio {
+            if !attachments.is_empty() {
+                return Err(ArgError::AttachmentsNeedPost);
+            }
+            MessageBody::Audio(validate_media("audio", "file_", audio)?)
+        } else {
+            return Err(ArgError::BodyMissing);
+        };
+
+        if has_cover && !matches!(body, MessageBody::Video { .. }) {
+            return Err(ArgError::VideoCoverWithoutVideo);
+        }
+
+        Ok(body)
+    }
+}
+
+fn send_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: SendMessageArgs =
+        serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))?;
     let recipient = match (args.chat_id, args.user_id) {
         (Some(chat_id), None) => Recipient::ChatId(chat_id),
         (None, Some(user_id)) => Recipient::UserId(user_id),
-        (Some(_), Some(_)) => {
-            return Err(McpError::invalid_params(
-                "provide exactly one of `chat_id` or `user_id`, not both",
-                None,
-            ));
-        }
-        (None, None) => {
-            return Err(McpError::invalid_params(
-                "one of `chat_id` or `user_id` is required",
-                None,
-            ));
-        }
+        (Some(_), Some(_)) => return Err(ArgError::RecipientConflict),
+        (None, None) => return Err(ArgError::RecipientMissing),
     };
-    let body = message_body(args.text, args.markdown)?;
-    Ok(send_message_argv(identity, &recipient, &body))
+    let body = ContentArgs {
+        text: args.text,
+        markdown: args.markdown,
+        post: args.post,
+        interactive: args.interactive,
+        image: args.image,
+        file: args.file,
+        video: args.video,
+        video_cover: args.video_cover,
+        audio: args.audio,
+        attachments: args.attachments,
+    }
+    .message_body()?;
+    let idempotency_key = validate_idempotency_key(args.idempotency_key)?;
+    Ok(send_message_argv(
+        identity,
+        &recipient,
+        &body,
+        idempotency_key.as_deref(),
+    ))
 }
 
-fn reply_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
-    let args: ReplyMessageArgs = parse_args(value)?;
-    let body = message_body(args.text, args.markdown)?;
+fn reply_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: ReplyMessageArgs =
+        serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))?;
+    let body = ContentArgs {
+        text: args.text,
+        markdown: args.markdown,
+        post: args.post,
+        interactive: args.interactive,
+        image: args.image,
+        file: args.file,
+        video: args.video,
+        video_cover: args.video_cover,
+        audio: args.audio,
+        attachments: args.attachments,
+    }
+    .message_body()?;
+    let idempotency_key = validate_idempotency_key(args.idempotency_key)?;
     Ok(reply_message_argv(
         identity,
         &args.message_id,
         &body,
         args.reply_in_thread,
+        idempotency_key.as_deref(),
     ))
+}
+
+/// Resolve and validate an upload path: it must exist and be a regular file.
+/// Symlinks are resolved by `canonicalize` before the check.
+fn resolve_upload_path(path: &str) -> Result<std::path::PathBuf, ArgError> {
+    let trimmed = path.trim();
+    let candidate = std::path::Path::new(trimmed);
+    let resolved = candidate
+        .canonicalize()
+        .map_err(|_| ArgError::UploadNotFound(trimmed.to_string()))?;
+    if !resolved.is_file() {
+        return Err(ArgError::UploadNotAFile(trimmed.to_string()));
+    }
+    Ok(resolved)
+}
+
+fn upload_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: UploadFileArgs =
+        serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))?;
+    let kind: UploadKind = args.kind.into();
+    let path = resolve_upload_path(&args.path)?;
+    let file_name = match args.file_name {
+        Some(name) if !name.trim().is_empty() => name,
+        Some(_) => return Err(ArgError::UploadMissingName),
+        None => path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_string)
+            .ok_or(ArgError::UploadMissingName)?,
+    };
+    Ok(upload_file_argv(identity, kind, &path, &file_name))
 }
 
 fn list_argv(identity: Identity, value: Value) -> Result<Vec<String>, McpError> {
@@ -761,8 +1185,11 @@ fn send_message_tool() -> Tool {
     let mut tool = Tool::new(
         Cow::Borrowed(SEND_MESSAGE_TOOL),
         Cow::Borrowed(
-            "Send a Feishu/Lark message to a chat (chat_id) or a user (user_id). Provide either \
-             text or markdown content.",
+            "Send a Feishu/Lark message to a chat (chat_id) or a user (user_id). Provide \
+             exactly one content field: text, markdown, post (raw post JSON), \
+             interactive (raw card JSON), image, file, video (+ video_cover), or \
+             audio. `attachments` adds file_... keys to a markdown/post attachment \
+             zone; `idempotency_key` (<=50 chars) dedupes sends.",
         ),
         Arc::new(schema::input_schema_for::<SendMessageArgs>()),
     );
@@ -774,8 +1201,11 @@ fn reply_message_tool() -> Tool {
     let mut tool = Tool::new(
         Cow::Borrowed(REPLY_MESSAGE_TOOL),
         Cow::Borrowed(
-            "Reply to an existing Feishu/Lark message by message_id with text or markdown, \
-             optionally inside the thread.",
+            "Reply to an existing Feishu/Lark message by message_id. Provide exactly one \
+             content field (text, markdown, post, interactive, image, file, video \
+             +video_cover, or audio); `attachments` adds file_... keys to a \
+             markdown/post attachment zone; `idempotency_key` dedupes replies. Set \
+             reply_in_thread to answer inside the thread.",
         ),
         Arc::new(schema::input_schema_for::<ReplyMessageArgs>()),
     );
@@ -810,6 +1240,23 @@ fn get_chat_tool() -> Tool {
         Arc::new(schema::input_schema_for::<GetChatArgs>()),
     );
     tool.annotations = Some(ToolAnnotations::new().read_only(true).open_world(true));
+    tool
+}
+
+fn upload_file_tool() -> Tool {
+    let mut tool = Tool::new(
+        Cow::Borrowed(UPLOAD_FILE_TOOL),
+        Cow::Borrowed(
+            "Upload a local file and return the `img_...`/`file_...` key that \
+             lark_send_message / lark_reply_message accept for image, file, video, \
+             audio, video_cover, or post `attachments`. `kind` picks the endpoint: \
+             image -> img key; file -> generic file key; audio -> Opus voice key; \
+             video -> MP4 key. `path` is a local file path; the file name defaults \
+             to the path's basename.",
+        ),
+        Arc::new(schema::input_schema_for::<UploadFileArgs>()),
+    );
+    tool.annotations = Some(ToolAnnotations::new().destructive(true).open_world(true));
     tool
 }
 
@@ -1161,11 +1608,247 @@ mod tests {
             list_messages_tool(),
             search_messages_tool(),
             get_chat_tool(),
+            upload_file_tool(),
             auth_status_tool(),
             auth_login_tool(),
             auth_poll_tool(),
         ] {
             assert_eq!(tool.input_schema.get("type"), Some(&json!("object")));
         }
+    }
+
+    #[test]
+    fn send_tool_builds_image_file_audio_video_argv() {
+        let image =
+            send_argv(Identity::Bot, json!({"chat_id": "oc", "image": "img_v3_a"})).unwrap();
+        assert!(image.windows(2).any(|w| w == ["--image", "img_v3_a"]));
+
+        let file = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "file": "https://x/y.pdf"}),
+        )
+        .unwrap();
+        assert!(file.windows(2).any(|w| w == ["--file", "https://x/y.pdf"]));
+
+        let audio = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "audio": "file_v3_a"}),
+        )
+        .unwrap();
+        assert!(audio.windows(2).any(|w| w == ["--audio", "file_v3_a"]));
+
+        let video = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "video": "file_v3_a", "video_cover": "img_v3_b"}),
+        )
+        .unwrap();
+        assert!(video.windows(2).any(|w| w == ["--video", "file_v3_a"]));
+        assert!(video.windows(2).any(|w| w == ["--video-cover", "img_v3_b"]));
+    }
+
+    #[test]
+    fn send_tool_rejects_local_media_paths() {
+        for media in ["/tmp/a.png", "./a.png", "a.png", "@file_evil"] {
+            let err =
+                send_argv(Identity::Bot, json!({"chat_id": "oc", "image": media})).unwrap_err();
+            assert_eq!(err.code(), "lark_invalid_argument");
+        }
+    }
+
+    #[test]
+    fn send_tool_requires_video_cover_and_rejects_cover_alone() {
+        let missing = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "video": "file_v3_a"}),
+        )
+        .unwrap_err();
+        assert_eq!(missing, ArgError::VideoCoverMissing);
+
+        let alone = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "video_cover": "img_v3_b"}),
+        )
+        .unwrap_err();
+        assert_eq!(alone, ArgError::VideoCoverWithoutVideo);
+    }
+
+    #[test]
+    fn send_tool_accepts_post_and_interactive_json() {
+        let post = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "post": "{\"zh_cn\":{\"content\":[]}}", "attachments": ["file_a"]}),
+        )
+        .unwrap();
+        assert!(post.windows(2).any(|w| w == ["--msg-type", "post"]));
+        assert!(post.windows(2).any(|w| w == ["--attachment", "file_a"]));
+
+        let card = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "interactive": "{\"schema\":\"2.0\"}"}),
+        )
+        .unwrap();
+        assert!(card.windows(2).any(|w| w == ["--msg-type", "interactive"]));
+    }
+
+    #[test]
+    fn send_tool_rejects_invalid_json_and_non_object_payloads() {
+        let bad_post =
+            send_argv(Identity::Bot, json!({"chat_id": "oc", "post": "not json"})).unwrap_err();
+        assert_eq!(bad_post, ArgError::InvalidJson { field: "post" });
+        let array_post =
+            send_argv(Identity::Bot, json!({"chat_id": "oc", "post": "[1,2]"})).unwrap_err();
+        assert_eq!(array_post, ArgError::InvalidJson { field: "post" });
+        let bad_card = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "interactive": "@file_card.json"}),
+        )
+        .unwrap_err();
+        assert_eq!(
+            bad_card,
+            ArgError::InvalidJson {
+                field: "interactive"
+            }
+        );
+    }
+
+    #[test]
+    fn attachments_require_post_body_and_file_keys() {
+        let on_text = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "attachments": ["file_a"]}),
+        )
+        .unwrap_err();
+        assert_eq!(on_text, ArgError::AttachmentsNeedPost);
+
+        let bad_key = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "markdown": "hi", "attachments": ["img_a"]}),
+        )
+        .unwrap_err();
+        assert_eq!(
+            bad_key,
+            ArgError::InvalidMedia {
+                field: "attachments",
+                expected: "`file_...` keys"
+            }
+        );
+    }
+
+    #[test]
+    fn content_fields_are_mutually_exclusive() {
+        let err = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "image": "img_v3_a"}),
+        )
+        .unwrap_err();
+        assert_eq!(err, ArgError::BodyConflict);
+        assert_eq!(err.code(), "lark_invalid_argument");
+    }
+
+    #[test]
+    fn idempotency_key_is_validated_and_passed_through() {
+        let ok = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "idempotency_key": "k1"}),
+        )
+        .unwrap();
+        assert!(ok.windows(2).any(|w| w == ["--idempotency-key", "k1"]));
+
+        let long = "x".repeat(51);
+        let too_long = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "idempotency_key": long}),
+        )
+        .unwrap_err();
+        assert_eq!(too_long, ArgError::IdempotencyKeyTooLong(51));
+
+        let empty = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "idempotency_key": "  "}),
+        )
+        .unwrap_err();
+        assert_eq!(empty, ArgError::IdempotencyKeyEmpty);
+    }
+
+    #[test]
+    fn reply_tool_supports_rich_content_and_idempotency() {
+        let argv = reply_argv(
+            Identity::Bot,
+            json!({
+                "message_id": "om_1",
+                "interactive": "{\"schema\":\"2.0\"}",
+                "idempotency_key": "k1"
+            }),
+        )
+        .unwrap();
+        assert!(argv.windows(2).any(|w| w == ["--msg-type", "interactive"]));
+        assert!(argv.windows(2).any(|w| w == ["--idempotency-key", "k1"]));
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected() {
+        let err = send_argv(
+            Identity::Bot,
+            json!({"chat_id": "oc", "text": "hi", "bogus": 1}),
+        )
+        .unwrap_err();
+        assert!(matches!(&err, ArgError::MalformedArgs(_)));
+        assert_eq!(err.code(), "lark_invalid_argument");
+    }
+
+    #[test]
+    fn upload_tool_builds_argv_and_validates_path() {
+        let dir = std::env::temp_dir();
+        let file = dir.join("lark_upload_test.png");
+        std::fs::write(&file, b"x").unwrap();
+
+        let argv = upload_argv(
+            Identity::Bot,
+            json!({"path": file.to_string_lossy(), "kind": "image"}),
+        )
+        .unwrap();
+        assert_eq!(argv[1], "im");
+        assert_eq!(argv[2], "images");
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--data", "{\"image_type\":\"message\"}"])
+        );
+        assert!(argv.iter().any(|p| p.ends_with("lark_upload_test.png")));
+
+        let named = upload_argv(
+            Identity::Bot,
+            json!({"path": file.to_string_lossy(), "kind": "file", "file_name": "report.pdf"}),
+        )
+        .unwrap();
+        assert!(named.windows(2).any(|w| w
+            == [
+                "--data",
+                "{\"file_name\":\"report.pdf\",\"file_type\":\"stream\"}"
+            ]));
+
+        // The explicit `field=path` form keeps a path containing `=` intact.
+        let eq_path = dir.join("lark_eq=name.png");
+        std::fs::write(&eq_path, b"x").unwrap();
+        let eq_argv = upload_argv(
+            Identity::Bot,
+            json!({"path": eq_path.to_string_lossy(), "kind": "image"}),
+        )
+        .unwrap();
+        let expected = format!("image={}", eq_path.to_string_lossy());
+        assert!(
+            eq_argv
+                .windows(2)
+                .any(|w| w[0] == "--file" && w[1] == expected)
+        );
+        std::fs::remove_file(&eq_path).ok();
+
+        let missing = upload_argv(
+            Identity::Bot,
+            json!({"path": "/definitely/not/here.png", "kind": "image"}),
+        )
+        .unwrap_err();
+        assert_eq!(missing.code(), "lark_upload_invalid_path");
+
+        std::fs::remove_file(&file).ok();
     }
 }

@@ -60,36 +60,118 @@ impl Identity {
 }
 
 /// Content shape for a send/reply.
+///
+/// Every variant is rendered into flags whose values cannot be interpreted by
+/// `lark-cli` as `@file`/stdin input: JSON payloads start with `{`, and media
+/// values are restricted by the server to pre-uploaded keys or http(s) URLs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MessageBody {
     Text(String),
-    Markdown(String),
+    /// Markdown rendered as a `post` message, optionally with an attachment zone.
+    Markdown {
+        markdown: String,
+        attachments: Vec<String>,
+    },
+    /// Raw `post` content JSON, optionally with an attachment zone.
+    Post {
+        post_json: String,
+        attachments: Vec<String>,
+    },
+    /// Pre-uploaded `img_...` key or http(s) URL.
+    Image(String),
+    /// Pre-uploaded `file_...` key or http(s) URL.
+    File(String),
+    /// Pre-uploaded `file_...` key or http(s) URL (Opus only).
+    Audio(String),
+    /// Pre-uploaded `file_...` key plus a required `img_...` cover.
+    Video {
+        video: String,
+        cover: String,
+    },
+    /// Raw interactive card JSON.
+    Interactive(String),
 }
 
 impl MessageBody {
-    /// Render this body into `--content`/`--msg-type` arguments.
+    /// Render this body into `--content`/`--msg-type`/media arguments.
     ///
     /// Text is sent as `{"text": ...}` with the default `text` message type.
     /// Markdown is sent as a `post` message whose single block is a `md` tag.
+    /// Media variants use the dedicated `--image`/`--file`/`--audio`/`--video`
+    /// flags so `lark-cli` infers the effective message type itself.
     fn push_content_args(&self, argv: &mut Vec<String>) {
         match self {
             MessageBody::Text(text) => {
-                let content = json!({ "text": text }).to_string();
-                argv.push("--content".to_string());
-                argv.push(content);
+                push_flag(argv, "--content", json!({ "text": text }).to_string());
             }
-            MessageBody::Markdown(markdown) => {
+            MessageBody::Markdown {
+                markdown,
+                attachments,
+            } => {
                 let content = json!({
                     "zh_cn": {
                         "content": [[{ "tag": "md", "text": markdown }]]
                     }
                 })
                 .to_string();
-                argv.push("--msg-type".to_string());
-                argv.push("post".to_string());
-                argv.push("--content".to_string());
-                argv.push(content);
+                push_flag(argv, "--msg-type", "post".to_string());
+                push_flag(argv, "--content", content);
+                push_attachments(argv, attachments);
             }
+            MessageBody::Post {
+                post_json,
+                attachments,
+            } => {
+                push_flag(argv, "--msg-type", "post".to_string());
+                push_flag(argv, "--content", post_json.clone());
+                push_attachments(argv, attachments);
+            }
+            MessageBody::Image(reference) => push_flag(argv, "--image", reference.clone()),
+            MessageBody::File(reference) => push_flag(argv, "--file", reference.clone()),
+            MessageBody::Audio(reference) => push_flag(argv, "--audio", reference.clone()),
+            MessageBody::Video { video, cover } => {
+                push_flag(argv, "--video", video.clone());
+                push_flag(argv, "--video-cover", cover.clone());
+            }
+            MessageBody::Interactive(card_json) => {
+                push_flag(argv, "--msg-type", "interactive".to_string());
+                push_flag(argv, "--content", card_json.clone());
+            }
+        }
+    }
+}
+
+fn push_flag(argv: &mut Vec<String>, flag: &str, value: String) {
+    argv.push(flag.to_string());
+    argv.push(value);
+}
+
+fn push_attachments(argv: &mut Vec<String>, attachments: &[String]) {
+    for attachment in attachments {
+        push_flag(argv, "--attachment", attachment.clone());
+    }
+}
+
+/// Upload target for [`upload_file_argv`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UploadKind {
+    /// `im images create` -> `img_...` key, usable as `image`/`video_cover`.
+    Image,
+    /// `im files create` with `file_type=stream` -> generic `file_...` key.
+    File,
+    /// `im files create` with `file_type=opus` -> voice-message key.
+    Audio,
+    /// `im files create` with `file_type=mp4` -> video key.
+    Video,
+}
+
+impl UploadKind {
+    fn file_type(self) -> &'static str {
+        match self {
+            UploadKind::Image => "message",
+            UploadKind::File => "stream",
+            UploadKind::Audio => "opus",
+            UploadKind::Video => "mp4",
         }
     }
 }
@@ -202,6 +284,7 @@ pub fn send_message_argv(
     identity: Identity,
     recipient: &Recipient,
     body: &MessageBody,
+    idempotency_key: Option<&str>,
 ) -> Vec<String> {
     let mut argv = base_argv(
         &["im", "+messages-send"],
@@ -219,6 +302,7 @@ pub fn send_message_argv(
         }
     }
     body.push_content_args(&mut argv);
+    push_idempotency_key(&mut argv, idempotency_key);
     argv
 }
 
@@ -228,6 +312,7 @@ pub fn reply_message_argv(
     message_id: &str,
     body: &MessageBody,
     reply_in_thread: bool,
+    idempotency_key: Option<&str>,
 ) -> Vec<String> {
     let mut argv = base_argv(
         &["im", "+messages-reply"],
@@ -240,7 +325,54 @@ pub fn reply_message_argv(
         argv.push("--reply-in-thread".to_string());
     }
     body.push_content_args(&mut argv);
+    push_idempotency_key(&mut argv, idempotency_key);
     argv
+}
+
+fn push_idempotency_key(argv: &mut Vec<String>, key: Option<&str>) {
+    if let Some(key) = key {
+        push_flag(argv, "--idempotency-key", key.to_string());
+    }
+}
+
+/// Maximum `--idempotency-key` length accepted by `lark-cli`.
+pub const MAX_IDEMPOTENCY_KEY_LEN: usize = 50;
+
+/// `lark_upload_file` -> `lark-cli im images create` / `im files create`.
+///
+/// `path` must already be validated by [`resolve_upload_path`]. Uploading via
+/// the IM endpoints (instead of `drive +upload`) yields the exact `img_...` /
+/// `file_...` keys that send/reply accept, and needs no Drive folder.
+///
+/// The `--file` value is always the explicit `field=path` form: the bare form is
+/// parsed as `[field=]path`, so a path containing `=` would be split and the
+/// upload would target the wrong file.
+pub fn upload_file_argv(
+    identity: Identity,
+    kind: UploadKind,
+    path: &std::path::Path,
+    file_name: &str,
+) -> Vec<String> {
+    let path = path.to_string_lossy().to_string();
+    match kind {
+        UploadKind::Image => {
+            let mut argv = base_argv(&["im", "images", "create"], identity, true);
+            push_flag(
+                &mut argv,
+                "--data",
+                json!({ "image_type": "message" }).to_string(),
+            );
+            push_flag(&mut argv, "--file", format!("image={path}"));
+            argv
+        }
+        UploadKind::File | UploadKind::Audio | UploadKind::Video => {
+            let mut argv = base_argv(&["im", "files", "create"], identity, true);
+            let data = json!({ "file_name": file_name, "file_type": kind.file_type() });
+            push_flag(&mut argv, "--data", data.to_string());
+            push_flag(&mut argv, "--file", format!("file={path}"));
+            argv
+        }
+    }
 }
 
 /// `lark_list_messages` -> `lark-cli im +chat-messages-list`.
@@ -408,6 +540,7 @@ mod tests {
             Identity::Bot,
             &Recipient::ChatId("oc_1".to_string()),
             &MessageBody::Text("@probe_secret.txt".to_string()),
+            None,
         );
         assert!(argv.iter().any(|part| part == "--content"));
         assert!(!argv.iter().any(|part| part == "--text"));
@@ -426,6 +559,7 @@ mod tests {
             Identity::Bot,
             &Recipient::ChatId("oc_1".to_string()),
             &MessageBody::Text("-".to_string()),
+            None,
         );
         let content = argv
             .iter()
@@ -440,8 +574,12 @@ mod tests {
         let argv = reply_message_argv(
             Identity::Bot,
             "om_1",
-            &MessageBody::Markdown("**hi** @x".to_string()),
+            &MessageBody::Markdown {
+                markdown: "**hi** @x".to_string(),
+                attachments: Vec::new(),
+            },
             false,
+            None,
         );
         let msg_type = argv
             .iter()
@@ -457,6 +595,169 @@ mod tests {
         assert_eq!(
             content,
             "{\"zh_cn\":{\"content\":[[{\"tag\":\"md\",\"text\":\"**hi** @x\"}]]}}"
+        );
+    }
+
+    #[test]
+    fn markdown_with_attachments_emits_repeatable_attachment_flags() {
+        let argv = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Markdown {
+                markdown: "hi".to_string(),
+                attachments: vec!["file_a".to_string(), "file_b".to_string()],
+            },
+            None,
+        );
+        let attachments: Vec<&String> = argv
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index > 0 && argv[index - 1] == "--attachment")
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(attachments, vec!["file_a", "file_b"]);
+    }
+
+    #[test]
+    fn post_body_passes_raw_json_and_attachments() {
+        let post =
+            "{\"zh_cn\":{\"title\":\"T\",\"content\":[[{\"tag\":\"text\",\"text\":\"x\"}]]}}";
+        let argv = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Post {
+                post_json: post.to_string(),
+                attachments: vec!["file_a".to_string()],
+            },
+            None,
+        );
+        assert!(argv.windows(2).any(|w| w == ["--msg-type", "post"]));
+        assert!(argv.windows(2).any(|w| w == ["--content", post]));
+        assert!(argv.windows(2).any(|w| w == ["--attachment", "file_a"]));
+    }
+
+    #[test]
+    fn media_bodies_use_dedicated_flags() {
+        let image = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Image("img_v3_a".to_string()),
+            None,
+        );
+        assert!(image.windows(2).any(|w| w == ["--image", "img_v3_a"]));
+        assert!(!image.iter().any(|p| p == "--content"));
+
+        let file = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::File("file_v3_a".to_string()),
+            None,
+        );
+        assert!(file.windows(2).any(|w| w == ["--file", "file_v3_a"]));
+
+        let audio = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Audio("file_v3_a".to_string()),
+            None,
+        );
+        assert!(audio.windows(2).any(|w| w == ["--audio", "file_v3_a"]));
+
+        let video = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Video {
+                video: "file_v3_a".to_string(),
+                cover: "img_v3_b".to_string(),
+            },
+            None,
+        );
+        assert!(video.windows(2).any(|w| w == ["--video", "file_v3_a"]));
+        assert!(video.windows(2).any(|w| w == ["--video-cover", "img_v3_b"]));
+    }
+
+    #[test]
+    fn interactive_body_passes_raw_card_json() {
+        let card = "{\"schema\":\"2.0\",\"body\":{}}";
+        let argv = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Interactive(card.to_string()),
+            None,
+        );
+        assert!(argv.windows(2).any(|w| w == ["--msg-type", "interactive"]));
+        assert!(argv.windows(2).any(|w| w == ["--content", card]));
+    }
+
+    #[test]
+    fn idempotency_key_is_appended_for_send_and_reply() {
+        let send = send_message_argv(
+            Identity::Bot,
+            &Recipient::ChatId("oc_1".to_string()),
+            &MessageBody::Text("hi".to_string()),
+            Some("key-1"),
+        );
+        assert!(send.windows(2).any(|w| w == ["--idempotency-key", "key-1"]));
+
+        let reply = reply_message_argv(
+            Identity::Bot,
+            "om_1",
+            &MessageBody::Text("hi".to_string()),
+            false,
+            Some("key-2"),
+        );
+        assert!(
+            reply
+                .windows(2)
+                .any(|w| w == ["--idempotency-key", "key-2"])
+        );
+    }
+
+    #[test]
+    fn upload_file_argv_targets_im_upload_endpoints() {
+        let path = std::path::Path::new("/tmp/pic.png");
+        let image = upload_file_argv(Identity::Bot, UploadKind::Image, path, "pic.png");
+        assert_eq!(
+            image,
+            vec![
+                "lark-cli",
+                "im",
+                "images",
+                "create",
+                "--as",
+                "bot",
+                "--format",
+                "json",
+                "--data",
+                "{\"image_type\":\"message\"}",
+                "--file",
+                "image=/tmp/pic.png"
+            ]
+        );
+
+        let file = upload_file_argv(Identity::Bot, UploadKind::File, path, "report.pdf");
+        assert!(file.windows(2).any(|w| w
+            == [
+                "--data",
+                "{\"file_name\":\"report.pdf\",\"file_type\":\"stream\"}"
+            ]));
+        assert!(
+            file.windows(2)
+                .any(|w| w == ["--file", "file=/tmp/pic.png"])
+        );
+
+        let audio = upload_file_argv(Identity::Bot, UploadKind::Audio, path, "v.opus");
+        assert!(audio.windows(2).any(|w| w
+            == [
+                "--data",
+                "{\"file_name\":\"v.opus\",\"file_type\":\"opus\"}"
+            ]));
+
+        let video = upload_file_argv(Identity::Bot, UploadKind::Video, path, "v.mp4");
+        assert!(
+            video
+                .windows(2)
+                .any(|w| w == ["--data", "{\"file_name\":\"v.mp4\",\"file_type\":\"mp4\"}"])
         );
     }
 }
