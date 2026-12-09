@@ -181,11 +181,21 @@ pub(crate) async fn arm_session_post_failure(
     status: u16,
     remaining: usize,
 ) -> anyhow::Result<()> {
+    arm_session_post_failure_with_body(base_url, status, remaining, None).await
+}
+
+pub(crate) async fn arm_session_post_failure_with_body(
+    base_url: &str,
+    status: u16,
+    remaining: usize,
+    body: Option<&str>,
+) -> anyhow::Result<()> {
     let response = reqwest::Client::new()
         .post(format!("{base_url}{SESSION_POST_FAILURE_CONTROL_PATH}"))
         .json(&json!({
             "status": status,
             "remaining": remaining,
+            "body": body,
         }))
         .send()
         .await?;
