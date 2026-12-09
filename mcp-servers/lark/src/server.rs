@@ -790,6 +790,7 @@ enum ArgError {
     VideoCoverMissing,
     VideoCoverWithoutVideo,
     AttachmentsNeedPost,
+    AttachmentsConflictFiles,
     IdempotencyKeyEmpty,
     IdempotencyKeyTooLong(usize),
     InvalidMedia {
@@ -802,6 +803,7 @@ enum ArgError {
     MalformedArgs(String),
     UploadNotFound(String),
     UploadNotAFile(String),
+    UploadOutsideAllowedRoot(String),
     UploadMissingName,
 }
 
@@ -816,6 +818,7 @@ impl ArgError {
             | ArgError::VideoCoverMissing
             | ArgError::VideoCoverWithoutVideo
             | ArgError::AttachmentsNeedPost
+            | ArgError::AttachmentsConflictFiles
             | ArgError::IdempotencyKeyEmpty
             | ArgError::IdempotencyKeyTooLong(_)
             | ArgError::InvalidMedia { .. }
@@ -823,6 +826,7 @@ impl ArgError {
             | ArgError::MalformedArgs(_) => "lark_invalid_argument",
             ArgError::UploadNotFound(_)
             | ArgError::UploadNotAFile(_)
+            | ArgError::UploadOutsideAllowedRoot(_)
             | ArgError::UploadMissingName => "lark_upload_invalid_path",
         }
     }
@@ -854,6 +858,11 @@ impl ArgError {
                 "`attachments` is only valid with `markdown` or `post` (the post attachment zone)"
                     .to_string()
             }
+            ArgError::AttachmentsConflictFiles => {
+                "`post` JSON already has a non-empty top-level `files` array; omit \
+                 `attachments` or remove `files` from `post`"
+                    .to_string()
+            }
             ArgError::IdempotencyKeyEmpty => "`idempotency_key` must not be empty".to_string(),
             ArgError::IdempotencyKeyTooLong(len) => format!(
                 "`idempotency_key` is {len} characters; the maximum is {MAX_IDEMPOTENCY_KEY_LEN}"
@@ -872,6 +881,9 @@ impl ArgError {
             ArgError::UploadNotAFile(path) => {
                 format!("upload path is not a regular file: {path}")
             }
+            ArgError::UploadOutsideAllowedRoot(path) => format!(
+                "upload path {path} is outside the allowed roots (current dir or system temp dir)"
+            ),
             ArgError::UploadMissingName => {
                 "could not derive a file name; pass `file_name`".to_string()
             }
@@ -934,6 +946,21 @@ fn validate_attachments(attachments: Vec<String>) -> Result<Vec<String>, ArgErro
         }
     }
     Ok(attachments)
+}
+
+/// Reject a `post` body that already carries a non-empty top-level `files`
+/// attachment zone while `attachments` are also supplied: `lark-cli` rejects
+/// the double declaration, so catch it locally with a typed error.
+fn ensure_post_has_no_files(post_json: &str) -> Result<(), ArgError> {
+    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(post_json)
+        && map
+            .get("files")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+    {
+        return Err(ArgError::AttachmentsConflictFiles);
+    }
+    Ok(())
 }
 
 fn validate_idempotency_key(key: Option<String>) -> Result<Option<String>, ArgError> {
@@ -1020,9 +1047,13 @@ impl ContentArgs {
                 attachments: validate_attachments(attachments)?,
             }
         } else if let Some(post) = post {
+            let attachments = validate_attachments(attachments)?;
+            if !attachments.is_empty() {
+                ensure_post_has_no_files(&post)?;
+            }
             MessageBody::Post {
                 post_json: validate_json_object("post", post)?,
-                attachments: validate_attachments(attachments)?,
+                attachments,
             }
         } else if let Some(card) = interactive {
             if !attachments.is_empty() {
@@ -1122,16 +1153,25 @@ fn reply_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError>
     ))
 }
 
-/// Resolve and validate an upload path: it must exist and be a regular file.
-/// Symlinks are resolved by `canonicalize` before the check.
+/// Resolve and validate an upload path: it must exist, be a regular file, and
+/// live under the current working directory or the system temp dir. Symlinks
+/// are resolved by `canonicalize` before the containment check.
 fn resolve_upload_path(path: &str) -> Result<std::path::PathBuf, ArgError> {
     let trimmed = path.trim();
-    let candidate = std::path::Path::new(trimmed);
-    let resolved = candidate
+    let resolved = std::path::Path::new(trimmed)
         .canonicalize()
         .map_err(|_| ArgError::UploadNotFound(trimmed.to_string()))?;
     if !resolved.is_file() {
         return Err(ArgError::UploadNotAFile(trimmed.to_string()));
+    }
+    let allowed = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| cwd.canonicalize().ok())
+        .into_iter()
+        .chain(std::env::temp_dir().canonicalize().ok())
+        .any(|root| resolved.starts_with(root));
+    if !allowed {
+        return Err(ArgError::UploadOutsideAllowedRoot(trimmed.to_string()));
     }
     Ok(resolved)
 }
@@ -1252,7 +1292,8 @@ fn upload_file_tool() -> Tool {
              audio, video_cover, or post `attachments`. `kind` picks the endpoint: \
              image -> img key; file -> generic file key; audio -> Opus voice key; \
              video -> MP4 key. `path` is a local file path; the file name defaults \
-             to the path's basename.",
+             to the path's basename. It must be an existing regular file under the \
+             current directory or the system temp dir.",
         ),
         Arc::new(schema::input_schema_for::<UploadFileArgs>()),
     );
@@ -1856,5 +1897,32 @@ mod tests {
         assert_eq!(missing.code(), "lark_upload_invalid_path");
 
         std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn upload_tool_allows_a_file_under_cwd() {
+        let cwd = std::env::current_dir().unwrap();
+        let file = cwd.join(format!("lark_cwd_probe_{}.png", std::process::id()));
+        std::fs::write(&file, b"x").unwrap();
+        let argv = upload_argv(
+            Identity::Bot,
+            json!({"path": file.to_string_lossy(), "kind": "image"}),
+        )
+        .unwrap();
+        assert!(argv.iter().any(|p| p.starts_with("image=")));
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn upload_tool_rejects_paths_outside_cwd_and_temp() {
+        // A real regular file outside both the cwd subtree and the temp dir.
+        let Some(outside) = ["/etc/hosts", "/usr/bin/true"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).is_file())
+        else {
+            return;
+        };
+        let err = upload_argv(Identity::Bot, json!({"path": outside, "kind": "file"})).unwrap_err();
+        assert_eq!(err.code(), "lark_upload_invalid_path");
     }
 }

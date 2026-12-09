@@ -81,9 +81,11 @@ IM tools: `lark_send_message`, `lark_reply_message`, `lark_list_messages`,
 
 `attachments` (repeatable `file_...` keys) only applies to `markdown`/`post`.
 `idempotency_key` (<= 50 chars) dedupes a send/reply within 1 hour.
+`share_chat` / `share_user` message types are not exposed yet.
 
 `lark_upload_file {path, kind, file_name?}` uploads a local file via the IM
-endpoints and returns the key to pass to send/reply:
+endpoints and returns the key to pass to send/reply. `path` must be an existing
+regular file under the current directory or the system temp dir:
 
 - `kind: "image"` -> `img_...` (usable for `image` / `video_cover`).
 - `kind: "file"` -> generic `file_...` attachment.
