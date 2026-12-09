@@ -176,4 +176,24 @@ mod tests {
             .await
             .is_err());
     }
+
+    /// Two concurrent pushes for the same thread are both routed (each is a
+    /// distinct message). Load-once is enforced downstream by the resume lock in
+    /// `deliver_mcp_push_input`; here we assert both are delivered, in order of
+    /// completion, to the same thread.
+    #[tokio::test]
+    async fn concurrent_pushes_to_same_thread_both_route() {
+        let delivery = Arc::new(RecordingDelivery::default());
+        let sink = PushChannelInputSink::new(delivery.clone());
+        let thread = ThreadId::new();
+        let thread_str = thread.to_string();
+        let (a, b) = tokio::join!(
+            sink.push("lark", payload(Some(&thread_str))),
+            sink.push("lark", payload(Some(&thread_str))),
+        );
+        a.unwrap();
+        b.unwrap();
+        let ids = delivery.thread_ids.lock().unwrap().clone();
+        assert_eq!(ids, vec![thread, thread]);
+    }
 }
