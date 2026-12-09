@@ -260,18 +260,13 @@ pub(crate) struct MessageProcessor {
     runtime_shutdown: OnceCell<futures::future::Shared<futures::future::BoxFuture<'static, Result<(), String>>>>,
 }
 
-/// Time-windowed allowance for the opt-in `turn/start` ack timing event.
+/// Time-windowed allowance shared by every rate-limited diagnostic budget.
 ///
-/// The ack event is a hot-path diagnostic, so it stays rate limited rather than
-/// firing on every turn. A permanent one-shot counter would stop producing
-/// evidence for the rest of the process lifetime once exhausted, so the
-/// allowance refills at the start of each window instead.
-///
-/// Each connection owns its own budget, which keeps one busy connection from
-/// starving another and lets the allowance die with the connection (no shared
-/// map to clean up).
+/// A permanent one-shot counter would stop producing evidence for the rest of
+/// the process lifetime once exhausted, so the allowance refills at the start
+/// of each window instead.
 #[derive(Debug)]
-pub(crate) struct TurnAckBudget {
+struct WindowedBudget {
     /// `(window_start, remaining_in_window)`, kept together so a rollover and
     /// the decrement that follows it happen under one lock.
     state: std::sync::Mutex<(std::time::Instant, usize)>,
@@ -279,8 +274,7 @@ pub(crate) struct TurnAckBudget {
     window: std::time::Duration,
 }
 
-impl TurnAckBudget {
-    const DEFAULT_PER_WINDOW: usize = 256;
+impl WindowedBudget {
     const DEFAULT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
     fn new(per_window: usize, window: std::time::Duration) -> Self {
@@ -291,26 +285,26 @@ impl TurnAckBudget {
         }
     }
 
-    fn default_windowed() -> Self {
-        Self::new(Self::DEFAULT_PER_WINDOW, Self::DEFAULT_WINDOW)
+    fn default_windowed(per_window: usize) -> Self {
+        Self::new(per_window, Self::DEFAULT_WINDOW)
     }
 
     /// Test constructor: a single-shot allowance with a window long enough that
     /// the existing tracing tests still measure exactly one turn.
     #[cfg(test)]
-    pub(crate) fn for_test(per_window: usize) -> Self {
+    fn for_test(per_window: usize) -> Self {
         Self::new(per_window, std::time::Duration::from_secs(3600))
     }
 
     /// Test constructor with an explicit window so a test can prove the
     /// allowance refills instead of exhausting for good.
     #[cfg(test)]
-    pub(crate) fn with_window(per_window: usize, window: std::time::Duration) -> Self {
+    fn with_window(per_window: usize, window: std::time::Duration) -> Self {
         Self::new(per_window, window)
     }
 
     /// Consume one slot if any remain in the current window, refilling first if
-    /// the window has elapsed. Returns whether this turn should be measured.
+    /// the window has elapsed.
     fn try_acquire(&self) -> bool {
         let now = std::time::Instant::now();
         let mut state = self
@@ -325,6 +319,49 @@ impl TurnAckBudget {
         }
         state.1 -= 1;
         true
+    }
+}
+
+/// Time-windowed allowance for the opt-in `turn/start` ack timing event.
+///
+/// The ack event is a hot-path diagnostic, so it stays rate limited rather than
+/// firing on every turn.
+///
+/// Each connection owns its own budget, which keeps one busy connection from
+/// starving another and lets the allowance die with the connection (no shared
+/// map to clean up).
+#[derive(Debug)]
+pub(crate) struct TurnAckBudget {
+    inner: WindowedBudget,
+}
+
+impl TurnAckBudget {
+    const DEFAULT_PER_WINDOW: usize = 256;
+
+    fn default_windowed() -> Self {
+        Self {
+            inner: WindowedBudget::default_windowed(Self::DEFAULT_PER_WINDOW),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(per_window: usize) -> Self {
+        Self {
+            inner: WindowedBudget::for_test(per_window),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_window(per_window: usize, window: std::time::Duration) -> Self {
+        Self {
+            inner: WindowedBudget::with_window(per_window, window),
+        }
+    }
+
+    /// Consume one slot if any remain in the current window. Returns whether
+    /// this turn should be measured.
+    fn try_acquire(&self) -> bool {
+        self.inner.try_acquire()
     }
 }
 
@@ -351,47 +388,35 @@ fn select_turn_ack_budget<'a>(
 #[derive(Debug)]
 pub(crate) struct ThreadReadInfoBudget {
     /// Same windowed shape as [`TurnAckBudget`], sized for a lower-rate signal.
-    state: std::sync::Mutex<(std::time::Instant, usize)>,
-    per_window: usize,
-    window: std::time::Duration,
+    inner: WindowedBudget,
 }
 
 impl ThreadReadInfoBudget {
     const DEFAULT_PER_WINDOW: usize = 8;
-    const DEFAULT_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
 
+    #[cfg(test)]
     fn new(per_window: usize, window: std::time::Duration) -> Self {
         Self {
-            state: std::sync::Mutex::new((std::time::Instant::now(), per_window)),
-            per_window,
-            window,
+            inner: WindowedBudget::new(per_window, window),
         }
     }
 
     fn default_windowed() -> Self {
-        Self::new(Self::DEFAULT_PER_WINDOW, Self::DEFAULT_WINDOW)
+        Self {
+            inner: WindowedBudget::default_windowed(Self::DEFAULT_PER_WINDOW),
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn for_test(per_window: usize) -> Self {
-        Self::new(per_window, std::time::Duration::from_secs(3600))
+        Self {
+            inner: WindowedBudget::for_test(per_window),
+        }
     }
 
     /// Consume one routine INFO slot for the current window.
     pub(crate) fn try_acquire(&self) -> bool {
-        let now = std::time::Instant::now();
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if now.duration_since(state.0) >= self.window {
-            *state = (now, self.per_window);
-        }
-        if state.1 == 0 {
-            return false;
-        }
-        state.1 -= 1;
-        true
+        self.inner.try_acquire()
     }
 }
 
@@ -2162,6 +2187,7 @@ mod turn_ack_budget_tests {
         // Roll the window over explicitly rather than sleeping, so the test
         // cannot flake on a loaded machine.
         *budget
+            .inner
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
