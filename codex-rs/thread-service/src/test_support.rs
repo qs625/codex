@@ -438,6 +438,10 @@ mod host_mcp_env_guard_tests {
 
     /// Restores the caller's env even if an assertion below panics, so a
     /// failing run cannot leave a seeded endpoint behind for later tests.
+    ///
+    /// Must be declared before (or outlive) the `HostMcpEnvGuard` it wraps:
+    /// the guard writes back the seeded values on drop, so this restore has to
+    /// run last to leave the caller's original environment in place.
     struct RestoreEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
 
     impl Drop for RestoreEnv {
