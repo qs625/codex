@@ -105,7 +105,7 @@ fn write_plugin_share_local_paths(
     write_atomically(&path, &format!("{contents}\n"))
 }
 
-fn write_atomically(write_path: &Path, contents: &str) -> io::Result<()> {
+pub(super) fn write_atomically(write_path: &Path, contents: &str) -> io::Result<()> {
     let parent = write_path.parent().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
