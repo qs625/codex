@@ -791,6 +791,17 @@ mod tests {
         assert_eq!(auth_header(&err), "Bearer realm=\"mcp\"");
     }
 
+    /// The preview is bounded: a session keyword beyond the read window is not
+    /// seen, so an oversized body must not be misclassified as session expiry.
+    #[tokio::test]
+    async fn post_message_ignores_session_keyword_beyond_preview_window() {
+        let mut body = "x".repeat(NON_JSON_RESPONSE_BODY_PREVIEW_BYTES + 64);
+        body.push_str("Session not found");
+        let client = StatusClient::new_with_body(401, &body);
+        let err = post_message_error_with_session(client, Some("session-1")).await;
+        assert_eq!(auth_header(&err), "");
+    }
+
     /// A token-shaped body must stay an auth error even with a session id.
     #[tokio::test]
     async fn post_message_keeps_401_token_body_as_auth() {
