@@ -441,6 +441,27 @@ impl RmcpClient {
         Ok(initialize_result)
     }
 
+    /// Send a JSON-RPC `ping` and wait for the response.
+    ///
+    /// Used by long-lived channels as an active liveness probe: rmcp's
+    /// streamable-http client does not close its transport when the server's SSE
+    /// stream dies, so `is_transport_closed()` can stay `false` forever after a
+    /// server restart. A failed/timed-out ping is the reliable signal that the
+    /// channel is dead and must be rebuilt.
+    pub async fn ping(&self, timeout: Option<Duration>) -> Result<()> {
+        self.run_service_operation("ping", timeout, move |service| {
+            async move {
+                service
+                    .peer()
+                    .send_request(ClientRequest::PingRequest(Default::default()))
+                    .await
+                    .map(|_| ())
+            }
+            .boxed()
+        })
+        .await
+    }
+
     pub async fn list_tools(
         &self,
         params: Option<PaginatedRequestParams>,
@@ -685,6 +706,17 @@ impl RmcpClient {
                 ..
             } => Some(runtime.clone()),
             _ => None,
+        }
+    }
+
+    /// Whether the underlying transport has closed (or the client is not in a
+    /// ready state). Used by long-lived channels to detect a dropped connection
+    /// and reconnect.
+    pub async fn is_transport_closed(&self) -> bool {
+        let guard = self.state.lock().await;
+        match &*guard {
+            ClientState::Ready { service, .. } => service.peer().is_transport_closed(),
+            ClientState::Connecting { .. } | ClientState::Closed => true,
         }
     }
 

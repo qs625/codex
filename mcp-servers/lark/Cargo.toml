@@ -49,6 +49,12 @@ sqlx = { version = "0.8.6", default-features = false, features = [
     "macros",
 ] }
 
+[dev-dependencies]
+rmcp = { version = "0.15.0", default-features = false, features = [
+    "client",
+    "transport-streamable-http-client-reqwest",
+] }
+
 # Standalone workspace root: this crate is intentionally NOT part of the
 # codex-rs workspace.
 [workspace]

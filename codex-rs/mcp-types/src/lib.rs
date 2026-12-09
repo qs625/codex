@@ -44,6 +44,8 @@ pub use mcp_input_sink::McpInputSink;
 pub use mcp_input_sink::McpInputSinkFuture;
 pub use mcp_input_sink::McpInputSinkHandle;
 pub use mcp_input_sink::McpInputSinkResult;
+pub use mcp_input_sink::McpPushChannelSink;
+pub use mcp_input_sink::McpPushChannelSinkHandle;
 pub use mcp_config::COMPUTER_USE_MCP_SERVER_NAME;
 pub use mcp_config::BROWSER_MCP_SERVER_NAME;
 pub use mcp_config::McpConfig;

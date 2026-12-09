@@ -30,6 +30,11 @@ const MCP_INPUT_METHOD: &str = "notifications/mcp-input";
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct McpInputNotificationParams {
+    /// Target thread for a shared/global push channel. Carried as a plain param
+    /// field (not `_meta`) because rmcp's untagged `ServerNotification` parse
+    /// drops `params._meta` for custom server notifications.
+    #[serde(default)]
+    thread_id: Option<String>,
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
@@ -159,6 +164,24 @@ impl ElicitationClientService {
             }
         };
         let payload = mcp_types::McpInputPayload {
+            // A shared/global push channel serves many threads, so the target
+            // thread rides on `params.threadId`. A per-thread connection has no
+            // thread id and routes to its owning thread implicitly. We also
+            // accept `_meta.threadId` for forward-compat, but note rmcp 0.15
+            // drops `params._meta` for custom server notifications, so the plain
+            // param is the one that actually survives the wire.
+            thread_id: params
+                .thread_id
+                .filter(|id| !id.is_empty())
+                .or_else(|| {
+                    custom
+                        .extensions
+                        .get::<Meta>()
+                        .and_then(|meta| meta.0.get("threadId"))
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_string)
+                }),
             text: params.text,
             attachments: params.attachments,
             content: params.content,

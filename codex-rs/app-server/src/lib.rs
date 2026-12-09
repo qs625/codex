@@ -124,6 +124,7 @@ mod fuzzy_file_search;
 pub mod in_process;
 mod live_thread_runtime;
 mod mcp_refresh;
+mod mcp_push_channel;
 mod memory_service_wiring;
 mod message_processor;
 mod models;

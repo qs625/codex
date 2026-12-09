@@ -445,7 +445,7 @@ mod plugins;
 mod process_exec_processor;
 mod remote_control_processor;
 mod search;
-mod thread_processor;
+pub(crate) mod thread_processor;
 mod token_usage_replay;
 mod turn_processor;
 mod windows_sandbox_processor;
