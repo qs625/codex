@@ -32,9 +32,10 @@ use wiremock::matchers::header;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
 use wiremock::matchers::query_param;
+
+use super::test_config::write_plugin_source;
 use super::test_config::write_plugins_enabled_config_with_base_url;
 use super::test_config::write_remote_plugin_catalog_config;
-use super::test_config::write_plugin_source;
 
 // Plugin install tests wait on connector discovery after the install response path
 // starts, which is noticeably slower on Windows CI.

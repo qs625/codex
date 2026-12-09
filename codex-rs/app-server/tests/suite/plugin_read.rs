@@ -33,9 +33,10 @@ use wiremock::matchers::header;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
 use wiremock::matchers::query_param;
+
 use super::test_config::write_installed_plugin;
-use super::test_config::write_remote_plugin_catalog_config;
 use super::test_config::write_plugin_source;
+use super::test_config::write_remote_plugin_catalog_config;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 

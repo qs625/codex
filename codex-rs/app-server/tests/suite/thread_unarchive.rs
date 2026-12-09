@@ -52,6 +52,7 @@ use thread_store::ThreadStore;
 use thread_store::UpdateThreadMetadataParams;
 use tokio::time::timeout;
 use uuid::Uuid;
+
 use super::test_config::config_contents;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);

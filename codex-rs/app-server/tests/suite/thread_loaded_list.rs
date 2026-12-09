@@ -11,6 +11,7 @@ use app_test_support::to_response;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 use tokio::time::timeout;
+
 use super::test_config::create_config_toml;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);

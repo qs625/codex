@@ -54,6 +54,7 @@ use super::analytics::assert_basic_thread_initialized_event;
 use super::analytics::mount_analytics_capture;
 use super::analytics::thread_initialized_event;
 use super::analytics::wait_for_analytics_payload;
+
 use super::test_config::create_config_toml;
 use super::test_config::create_config_toml_with_chatgpt_base_url;
 

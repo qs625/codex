@@ -33,6 +33,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 use tokio::time::timeout;
 use wiremock::MockServer;
+
 use super::test_config::create_config_toml;
 
 // macOS and Windows CI can spend tens of seconds starting app-server

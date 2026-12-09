@@ -23,6 +23,7 @@ use wiremock::ResponseTemplate;
 use wiremock::matchers::header;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
+
 use super::test_config::write_installed_plugin;
 use super::test_config::write_remote_plugin_catalog_config;
 

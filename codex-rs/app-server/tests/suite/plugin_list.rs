@@ -33,6 +33,7 @@ use wiremock::matchers::header;
 use wiremock::matchers::method;
 use wiremock::matchers::path;
 use wiremock::matchers::query_param;
+
 use super::test_config::write_plugins_enabled_config_with_base_url;
 use super::test_config::write_remote_plugin_catalog_config;
 

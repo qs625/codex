@@ -31,6 +31,7 @@ use std::path::Path;
 use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::time::timeout;
+
 use super::test_config::create_config_toml_with_sqlite_features as create_config_toml;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);

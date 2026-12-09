@@ -117,6 +117,7 @@ use thread_store::ThreadStore;
 use thread_store::UpdateThreadMetadataParams;
 use tokio::time::timeout;
 use uuid::Uuid;
+
 use super::test_config::create_config_toml;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
@@ -3255,7 +3256,6 @@ stream_max_retries = 0
         ),
     )
 }
-
 
 async fn send_turn_and_wait_for_thread_read(
     mcp: &mut McpProcess,
