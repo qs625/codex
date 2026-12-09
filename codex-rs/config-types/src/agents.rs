@@ -43,12 +43,11 @@ pub struct AgentsToml {
     /// request before the session releases it. The child is restarted on the
     /// next request, which pays the cold `initialize` + `tools/list` cost.
     ///
-    /// Defaults to 1800 seconds (30 minutes). Installed data shows the most
-    /// expensive server (`codex_apps`) takes 2.7-4.0s to cold start, so a
-    /// shorter window would make ordinary context switching pay that cost
-    /// repeatedly.
-    ///
-    /// `0` disables idle release.
+    /// Defaults to 0, which disables idle release: a server stays connected
+    /// until its thread is unloaded (`thread_idle_unload_sec` already closes
+    /// every MCP client for an abandoned thread). The window is mainly useful
+    /// for deployments with many heavy, cold-starting MCP servers; set a
+    /// positive value to re-enable it.
     pub mcp_idle_release_sec: Option<u64>,
 
     /// How often the session scans for idle MCP servers.

@@ -5086,3 +5086,38 @@ async fn new_thread_collects_git_once_on_real_create_path() {
     assert!(git.commit_hash.is_some(), "jsonl git commit sha should be set");
     assert!(git.branch.is_some(), "jsonl git branch should be set");
 }
+
+/// MCP idle release is off by default: the session must not build a release
+/// policy (so the scan never releases anything). Any non-zero per-server
+/// override re-enables it, and that server keeps its own threshold while the
+/// rest fall back to the (zero) default.
+#[tokio::test]
+async fn mcp_idle_release_policy_from_config_is_none_by_default_and_some_when_enabled() {
+    let (session, _rx_event) = make_session_with_config_and_rx(|_config| {}).await.unwrap();
+    let config = session.get_config().await;
+    assert_eq!(config.mcp_idle_release_sec, 0);
+    assert!(
+        session
+            .mcp_idle_release_policy_from_config(config.as_ref())
+            .is_none(),
+        "the shipped default must not build an idle-release policy"
+    );
+
+    let (session, _rx_event) = make_session_with_config_and_rx(|config| {
+        config.mcp_idle_release_sec_by_server =
+            std::collections::BTreeMap::from([("rea".to_string(), 300)]);
+    })
+    .await
+    .unwrap();
+    let config = session.get_config().await;
+    let (policy, scan_interval) = session
+        .mcp_idle_release_policy_from_config(config.as_ref())
+        .expect("a non-zero per-server override must enable idle release");
+    assert_eq!(policy.default_threshold, StdDuration::ZERO);
+    assert_eq!(policy.threshold_for("rea"), StdDuration::from_secs(300));
+    assert_eq!(policy.threshold_for("other"), StdDuration::ZERO);
+    assert_eq!(
+        scan_interval,
+        StdDuration::from_secs(config.mcp_idle_scan_sec)
+    );
+}
