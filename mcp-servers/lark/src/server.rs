@@ -496,6 +496,11 @@ impl LarkMcpServer {
         profile_name: Option<String>,
         peer: rmcp::service::Peer<RoleServer>,
     ) {
+        // The binding was already persisted; refresh the router's bound-app
+        // cache first so this app's inbound consumer is (re)started regardless
+        // of whether *this* session can receive pushes. The consumer is a
+        // service-level channel for the app, not tied to a capable session.
+        self.router.refresh_bound_apps().await;
         // Respect the capability gate: a session that never declared `mcp-input`
         // must not become a delivery target (its client would drop the pushes).
         if !self.mcp_input_declared_cached() {

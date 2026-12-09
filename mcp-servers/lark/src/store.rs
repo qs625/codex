@@ -418,6 +418,78 @@ impl Store {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Every distinct `(app_id, profile_name)` a thread is bound to. This is the
+    /// authoritative set of apps whose inbound consumer must stay alive,
+    /// independent of which MCP sessions happen to be connected.
+    pub async fn list_bound_apps(&self) -> Result<Vec<(String, Option<String>)>> {
+        let rows = sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT DISTINCT app_id, profile_name FROM thread_bindings",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Buffer an inbound message for a thread that has no live peer. Idempotent
+    /// on `input_id`, so a re-delivered event never duplicates the row.
+    pub async fn insert_pending_input(
+        &self,
+        input_id: &str,
+        chat_id: &str,
+        app_id: Option<&str>,
+        payload: &str,
+    ) -> Result<()> {
+        sqlx::query(
+            "INSERT OR IGNORE INTO pending_inputs \
+               (input_id, chat_id, app_id, payload, created_at) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(input_id)
+        .bind(chat_id)
+        .bind(app_id)
+        .bind(payload)
+        .bind(now_iso())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Undelivered buffered messages whose chat is pinned to `thread_id`, in
+    /// arrival order, paired with their `input_id` so delivery can be recorded.
+    pub async fn take_pending_inputs_for_thread(
+        &self,
+        thread_id: &str,
+    ) -> Result<Vec<(String, String)>> {
+        let rows = sqlx::query_as::<_, (String, String)>(
+            "SELECT p.input_id, p.payload FROM pending_inputs p \
+             JOIN chat_routes c ON c.chat_id = p.chat_id \
+             WHERE c.thread_id = ? AND p.delivered_at IS NULL \
+             ORDER BY p.created_at ASC",
+        )
+        .bind(thread_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Mark buffered messages as delivered so they are never replayed again.
+    pub async fn mark_inputs_delivered(&self, input_ids: &[String]) -> Result<()> {
+        if input_ids.is_empty() {
+            return Ok(());
+        }
+        let now = now_iso();
+        let mut tx = self.pool.begin().await?;
+        for input_id in input_ids {
+            sqlx::query("UPDATE pending_inputs SET delivered_at = ? WHERE input_id = ?")
+                .bind(&now)
+                .bind(input_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Complete a binding with the default `lark-cli` env (existing-profile app):
     /// write the binding and drop the pending row atomically.
     pub async fn complete_auth(

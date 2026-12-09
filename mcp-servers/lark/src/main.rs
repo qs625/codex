@@ -120,6 +120,10 @@ async fn run_http(store: Arc<Store>, home: std::path::PathBuf, addr: String) -> 
     // inbound message to the one thread that should receive it.
     let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
 
+    // Start inbound consumers for every app already bound in `state.db` before
+    // accepting sessions, so inbound push works across session churn.
+    router.refresh_bound_apps().await;
+
     // Reap orphaned `config init` children from a previous run before serving.
     let creator = Arc::new(AppCreator::new(Arc::clone(&store), &home));
     creator.reconcile_on_start().await?;
