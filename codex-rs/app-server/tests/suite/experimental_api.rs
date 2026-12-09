@@ -20,6 +20,7 @@ use std::path::Path;
 use std::time::Duration;
 use tempfile::TempDir;
 use tokio::time::timeout;
+use super::test_config::create_config_toml;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -169,27 +170,4 @@ fn assert_experimental_capability_error(error: JSONRPCError, reason: &str) {
         format!("{reason} requires experimentalApi capability")
     );
     assert_eq!(error.error.data, None);
-}
-
-fn create_config_toml(codex_home: &Path, server_uri: &str) -> std::io::Result<()> {
-    let config_toml = codex_home.join("config.toml");
-    std::fs::write(
-        config_toml,
-        format!(
-            r#"
-model = "mock-model"
-approval_policy = "never"
-sandbox_mode = "read-only"
-
-model_provider = "mock_provider"
-
-[model_providers.mock_provider]
-name = "Mock provider for test"
-base_url = "{server_uri}/v1"
-wire_api = "responses"
-request_max_retries = 0
-stream_max_retries = 0
-"#
-        ),
-    )
 }

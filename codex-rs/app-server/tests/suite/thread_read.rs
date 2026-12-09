@@ -117,6 +117,7 @@ use thread_store::ThreadStore;
 use thread_store::UpdateThreadMetadataParams;
 use tokio::time::timeout;
 use uuid::Uuid;
+use super::test_config::create_config_toml;
 
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
@@ -3255,29 +3256,6 @@ stream_max_retries = 0
     )
 }
 
-// Helper to create a config.toml pointing at the mock model server.
-fn create_config_toml(codex_home: &Path, server_uri: &str) -> std::io::Result<()> {
-    let config_toml = codex_home.join("config.toml");
-    std::fs::write(
-        config_toml,
-        format!(
-            r#"
-model = "mock-model"
-approval_policy = "never"
-sandbox_mode = "read-only"
-
-model_provider = "mock_provider"
-
-[model_providers.mock_provider]
-name = "Mock provider for test"
-base_url = "{server_uri}/v1"
-wire_api = "responses"
-request_max_retries = 0
-stream_max_retries = 0
-"#
-        ),
-    )
-}
 
 async fn send_turn_and_wait_for_thread_read(
     mcp: &mut McpProcess,
