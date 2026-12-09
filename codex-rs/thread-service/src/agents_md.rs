@@ -603,7 +603,10 @@ fn truncate_instruction_text(text: &mut String, budget: usize, path: &std::path:
         cut -= 1;
     }
     text.truncate(cut);
-    if with_notice {
+    // A file whose kept prefix is only whitespace is skipped by the caller.
+    // Appending a notice here would make that prefix non-empty and turn a
+    // previously ignored file into a notice-only instruction section.
+    if with_notice && !text.trim().is_empty() {
         let notice = notice_for(cut);
         debug_assert!(text.len() + notice.len() <= budget);
         text.push_str(&notice);
