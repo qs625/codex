@@ -304,7 +304,7 @@ impl EventProcessor for EventProcessorWithHumanOutput {
                         .then(|| self.final_message.clone())
                         .flatten();
                     if let Some(final_message) =
-                        final_message_from_turn_items(notification.turn.items.as_slice())
+                        crate::final_message_from_turn_items(notification.turn.items.as_slice())
                     {
                         self.final_message_rendered =
                             rendered_message.as_deref() == Some(final_message.as_str());
@@ -456,22 +456,6 @@ fn reasoning_text(
     } else {
         Some(entries.join("\n"))
     }
-}
-
-fn final_message_from_turn_items(items: &[ThreadItem]) -> Option<String> {
-    items
-        .iter()
-        .rev()
-        .find_map(|item| match item {
-            ThreadItem::AgentMessage { text, .. } => Some(text.clone()),
-            _ => None,
-        })
-        .or_else(|| {
-            items.iter().rev().find_map(|item| match item {
-                ThreadItem::Plan { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-        })
 }
 
 fn blended_total(usage: &ThreadTokenUsage) -> i64 {
