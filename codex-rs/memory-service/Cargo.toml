@@ -32,7 +32,7 @@ utils-output-truncation = { workspace = true }
 utils-template = { workspace = true }
 futures = { workspace = true }
 memory-service-api = { workspace = true }
-rmcp = { workspace = true, default-features = false }
+rmcp = { workspace = true, default-features = false, features = ["server"] }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
