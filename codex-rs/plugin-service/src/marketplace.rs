@@ -680,7 +680,7 @@ fn normalize_github_git_url(url: &str) -> String {
     }
 }
 
-fn normalize_github_shorthand_url(source: &str) -> Option<String> {
+pub(crate) fn normalize_github_shorthand_url(source: &str) -> Option<String> {
     if !looks_like_github_shorthand(source) {
         return None;
     }
