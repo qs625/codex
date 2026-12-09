@@ -1759,14 +1759,8 @@ function buildLarkReplyCardEntry(
   if (item.status !== "completed") {
     return null;
   }
-  const result = item.result as {
-    content?: unknown[];
-    structuredContent?: unknown;
-    isError?: boolean;
-  } | null;
-  if (result?.isError === true) {
-    return null;
-  }
+  // A failed tool call is already `status !== "completed"`; the persisted
+  // `McpToolCallResult` has no `isError` field to re-check here.
   const args = objectOrNull(item.arguments);
   const messageId =
     typeof args?.message_id === "string" ? args.message_id.trim() : "";
