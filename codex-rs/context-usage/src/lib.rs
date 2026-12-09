@@ -150,22 +150,6 @@ pub struct ContextUsageSkillDetection<'a> {
     pub total_count: Option<u32>,
 }
 
-pub fn build_thread_context_usage(
-    history: &ContextManager,
-    thread_skills: &[ThreadSkill],
-    skill_detection: Option<ContextUsageSkillDetection<'_>>,
-    is_summary_message: fn(&str) -> bool,
-) -> ThreadContextUsage {
-    build_thread_context_usage_inner(
-        history,
-        thread_skills,
-        skill_detection,
-        is_summary_message,
-        None,
-        None,
-    )
-}
-
 pub fn build_thread_context_usage_from_history(
     history: &ContextManager,
     thread_skills: &[ThreadSkill],

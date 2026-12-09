@@ -172,18 +172,6 @@ impl RuntimeMetricsSummary {
             self.turn_ttfm_ms = other.turn_ttfm_ms;
         }
     }
-
-    pub fn responses_api_summary(&self) -> RuntimeMetricsSummary {
-        Self {
-            responses_api_overhead_ms: self.responses_api_overhead_ms,
-            responses_api_inference_time_ms: self.responses_api_inference_time_ms,
-            responses_api_engine_iapi_ttft_ms: self.responses_api_engine_iapi_ttft_ms,
-            responses_api_engine_service_ttft_ms: self.responses_api_engine_service_ttft_ms,
-            responses_api_engine_iapi_tbt_ms: self.responses_api_engine_iapi_tbt_ms,
-            responses_api_engine_service_tbt_ms: self.responses_api_engine_service_tbt_ms,
-            ..RuntimeMetricsSummary::default()
-        }
-    }
 }
 
 const OTHER_ORIGINATOR_TAG_VALUE: &str = "other";

@@ -161,12 +161,6 @@ impl Permissions {
         &self.workspace_roots
     }
 
-    /// Workspace roots that came from user-visible configuration or runtime
-    /// selection. Internal Codex-only writable roots are intentionally excluded.
-    pub fn user_visible_workspace_roots(&self) -> &[AbsolutePathBuf] {
-        &self.workspace_roots
-    }
-
     pub fn profile_workspace_roots(&self) -> &[AbsolutePathBuf] {
         self.permission_profile_state.profile_workspace_roots()
     }

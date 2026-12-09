@@ -294,29 +294,6 @@ pub enum UserInput {
 }
 
 impl UserInput {
-    pub fn structured_annotation_prompt_text(&self) -> Option<String> {
-        let core = self.clone().into_core();
-        match core {
-            CoreUserInput::ConversationAnnotation {
-                id,
-                destination_thread_id,
-                source,
-                comment,
-                selections,
-            } => Some(
-                protocol::user_input::ConversationAnnotationInput {
-                    id,
-                    destination_thread_id,
-                    source,
-                    comment,
-                    selections,
-                }
-                .prompt_text(),
-            ),
-            _ => None,
-        }
-    }
-
     pub fn into_core(self) -> CoreUserInput {
         match self {
             UserInput::Text {
