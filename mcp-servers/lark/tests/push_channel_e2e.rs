@@ -4,7 +4,8 @@
 //! StreamableHttp client that registers as the global push channel (with the
 //! `mcpInputRole=push` marker and the `mcp-input` capability), then dispatches
 //! an inbound message and asserts it arrives on the push channel carrying
-//! `_meta.threadId` for the target thread.
+//! the target thread id (as a top-level `params.threadId`, since rmcp 0.15
+//! drops `params._meta` when it deserializes a custom server notification).
 //!
 //! This exercises the real HTTP/SSE path (initialize → GET SSE stream →
 //! server-push), not an in-process mock, so it is the evidence that the shared

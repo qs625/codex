@@ -60,13 +60,17 @@ pub async fn run_push_channel(
             Ok(client) => {
                 tracing::info!(server = %config.server_name, "global MCP push channel connected");
                 backoff = Duration::from_secs(1);
-                // Hold the connection until the process ends. The task lives
-                // for the app-server process; dropping the runtime closes the
-                // transport.
-                wait_for_transport_close(&client).await;
+                // Hold the connection while it stays healthy. We cannot trust
+                // the transport-closed flag alone: rmcp's streamable-http client
+                // keeps its worker alive (and `is_transport_closed()` false)
+                // after the server's SSE stream dies, so a lark restart would
+                // otherwise leave a dead channel that silently swallows pushes.
+                // Probe with `ping` and rebuild the channel on failure.
+                let reason = wait_for_channel_failure(&client, &config.server_name).await;
                 tracing::warn!(
                     server = %config.server_name,
-                    "global MCP push channel closed; reconnecting"
+                    %reason,
+                    "global MCP push channel unhealthy; reconnecting"
                 );
                 client.shutdown().await;
             }
@@ -160,16 +164,40 @@ async fn connect_once(
     Ok(client)
 }
 
-/// Resolve when the underlying transport closes.
+/// Resolve when the channel stops being usable, returning a short reason.
 ///
-/// `RmcpClient` has no async close notification, so poll the liveness signal on
-/// a short interval. This is what lets a dropped push channel (lark restart)
-/// reconnect instead of silently going deaf.
-async fn wait_for_transport_close(client: &RmcpClient) {
+/// Two signals are combined because neither alone is sufficient:
+/// - `is_transport_closed()` catches an explicit client-side close.
+/// - a periodic `ping` catches a dead SSE stream that rmcp's worker keeps
+///   "alive" (the case that would otherwise silently swallow pushes after a
+///   lark restart).
+async fn wait_for_channel_failure(client: &RmcpClient, server_name: &str) -> String {
+    // Probe often enough that a dead SSE stream is caught quickly.
+    //
+    // Loss-window note: once the server's SSE stream to this client dies but the
+    // MCP session still exists on the server, a push sent in the gap is cached on
+    // that (soon deleted) session and is not replayed to the rebuilt one. That
+    // gap is bounded by the probe interval. It does not apply to a lark restart
+    // (lark being down means its consumer is down too, so no events are routed
+    // and nothing is lost); it is only the rare "lark up but SSE blipped" case.
+    // When the probe fails we shut the client down, which DELETEs the session on
+    // the server; lark's per-session Drop then clears the dead push peer and
+    // subsequent messages fall back to pending_inputs until the channel is
+    // rebuilt.
+    const PROBE_INTERVAL: Duration = Duration::from_secs(5);
+    const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
     loop {
+        tokio::time::sleep(PROBE_INTERVAL).await;
         if client.is_transport_closed().await {
-            return;
+            return "transport closed".to_string();
         }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        match tokio::time::timeout(PROBE_TIMEOUT, client.ping(Some(PROBE_TIMEOUT))).await {
+            Ok(Ok(())) => {}
+            Ok(Err(err)) => return format!("ping failed: {err}"),
+            Err(_) => {
+                tracing::debug!(server = %server_name, "push channel ping timed out");
+                return "ping timed out".to_string();
+            }
+        }
     }
 }

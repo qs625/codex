@@ -1318,6 +1318,10 @@ impl ThreadRequestProcessor {
     /// threads and belongs to none, so every push names its target thread and
     /// arrives here. Load is serialized through the per-thread resume lock so
     /// concurrent pushes to the same offline thread load it exactly once.
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "the per-thread resume lock must be held across the load-then-enqueue so concurrent pushes to the same offline thread load it exactly once"
+    )]
     pub(crate) async fn deliver_mcp_push_input(
         &self,
         thread_id: ThreadId,
