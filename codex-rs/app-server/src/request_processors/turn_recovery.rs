@@ -1,5 +1,29 @@
 use super::*;
 
+/// True when the local thread store reports that no rollout backs this thread.
+///
+/// Only the local store's `no rollout found` invalid request counts:
+/// `ThreadNotFound` means the thread does not exist at all, which is a
+/// different failure and must keep surfacing.
+fn is_no_rollout_error(err: &ThreadStoreError) -> bool {
+    match err {
+        ThreadStoreError::InvalidRequest { message } => {
+            message.starts_with("no rollout found for thread id ")
+        }
+        _ => false,
+    }
+}
+
+/// Whether a failed store read may be skipped for a live thread.
+///
+/// `live_before_present` is a snapshot taken before the store reads, so the
+/// caller must pass a freshly re-checked `live_now`: a thread can be idle
+/// unloaded between the snapshot and the failure, and a thread that is no
+/// longer live must not be treated as a usable live-no-rollout thread.
+fn live_no_rollout_fallback(live_before_present: bool, no_rollout: bool, live_now: bool) -> bool {
+    live_before_present && no_rollout && live_now
+}
+
 /// Output of the offloaded cold display projection.
 struct OffloadedDisplayProjection {
     thread: Thread,
@@ -79,6 +103,7 @@ impl TurnRequestProcessor {
             .await
             .ok()
             .flatten();
+        let live_before_present = live_before.is_some();
         mark(&mut phases.resume.lap, &mut phases.resume.live_handle);
         let projected = if live_before.is_some() {
             self.thread_store
@@ -117,7 +142,7 @@ impl TurnRequestProcessor {
                 }
             }
         }
-        let stored_thread = self
+        let stored_thread = match self
             .thread_store
             .read_thread(StoreReadThreadParams {
                 thread_id,
@@ -125,7 +150,49 @@ impl TurnRequestProcessor {
                 include_history: true,
             })
             .await
-            .map_err(thread_store_resume_read_error)?;
+        {
+            Ok(stored_thread) => stored_thread,
+            Err(err) => {
+                // A live thread can legitimately have no persisted rollout,
+                // e.g. an ephemeral thread or one created by `thread/start`
+                // that has not flushed a segment yet. It is already loaded, so
+                // there is nothing to restore; report the live-no-rollout path
+                // instead of failing the turn. Re-check liveness: the thread
+                // may have been idle-unloaded while the store reads ran, and a
+                // thread that is no longer live must surface the error.
+                let no_rollout = is_no_rollout_error(&err);
+                let live_now = if live_before_present && no_rollout {
+                    self.live_thread_inspection
+                        .is_live_thread_loaded(thread_id)
+                        .await
+                } else {
+                    false
+                };
+                if live_no_rollout_fallback(live_before_present, no_rollout, live_now) {
+                    // Success path re-checks pending unloads inside
+                    // `repair_or_resume_native_thread`; this early return skips
+                    // it, so repeat the check to keep the "closing" error shape.
+                    if self
+                        .pending_thread_unloads
+                        .lock()
+                        .await
+                        .contains(&thread_id)
+                    {
+                        return Err(invalid_request(format!(
+                            "thread {thread_id} is closing; retry after the thread is closed"
+                        )));
+                    }
+                    tracing::warn!(
+                        thread_id = %thread_id,
+                        error = %err,
+                        "live thread has no persisted rollout; continuing without a store restore"
+                    );
+                    mark(&mut phases.resume.lap, &mut phases.resume.full_read);
+                    return Ok("loaded_live_no_rollout");
+                }
+                return Err(thread_store_resume_read_error(err));
+            }
+        };
         mark(&mut phases.resume.lap, &mut phases.resume.full_read);
         let repaired_loaded = self
             .repair_or_resume_native_thread(
@@ -560,6 +627,68 @@ fn projected_resume_live_config(
 #[cfg(test)]
 mod tests {
     use protocol::error::ProtocolErr;
+    use thread_store_api::ThreadStoreError;
+
+    #[test]
+    fn no_rollout_error_matches_the_live_ephemeral_shape() {
+        // The local store reports a live thread without a rollout as a
+        // `no rollout found` invalid request; turn/start must recognize that
+        // shape and return `loaded_live_no_rollout` instead of failing.
+        assert!(super::is_no_rollout_error(&ThreadStoreError::InvalidRequest {
+            message: "no rollout found for thread id 0123".to_string(),
+        }));
+        assert!(
+            !super::is_no_rollout_error(&ThreadStoreError::ThreadNotFound {
+                thread_id: protocol::ThreadId::new(),
+            }),
+            "ThreadNotFound means the thread does not exist, not live-without-rollout"
+        );
+        assert!(
+            !super::is_no_rollout_error(&ThreadStoreError::InvalidRequest {
+                message: "thread is archived".to_string(),
+            }),
+            "unrelated invalid requests must keep failing"
+        );
+        assert!(!super::is_no_rollout_error(&ThreadStoreError::Internal {
+            message: "disk error".to_string(),
+        }));
+    }
+
+    #[test]
+    fn live_no_rollout_fallback_requires_a_fresh_live_check() {
+        assert!(
+            super::live_no_rollout_fallback(
+                /*live_before_present*/ true,
+                /*no_rollout*/ true,
+                /*live_now*/ true,
+            ),
+            "a thread still live after the store read may skip the error"
+        );
+        assert!(
+            !super::live_no_rollout_fallback(
+                /*live_before_present*/ true,
+                /*no_rollout*/ true,
+                /*live_now*/ false,
+            ),
+            "a thread idle-unloaded during the store read must surface the error"
+        );
+        assert!(
+            !super::live_no_rollout_fallback(
+                /*live_before_present*/ false,
+                /*no_rollout*/ true,
+                /*live_now*/ true,
+            ),
+            "a thread that was not live before the read must surface the error"
+        );
+        assert!(
+            !super::live_no_rollout_fallback(
+                /*live_before_present*/ true,
+                /*no_rollout*/ false,
+                /*live_now*/ true,
+            ),
+            "unrelated store errors must surface"
+        );
+    }
 
     #[test]
     fn projected_resume_declines_when_the_live_thread_unloaded() {
