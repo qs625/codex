@@ -107,11 +107,6 @@ pub mod legacy_core {
         pub use thread_service::review_prompts::*;
     }
 
-    #[cfg(feature = "test-support")]
-    pub mod test_support {
-        pub use thread_service::test_support::*;
-    }
-
     pub mod util {
         pub use thread_service::util::*;
     }
