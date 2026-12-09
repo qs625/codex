@@ -69,9 +69,7 @@ impl TurnRequestProcessor {
             .await
             .contains(&thread_id)
         {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(thread_id));
         }
         let live_before = self
             .live_thread_listener
@@ -154,9 +152,7 @@ impl TurnRequestProcessor {
                         .await
                         .contains(&thread_id)
                     {
-                        return Err(invalid_request(format!(
-                            "thread {thread_id} is closing; retry after the thread is closed"
-                        )));
+                        return Err(thread_closing_error(thread_id));
                     }
                     tracing::warn!(
                         thread_id = %thread_id,
@@ -204,9 +200,7 @@ impl TurnRequestProcessor {
             .await
             .contains(&thread_id)
         {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(thread_id));
         }
         if let Some(expected) = expected_owner.as_ref()
             && !self

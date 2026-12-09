@@ -508,9 +508,7 @@ impl ThreadRequestProcessor {
             self.outgoing
                 .send_error(
                     request_id,
-                    invalid_request(format!(
-                        "thread {thread_id} is closing; retry thread/resume after the thread is closed"
-                    )),
+                    thread_closing_resume_error(thread_id),
                 )
                 .await;
             return Ok(());
@@ -1286,9 +1284,7 @@ impl ThreadRequestProcessor {
             .await
             .contains(&thread_id)
         {
-            return Err(invalid_request(format!(
-                "thread {thread_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(thread_id));
         }
         let store_read_started = timings.as_ref().map(|_| std::time::Instant::now());
         let stored_thread = match self
@@ -1319,9 +1315,7 @@ impl ThreadRequestProcessor {
                         .await
                         .contains(&thread_id)
                     {
-                        return Err(invalid_request(format!(
-                            "thread {thread_id} is closing; retry after the thread is closed"
-                        )));
+                        return Err(thread_closing_error(thread_id));
                     }
                     tracing::warn!(
                         thread_id = %thread_id,

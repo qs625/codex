@@ -659,9 +659,7 @@ impl TurnRequestProcessor {
                 .await
                 .contains(&thread_id)
             {
-                return Err(invalid_request(format!(
-                    "thread {thread_id} is closing; retry after the thread is closed"
-                )));
+                return Err(thread_closing_error(thread_id));
             }
             *turn_path = "joined_loaded";
         }

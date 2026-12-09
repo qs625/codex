@@ -189,9 +189,7 @@ pub(super) async fn ensure_conversation_listener(
     {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
-            return Err(invalid_request(format!(
-                "thread {conversation_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(conversation_id));
         }
     }
     let session_id = match listener_task_context
@@ -214,9 +212,7 @@ pub(super) async fn ensure_conversation_listener(
     {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
-            return Err(invalid_request(format!(
-                "thread {conversation_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(conversation_id));
         }
         return match listener_task_context
             .thread_state_manager
@@ -243,9 +239,7 @@ pub(super) async fn ensure_conversation_listener(
     let (thread_state, inserted_subscription) = {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
         if pending_thread_unloads.contains(&conversation_id) {
-            return Err(invalid_request(format!(
-                "thread {conversation_id} is closing; retry after the thread is closed"
-            )));
+            return Err(thread_closing_error(conversation_id));
         }
         let Some(subscription) = listener_task_context
             .thread_state_manager
@@ -313,9 +307,7 @@ pub(super) async fn ensure_listener_task_running(
     )
     .await
     else {
-        return Err(invalid_request(format!(
-            "thread {conversation_id} is closing; retry after the thread is closed"
-        )));
+        return Err(thread_closing_error(conversation_id));
     };
     let skill_watch_paths = match listener_task_context
         .live_thread_skill_watch
@@ -818,9 +810,7 @@ pub(super) async fn handle_pending_thread_resume_request(
             outgoing
                 .send_error(
                     request_id,
-                    invalid_request(format!(
-                        "thread {conversation_id} is closing; retry thread/resume after the thread is closed"
-                    )),
+                    thread_closing_resume_error(conversation_id),
                 )
                 .await;
             return;
