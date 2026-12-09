@@ -51,9 +51,9 @@ pub(super) fn parse_marketplace_source(
         });
     }
 
-    if looks_like_github_shorthand(&base_source) {
+    if let Some(url) = crate::marketplace::normalize_github_shorthand_url(&base_source) {
         return Ok(MarketplaceSource::Git {
-            url: format!("https://github.com/{base_source}.git"),
+            url,
             ref_name,
         });
     }
@@ -184,23 +184,6 @@ fn is_git_url(source: &str) -> bool {
     source.starts_with("http://") || source.starts_with("https://")
 }
 
-fn looks_like_github_shorthand(source: &str) -> bool {
-    let mut segments = source.split('/');
-    let owner = segments.next();
-    let repo = segments.next();
-    let extra = segments.next();
-    owner.is_some_and(is_github_shorthand_segment)
-        && repo.is_some_and(is_github_shorthand_segment)
-        && extra.is_none()
-}
-
-fn is_github_shorthand_segment(segment: &str) -> bool {
-    !segment.is_empty()
-        && segment
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
-}
-
 impl MarketplaceSource {
     pub(super) fn display(&self) -> String {
         match self {
@@ -228,6 +211,74 @@ mod tests {
                 ref_name: Some("main".to_string()),
             }
         );
+    }
+
+    #[test]
+    fn github_shorthand_strips_existing_git_suffix() {
+        assert_eq!(
+            parse_marketplace_source("owner/repo.git", /*explicit_ref*/ None).unwrap(),
+            MarketplaceSource::Git {
+                url: "https://github.com/owner/repo.git".to_string(),
+                ref_name: None,
+            }
+        );
+    }
+
+    #[test]
+    fn github_shorthand_strips_git_suffix_with_ref() {
+        assert_eq!(
+            parse_marketplace_source("owner/repo.git@main", /*explicit_ref*/ None).unwrap(),
+            MarketplaceSource::Git {
+                url: "https://github.com/owner/repo.git".to_string(),
+                ref_name: Some("main".to_string()),
+            }
+        );
+    }
+
+    #[test]
+    fn github_shorthand_without_suffix_keeps_url() {
+        assert_eq!(
+            parse_marketplace_source("owner/repo", /*explicit_ref*/ None).unwrap(),
+            MarketplaceSource::Git {
+                url: "https://github.com/owner/repo.git".to_string(),
+                ref_name: None,
+            }
+        );
+    }
+
+    #[test]
+    fn github_shorthand_with_empty_repo_after_git_suffix_is_rejected() {
+        let err = parse_marketplace_source("owner/.git", /*explicit_ref*/ None).unwrap_err();
+
+        assert!(
+            err.to_string()
+                .contains("invalid marketplace source format"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn github_shorthand_three_segments_is_not_shorthand() {
+        let err = parse_marketplace_source("owner/repo/extra", /*explicit_ref*/ None).unwrap_err();
+
+        assert!(
+            err.to_string()
+                .contains("invalid marketplace source format"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn github_shorthand_with_invalid_characters_is_not_shorthand() {
+        for source in ["owner/re po", "owner/re:po", "owner/re$po", "owner//repo"] {
+            let err = parse_marketplace_source(source, /*explicit_ref*/ None).unwrap_err();
+
+            assert!(
+                err.to_string()
+                    .contains("invalid marketplace source format"),
+                "unexpected error for {source}: {err}"
+            );
+        }
     }
 
     #[test]
