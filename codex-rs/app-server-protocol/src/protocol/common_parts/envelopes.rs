@@ -276,19 +276,19 @@ macro_rules! client_request_definitions {
             }
         }
 
-        #[allow(dead_code)]
+        #[cfg_attr(not(feature = "schema-export"), allow(dead_code))]
         pub(crate) const EXPERIMENTAL_CLIENT_METHODS: &[&str] = &[
             $(
                 experimental_method_entry!($(#[experimental($reason)])? $(=> $wire)?),
             )*
         ];
-        #[allow(dead_code)]
+        #[cfg_attr(not(feature = "schema-export"), allow(dead_code))]
         pub(crate) const EXPERIMENTAL_CLIENT_METHOD_PARAM_TYPES: &[&str] = &[
             $(
                 experimental_type_entry!($(#[experimental($reason)])? $params),
             )*
         ];
-        #[allow(dead_code)]
+        #[cfg_attr(not(feature = "schema-export"), allow(dead_code))]
         pub(crate) const EXPERIMENTAL_CLIENT_METHOD_RESPONSE_TYPES: &[&str] = &[
             $(
                 experimental_type_entry!($(#[experimental($reason)])? $response),
