@@ -472,6 +472,58 @@ fn parse_environment_selections(
     Ok(environment_selections)
 }
 
+/// True when the local thread store reports that no rollout backs this thread.
+///
+/// Only [`ThreadStoreError::RolloutNotFound`] counts: `ThreadNotFound` means
+/// the thread does not exist at all, which is a different failure and must keep
+/// surfacing.
+fn is_no_rollout_error(err: &ThreadStoreError) -> bool {
+    matches!(err, ThreadStoreError::RolloutNotFound { .. })
+}
+
+/// Whether a failed store read may be skipped for a live thread.
+///
+/// `live_before_present` is a snapshot taken before the store reads, so the
+/// caller must pass a freshly re-checked `live_now`: a thread can be idle
+/// unloaded between the snapshot and the failure, and a thread that is no
+/// longer live must not be treated as a usable live-no-rollout thread.
+fn live_no_rollout_fallback(live_before_present: bool, no_rollout: bool, live_now: bool) -> bool {
+    live_before_present && no_rollout && live_now
+}
+
+#[cfg(test)]
+mod live_no_rollout_tests {
+    use super::*;
+    use protocol::ThreadId;
+
+    #[test]
+    fn only_rollout_not_found_is_a_live_no_rollout_shape() {
+        assert!(is_no_rollout_error(&ThreadStoreError::RolloutNotFound {
+            thread_id: ThreadId::new(),
+        }));
+        assert!(!is_no_rollout_error(&ThreadStoreError::ThreadNotFound {
+            thread_id: ThreadId::new(),
+        }));
+        assert!(
+            !is_no_rollout_error(&ThreadStoreError::InvalidRequest {
+                message: "thread is archived".to_string(),
+            }),
+            "unrelated invalid requests must keep failing"
+        );
+        assert!(!is_no_rollout_error(&ThreadStoreError::Internal {
+            message: "disk error".to_string(),
+        }));
+    }
+
+    #[test]
+    fn live_no_rollout_fallback_requires_a_fresh_live_check() {
+        assert!(live_no_rollout_fallback(true, true, true));
+        assert!(!live_no_rollout_fallback(true, true, false));
+        assert!(!live_no_rollout_fallback(true, false, true));
+        assert!(!live_no_rollout_fallback(false, true, true));
+    }
+}
+
 #[cfg(test)]
 mod environment_selection_tests {
     use super::*;
