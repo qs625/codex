@@ -869,7 +869,12 @@ async fn truncates_default_prompt_over_max_length() {
                 icon_small: Some(normalized_skill_dir.join("assets/small-400px.png")),
                 icon_large: None,
                 brand_color: None,
-                default_prompt: Some("x".repeat(MAX_DEFAULT_PROMPT_LEN)),
+                default_prompt: Some(format!(
+                    "{} … [truncated: {} > {} characters]",
+                    "x".repeat(MAX_DEFAULT_PROMPT_LEN),
+                    MAX_DEFAULT_PROMPT_LEN + 1,
+                    MAX_DEFAULT_PROMPT_LEN
+                )),
             }),
             dependencies: None,
             policy: None,
@@ -903,14 +908,26 @@ async fn truncates_default_prompt_on_a_char_boundary() {
 
     let cfg = make_config(&codex_home).await;
     let outcome = load_skills_for_test(&cfg).await;
-    assert!(outcome.errors.is_empty(), "unexpected errors: {:?}", outcome.errors);
+    assert!(
+        outcome.errors.is_empty(),
+        "unexpected errors: {:?}",
+        outcome.errors
+    );
     let prompt = outcome.skills[0]
         .interface
         .as_ref()
         .and_then(|interface| interface.default_prompt.as_deref())
         .expect("prompt must survive truncation");
-    assert_eq!(prompt.chars().count(), MAX_DEFAULT_PROMPT_LEN);
-    assert_eq!(prompt, "\u{1F4A1}".repeat(MAX_DEFAULT_PROMPT_LEN));
+    // The kept prefix is the first MAX chars; the marker is appended after it
+    // so the multi-byte cut still lands on a char boundary.
+    assert!(prompt.starts_with(&"\u{1F4A1}".repeat(MAX_DEFAULT_PROMPT_LEN)));
+    assert!(prompt.contains(&format!(
+        "… [truncated: {} > {} characters]",
+        MAX_DEFAULT_PROMPT_LEN + 1,
+        MAX_DEFAULT_PROMPT_LEN
+    )));
+    // The notice is single-line (no newlines), preserving the field's contract.
+    assert!(!prompt.contains('\n'));
 }
 
 #[tokio::test]

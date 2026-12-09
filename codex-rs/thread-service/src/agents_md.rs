@@ -511,17 +511,14 @@ impl<'a> AgentsMdManager<'a> {
                 Err(err) => return Err(err),
             }
 
-            let mut data = match fs.read_file(path, /*sandbox*/ None).await {
+            let data = match fs.read_file(path, /*sandbox*/ None).await {
                 Ok(data) => data,
                 Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
                 Err(err) => return Err(err),
             };
-            let size = data.len() as u64;
-            if size > remaining {
-                data.truncate(remaining as usize);
-            }
-
-            if size > remaining {
+            let mut text = String::from_utf8_lossy(&data).to_string();
+            let truncated = truncate_instruction_text(&mut text, remaining as usize, path);
+            if truncated {
                 tracing::warn!(
                     "Instruction file `{}` exceeds remaining budget ({} bytes) - truncating.",
                     path.display(),
@@ -529,12 +526,11 @@ impl<'a> AgentsMdManager<'a> {
                 );
             }
 
-            let text = String::from_utf8_lossy(&data).to_string();
             if !text.trim().is_empty() {
+                remaining = remaining.saturating_sub(text.len() as u64);
                 source_parts.push(text.clone());
                 parts.push(text);
                 loaded_sources.push(path.clone());
-                remaining = remaining.saturating_sub(data.len() as u64);
             }
         }
 
@@ -574,6 +570,45 @@ fn resolve_project_relative_path(
     } else {
         project_root.join(path)
     }
+}
+
+/// Truncate one instruction file's text to the remaining byte budget and, when
+/// there is room, append a model-visible notice so the agent knows instructions
+/// were dropped. The notice is reserved inside the budget, so the result never
+/// exceeds `budget`. Returns whether truncation happened.
+///
+/// The cut is made on a char boundary so a multi-byte character is never split.
+fn truncate_instruction_text(text: &mut String, budget: usize, path: &std::path::Path) -> bool {
+    if text.len() <= budget {
+        return false;
+    }
+    let notice_for = |kept: usize| {
+        format!(
+            "\n\n[instruction file truncated: {} exceeded the remaining {budget}-byte budget; only the first {kept} bytes were included. Shorten this file to avoid losing instructions.]",
+            path.display()
+        )
+    };
+    // Reserve space for the notice so the result never exceeds `budget`. The
+    // placeholder uses the full budget's digit count, so the real notice (with
+    // `kept <= budget`) is never longer. When there is no room for both a
+    // notice and some content, drop the notice and keep plain truncation.
+    let placeholder = notice_for(budget);
+    let (content_budget, with_notice) = if placeholder.len() < budget {
+        (budget - placeholder.len(), true)
+    } else {
+        (budget, false)
+    };
+    let mut cut = content_budget.min(text.len());
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    text.truncate(cut);
+    if with_notice {
+        let notice = notice_for(cut);
+        debug_assert!(text.len() + notice.len() <= budget);
+        text.push_str(&notice);
+    }
+    true
 }
 
 fn disabled_layer_instruction_paths(config: &toml::Value) -> Vec<std::path::PathBuf> {

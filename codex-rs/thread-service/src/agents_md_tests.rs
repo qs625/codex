@@ -470,8 +470,60 @@ async fn instruction_file_larger_than_limit_is_truncated() {
     .await;
     let res = get_user_instructions(&config).await.expect("doc expected");
 
-    assert_eq!(res.len(), LIMIT);
-    assert_eq!(res, huge[..LIMIT]);
+    // Truncation must stay within the byte budget even after appending the
+    // model-visible notice.
+    assert!(
+        res.len() <= LIMIT,
+        "truncated instructions must not exceed the budget: {} > {LIMIT}",
+        res.len()
+    );
+    let kept = res
+        .split("\n\n[instruction file truncated:")
+        .next()
+        .unwrap_or("");
+    assert!(
+        !kept.is_empty() && huge.starts_with(kept),
+        "the kept content must be a prefix of the original file"
+    );
+    assert!(
+        res.contains("[instruction file truncated:"),
+        "the model must see that the instruction file was truncated: {res}"
+    );
+    assert!(
+        res.contains("Shorten this file to avoid losing instructions.]"),
+        "the notice must tell the model to shorten the file: {res}"
+    );
+}
+
+#[tokio::test]
+async fn instruction_file_truncation_does_not_split_multibyte_characters() {
+    const LIMIT: usize = 1024;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // 3 bytes per char; a raw byte cut at an arbitrary offset would split one.
+    let huge = "角".repeat(LIMIT);
+    let instruction_path = tmp.path().join("instruction.md");
+    fs::write(&instruction_path, &huge).unwrap();
+
+    let config = make_config_with_instruction_files(
+        &tmp,
+        LIMIT,
+        None,
+        vec![AbsolutePathBuf::try_from(instruction_path).expect("absolute path")],
+    )
+    .await;
+    let res = get_user_instructions(&config).await.expect("doc expected");
+
+    assert!(res.len() <= LIMIT, "must stay within the byte budget");
+    // The lossy conversion would introduce U+FFFD if a char were split; the
+    // char-boundary cut must avoid that.
+    assert!(
+        !res.contains('\u{FFFD}'),
+        "truncation must cut on a char boundary, got replacement chars: {res}"
+    );
+    assert!(
+        res.contains("[instruction file truncated:"),
+        "the model must see the truncation notice"
+    );
 }
 
 #[tokio::test]
