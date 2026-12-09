@@ -65,9 +65,11 @@ impl Delivery for Peer<RoleServer> {
         message: &'a InboundMessage,
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
-            // The target thread rides on `_meta.threadId` so a shared push
+            // The target thread rides on `params.threadId` so a shared push
             // channel routes to the right thread; a per-thread session ignores
-            // it and delivers to its owning thread.
+            // it and delivers to its owning thread. (rmcp 0.15 drops
+            // `params._meta` when deserializing custom server notifications, so
+            // we use a plain param field that survives the real path.)
             let params = notification_params(message, thread_id);
             let notification = CustomNotification::new(MCP_INPUT_METHOD, Some(params));
             self.send_notification(ServerNotification::CustomNotification(notification))
@@ -704,6 +706,17 @@ impl InboundRouter {
         self.peers
             .lock()
             .map(|peers| peers.contains_key(thread_id))
+            .unwrap_or(false)
+    }
+
+    /// Whether a global push peer is currently registered.
+    ///
+    /// Public (not test-gated) so integration tests can observe registration
+    /// over a real transport without exposing the peer itself.
+    pub fn has_push_peer(&self) -> bool {
+        self.push_peer
+            .lock()
+            .map(|guard| guard.is_some())
             .unwrap_or(false)
     }
 }

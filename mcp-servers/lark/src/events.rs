@@ -243,14 +243,17 @@ fn truncate_content(value: &Value) -> Value {
 /// the structured `text` body.
 /// Build the `notifications/mcp-input` params for one inbound message.
 ///
-/// `thread_id` is the routing target. It travels in `params._meta.threadId` so
-/// a shared/global push channel (one connection serving many threads) can route
-/// the push to the right thread; a per-thread connection can ignore it.
+/// `thread_id` is the routing target. It travels as a top-level
+/// `params.threadId` (not `params._meta.threadId`): rmcp 0.15's untagged
+/// `ServerNotification` enum drops `params._meta` when it deserializes a custom
+/// server notification, so `_meta` would never reach the client. A plain
+/// `params.threadId` survives the same path, and the client reads it (falling
+/// back to `_meta` for forward-compat). A per-thread connection can ignore it.
 pub fn notification_params(message: &InboundMessage, thread_id: &str) -> Value {
     json!({
+        "threadId": thread_id,
         "text": message.text,
         "content": message.content,
-        "_meta": { "threadId": thread_id },
     })
 }
 
@@ -307,8 +310,9 @@ mod tests {
         // Server pushes carry only the body; no input id or provenance source.
         assert!(params.get("inputId").is_none());
         assert!(params.get("source").is_none());
-        // The target thread rides on `_meta.threadId` for shared push channels.
-        assert_eq!(params["_meta"]["threadId"], json!("thread-1"));
+        // The target thread rides on a top-level `threadId` (survives rmcp's
+        // ServerNotification parse, unlike `_meta`).
+        assert_eq!(params["threadId"], json!("thread-1"));
         let text: Value = serde_json::from_str(params["text"].as_str().expect("text is a string"))
             .expect("structured json");
         assert_eq!(text["source"], json!("lark"));
