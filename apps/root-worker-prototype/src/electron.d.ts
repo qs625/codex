@@ -757,15 +757,6 @@ declare global {
         threadId: string;
         turnId: string;
       }) => Promise<unknown>;
-      resendReply: (payload: {
-        threadId: string;
-        messageId: string;
-        content: Record<string, unknown>;
-        replyInThread?: boolean;
-      }) => Promise<{
-        ok: boolean;
-        error?: { code?: string; message?: string };
-      }>;
       respondServerRequest: (payload: {
         requestId: string | number;
         result: unknown;

@@ -5,12 +5,11 @@ const { createRendererOutputCapture } = require("./rendererOutputCapture.cjs");
 const http = require("node:http");
 const { randomUUID } = require("node:crypto");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
-const { createBrowserMcpTools, callReplyTool } = require("./browserMcpTools.cjs");
+const { createBrowserMcpTools } = require("./browserMcpTools.cjs");
 const { createBrowserPanelPersistence, restoreBrowserPanelTabs } = require("./browserPanelPersistence.cjs");
 const { createBrowserMcpLocalFiles } = require("./browserMcpLocalFiles.cjs");
 const { pathToFileURL } = require("node:url");
 const { normalizeThreadCacheUsage } = require("./cacheUsage.cjs");
-const { sendLarkReply } = require("./larkReply.cjs");
 const {
   ProjectTaskStore,
   normalizeProjectPath,
@@ -433,26 +432,6 @@ const browserMcpAdapter = {
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
   scheduleStore: () => getScheduleStore(),
-  // `reply` routing: client replies need no transport (the agent message is the
-  // reply); Feishu/Lark replies go back through lark-cli by message id.
-  sendExternalReply: ({ source, ref, body, replyInThread, idempotencyKey }) => {
-    const label = String(source?.label ?? "").toLowerCase();
-    if (label === "lark" || label === "feishu" || label === "飞书") {
-      return sendLarkReply({
-        messageId: ref,
-        body,
-        replyInThread,
-        idempotencyKey,
-      });
-    }
-    return Promise.resolve({
-      ok: false,
-      error: {
-        code: "unsupported_source",
-        message: "This external app source has no reply transport yet.",
-      },
-    });
-  },
   // Client MCP `request_runtime_restart`: gracefully shut the owned app-server
   // down (active turns are persisted as `interrupted` so they can be resumed),
   // then exit the payload so the Launcher starts the currently selected
@@ -1412,30 +1391,6 @@ function registerIpcHandler(channel, handler) {
 ipcMain.handle("codex:showSystemNotification", async (_event, payload) =>
   showSystemNotification(payload, { Notification }),
 );
-
-// Renderer-initiated resend for a failed `reply` card. Reuses the same reply
-// dispatch as the MCP tool so the platform transport and typed errors match
-// exactly; it never creates a new input or opens a modal.
-ipcMain.handle("codex:resendReply", async (_event, payload = {}) => {
-  const threadId = typeof payload.threadId === "string" ? payload.threadId : "";
-  const messageId =
-    typeof payload.messageId === "string" ? payload.messageId : "";
-  const content =
-    payload.content && typeof payload.content === "object" ? payload.content : null;
-  if (!threadId || !messageId || !content || typeof content.type !== "string") {
-    return { ok: false, error: { code: "invalid_arguments", message: "resend requires threadId, messageId, and content" } };
-  }
-  const result = await callReplyTool(
-    {
-      source: "lark",
-      message_id: messageId,
-      content,
-      ...(payload.replyInThread === true ? { reply_in_thread: true } : {}),
-    },
-    { adapter: browserMcpAdapter },
-  );
-  return result?.mcpResult?.structuredContent ?? { ok: false, error: { code: "unavailable", message: "Empty reply result." } };
-});
 
 ipcMain.handle("codex:reportRendererContext", async (event, payload = {}) => {
   const window = applicationWindowForEvent(windows, event);

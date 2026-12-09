@@ -593,7 +593,6 @@ test("reply card renders delivered state with quote and no resend", () => {
           status: "delivered",
           sourceLabel: "飞书",
           quotedText: "got it",
-          canResend: false,
         },
       }}
     />,
@@ -606,7 +605,7 @@ test("reply card renders delivered state with quote and no resend", () => {
   assert.doesNotMatch(markup, /reply-card-resend/);
 });
 
-test("reply card offers resend only for unavailable", () => {
+test("reply card has no resend action", () => {
   const markup = renderToStaticMarkup(
     <ReplyCardRow
       entry={{
@@ -623,14 +622,12 @@ test("reply card offers resend only for unavailable", () => {
           status: "unavailable",
           sourceLabel: "飞书",
           reason: "network down",
-          canResend: true,
         },
       }}
     />,
   );
   assert.match(markup, /Not delivered/);
-  assert.match(markup, /reply-card-resend/);
-  assert.match(markup, /Resend this content/);
+  assert.doesNotMatch(markup, /reply-card-resend/);
 });
 
 test("context row is selectable and does not borrow tool execution status", () => {

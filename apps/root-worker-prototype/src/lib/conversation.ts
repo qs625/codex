@@ -1063,6 +1063,16 @@ function buildConversationItemEntries(
       if (replyCardEntry) {
         return [replyCardEntry];
       }
+      const larkReplyCardEntry = buildLarkReplyCardEntry(
+        item,
+        author,
+        timestamp,
+        inputSourceById,
+        threadId,
+      );
+      if (larkReplyCardEntry) {
+        return [larkReplyCardEntry];
+      }
     }
     const structuredOutput =
       item.type === "dynamicToolCall"
@@ -1621,14 +1631,16 @@ function buildReplyCardEntry(
   }
   const args = objectOrNull(item.arguments);
   // Replies are addressed by source, not by a per-input id. `client` is the
-  // default; `lark` carries the inbound platform message id. Normalize exactly
-  // like the server (trim + lowercase) so `source: "Lark"` still resolves.
+  // default. Lark is no longer handled by this tool: new lark replies come from
+  // the lark server's `lark_reply_message` (see `buildLarkReplyCardEntry`).
+  // Normalize exactly like the server (trim + lowercase).
   const rawSource =
     typeof args?.source === "string" ? args.source.trim().toLowerCase() : "";
   const messageId =
     typeof args?.message_id === "string" ? args.message_id.trim() : "";
-  // Legacy persisted replies carried `{input_id, content}` with no source. Keep
-  // replaying them as their original card instead of degrading to a client row.
+  // Legacy persisted replies carried `{input_id, content}` with no source, and
+  // older source=lark replies carried `message_id`. Keep replaying both as their
+  // original card instead of dropping them.
   const legacyInputId =
     typeof args?.input_id === "string" ? args.input_id.trim() : "";
   if (!rawSource && !messageId && legacyInputId) {
@@ -1686,7 +1698,6 @@ function buildReplyCardEntry(
       sourceLabel,
       ...(quotedText ? { quotedText } : {}),
       ...(replyInThread ? { replyInThread } : {}),
-      canResend: false,
     },
   });
 
@@ -1716,6 +1727,88 @@ function buildReplyCardEntry(
   // Every failure code (unsupported_content, unavailable, input_not_found,
   // invalid_arguments, unsupported_source, unknown) is just a failed tool call.
   // Returning null lets the caller emit the plain tool row.
+  return null;
+}
+
+/// Feishu/Lark replies are delivered by the lark MCP server's own
+/// `lark_reply_message` tool, not by the client `reply` tool. Project a
+/// successful call into the same delivered card, addressed by the inbound
+/// `message_id`. Match strictly on server+tool so no other server can forge a
+/// card by naming a tool `lark_reply_message`. Failures fold as tool rows.
+const LARK_SERVER_NAME = "lark";
+const LARK_REPLY_TOOL_NAME = "lark_reply_message";
+
+function buildLarkReplyCardEntry(
+  item: Extract<ThreadItem, { type: "mcpToolCall" }>,
+  author: string,
+  timestamp: string,
+  inputSourceById: Map<
+    string,
+    {
+      kind: "client" | "agent" | "event" | "external_app";
+      label?: string;
+      rawText?: string;
+      text: string;
+    }
+  >,
+  threadId: string,
+): ConversationEntry | null {
+  if (item.server !== LARK_SERVER_NAME || item.tool !== LARK_REPLY_TOOL_NAME) {
+    return null;
+  }
+  if (item.status !== "completed") {
+    return null;
+  }
+  // A failed tool call is already `status !== "completed"`; the persisted
+  // `McpToolCallResult` has no `isError` field to re-check here.
+  const args = objectOrNull(item.arguments);
+  const messageId =
+    typeof args?.message_id === "string" ? args.message_id.trim() : "";
+  const content = larkReplyContent(args);
+  if (!messageId || !content) {
+    return null;
+  }
+  const source = [...inputSourceById.values()].find(
+    (candidate) =>
+      candidate.kind === "external_app" &&
+      parseLarkMessageId(candidate.rawText) === messageId,
+  );
+  const quotedText = summarizeReplyContent(content);
+  return {
+    id: item.id,
+    kind: "tool" as const,
+    author,
+    role: "system" as const,
+    text: "reply · delivered",
+    timestamp,
+    attachments: [],
+    replyCard: {
+      status: "delivered",
+      threadId,
+      messageId,
+      sourceLabel:
+        source?.label?.trim() || getTranslator("conversation")("externalSource"),
+      ...(quotedText ? { quotedText } : {}),
+      ...(args?.reply_in_thread === true ? { replyInThread: true } : {}),
+    },
+  };
+}
+
+/// The lark server's `lark_reply_message` takes `text`/`markdown` today. Map
+/// them onto the card's quote shapes so the preview matches the client reply
+/// card; unknown shapes are not turned into a card.
+function larkReplyContent(
+  args: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (!args) {
+    return null;
+  }
+  if (typeof args.text === "string" && args.text.trim()) {
+    return { type: "text", text: args.text };
+  }
+  if (typeof args.markdown === "string" && args.markdown.trim()) {
+    return { type: "markdown", markdown: args.markdown };
+  }
   return null;
 }
 
@@ -1781,7 +1874,6 @@ function buildLegacyReplyCardEntry(
         getTranslator("conversation")(isClient ? "you" : "externalSource"),
       ...(quotedText ? { quotedText } : {}),
       ...(args?.reply_in_thread === true ? { replyInThread: true } : {}),
-      canResend: false,
     },
   };
 }

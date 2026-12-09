@@ -1128,25 +1128,18 @@ export type ConversationEntry = {
     };
   };
   replyCard?: {
-    /// Thread id used only to route a resend; never shown.
+    /// Owning thread id; never shown.
     threadId: string;
     /// ok + error.code drive the rendering branch; the message is shown as the
     /// human-readable reason but never parsed for behavior.
     status: "delivered" | "unsupported_content" | "unavailable" | "invalid" | "not_found";
-    /// The inbound platform message id (Feishu/Lark), used only to replay the
-    /// same content on "resend" (never shown in the UI). Empty for client cards,
-    /// which never offer resend.
+    /// The inbound platform message id (Feishu/Lark); never shown in the UI.
+    /// Empty for client cards.
     messageId: string;
     sourceLabel: string;
     quotedText?: string;
-    /// Original reply content, replayed verbatim on resend so non-text replies
-    /// (markdown/post/media) are not downgraded to plain text.
-    resendContent?: Record<string, unknown>;
-    /// Preserve thread replies across resend.
     replyInThread?: boolean;
     reason?: string;
-    /// Only `unavailable` offers "resend this content".
-    canResend: boolean;
   };
   /// Marks an agent message projected from a successful `reply` to a client
   /// input. This is the agent's explicit reply to the user, so it renders as a

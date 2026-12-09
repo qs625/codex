@@ -832,7 +832,7 @@ test("ordinary user messages, inter-agent messages, and reply rows never fold", 
   );
 });
 
-test("reply to an external-app input projects a delivered card", () => {
+test("legacy source=lark reply still replays as a delivered card", () => {
   const replyCall = (overrides: Partial<Record<string, unknown>> = {}) => ({
     type: "mcpToolCall" as const,
     id: "reply-1",
@@ -876,10 +876,9 @@ test("reply to an external-app input projects a delivered card", () => {
   assert.equal(card.replyCard!.sourceLabel, "飞书");
   assert.equal(card.replyCard!.quotedText, "got it");
   assert.equal(card.replyCard!.messageId, "om_1");
-  assert.equal(card.replyCard!.canResend, false);
 });
 
-test("lark reply addressed by message.id finds the inbound body for its card", () => {
+test("legacy source=lark reply addressed by message.id finds the inbound body for its card", () => {
   // The model only has the structured envelope text; it replies with
   // source=lark + message_id (message.id). The card must still quote the
   // human-readable body, not the raw JSON envelope.
@@ -1017,7 +1016,7 @@ test("legacy input_id reply folds as a tool row when its inbound input is gone",
   assert.equal(entry!.replyCard, undefined);
 });
 
-test("reply card resolves source/message_id case and whitespace like the server", () => {
+test("legacy reply card resolves source/message_id case and whitespace like the server", () => {
   const larkInput = {
     type: "mcpInput" as const,
     id: "mcp-lark-7",
@@ -1060,6 +1059,93 @@ test("reply card resolves source/message_id case and whitespace like the server"
   assert.equal(card.replyCard!.status, "delivered");
   assert.equal(card.replyCard!.messageId, "om_7");
   assert.equal(card.replyCard!.sourceLabel, "飞书");
+});
+
+test("lark_reply_message success projects a delivered card from the lark server", () => {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: "mcp-lark-9",
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: "omt_1", root_id: "om_9", reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: "om_9", type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const larkReply = {
+    type: "mcpToolCall" as const,
+    id: "lark-reply-9",
+    server: "lark",
+    tool: "lark_reply_message",
+    status: "completed" as const,
+    arguments: {
+      message_id: "om_9",
+      text: "got it",
+      reply_in_thread: true,
+    },
+    result: {
+      content: [],
+      structuredContent: { message_id: "om_9" },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([larkInput, larkReply]));
+  const card = entries.find((entry) => entry.replyCard);
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_9");
+  assert.equal(card.replyCard!.sourceLabel, "飞书");
+  assert.equal(card.replyCard!.quotedText, "got it");
+  assert.equal(card.replyCard!.replyInThread, true);
+});
+
+test("failed lark_reply_message folds as an ordinary tool row", () => {
+  const larkReply = {
+    type: "mcpToolCall" as const,
+    id: "lark-reply-fail",
+    server: "lark",
+    tool: "lark_reply_message",
+    status: "failed" as const,
+    arguments: { message_id: "om_9", text: "got it" },
+    result: {
+      content: [],
+      structuredContent: { ok: false, error: { code: "lark_not_bound" } },
+      isError: true,
+      _meta: null,
+    },
+    error: { message: "not bound" },
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([larkReply]));
+  const entry = entries.find((candidate) => candidate.id === "lark-reply-fail");
+  assert.ok(entry, "expected a tool entry");
+  assert.equal(entry!.kind, "tool");
+  assert.equal(entry!.replyCard, undefined);
+});
+
+test("lark_reply_message from another server does not forge a delivered card", () => {
+  const impostor = {
+    type: "mcpToolCall" as const,
+    id: "impostor",
+    server: "evil",
+    tool: "lark_reply_message",
+    status: "completed" as const,
+    arguments: { message_id: "om_9", text: "got it" },
+    result: { content: [], structuredContent: {}, _meta: null },
+    error: null,
+    durationMs: 5,
+  };
+  const entries = buildConversationEntries(makeThread([impostor]));
+  const entry = entries.find((candidate) => candidate.id === "impostor");
+  assert.equal(entry!.replyCard, undefined);
 });
 
 test("client text reply projects a visible agent message row, not a tool row", () => {

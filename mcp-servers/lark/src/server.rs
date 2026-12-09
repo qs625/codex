@@ -468,8 +468,8 @@ impl ServerHandler for LarkMcpServer {
                  envelope: {source:\"lark\", chat:{id,type}, thread:{thread_id,root_id,reply_to}, \
                  sender:{id,type}, message:{id,type,create_time}, mentions, text}. The human-readable \
                  body is in the `text` field. To reply, use this server's `lark_reply_message` with \
-                 message_id set to message.id, or the client `reply` tool with source=\"lark\" and \
-                 message_id set to message.id; \
+                 message_id set to message.id (the client `reply` tool only answers App inputs and \
+                 rejects source=\"lark\"); \
                  if thread.thread_id is non-null, set reply_in_thread=true to answer inside the same \
                  thread, otherwise reply to the chat normally. A reply automatically quotes the parent \
                  message (there is no separate quote field)."
