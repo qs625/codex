@@ -8873,7 +8873,7 @@ async fn mcp_input_sink_enqueues_structured_mcp_input_for_next_turn() {
 /// same display id instead of a fresh uuid each time.
 #[tokio::test]
 async fn mcp_input_push_assigns_a_stable_id_across_projections() {
-    let (mut session, _context) = make_session_and_context().await;
+    let (session, _context) = make_session_and_context().await;
     let session = Arc::new(session);
     let _ = session.self_weak.set(Arc::downgrade(&session));
 
@@ -8915,7 +8915,7 @@ async fn mcp_input_push_assigns_a_stable_id_across_projections() {
 /// with a data URL become `InputImage` parts.
 #[tokio::test]
 async fn mcp_input_sink_projects_text_and_image_attachments() {
-    let (mut session, _context) = make_session_and_context().await;
+    let (session, _context) = make_session_and_context().await;
     let session = Arc::new(session);
     let _ = session.self_weak.set(Arc::downgrade(&session));
 
