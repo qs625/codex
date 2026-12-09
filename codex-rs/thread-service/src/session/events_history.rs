@@ -2796,7 +2796,12 @@ impl Session {
                         strict_auto_review: false,
                     },
                 },
-                ReviewDecision::Abort | ReviewDecision::Denied | ReviewDecision::TimedOut => {
+                // A cancelled review (user abort) never granted anything: report
+                // "no response" so the caller keeps waiting/denies, instead of
+                // fabricating a default grant. Denied/TimedOut still answer with
+                // an empty (denied) grant so the tool call can proceed unescalated.
+                ReviewDecision::Abort => return None,
+                ReviewDecision::Denied | ReviewDecision::TimedOut => {
                     RequestPermissionsResponse {
                         permissions: RequestPermissionProfile::default(),
                         scope: PermissionGrantScope::Turn,
