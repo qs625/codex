@@ -9,12 +9,24 @@
 //! unloaded, which would make an offline thread unreachable. So we hold one
 //! long-lived "push" connection per server for the whole app-server process. It
 //! carries no thread identity itself; each push names its target thread in
-//! `params._meta.threadId`, and the owning [`McpPushChannelSink`] routes it
+//! `params.threadId` (a plain param, because rmcp drops `params._meta` for custom
+//! server notifications), and the owning [`McpPushChannelSink`] routes it
 //! (loading the thread first if needed).
 //!
 //! The channel is deliberately server-agnostic in shape but wired only for
 //! servers that actually push (lark today). A server without pushes simply
 //! never sends on it.
+//!
+//! Health is checked with an active `ping` (see [`run_push_channel`]) because
+//! rmcp's streamable-http client keeps its worker — and
+//! `is_transport_closed() == false` — after the server's SSE stream dies.
+//! Caveat: `ping` proves the request (POST) path, not that the GET SSE stream
+//! is alive. A clean SSE EOF (stream returns `None`, not `Err`) would not be
+//! caught by `ping` and is not auto-reconnected by rmcp; that residual case is
+//! accepted for now (lark never closes the common stream cleanly). Fully closing
+//! it needs the server to surface delivery failures (rmcp `CachedTx::cache_and_send`
+//! currently swallows the send error) so lark can fall back to `pending_inputs`
+//! on the same message — tracked as a follow-up.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -177,9 +189,10 @@ async fn wait_for_channel_failure(client: &RmcpClient, server_name: &str) -> Str
     // Loss-window note: once the server's SSE stream to this client dies but the
     // MCP session still exists on the server, a push sent in the gap is cached on
     // that (soon deleted) session and is not replayed to the rebuilt one. That
-    // gap is bounded by the probe interval. It does not apply to a lark restart
-    // (lark being down means its consumer is down too, so no events are routed
-    // and nothing is lost); it is only the rare "lark up but SSE blipped" case.
+    // gap is bounded by the probe interval plus the probe timeout (≈15s). It does
+    // not apply to a lark restart (lark being down means its consumer is down
+    // too, so no events are routed and nothing is lost); it is only the rare
+    // "lark up but SSE blipped" case.
     // When the probe fails we shut the client down, which DELETEs the session on
     // the server; lark's per-session Drop then clears the dead push peer and
     // subsequent messages fall back to pending_inputs until the channel is
