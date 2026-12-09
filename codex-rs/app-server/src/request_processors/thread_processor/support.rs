@@ -416,8 +416,10 @@ pub(super) fn unsupported_thread_store_operation(operation: &'static str) -> JSO
 }
 
 pub(super) fn thread_store_list_error(err: ThreadStoreError) -> JSONRPCErrorError {
+    let display = err.to_string();
     match err {
         ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
         ThreadStoreError::Unsupported { operation } => {
             unsupported_thread_store_operation(operation)
         }
@@ -426,8 +428,10 @@ pub(super) fn thread_store_list_error(err: ThreadStoreError) -> JSONRPCErrorErro
 }
 
 pub(crate) fn thread_store_resume_read_error(err: ThreadStoreError) -> JSONRPCErrorError {
+    let display = err.to_string();
     match err {
         ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
         ThreadStoreError::Unsupported { operation } => {
             unsupported_thread_store_operation(operation)
         }
@@ -453,8 +457,10 @@ pub(super) fn thread_store_archive_error(
     operation: &str,
     err: ThreadStoreError,
 ) -> JSONRPCErrorError {
+    let display = err.to_string();
     match err {
         ThreadStoreError::InvalidRequest { message } => invalid_request(message),
+        ThreadStoreError::RolloutNotFound { .. } => invalid_request(display),
         ThreadStoreError::Unsupported {
             operation: unsupported_operation,
         } => unsupported_thread_store_operation(unsupported_operation),

@@ -266,15 +266,12 @@ impl ThreadRequestProcessor {
         Ok((ThreadArchiveResponse {}, archived_thread_ids))
     }
 
-    fn thread_archive_missing_rollout_message(thread_id: ThreadId) -> String {
-        format!("no rollout found for thread id {thread_id}")
-    }
-
     fn is_missing_rollout_for_thread(err: &ThreadStoreError, thread_id: ThreadId) -> bool {
         matches!(
             err,
-            ThreadStoreError::InvalidRequest { message }
-                if message == &Self::thread_archive_missing_rollout_message(thread_id)
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if *missing_thread_id == thread_id
         )
     }
 }

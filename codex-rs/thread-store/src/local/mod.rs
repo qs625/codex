@@ -2273,7 +2273,10 @@ mod tests {
             })
             .await
             .expect_err("active-only read should reject archived live thread");
-        assert!(matches!(err, ThreadStoreError::InvalidRequest { .. }));
+        assert!(matches!(
+            err,
+            ThreadStoreError::RolloutNotFound { .. }
+        ));
 
         let err = store
             .load_history(LoadThreadHistoryParams {
@@ -2752,9 +2755,13 @@ mod tests {
             .await
             .expect_err("an unmaterialized new thread has no rollout to read");
         assert!(
-            matches!(&err, ThreadStoreError::InvalidRequest { message }
-                if message == &format!("no rollout found for thread id {thread_id}")),
-            "the read must fail with the exact same message as before the fast path; got {err:?}"
+            matches!(
+                &err,
+                ThreadStoreError::RolloutNotFound {
+                    thread_id: missing_thread_id,
+                } if *missing_thread_id == thread_id
+            ),
+            "the read must report a missing rollout for this thread; got {err:?}"
         );
         assert_eq!(
             store
@@ -2810,8 +2817,12 @@ mod tests {
             .await
             .expect_err("archived rollouts are not eligible without include_archived");
         assert!(
-            matches!(&err, ThreadStoreError::InvalidRequest { message }
-                if message == &format!("no rollout found for thread id {thread_id}")),
+            matches!(
+                &err,
+                ThreadStoreError::RolloutNotFound {
+                    thread_id: missing_thread_id,
+                } if *missing_thread_id == thread_id
+            ),
             "got {err:?}"
         );
     }

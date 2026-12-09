@@ -1292,10 +1292,11 @@ impl ThreadRequestProcessor {
                     persisted_items: history.map(|history| history.items),
                 }))
             }
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message == format!("no rollout found for thread id {thread_id}") =>
-            {
-                Ok(None)
+            Err(ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            }) if missing_thread_id == thread_id => Ok(None),
+            Err(err @ ThreadStoreError::RolloutNotFound { .. }) => {
+                Err(ThreadReadViewError::InvalidRequest(err.to_string()))
             }
             Err(ThreadStoreError::ThreadNotFound {
                 thread_id: missing_thread_id,
@@ -1542,8 +1543,12 @@ impl ThreadRequestProcessor {
 
         match read_thread_history_items(self.thread_store.as_ref(), thread_id).await {
             Ok(items) => return Ok(items),
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message == format!("no rollout found for thread id {thread_id}") => {}
+            Err(ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            }) if missing_thread_id == thread_id => {}
+            Err(err @ ThreadStoreError::RolloutNotFound { .. }) => {
+                return Err(ThreadReadViewError::InvalidRequest(err.to_string()));
+            }
             Err(ThreadStoreError::ThreadNotFound {
                 thread_id: missing_thread_id,
             }) if missing_thread_id == thread_id => {}

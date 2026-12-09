@@ -180,9 +180,7 @@ async fn read_thread_after_writer_miss(
 
     let path = resolve_rollout_path(store, thread_id, params.include_archived)
         .await?
-        .ok_or_else(|| ThreadStoreError::InvalidRequest {
-            message: format!("no rollout found for thread id {thread_id}"),
-        })?;
+        .ok_or_else(|| ThreadStoreError::RolloutNotFound { thread_id })?;
 
     let thread = if params.include_history {
         read_thread_with_history_from_rollout_path(store, path).await?
@@ -649,9 +647,7 @@ pub(super) async fn read_restart_history_items(
 ) -> ThreadStoreResult<Vec<RolloutItem>> {
     let path = resolve_rollout_path(store, thread_id, /*include_archived*/ true)
         .await?
-        .ok_or_else(|| ThreadStoreError::InvalidRequest {
-            message: format!("no rollout found for thread id {thread_id}"),
-        })?;
+        .ok_or_else(|| ThreadStoreError::RolloutNotFound { thread_id })?;
     let path = resolve_current_segment_path(path.as_path())
         .await
         .unwrap_or(path);
@@ -1753,13 +1749,12 @@ mod tests {
             })
             .await
             .expect_err("active-only read should fail for archived rollout");
-        let ThreadStoreError::InvalidRequest { message } = active_only_err else {
-            panic!("expected invalid request error");
-        };
-        assert_eq!(
-            message,
-            format!("no rollout found for thread id {thread_id}")
-        );
+        assert!(matches!(
+            active_only_err,
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if missing_thread_id == thread_id
+        ));
 
         let thread = store
             .read_thread(ReadThreadParams {
@@ -2704,13 +2699,12 @@ mod tests {
             })
             .await
             .expect_err("active-only read should fail for archived metadata");
-        let ThreadStoreError::InvalidRequest { message } = active_only_err else {
-            panic!("expected invalid request error");
-        };
-        assert_eq!(
-            message,
-            format!("no rollout found for thread id {thread_id}")
-        );
+        assert!(matches!(
+            active_only_err,
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if missing_thread_id == thread_id
+        ));
 
         let thread = store
             .read_thread(ReadThreadParams {
@@ -2789,13 +2783,12 @@ mod tests {
             .await
             .expect_err("read should fail without rollout");
 
-        let ThreadStoreError::InvalidRequest { message } = err else {
-            panic!("expected invalid request error");
-        };
-        assert_eq!(
-            message,
-            format!("no rollout found for thread id {thread_id}")
-        );
+        assert!(matches!(
+            err,
+            ThreadStoreError::RolloutNotFound {
+                thread_id: missing_thread_id,
+            } if missing_thread_id == thread_id
+        ));
     }
 
     #[tokio::test]

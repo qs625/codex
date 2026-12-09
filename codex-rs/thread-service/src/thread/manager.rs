@@ -2102,14 +2102,13 @@ impl ThreadServiceState {
                 ThreadStoreError::ThreadNotFound { thread_id } => {
                     ProtocolErr::ThreadNotFound(thread_id)
                 }
+                ThreadStoreError::RolloutNotFound { thread_id } => {
+                    ProtocolErr::ThreadNotFound(thread_id)
+                }
                 ThreadStoreError::InvalidRequest { message } => {
-                    if message.starts_with("no rollout found for thread id ") {
-                        ProtocolErr::ThreadNotFound(thread_id)
-                    } else {
-                        ProtocolErr::Fatal(format!(
-                            "failed to read stored thread {thread_id}: invalid thread-store request: {message}"
-                        ))
-                    }
+                    ProtocolErr::Fatal(format!(
+                        "failed to read stored thread {thread_id}: invalid thread-store request: {message}"
+                    ))
                 }
                 err => ProtocolErr::Fatal(format!("failed to read stored thread {thread_id}: {err}")),
             })
@@ -2384,11 +2383,7 @@ impl ThreadServiceState {
             Ok(thread) if thread.archived_at.is_some() => Ok(false),
             Ok(_) => self.archive_existing_thread_for_agent_delete(thread_id).await,
             Err(ThreadStoreError::ThreadNotFound { .. }) => Ok(false),
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message.contains("no rollout found for thread id") =>
-            {
-                Ok(false)
-            }
+            Err(ThreadStoreError::RolloutNotFound { .. }) => Ok(false),
             Err(err) => Err(thread_store_rollout_read_error(err)),
         }
     }
@@ -2406,11 +2401,7 @@ impl ThreadServiceState {
             // A metadata row can outlive its rollout. The previous read-then-
             // archive path reported that case as "nothing to archive", so keep
             // the same outcome for the metadata fast path.
-            Err(ThreadStoreError::InvalidRequest { message })
-                if message.contains("no rollout found for thread id") =>
-            {
-                Ok(false)
-            }
+            Err(ThreadStoreError::RolloutNotFound { .. }) => Ok(false),
             Err(err) => Err(thread_store_rollout_read_error(err)),
         }
     }
@@ -3738,17 +3729,21 @@ async fn wait_for_agent_delete_termination(
 
 #[allow(clippy::manual_async_fn)]
 fn thread_store_rollout_read_error(err: ThreadStoreError) -> ProtocolErr {
+    let display = err.to_string();
     match err {
         ThreadStoreError::ThreadNotFound { thread_id } => ProtocolErr::ThreadNotFound(thread_id),
         ThreadStoreError::InvalidRequest { message } => ProtocolErr::InvalidRequest(message),
+        ThreadStoreError::RolloutNotFound { .. } => ProtocolErr::InvalidRequest(display),
         err => ProtocolErr::Fatal(format!("failed to read thread by rollout path: {err}")),
     }
 }
 
 fn thread_store_metadata_update_error(thread_id: ThreadId, err: ThreadStoreError) -> ProtocolErr {
+    let display = err.to_string();
     match err {
         ThreadStoreError::ThreadNotFound { thread_id } => ProtocolErr::ThreadNotFound(thread_id),
         ThreadStoreError::InvalidRequest { message } => ProtocolErr::InvalidRequest(message),
+        ThreadStoreError::RolloutNotFound { .. } => ProtocolErr::InvalidRequest(display),
         ThreadStoreError::Unsupported { operation } => ProtocolErr::UnsupportedOperation(format!(
             "thread metadata update is not supported by this store: {operation}"
         )),
