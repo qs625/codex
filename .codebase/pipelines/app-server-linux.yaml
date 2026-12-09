@@ -49,8 +49,12 @@ jobs:
         commands:
           - 'echo "::set-output name=scope::$( [ "${CI_HEAD_BRANCH:-}" = main ] && echo main || echo branch )"'
           # Bits rejects cache keys containing "/" (branch names like ci/foo),
-          # so sanitize the branch segment to "_".
-          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || echo "$(echo "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_")-${CI_HEAD_SHA:-nosha}" )"'
+          # so sanitize the branch segment to "_". It also rejects keys longer
+          # than 128 chars: the full branch + 40-char sha suffix produced
+          # 130-135 char keys, whose restore AND save both failed with
+          # "illegal cache key" (run 1269540497410). Per-commit uniqueness only
+          # needs the 12-char sha prefix, so cap the branch segment at 24 chars.
+          - 'echo "::set-output name=suffix::$( [ "${CI_HEAD_BRANCH:-}" = main ] && date -u +%Y%m%d || printf "%s-%s" "$(printf "%s" "${CI_HEAD_BRANCH:-unknown}" | tr "/" "_" | cut -c1-24)" "$(printf "%s" "${CI_HEAD_SHA:-nosha}" | cut -c1-12)" )"'
       - id: cargo_checksum
         uses: actions/checksum@v1
         inputs:
@@ -143,7 +147,7 @@ jobs:
       #   build-metadata.txt            git sha + rustc/cargo versions + file(1)
       # Uploading the stripped binary (~216MB on the devbox build vs ~646MB
       # unstripped) keeps the artifact small; the unstripped hash is kept so a
-      # later check can tell whether stripping is the only difference.
+      # candidate unstripped binary can later be verified against this build.
       - id: package
         name: Package artifact
         commands:
