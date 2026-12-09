@@ -305,7 +305,8 @@ test("tools/list publishes browser, manage_project_tasks, publish_artifact, repl
     assert.equal(task.inputSchema.type, "object");
     assert.ok(task.inputSchema.properties.action.enum.includes("list"));
     const reply = listed.find((tool) => tool.name === "reply");
-    assert.match(reply.description, /only channel that delivers an answer/);
+    assert.match(reply.description, /channel that delivers an answer for an inbound client input/);
+    assert.match(reply.description, /lark_reply_message/);
     assert.match(reply.description, /not shown as a reply/);
   } finally {
     await server.stop();
@@ -711,16 +712,11 @@ test("runtime restart reply is written before the shutdown it schedules can fini
 });
 
 function makeClientToolTools(overrides = {}) {
-  const replies = [];
   const tools = createBrowserMcpTools({
     entries: () => [],
-    sendExternalReply: async (payload) => {
-      replies.push(payload);
-      return overrides.sendResult ?? { ok: true };
-    },
-    ...overrides.adapter,
+    ...overrides,
   });
-  return { tools, replies };
+  return { tools };
 }
 
 test("tools/call publish_artifact returns the normalized artifact as a typed result", async () => {
@@ -769,8 +765,8 @@ test("tools/call publish_artifact reports invalid arguments as a typed tool erro
   }
 });
 
-test("reply with source=lark sends through the lark transport by message_id", async () => {
-  const { tools, replies } = makeClientToolTools();
+test("reply rejects source=lark and points at the lark MCP tool", async () => {
+  const { tools } = makeClientToolTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
@@ -786,76 +782,16 @@ test("reply with source=lark sends through the lark transport by message_id", as
         _meta: { threadId: "A" },
       },
     });
-    assert.equal(reply.result.isError, false);
-    assert.equal(reply.result.structuredContent.delivered, true);
-    assert.equal(reply.result.structuredContent.source, "lark");
-    assert.equal(reply.result.structuredContent.message_id, "om_1");
-    assert.deepEqual(replies, [
-      {
-        source: { kind: "external_app", label: "lark", ref: "om_1" },
-        ref: "om_1",
-        body: { type: "text", text: "收到" },
-        replyInThread: false,
-        idempotencyKey: undefined,
-      },
-    ]);
-  } finally {
-    await server.stop();
-  }
-});
-
-test("reply passes reply_in_thread and idempotency_key through to the lark transport", async () => {
-  const { tools, replies } = makeClientToolTools();
-  const { server, post } = startTaskServer(tools);
-  const endpoint = await server.start();
-  try {
-    const reply = await post(endpoint, {
-      id: 1, method: "tools/call",
-      params: {
-        name: "reply",
-        arguments: {
-          source: "lark",
-          message_id: "om_thread",
-          reply_in_thread: true,
-          idempotency_key: "abc-123",
-          content: { type: "text", text: "收到" },
-        },
-        _meta: { threadId: "A" },
-      },
-    });
-    assert.equal(reply.result.isError, false);
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0].ref, "om_thread");
-    assert.equal(replies[0].replyInThread, true);
-    assert.equal(replies[0].idempotencyKey, "abc-123");
-  } finally {
-    await server.stop();
-  }
-});
-
-test("reply with source=lark requires message_id", async () => {
-  const { tools, replies } = makeClientToolTools();
-  const { server, post } = startTaskServer(tools);
-  const endpoint = await server.start();
-  try {
-    const reply = await post(endpoint, {
-      id: 1, method: "tools/call",
-      params: {
-        name: "reply",
-        arguments: { source: "lark", content: { type: "text", text: "hi" } },
-        _meta: { threadId: "A" },
-      },
-    });
     assert.equal(reply.result.isError, true);
     assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
-    assert.deepEqual(replies, []);
+    assert.match(reply.result.structuredContent.error.message, /lark_reply_message/);
   } finally {
     await server.stop();
   }
 });
 
-test("reply with message_id but no source infers lark instead of silently acking", async () => {
-  const { tools, replies } = makeClientToolTools();
+test("reply with message_id but no source is rejected instead of silently acking", async () => {
+  const { tools } = makeClientToolTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
@@ -867,103 +803,44 @@ test("reply with message_id but no source infers lark instead of silently acking
         _meta: { threadId: "A" },
       },
     });
-    assert.equal(reply.result.isError, false);
-    assert.equal(reply.result.structuredContent.delivered, true);
-    assert.equal(reply.result.structuredContent.source, "lark");
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0].ref, "om_infer");
-  } finally {
-    await server.stop();
-  }
-});
-
-test("reply normalizes source case and message_id whitespace", async () => {
-  const { tools, replies } = makeClientToolTools();
-  const { server, post } = startTaskServer(tools);
-  const endpoint = await server.start();
-  try {
-    const reply = await post(endpoint, {
-      id: 1, method: "tools/call",
-      params: {
-        name: "reply",
-        arguments: {
-          source: " Lark ",
-          message_id: "  om_padded  ",
-          content: { type: "text", text: "hi" },
-        },
-        _meta: { threadId: "A" },
-      },
-    });
-    assert.equal(reply.result.isError, false);
-    assert.equal(reply.result.structuredContent.message_id, "om_padded");
-    assert.equal(replies.length, 1);
-    assert.equal(replies[0].ref, "om_padded");
-  } finally {
-    await server.stop();
-  }
-});
-
-test("reply rejects a lark content type with a missing required field", async () => {
-  const { tools, replies } = makeClientToolTools();
-  const { server, post } = startTaskServer(tools);
-  const endpoint = await server.start();
-  try {
-    const reply = await post(endpoint, {
-      id: 1, method: "tools/call",
-      params: {
-        name: "reply",
-        arguments: {
-          source: "lark",
-          message_id: "om_1",
-          content: { type: "video", video: "file_v" },
-        },
-        _meta: { threadId: "A" },
-      },
-    });
     assert.equal(reply.result.isError, true);
     assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
-    assert.deepEqual(replies, []);
+    assert.match(reply.result.structuredContent.error.message, /lark_reply_message/);
   } finally {
     await server.stop();
   }
 });
 
-test("reply tool schema is source-addressed and advertises reply_in_thread, idempotency_key, and all lark content types", async () => {
+test("reply tool schema is client-only", async () => {
   const { tools } = makeClientToolTools();
   const tool = tools.tools.find((entry) => entry.name === "reply");
   assert.ok(tool, "reply tool must be published");
-  assert.deepEqual(tool.inputSchema.properties.source.enum, ["client", "lark"]);
-  assert.ok(tool.inputSchema.properties.message_id, "message_id is exposed");
+  assert.deepEqual(tool.inputSchema.properties.source.enum, ["client"]);
   assert.equal(
-    tool.inputSchema.properties.input_id,
+    tool.inputSchema.properties.message_id,
     undefined,
-    "reply no longer exposes input_id",
+    "reply no longer exposes message_id",
+  );
+  assert.equal(
+    tool.inputSchema.properties.reply_in_thread,
+    undefined,
+    "reply no longer exposes reply_in_thread",
+  );
+  assert.equal(
+    tool.inputSchema.properties.idempotency_key,
+    undefined,
+    "reply no longer exposes idempotency_key",
   );
   assert.deepEqual(tool.inputSchema.required, ["content"]);
-  assert.ok(tool.inputSchema.properties.reply_in_thread, "reply_in_thread is exposed");
-  assert.equal(tool.inputSchema.properties.reply_in_thread.type, "boolean");
-  assert.ok(tool.inputSchema.properties.idempotency_key, "idempotency_key is exposed");
-  assert.equal(tool.inputSchema.properties.idempotency_key.maxLength, 50);
   const contentTypes = tool.inputSchema.properties.content.anyOf
     .map((branch) => branch.properties.type.enum[0])
     .sort();
-  assert.deepEqual(contentTypes, [
-    "artifact",
-    "audio",
-    "file",
-    "image",
-    "markdown",
-    "post",
-    "text",
-    "video",
-  ]);
-  assert.match(tool.description, /quote/i);
-  assert.match(tool.description, /reply_in_thread/);
-  assert.match(tool.description, /message_id/);
+  assert.deepEqual(contentTypes, ["artifact", "text"]);
+  assert.match(tool.description, /lark_reply_message/);
 });
 
-test("reply rejects artifact content for lark without pretending success", async () => {
-  const { tools, replies } = makeClientToolTools();
+test("reply rejects artifact content for an unknown source without pretending success", async () => {
+  const { tools } = makeClientToolTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
@@ -972,23 +849,21 @@ test("reply rejects artifact content for lark without pretending success", async
       params: {
         name: "reply",
         arguments: {
-          source: "lark",
-          message_id: "om_1",
+          source: "agent",
           content: { type: "artifact", title: "T", mimeType: "text/html", content: "<p>x</p>" },
         },
         _meta: { threadId: "A" },
       },
     });
     assert.equal(reply.result.isError, true);
-    assert.equal(reply.result.structuredContent.error.code, "unsupported_content");
-    assert.deepEqual(replies, []);
+    assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
   } finally {
     await server.stop();
   }
 });
 
 test("reply with the default client source never duplicates a bubble but returns artifact content", async () => {
-  const { tools, replies } = makeClientToolTools();
+  const { tools } = makeClientToolTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
@@ -1004,7 +879,6 @@ test("reply with the default client source never duplicates a bubble but returns
     assert.equal(text.result.structuredContent.ok, true);
     assert.equal(text.result.structuredContent.source, "client");
     assert.equal(text.result.structuredContent.artifact, undefined);
-    assert.deepEqual(replies, []);
 
     const artifact = await post(endpoint, {
       id: 2, method: "tools/call",
@@ -1025,7 +899,7 @@ test("reply with the default client source never duplicates a bubble but returns
 });
 
 test("reply rejects an unknown source with a typed error", async () => {
-  const { tools, replies } = makeClientToolTools();
+  const { tools } = makeClientToolTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
   try {
@@ -1043,7 +917,6 @@ test("reply rejects an unknown source with a typed error", async () => {
     assert.equal(reply.error, undefined);
     assert.equal(reply.result.isError, true);
     assert.equal(reply.result.structuredContent.error.code, "invalid_arguments");
-    assert.deepEqual(replies, []);
   } finally {
     await server.stop();
   }

@@ -811,10 +811,9 @@ export const EventRow = memo(function EventRow({
 }, areEventRowPropsEqual);
 
 /**
- * Reply result card for external-app sources. Shows the delivery state, source,
- * quoted content, and (only for `unavailable`) a "resend this content" action.
- * No ref / target chip / message id is shown; ownership stays with the input
- * cluster on the right.
+ * Reply result card for delivered external-app replies. Shows the delivery
+ * state, source, and quoted content. No ref / target chip / message id is
+ * shown; ownership stays with the input cluster on the right.
  */
 export const ReplyCardRow = memo(function ReplyCardRow({
   entry,
@@ -822,44 +821,11 @@ export const ReplyCardRow = memo(function ReplyCardRow({
   entry: ConversationEntry;
 }) {
   const { t } = useI18n("conversation");
-  const [resendState, setResendState] = useState<
-    "idle" | "sending" | "sent" | "failed"
-  >("idle");
-  const [resendError, setResendError] = useState<string | null>(null);
   const card = entry.replyCard;
   if (!card) {
     return null;
   }
-  const { status, sourceLabel, quotedText, reason, canResend, resendContent, replyInThread } = card;
-  const handleResend = async () => {
-    if (resendState === "sending" || !resendContent) return;
-    const resend =
-      typeof window === "undefined" ? undefined : window.codexDesktop?.resendReply;
-    if (!resend) {
-      setResendState("failed");
-      setResendError(t("replyResendUnavailable"));
-      return;
-    }
-    setResendState("sending");
-    setResendError(null);
-    try {
-      const result = await resend({
-        threadId: card.threadId,
-        messageId: card.messageId,
-        content: resendContent,
-        replyInThread: replyInThread === true,
-      });
-      if (result?.ok) {
-        setResendState("sent");
-      } else {
-        setResendState("failed");
-        setResendError(result?.error?.message ?? null);
-      }
-    } catch (error) {
-      setResendState("failed");
-      setResendError(error instanceof Error ? error.message : null);
-    }
-  };
+  const { status, sourceLabel, quotedText, reason } = card;
   const title =
     status === "delivered"
       ? t("replyDelivered")
@@ -897,21 +863,6 @@ export const ReplyCardRow = memo(function ReplyCardRow({
           <blockquote className="reply-card-quote">{quotedText}</blockquote>
         ) : null}
         {reason ? <p className="reply-card-reason">{reason}</p> : null}
-        {canResend ? (
-          <div className="reply-card-actions">
-            <button
-              type="button"
-              className="reply-card-resend"
-              disabled={resendState === "sending" || resendState === "sent"}
-              onClick={handleResend}
-            >
-              {resendState === "sent" ? t("replyDelivered") : t("replyResend")}
-            </button>
-            {resendState === "failed" && resendError ? (
-              <span className="reply-card-resend-error">{resendError}</span>
-            ) : null}
-          </div>
-        ) : null}
       </div>
     </article>
   );

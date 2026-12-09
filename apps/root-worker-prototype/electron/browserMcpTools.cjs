@@ -71,40 +71,23 @@ const projectTaskTool = buildProjectTaskToolSpec();
 const artifactTool = buildArtifactMcpTool();
 
 const REPLY_TOOL_NAME = "reply";
-// Reply addressing is by source, not by a per-input id the model has to carry.
-// Client inputs need no addressing at all (the agent message is the reply);
-// external-app inputs carry their platform message id in the inbound text.
-const REPLY_SOURCES = ["client", "lark"];
+// `reply` only answers client inputs. Feishu/Lark replies belong to the lark
+// MCP server's own `lark_reply_message` tool, which owns the transport.
+const REPLY_SOURCES = ["client"];
 const replyTool = {
   name: REPLY_TOOL_NAME,
   description:
-    "Reply to an inbound input, addressed by where it came from. This is the only channel that delivers an answer to the user for an inbound input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving an input you must call reply or the user sees no answer. The `source` field selects the transport and defaults to `client` (the App UI): client text becomes the visible reply row and client artifact content reuses the publish_artifact rendering and MIME whitelist. For an external app (currently Feishu/Lark) pass source=\"lark\" and set `message_id` to the inbound message id from the input's structured text (message.id, e.g. om_...). For Feishu/Lark the content.type picks the transport: text (plain text), markdown (auto-converted to a post), post (raw Feishu post JSON), image/file/video/audio (uploaded key or http(s) URL; local paths are rejected, upload first), or artifact (local render only, not delivered to Lark). There is no separate quote field: a reply automatically quotes the parent message, so to quote a different message reply to that message. When the inbound Lark input is inside a thread (its structured text has a non-null thread.thread_id), set reply_in_thread=true to answer inside the same thread; leave it false for direct messages and normal group chat. Idempotency keys are optional (<=50 chars) and prevent duplicate sends for an hour.",
+    "Reply to a client input in the App UI. This is the channel that delivers an answer for an inbound client input: ordinary assistant text and tool calls are treated as your own thinking and are not shown as a reply, so after receiving a client input you must call reply or the user sees no answer. Text replies render as a visible reply row; artifact content reuses the publish_artifact rendering and MIME whitelist. Feishu/Lark inputs are NOT answered here: call the lark MCP server's `lark_reply_message` with the inbound `message_id` instead (the lark server owns the transport, profile, and thread flag). Passing source=\"lark\" to this tool is rejected with a typed error that points at `lark_reply_message`.",
   inputSchema: schema({
     source: {
       type: "string",
       enum: REPLY_SOURCES,
       description:
-        "Where the inbound input came from: `client` (the App UI, default) or `lark` (Feishu/Lark).",
-    },
-    message_id: {
-      type: "string",
-      description:
-        "Lark only, required when source=\"lark\": the inbound message id from the input's structured text (message.id, e.g. om_...).",
-    },
-    reply_in_thread: {
-      type: "boolean",
-      description:
-        "Feishu/Lark only. Reply inside the original thread. Set true when the inbound message is a thread message (structured text thread.thread_id is non-null); keep false for direct messages and normal group chat.",
-    },
-    idempotency_key: {
-      type: "string",
-      description:
-        "Feishu/Lark only. Optional idempotency key (<=50 characters); the same key will not send twice within an hour.",
-      maxLength: 50,
+        "Only `client` is supported here. Feishu/Lark replies go through the lark MCP server's `lark_reply_message`.",
     },
     content: {
       description:
-        "Reply payload, discriminated by type. text/markdown/post/image/file/video/audio are delivered to Feishu/Lark; artifact is rendered locally only.",
+        "Reply payload, discriminated by type. Text is the visible reply row; artifact is rendered locally.",
       anyOf: [
         {
           type: "object",
@@ -113,95 +96,6 @@ const replyTool = {
           properties: {
             type: { type: "string", enum: ["text"] },
             text: { type: "string", description: "Reply text." },
-          },
-        },
-        {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "markdown"],
-          properties: {
-            type: { type: "string", enum: ["markdown"] },
-            markdown: {
-              type: "string",
-              description:
-                "Markdown text; lark-cli converts it to a post (supports headings, lists, links, code blocks).",
-            },
-          },
-        },
-        {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "content"],
-          properties: {
-            type: { type: "string", enum: ["post"] },
-            content: {
-              type: "string",
-              description:
-                "Raw Feishu post message JSON (a JSON-encoded string), e.g. {\"zh_cn\":{\"title\":\"...\",\"content\":[[{\"tag\":\"text\",\"text\":\"...\"}]]}}.",
-            },
-            msgType: {
-              type: "string",
-              description: "Feishu msg_type for the JSON body; defaults to post.",
-            },
-            attachments: {
-              type: "array",
-              items: { type: "string" },
-              description:
-                "Optional file keys (file_xxx) for the post attachment zone. Post content only.",
-            },
-          },
-        },
-        {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "image"],
-          properties: {
-            type: { type: "string", enum: ["image"] },
-            image: {
-              type: "string",
-              description: "Uploaded image key (img_xxx) or http(s) URL. Local paths are not supported.",
-            },
-          },
-        },
-        {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "file"],
-          properties: {
-            type: { type: "string", enum: ["file"] },
-            file: {
-              type: "string",
-              description: "Uploaded file key (file_xxx) or http(s) URL. Local paths are not supported.",
-            },
-          },
-        },
-        {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "video", "videoCover"],
-          properties: {
-            type: { type: "string", enum: ["video"] },
-            video: {
-              type: "string",
-              description: "Uploaded video file key (file_xxx) or http(s) URL.",
-            },
-            videoCover: {
-              type: "string",
-              description: "Uploaded cover image key (img_xxx) or http(s) URL. Required.",
-            },
-          },
-        },
-        {
-          type: "object",
-          additionalProperties: false,
-          required: ["type", "audio"],
-          properties: {
-            type: { type: "string", enum: ["audio"] },
-            audio: {
-              type: "string",
-              description:
-                "Uploaded audio key (file_xxx) or http(s) URL. Feishu audio messages must be Opus; use type=file for other audio formats.",
-            },
           },
         },
         {
@@ -249,10 +143,9 @@ function artifactCallResult(normalized) {
   return replyResult(payload, false);
 }
 
-// `reply` dispatch, addressed by source. Client inputs need no per-input id;
-// external-app inputs already carry their platform message id in the inbound
-// text, which the model passes back as `message_id`.
-async function callReplyTool(input, { adapter, threadId } = {}) {
+// `reply` answers a client input only. Feishu/Lark replies are the lark MCP
+// server's own `lark_reply_message` tool; this tool never delivers externally.
+async function callReplyTool(input) {
   const content = input?.content;
   if (!content || typeof content !== "object" || Array.isArray(content)) {
     return replyError("invalid_arguments", "reply requires a content object");
@@ -261,24 +154,21 @@ async function callReplyTool(input, { adapter, threadId } = {}) {
     typeof input?.source === "string" ? input.source.trim().toLowerCase() : "";
   const messageId =
     typeof input?.message_id === "string" ? input.message_id.trim() : "";
-  // A lark message id without an explicit source still means a lark reply; do
-  // not silently fall back to client and report success without delivering.
-  const source = explicitSource || (messageId ? "lark" : "client");
-  const replyInThread = input?.reply_in_thread === true;
-  const idempotencyKey =
-    typeof input?.idempotency_key === "string" && input.idempotency_key.trim()
-      ? input.idempotency_key.trim()
-      : undefined;
-  if (source === "client") {
-    return callClientReply(content);
+  // A lark message id without an explicit source is still a lark reply; route
+  // it to the same typed redirect instead of silently acking as a client reply.
+  if (explicitSource === "lark" || (!explicitSource && messageId)) {
+    return replyError(
+      "invalid_arguments",
+      "source=\"lark\" is not handled by this tool. Call the lark MCP server's lark_reply_message with the inbound message_id instead.",
+    );
   }
-  if (source === "lark") {
-    return callLarkReply(content, messageId, { adapter, replyInThread, idempotencyKey });
+  if (explicitSource && explicitSource !== "client") {
+    return replyError(
+      "invalid_arguments",
+      "reply source must be one of: client",
+    );
   }
-  return replyError(
-    "invalid_arguments",
-    "reply source must be one of: client, lark",
-  );
+  return callClientReply(content);
 }
 
 // The agent's own message already is the reply; never duplicate a text bubble.
@@ -311,95 +201,6 @@ function callClientReply(content) {
     source: "client",
     note: "Client input replies need no extra delivery; the agent message itself is the reply.",
   }, false);
-}
-
-// Feishu/Lark replies are addressed by the inbound message id, which the model
-// reads from the input's structured text (`message.id`).
-async function callLarkReply(content, messageId, { adapter, replyInThread, idempotencyKey }) {
-  if (!messageId) {
-    return replyError(
-      "invalid_arguments",
-      "source=\"lark\" requires message_id: the inbound message.id from the input's structured text (e.g. om_...).",
-    );
-  }
-  if (content.type === "artifact") {
-    // Artifact replies reuse publish_artifact's whitelist for local rendering,
-    // but artifacts are not delivered to Feishu/Lark: do not silently drop it.
-    return replyError(
-      "unsupported_content",
-      "Artifact content is rendered locally and is not delivered to Feishu/Lark; use text, markdown, post, or a media type to send a Lark reply.",
-    );
-  }
-  const body = normalizeLarkReplyContent(content);
-  if (!body) {
-    return replyError(
-      "invalid_arguments",
-      "reply content.type must be one of text, markdown, post, image, file, video, or audio",
-    );
-  }
-  const delivered =
-    typeof adapter?.sendExternalReply === "function"
-      ? await adapter.sendExternalReply({
-          source: { kind: "external_app", label: "lark", ref: messageId },
-          ref: messageId,
-          body,
-          replyInThread,
-          idempotencyKey,
-        })
-      : { ok: false, error: { code: "unavailable", message: "No external reply transport." } };
-  if (delivered?.ok === true) {
-    return replyResult(
-      { ok: true, source: "lark", message_id: messageId, delivered: true },
-      false,
-    );
-  }
-  return replyResult({
-    ok: false,
-    error: delivered?.error ?? {
-      code: "unavailable",
-      message: "The external app did not accept the reply.",
-    },
-  }, true);
-}
-
-/// Lark reply content types the transport understands.
-const LARK_REPLY_CONTENT_TYPES = new Set([
-  "text",
-  "markdown",
-  "post",
-  "image",
-  "file",
-  "video",
-  "audio",
-]);
-
-/// Tool-boundary validation: reject unknown types and missing required fields
-/// here so the model gets a typed `invalid_arguments` even before dispatch.
-/// `larkReply.cjs` re-validates (sizes, media path rules, idempotency length) as
-/// the transport's own guard, since it also serves the resend path directly.
-function normalizeLarkReplyContent(content) {
-  if (!LARK_REPLY_CONTENT_TYPES.has(content.type)) {
-    return null;
-  }
-  const nonEmpty = (value) => typeof value === "string" && value.trim();
-  switch (content.type) {
-    case "text":
-      return nonEmpty(content.text) ? content : null;
-    case "markdown":
-      return nonEmpty(content.markdown) ? content : null;
-    case "post":
-      return nonEmpty(content.content) ? content : null;
-    case "image":
-      return nonEmpty(content.image) ? content : null;
-    case "file":
-      return nonEmpty(content.file) ? content : null;
-    case "video":
-      return nonEmpty(content.video) && nonEmpty(content.videoCover) ? content : null;
-    case "audio":
-      return nonEmpty(content.audio) ? content : null;
-    default:
-      return null;
-  }
 }
 
 // Render a `manage_project_tasks` outcome as a complete MCP CallToolResult.
@@ -774,7 +575,7 @@ function createBrowserMcpTools(adapter) {
         return artifactCallResult(normalizeArtifactArguments(input));
       }
       if (toolName === REPLY_TOOL_NAME) {
-        return callReplyTool(input, { adapter, threadId });
+        return callReplyTool(input);
       }
       if (isScheduleToolName(toolName)) {
         let store = null;
