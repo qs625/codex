@@ -375,6 +375,26 @@ pub fn upload_file_argv(
     }
 }
 
+/// `lark_add_reaction` -> `lark-cli im reactions create`.
+///
+/// The reaction payload rides `--data` as a JSON object, so `emoji_type` is
+/// never interpreted as a flag or file reference.
+pub fn add_reaction_argv(identity: Identity, message_id: &str, emoji_type: &str) -> Vec<String> {
+    let mut argv = base_argv(
+        &["im", "reactions", "create"],
+        identity,
+        /*with_json_format*/ true,
+    );
+    argv.push("--message-id".to_string());
+    argv.push(message_id.to_string());
+    push_flag(
+        &mut argv,
+        "--data",
+        json!({ "reaction_type": { "emoji_type": emoji_type } }).to_string(),
+    );
+    argv
+}
+
 /// `lark_list_messages` -> `lark-cli im +chat-messages-list`.
 pub fn list_messages_argv(
     identity: Identity,
@@ -532,6 +552,39 @@ mod tests {
         assert!(argv.iter().any(|a| a == "--new"));
         assert!(argv.iter().any(|a| a == "--force-init"));
         assert!(argv.windows(2).any(|w| w == ["--name", "morpheus-bot"]));
+    }
+
+    #[test]
+    fn add_reaction_argv_carries_message_id_and_json_data() {
+        let argv = add_reaction_argv(Identity::Bot, "om_1", "OnIt");
+        assert_eq!(
+            argv,
+            vec![
+                "lark-cli",
+                "im",
+                "reactions",
+                "create",
+                "--as",
+                "bot",
+                "--format",
+                "json",
+                "--message-id",
+                "om_1",
+                "--data",
+                "{\"reaction_type\":{\"emoji_type\":\"OnIt\"}}",
+            ]
+        );
+    }
+
+    #[test]
+    fn add_reaction_argv_with_profile_appends_profile_flag() {
+        let argv = with_profile(add_reaction_argv(Identity::Bot, "om_1", "OK"), "cli_app");
+        assert_eq!(
+            argv.windows(2)
+                .find(|window| window[0] == "--profile")
+                .map(|window| window[1].as_str()),
+            Some("cli_app")
+        );
     }
 
     #[test]

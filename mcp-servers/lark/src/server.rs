@@ -1,4 +1,4 @@
-//! `morpheus-lark-mcp` server: five semantic Feishu IM tools over stdio.
+//! `morpheus-lark-mcp` server: semantic Feishu IM tools over stdio/HTTP.
 //!
 //! Each tool translates to a single `lark-cli` invocation (see [`crate::cli`]).
 //! The server never talks to Feishu over HTTP itself; all auth and transport is
@@ -38,6 +38,7 @@ use crate::cli::MessageBody;
 use crate::cli::MessageOrder;
 use crate::cli::Recipient;
 use crate::cli::UploadKind;
+use crate::cli::add_reaction_argv as add_reaction_argv_for;
 use crate::cli::clamp_limit;
 use crate::cli::get_chat_argv;
 use crate::cli::list_messages_argv;
@@ -52,6 +53,7 @@ use crate::subscription::mcp_input_declared;
 
 pub const SEND_MESSAGE_TOOL: &str = "lark_send_message";
 pub const REPLY_MESSAGE_TOOL: &str = "lark_reply_message";
+pub const ADD_REACTION_TOOL: &str = "lark_add_reaction";
 pub const LIST_MESSAGES_TOOL: &str = "lark_list_messages";
 pub const SEARCH_MESSAGES_TOOL: &str = "lark_search_messages";
 pub const GET_CHAT_TOOL: &str = "lark_get_chat";
@@ -143,6 +145,15 @@ enum UploadKindArg {
     Audio,
     /// MP4 video, returned as a `file_...` key.
     Video,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AddReactionArgs {
+    /// Message id to react to (`om_...`).
+    message_id: String,
+    /// Feishu emoji type name, e.g. `OnIt`, `OK`, `DONE`, `SMILE`.
+    emoji_type: String,
 }
 
 impl From<UploadKindArg> for UploadKind {
@@ -246,6 +257,7 @@ impl LarkMcpServer {
             tools: Arc::new(vec![
                 send_message_tool(),
                 reply_message_tool(),
+                add_reaction_tool(),
                 list_messages_tool(),
                 search_messages_tool(),
                 get_chat_tool(),
@@ -643,6 +655,10 @@ impl ServerHandler for LarkMcpServer {
                 Ok(argv) => argv,
                 Err(err) => return Ok(err.into_tool_error()),
             },
+            ADD_REACTION_TOOL => match add_reaction_argv(self.identity, value) {
+                Ok(argv) => argv,
+                Err(err) => return Ok(err.into_tool_error()),
+            },
             UPLOAD_FILE_TOOL => match upload_argv(self.identity, value) {
                 Ok(argv) => argv,
                 Err(err) => return Ok(err.into_tool_error()),
@@ -798,6 +814,8 @@ enum ArgError {
     AttachmentsConflictFiles,
     IdempotencyKeyEmpty,
     IdempotencyKeyTooLong(usize),
+    ReactionMessageMissing,
+    ReactionEmojiMissing,
     InvalidMedia {
         field: &'static str,
         expected: &'static str,
@@ -826,6 +844,8 @@ impl ArgError {
             | ArgError::AttachmentsConflictFiles
             | ArgError::IdempotencyKeyEmpty
             | ArgError::IdempotencyKeyTooLong(_)
+            | ArgError::ReactionMessageMissing
+            | ArgError::ReactionEmojiMissing
             | ArgError::InvalidMedia { .. }
             | ArgError::InvalidJson { .. }
             | ArgError::MalformedArgs(_) => "lark_invalid_argument",
@@ -872,6 +892,12 @@ impl ArgError {
             ArgError::IdempotencyKeyTooLong(len) => format!(
                 "`idempotency_key` is {len} characters; the maximum is {MAX_IDEMPOTENCY_KEY_LEN}"
             ),
+            ArgError::ReactionMessageMissing => {
+                "`message_id` is required to add a reaction".to_string()
+            }
+            ArgError::ReactionEmojiMissing => {
+                "`emoji_type` must not be empty (e.g. OnIt, OK, DONE, SMILE)".to_string()
+            }
             ArgError::InvalidMedia { field, expected } => format!(
                 "`{field}` must be {expected}; upload the file first with lark_upload_file \
                  and pass the returned key"
@@ -1158,6 +1184,20 @@ fn reply_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError>
     ))
 }
 
+fn add_reaction_argv(identity: Identity, value: Value) -> Result<Vec<String>, ArgError> {
+    let args: AddReactionArgs =
+        serde_json::from_value(value).map_err(|err| ArgError::MalformedArgs(err.to_string()))?;
+    let message_id = args.message_id.trim();
+    if message_id.is_empty() {
+        return Err(ArgError::ReactionMessageMissing);
+    }
+    let emoji_type = args.emoji_type.trim();
+    if emoji_type.is_empty() {
+        return Err(ArgError::ReactionEmojiMissing);
+    }
+    Ok(add_reaction_argv_for(identity, message_id, emoji_type))
+}
+
 /// Resolve and validate an upload path: it must exist, be a regular file, and
 /// live under the current working directory or the system temp dir. Symlinks
 /// are resolved by `canonicalize` before the containment check.
@@ -1255,6 +1295,21 @@ fn reply_message_tool() -> Tool {
         Arc::new(schema::input_schema_for::<ReplyMessageArgs>()),
     );
     tool.annotations = Some(ToolAnnotations::new().destructive(true).open_world(true));
+    tool
+}
+
+fn add_reaction_tool() -> Tool {
+    let mut tool = Tool::new(
+        Cow::Borrowed(ADD_REACTION_TOOL),
+        Cow::Borrowed(
+            "Add an emoji reaction to an existing Feishu/Lark message by message_id. This is \
+             a reaction, not a text reply: use it to acknowledge a message (e.g. OnIt while \
+             working, DONE when finished). `emoji_type` is the Feishu emoji enum name, such as \
+             OnIt, OK, DONE, or SMILE. Use lark_reply_message to send a text reply instead.",
+        ),
+        Arc::new(schema::input_schema_for::<AddReactionArgs>()),
+    );
+    tool.annotations = Some(ToolAnnotations::new().open_world(true));
     tool
 }
 
@@ -1370,6 +1425,34 @@ mod tests {
             &std::env::temp_dir(),
         ));
         LarkMcpServer::new(Identity::Bot, store, router, creator)
+    }
+
+    #[test]
+    fn tools_list_exposes_add_reaction() {
+        let server = test_server();
+        let names: Vec<&str> = server.tools.iter().map(|tool| tool.name.as_ref()).collect();
+        assert!(
+            names.contains(&ADD_REACTION_TOOL),
+            "tools/list must expose {ADD_REACTION_TOOL}, got {names:?}"
+        );
+        let tool = server
+            .tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == ADD_REACTION_TOOL)
+            .expect("add_reaction tool");
+        assert_eq!(
+            tool.annotations
+                .as_ref()
+                .and_then(|annotations| annotations.open_world_hint),
+            Some(true)
+        );
+        assert_eq!(
+            tool.annotations
+                .as_ref()
+                .and_then(|annotations| annotations.read_only_hint),
+            None,
+            "a reaction is a write, not a read"
+        );
     }
 
     #[tokio::test]
@@ -1537,6 +1620,51 @@ mod tests {
                 "{\"text\":\"ok\"}"
             ]
         );
+    }
+
+    #[test]
+    fn add_reaction_tool_builds_reaction_argv() {
+        let argv = add_reaction_argv(
+            Identity::Bot,
+            json!({"message_id": "om_1", "emoji_type": "OnIt"}),
+        )
+        .unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                "lark-cli",
+                "im",
+                "reactions",
+                "create",
+                "--as",
+                "bot",
+                "--format",
+                "json",
+                "--message-id",
+                "om_1",
+                "--data",
+                "{\"reaction_type\":{\"emoji_type\":\"OnIt\"}}",
+            ]
+        );
+    }
+
+    #[test]
+    fn add_reaction_tool_returns_typed_error_for_empty_fields() {
+        let missing_message = add_reaction_argv(
+            Identity::Bot,
+            json!({"message_id": "  ", "emoji_type": "OK"}),
+        )
+        .unwrap_err();
+        assert_eq!(missing_message.code(), "lark_invalid_argument");
+        assert!(missing_message.message().contains("message_id"));
+
+        let missing_emoji = add_reaction_argv(
+            Identity::Bot,
+            json!({"message_id": "om_1", "emoji_type": " "}),
+        )
+        .unwrap_err();
+        assert_eq!(missing_emoji.code(), "lark_invalid_argument");
+        assert!(missing_emoji.message().contains("emoji_type"));
     }
 
     #[test]
