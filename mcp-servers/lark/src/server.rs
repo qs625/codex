@@ -1433,7 +1433,8 @@ mod tests {
             json!({"chat_id": "oc", "text": "", "markdown": "x"}),
         )
         .unwrap_err();
-        assert!(both.to_string().contains("exactly one of"));
+        // Body-conflict message, not the recipient-conflict one.
+        assert!(both.to_string().contains("exactly one content field"));
         assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "text": ""})).is_err());
         assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "text": "   "})).is_err());
         assert!(send_argv(Identity::Bot, json!({"chat_id": "oc", "markdown": ""})).is_err());
@@ -1834,7 +1835,12 @@ mod tests {
             json!({"path": eq_path.to_string_lossy(), "kind": "image"}),
         )
         .unwrap();
-        let expected = format!("image={}", eq_path.to_string_lossy());
+        // `resolve_upload_path` canonicalizes (e.g. /var -> /private/var on
+        // macOS), so the expected path must be the canonical one too.
+        let expected = format!(
+            "image={}",
+            eq_path.canonicalize().unwrap().to_string_lossy()
+        );
         assert!(
             eq_argv
                 .windows(2)
