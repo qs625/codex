@@ -414,25 +414,7 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
     install_real_tool_service(&mut session, &turn_context_raw);
     session.services.sandbox_runtime =
         Arc::new(crate::test_support::PassthroughSandboxRuntime);
-    let active_turn = crate::state::ActiveTurn::default();
-    let originating_turn_state = Arc::clone(&active_turn.turn_state);
-    *session.active_turn.lock().await = Some(active_turn);
-    session
-        .record_granted_request_permissions_for_turn(
-            &RequestPermissionsResponse {
-                permissions: RequestPermissionProfile {
-                    network: Some(NetworkPermissions {
-                        enabled: Some(true),
-                    }),
-                    ..Default::default()
-                },
-                scope: PermissionGrantScope::Turn,
-                strict_auto_review: true,
-            },
-            Some(&originating_turn_state),
-        )
-        .await;
-
+    attach_live_agent_control(&mut session, &turn_context_raw.config, &server.uri());
     turn_context_raw
         .approval_policy
         .set(AskForApproval::OnFailure)
@@ -441,6 +423,9 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
     let mut config = (*turn_context_raw.config).clone();
     config.approvals_reviewer = ApprovalsReviewer::User;
     config.model_provider.base_url = Some(format!("{}/v1", server.uri()));
+    // The mock server only serves the HTTP/SSE Responses endpoint; leaving
+    // websockets on makes the guardian request fail before it reaches the mock.
+    config.model_provider.supports_websockets = false;
     config.model_providers.insert(
         config.model_provider_id.clone(),
         config.model_provider.clone(),
@@ -457,6 +442,33 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
         turn_context_raw.provider.auth_manager(),
     );
     let (session, turn_context) = arc_session_and_turn(session, turn_context_raw);
+    // The strict turn grant is recorded on the live active turn, so the
+    // session must own a registered task for this exact turn before granting.
+    crate::session::tests::register_active_turn_for_test(&session, &turn_context).await;
+    let originating_turn_state = {
+        let active = session.active_turn.lock().await;
+        Arc::clone(
+            &active
+                .as_ref()
+                .expect("active turn registered above")
+                .turn_state,
+        )
+    };
+    session
+        .record_granted_request_permissions_for_turn(
+            &RequestPermissionsResponse {
+                permissions: RequestPermissionProfile {
+                    network: Some(NetworkPermissions {
+                        enabled: Some(true),
+                    }),
+                    ..Default::default()
+                },
+                scope: PermissionGrantScope::Turn,
+                strict_auto_review: true,
+            },
+            Some(&originating_turn_state),
+        )
+        .await;
 
     // The session fixture's cwd is a dropped TempDir; use a live workdir so the
     // real exec spawn has an existing cwd.
@@ -475,6 +487,8 @@ async fn strict_auto_review_turn_grant_forces_guardian_for_exec_command_policy_s
     .await;
     let output = output.expect("expected Ok result");
     assert!(output.contains("hi"));
+    // Exactly one review: the tool-layer approval must not be repeated by the
+    // command layer once the strict turn grant already preapproved the command.
     let guardian_request = guardian_request_log.single_request();
     assert!(guardian_request.body_contains_text("echo hi"));
 }
