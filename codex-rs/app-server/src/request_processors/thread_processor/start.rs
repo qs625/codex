@@ -1333,6 +1333,11 @@ impl ThreadRequestProcessor {
             .is_live_thread_loaded(thread_id)
             .await
         {
+            tracing::info!(
+                thread_id = %thread_id,
+                event = "mcp_push_load_thread",
+                "MCP push to an unloaded thread; loading it in-process"
+            );
             // The push itself is the reason to wake the thread; load with the
             // normal schedule policy so its MCP children (needed to consume the
             // message) start too.
@@ -1345,11 +1350,22 @@ impl ThreadRequestProcessor {
             )
             .await
             .map_err(|err| anyhow::anyhow!("failed to load thread {thread_id}: {err:?}"))?;
+            tracing::info!(
+                thread_id = %thread_id,
+                event = "mcp_push_thread_loaded",
+                "MCP push thread loaded in-process"
+            );
         }
         self.thread_service
             .append_live_thread_conversation_item(thread_id, item)
             .await
-            .map(|_submission_id| ())
+            .map(|_submission_id| {
+                tracing::info!(
+                    thread_id = %thread_id,
+                    event = "mcp_push_enqueued",
+                    "MCP push enqueued into thread context"
+                );
+            })
             .map_err(|err| anyhow::anyhow!("failed to enqueue MCP push into thread {thread_id}: {err}"))
     }
 
