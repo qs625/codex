@@ -19,6 +19,16 @@ pub enum ThreadStoreError {
         message: String,
     },
 
+    /// The thread has no persisted rollout in this store.
+    ///
+    /// Distinct from [`ThreadStoreError::ThreadNotFound`]: the thread record
+    /// exists but its rollout has not been materialized (or is not visible
+    /// under the requested archived filter).
+    RolloutNotFound {
+        /// Thread id whose rollout is missing.
+        thread_id: ThreadId,
+    },
+
     /// The operation conflicted with current store state.
     Conflict {
         /// User-facing explanation of the conflict.
@@ -45,6 +55,9 @@ impl fmt::Display for ThreadStoreError {
             Self::InvalidRequest { message } => {
                 write!(f, "invalid thread-store request: {message}")
             }
+            Self::RolloutNotFound { thread_id } => {
+                write!(f, "no rollout found for thread id {thread_id}")
+            }
             Self::Conflict { message } => write!(f, "thread-store conflict: {message}"),
             Self::Unsupported { operation } => {
                 write!(f, "thread-store unsupported operation: {operation}")
@@ -55,3 +68,18 @@ impl fmt::Display for ThreadStoreError {
 }
 
 impl std::error::Error for ThreadStoreError {}
+
+#[cfg(test)]
+mod tests {
+    use super::ThreadStoreError;
+    use protocol::ThreadId;
+
+    #[test]
+    fn rollout_not_found_display_matches_legacy_message() {
+        let thread_id = ThreadId::new();
+        assert_eq!(
+            ThreadStoreError::RolloutNotFound { thread_id }.to_string(),
+            format!("no rollout found for thread id {thread_id}")
+        );
+    }
+}

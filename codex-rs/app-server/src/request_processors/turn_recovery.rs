@@ -2,16 +2,11 @@ use super::*;
 
 /// True when the local thread store reports that no rollout backs this thread.
 ///
-/// Only the local store's `no rollout found` invalid request counts:
-/// `ThreadNotFound` means the thread does not exist at all, which is a
-/// different failure and must keep surfacing.
+/// Only [`ThreadStoreError::RolloutNotFound`] counts: `ThreadNotFound` means
+/// the thread does not exist at all, which is a different failure and must keep
+/// surfacing.
 fn is_no_rollout_error(err: &ThreadStoreError) -> bool {
-    match err {
-        ThreadStoreError::InvalidRequest { message } => {
-            message.starts_with("no rollout found for thread id ")
-        }
-        _ => false,
-    }
+    matches!(err, ThreadStoreError::RolloutNotFound { .. })
 }
 
 /// Whether a failed store read may be skipped for a live thread.
@@ -632,11 +627,13 @@ mod tests {
     #[test]
     fn no_rollout_error_matches_the_live_ephemeral_shape() {
         // The local store reports a live thread without a rollout as a
-        // `no rollout found` invalid request; turn/start must recognize that
+        // `RolloutNotFound`; turn/start must recognize that
         // shape and return `loaded_live_no_rollout` instead of failing.
-        assert!(super::is_no_rollout_error(&ThreadStoreError::InvalidRequest {
-            message: "no rollout found for thread id 0123".to_string(),
-        }));
+        assert!(super::is_no_rollout_error(
+            &ThreadStoreError::RolloutNotFound {
+                thread_id: protocol::ThreadId::new(),
+            }
+        ));
         assert!(
             !super::is_no_rollout_error(&ThreadStoreError::ThreadNotFound {
                 thread_id: protocol::ThreadId::new(),
