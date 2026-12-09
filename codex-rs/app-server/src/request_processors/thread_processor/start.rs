@@ -1226,6 +1226,23 @@ impl ThreadRequestProcessor {
                 restart_history: None,
             },
             None => {
+                // A live thread can legitimately have no persisted rollout yet
+                // (ephemeral, or started but not flushed). Capture liveness
+                // before the store read so a metadata-only read can fall back
+                // to the live snapshot instead of failing, mirroring turn/start.
+                //
+                // Only a metadata-only read opts in: an `include_turns` read
+                // still needs restart history from the rollout, so it must keep
+                // surfacing the store error rather than silently degrading.
+                let live_before_present = if include_turns {
+                    None
+                } else {
+                    Some(
+                        self.live_thread_inspection
+                            .is_live_thread_loaded(thread_id)
+                            .await,
+                    )
+                };
                 self.ensure_persisted_native_thread_loaded(
                     thread_id,
                     None,
@@ -1235,6 +1252,7 @@ impl ThreadRequestProcessor {
                     // a metadata-only read discards it, so don't project it.
                     /*derive_restart_history*/
                     derive_restart_history_for_read(include_turns),
+                    /*live_no_rollout*/ live_before_present,
                 )
                 .await?
             }
@@ -1254,6 +1272,10 @@ impl ThreadRequestProcessor {
         // restore only needs the run config, so it skips the O(n) projection
         // over the whole parsed history.
         derive_restart_history: bool,
+        // `Some(live_before_present)` enables the live-no-rollout fallback for
+        // `thread/read`: a live thread without a persisted rollout is served
+        // from its live snapshot rather than failing the read.
+        live_no_rollout: Option<bool>,
     ) -> Result<NativeReadRefresh, JSONRPCErrorError> {
         // Single gate for this path: when tracing is off, drop the timings
         // handle so none of the buckets below read a clock.
@@ -1269,13 +1291,51 @@ impl ThreadRequestProcessor {
             )));
         }
         let store_read_started = timings.as_ref().map(|_| std::time::Instant::now());
-        let stored_thread = self
-            .read_stored_thread_for_resume(
-                &thread_id.to_string(),
-                /*path*/ None,
-                /*include_history*/ true,
-            )
-            .await?;
+        let stored_thread = match self
+            .thread_store
+            .read_thread(StoreReadThreadParams {
+                thread_id,
+                include_archived: true,
+                include_history: true,
+            })
+            .await
+        {
+            Ok(stored_thread) => stored_thread,
+            Err(err) => {
+                let no_rollout = is_no_rollout_error(&err);
+                let live_now = if live_no_rollout.is_some() && no_rollout {
+                    self.live_thread_inspection
+                        .is_live_thread_loaded(thread_id)
+                        .await
+                } else {
+                    false
+                };
+                if let Some(live_before_present) = live_no_rollout
+                    && live_no_rollout_fallback(live_before_present, no_rollout, live_now)
+                {
+                    if self
+                        .pending_thread_unloads
+                        .lock()
+                        .await
+                        .contains(&thread_id)
+                    {
+                        return Err(invalid_request(format!(
+                            "thread {thread_id} is closing; retry after the thread is closed"
+                        )));
+                    }
+                    tracing::warn!(
+                        thread_id = %thread_id,
+                        error = %err,
+                        "live thread has no persisted rollout; serving the live snapshot"
+                    );
+                    return Ok(NativeReadRefresh {
+                        run_config: None,
+                        restart_history: None,
+                    });
+                }
+                return Err(thread_store_resume_read_error(err));
+            }
+        };
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), store_read_started) {
             timings.resume_full_store_read = Some(started.elapsed());
         }
@@ -1351,6 +1411,7 @@ impl ThreadRequestProcessor {
                 /*timings*/ None,
                 thread_service::StartupPrewarmPolicy::Schedule,
                 /*derive_restart_history*/ false,
+                /*live_no_rollout*/ None,
             )
             .await
             .map_err(|err| anyhow::anyhow!("failed to load thread {thread_id}: {err:?}"))?;
@@ -1819,6 +1880,7 @@ impl ThreadRequestProcessor {
                         // It only needs the run config; skip the restart-history
                         // projection over the whole parsed segment.
                         /*derive_restart_history*/ false,
+                        /*live_no_rollout*/ None,
                     )
                     .await
                     .map(|refresh| refresh.run_config);

@@ -410,9 +410,30 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
                 /*disconnect_sender*/ None,
             ),
         );
+        // Background watcher tasks (fs watch, thread watch, skills, ...) hold
+        // their own clones of `OutgoingMessageSender`, so dropping the runtime's
+        // handle does not close `outgoing_rx` and the router below would only
+        // stop via the shutdown timeout. Signal it explicitly once the request
+        // processor has been joined, then drain whatever it already queued.
+        let outbound_shutdown = tokio_util::sync::CancellationToken::new();
+        let outbound_shutdown_task = outbound_shutdown.clone();
         let mut outbound_handle = tokio::spawn(async move {
-            while let Some(envelope) = outgoing_rx.recv().await {
-                route_outgoing_envelope(&mut outbound_connections, envelope).await;
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = outbound_shutdown_task.cancelled() => {
+                        while let Ok(envelope) = outgoing_rx.try_recv() {
+                            route_outgoing_envelope(&mut outbound_connections, envelope).await;
+                        }
+                        break;
+                    }
+                    envelope = outgoing_rx.recv() => {
+                        let Some(envelope) = envelope else {
+                            break;
+                        };
+                        route_outgoing_envelope(&mut outbound_connections, envelope).await;
+                    }
+                }
             }
         });
 
@@ -759,6 +780,7 @@ async fn start_uninitialized(args: InProcessStartArgs) -> IoResult<InProcessClie
             processor_handle.abort();
             let _ = processor_handle.await;
         }
+        outbound_shutdown.cancel();
         if let Err(_elapsed) = timeout(SHUTDOWN_TIMEOUT, &mut outbound_handle).await {
             outbound_handle.abort();
             let _ = outbound_handle.await;

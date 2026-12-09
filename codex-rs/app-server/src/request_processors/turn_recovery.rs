@@ -1,24 +1,5 @@
 use super::*;
 
-/// True when the local thread store reports that no rollout backs this thread.
-///
-/// Only [`ThreadStoreError::RolloutNotFound`] counts: `ThreadNotFound` means
-/// the thread does not exist at all, which is a different failure and must keep
-/// surfacing.
-fn is_no_rollout_error(err: &ThreadStoreError) -> bool {
-    matches!(err, ThreadStoreError::RolloutNotFound { .. })
-}
-
-/// Whether a failed store read may be skipped for a live thread.
-///
-/// `live_before_present` is a snapshot taken before the store reads, so the
-/// caller must pass a freshly re-checked `live_now`: a thread can be idle
-/// unloaded between the snapshot and the failure, and a thread that is no
-/// longer live must not be treated as a usable live-no-rollout thread.
-fn live_no_rollout_fallback(live_before_present: bool, no_rollout: bool, live_now: bool) -> bool {
-    live_before_present && no_rollout && live_now
-}
-
 /// Output of the offloaded cold display projection.
 struct OffloadedDisplayProjection {
     thread: Thread,
@@ -622,70 +603,6 @@ fn projected_resume_live_config(
 #[cfg(test)]
 mod tests {
     use protocol::error::ProtocolErr;
-    use thread_store_api::ThreadStoreError;
-
-    #[test]
-    fn no_rollout_error_matches_the_live_ephemeral_shape() {
-        // The local store reports a live thread without a rollout as a
-        // `RolloutNotFound`; turn/start must recognize that
-        // shape and return `loaded_live_no_rollout` instead of failing.
-        assert!(super::is_no_rollout_error(
-            &ThreadStoreError::RolloutNotFound {
-                thread_id: protocol::ThreadId::new(),
-            }
-        ));
-        assert!(
-            !super::is_no_rollout_error(&ThreadStoreError::ThreadNotFound {
-                thread_id: protocol::ThreadId::new(),
-            }),
-            "ThreadNotFound means the thread does not exist, not live-without-rollout"
-        );
-        assert!(
-            !super::is_no_rollout_error(&ThreadStoreError::InvalidRequest {
-                message: "thread is archived".to_string(),
-            }),
-            "unrelated invalid requests must keep failing"
-        );
-        assert!(!super::is_no_rollout_error(&ThreadStoreError::Internal {
-            message: "disk error".to_string(),
-        }));
-    }
-
-    #[test]
-    fn live_no_rollout_fallback_requires_a_fresh_live_check() {
-        assert!(
-            super::live_no_rollout_fallback(
-                /*live_before_present*/ true,
-                /*no_rollout*/ true,
-                /*live_now*/ true,
-            ),
-            "a thread still live after the store read may skip the error"
-        );
-        assert!(
-            !super::live_no_rollout_fallback(
-                /*live_before_present*/ true,
-                /*no_rollout*/ true,
-                /*live_now*/ false,
-            ),
-            "a thread idle-unloaded during the store read must surface the error"
-        );
-        assert!(
-            !super::live_no_rollout_fallback(
-                /*live_before_present*/ false,
-                /*no_rollout*/ true,
-                /*live_now*/ true,
-            ),
-            "a thread that was not live before the read must surface the error"
-        );
-        assert!(
-            !super::live_no_rollout_fallback(
-                /*live_before_present*/ true,
-                /*no_rollout*/ false,
-                /*live_now*/ true,
-            ),
-            "unrelated store errors must surface"
-        );
-    }
 
     #[test]
     fn projected_resume_declines_when_the_live_thread_unloaded() {

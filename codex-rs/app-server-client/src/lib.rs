@@ -1333,6 +1333,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn live_ephemeral_thread_read_succeeds_without_rollout() {
+        let client = start_test_client(SessionSource::Cli).await;
+        let started: ThreadStartResponse = client
+            .request_typed(ClientRequest::ThreadStart {
+                request_id: RequestId::Integer(10),
+                params: ThreadStartParams {
+                    ephemeral: Some(true),
+                    ..ThreadStartParams::default()
+                },
+            })
+            .await
+            .expect("thread/start should succeed");
+
+        let read = client
+            .request_typed::<app_server_protocol::ThreadReadResponse>(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(11),
+                params: app_server_protocol::ThreadReadParams {
+                    thread_id: started.thread.id.clone(),
+                    include_turns: false,
+                },
+            })
+            .await
+            .expect("live ephemeral thread without a rollout must be readable");
+        assert_eq!(read.thread.id, started.thread.id);
+
+        let include_turns_error = client
+            .request_typed::<app_server_protocol::ThreadReadResponse>(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(12),
+                params: app_server_protocol::ThreadReadParams {
+                    thread_id: started.thread.id.clone(),
+                    include_turns: true,
+                },
+            })
+            .await
+            .expect_err("includeTurns stays rejected for ephemeral threads");
+        // An includeTurns read still requires the rollout, so a live thread
+        // without one keeps the original rejection instead of being served from
+        // the live snapshot.
+        assert!(
+            include_turns_error.to_string().contains("no rollout found"),
+            "unexpected includeTurns error: {include_turns_error}"
+        );
+
+        let missing_error = client
+            .request_typed::<app_server_protocol::ThreadReadResponse>(ClientRequest::ThreadRead {
+                request_id: RequestId::Integer(13),
+                params: app_server_protocol::ThreadReadParams {
+                    thread_id: "00000000-0000-0000-0000-000000000001".to_string(),
+                    include_turns: false,
+                },
+            })
+            .await
+            .expect_err("a nonexistent thread must still fail");
+        assert!(
+            missing_error.to_string().contains("thread/read failed:"),
+            "unexpected missing-thread error: {missing_error}"
+        );
+
+        client.shutdown().await.expect("shutdown should complete");
+    }
+
+    #[tokio::test]
     async fn tiny_channel_capacity_still_supports_request_roundtrip() {
         let client =
             start_test_client_with_capacity(SessionSource::Exec, /*channel_capacity*/ 1).await;
