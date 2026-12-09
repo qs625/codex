@@ -2695,6 +2695,22 @@ async fn release_idle_servers_skips_disabled_servers() {
     assert!(manager.servers["rea"].live_client().is_some());
 }
 
+/// A zero default threshold (the shipped default) must not release any server,
+/// even one idle far past the old 30-minute window. `thread_idle_unload_sec`
+/// still closes clients when the whole thread is unloaded.
+#[tokio::test]
+async fn release_idle_servers_default_policy_releases_nothing() {
+    let (manager, _starter) = release_fixture_manager();
+    set_idle(&manager, "rea", Duration::from_secs(100_000));
+
+    let released = manager
+        .release_idle_servers(&policy_with_default(Duration::ZERO))
+        .await;
+
+    assert!(released.is_empty(), "default policy must not release");
+    assert!(manager.servers["rea"].live_client().is_some());
+}
+
 /// After release the tool catalog survives, and the next request restarts the
 /// child through the same starter with the same tools. This is what keeps turn
 /// assembly from losing tools (and immediately reconnecting) after a release.

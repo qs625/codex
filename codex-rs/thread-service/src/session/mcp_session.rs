@@ -443,7 +443,7 @@ impl Session {
 
     /// Build the live idle-release policy from `config`, or `None` when release
     /// is disabled for every server.
-    fn mcp_idle_release_policy_from_config(
+    pub(crate) fn mcp_idle_release_policy_from_config(
         &self,
         config: &Config,
     ) -> Option<(McpIdleReleasePolicy, Duration)> {

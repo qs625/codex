@@ -298,6 +298,23 @@ async fn thread_idle_unload_defaults_to_thirty_minutes() -> std::io::Result<()> 
     Ok(())
 }
 
+/// MCP-level idle release is off by default; a server stays connected until
+/// its thread is unloaded. The knob is still honored when set explicitly.
+#[tokio::test]
+async fn mcp_idle_release_defaults_to_disabled() -> std::io::Result<()> {
+    let codex_home = TempDir::new()?;
+
+    let config = ConfigBuilder::without_managed_config_for_tests()
+        .codex_home(codex_home.path().to_path_buf())
+        .fallback_cwd(Some(codex_home.path().to_path_buf()))
+        .build()
+        .await?;
+
+    assert_eq!(config.mcp_idle_release_sec, 0);
+
+    Ok(())
+}
+
 #[tokio::test]
 async fn thread_idle_unload_accepts_configured_override() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;

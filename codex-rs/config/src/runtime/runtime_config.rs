@@ -311,7 +311,7 @@ pub struct Config {
     /// Idle time after which an MCP server child is released and restarted on
     /// next use. `0` disables release; see `agents.mcp_idle_release_sec`.
     ///
-    /// Defaults to 1800 seconds; see `agents.mcp_idle_release_sec`.
+    /// Defaults to 0 (idle release disabled); see `agents.mcp_idle_release_sec`.
     pub mcp_idle_release_sec: u64,
     /// Per-server overrides for `mcp_idle_release_sec`, keyed by server name.
     /// See `agents.mcp_idle_release_sec_by_server`.

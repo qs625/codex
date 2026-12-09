@@ -60,7 +60,7 @@ async fn test_precedence_fixture_with_gpt5_profile() -> std::io::Result<()> {
         tool_output_token_limit: None,
         agent_max_threads: Some(DEFAULT_MULTI_AGENT_V2_MAX_CONCURRENT_THREADS_PER_SESSION - 1),
         thread_idle_unload_sec: 30 * 60,
-        mcp_idle_release_sec: 30 * 60,
+        mcp_idle_release_sec: 0,
         mcp_idle_release_sec_by_server: BTreeMap::new(),
         mcp_idle_scan_sec: 60,
         agent_max_depth: DEFAULT_AGENT_MAX_DEPTH,
@@ -790,4 +790,3 @@ allow_login_shell = false
     assert!(!config.permissions.allow_login_shell);
     Ok(())
 }
-

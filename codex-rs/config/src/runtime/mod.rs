@@ -243,14 +243,15 @@ pub(crate) const DEFAULT_THREAD_IDLE_UNLOAD_SEC: u64 = 30 * 60;
 
 /// Default idle window before an MCP server child is released.
 ///
-/// Calibrated against installed `mcp_child_ready` data: the most expensive
-/// server (`codex_apps`) takes 2.7-4.0s to cold start, and `rea` 1.0-1.3s, so
-/// a short window would make ordinary context switching pay that cost
-/// repeatedly. 30 minutes keeps release invisible for a thread the user
-/// returns to within a normal work session, while still bounding memory for
-/// threads abandoned for hours. Cheap-to-restart servers should override this
-/// downward via `agents.mcp_idle_release_sec_by_server`.
-pub(crate) const DEFAULT_MCP_IDLE_RELEASE_SEC: u64 = 30 * 60;
+/// `0` disables MCP-level idle release: a server that is not in use is kept
+/// connected until its thread is unloaded. Thread-level unloading
+/// (`thread_idle_unload_sec`) already closes every MCP client for an abandoned
+/// thread, so a second per-server window mainly risks tearing down long-lived
+/// push channels (for example an `mcp-input` GET SSE stream) for no memory win
+/// when the server runs out of process. The knob is retained for deployments
+/// with many heavy, cold-starting MCP servers: set `agents.mcp_idle_release_sec`
+/// (or `mcp_idle_release_sec_by_server`) to a positive number to re-enable it.
+pub(crate) const DEFAULT_MCP_IDLE_RELEASE_SEC: u64 = 0;
 
 /// Default scan interval for idle MCP release.
 pub(crate) const DEFAULT_MCP_IDLE_SCAN_SEC: u64 = 60;
