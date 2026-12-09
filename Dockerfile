@@ -1,6 +1,6 @@
 # TEMPORARY probe: verify the ICM git build environment before writing the real
 # image. Replaced by the multi-stage app-server build once these facts are known.
-FROM rust:1.91-slim
+FROM hub.byted.org/compile/rust.compile.lyra:05de3f3b28e71f124f906952cb8bae76
 
 ENV RELAY=http://sys-proxy-rd-relay.byted.org:8118
 ENV V8_URL=https://github.com/denoland/rusty_v8/releases/download/v146.4.0/librusty_v8_release_x86_64-unknown-linux-gnu.a.gz
