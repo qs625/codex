@@ -21,6 +21,9 @@ jobs:
       # makes rustup try to install a fresh stable, which fails on the image's
       # cross-device /root/.rustup layout (os error 18).
       RUSTUP_TOOLCHAIN: stable-x86_64-unknown-linux-gnu
+      # Bits defaults to /bin/sh (dash) here, which rejects `set -o pipefail`.
+      # Force bash so the steps can fail fast on any pipeline element.
+      Force_Bash_As_Shell: "1"
       # GitHub (cargo git deps and the rusty_v8 prebuilt archive) is not
       # reachable directly from Bits runners; route over the internal relay.
       http_proxy: http://sys-proxy-rd-relay.byted.org:8118
