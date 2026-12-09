@@ -607,16 +607,23 @@ fn parse_markdown_agent_role_file_contents(
         parsed.description.as_deref(),
     )?;
     validate_agent_role_file_developer_instructions(role_file_label, Some(body), true)?;
+    // An oversized body must not drop the whole role (that blocks threads using
+    // it). Truncate on a char boundary and append a visible notice instead, so
+    // the role still loads and the file can be found and shortened.
     let body_len = body.chars().count();
-    if body_len > MAX_MARKDOWN_AGENT_BODY_LEN {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "agent role file at {} body is {body_len} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}",
-                role_file_label.display(),
-            ),
-        ));
-    }
+    let body = if body_len > MAX_MARKDOWN_AGENT_BODY_LEN {
+        let truncated: String = body.chars().take(MAX_MARKDOWN_AGENT_BODY_LEN).collect();
+        tracing::warn!(
+            "truncating agent role body in {path}: {body_len} characters exceeds maximum of {max}; kept the first {max}",
+            path = role_file_label.display(),
+            max = MAX_MARKDOWN_AGENT_BODY_LEN
+        );
+        format!(
+            "{truncated}\n\n[agent role truncated: original {body_len} characters exceeds the {MAX_MARKDOWN_AGENT_BODY_LEN}-character limit; the remainder was dropped. Shorten the role file to remove this notice.]"
+        )
+    } else {
+        body.to_string()
+    };
     let role_name = markdown_agent_role_name(parsed.name.as_deref(), role_file_label)?;
     // Markdown agents use `inherit` to retain the caller's effective model.
     // Omit it from both metadata and the role layer, never send it as a model ID.
@@ -1877,34 +1884,39 @@ Review carefully.
         assert_eq!(parsed.skill_allowlist, AgentCapabilityAllowlist::All);
     }
 
+    /// Oversized bodies must not drop the role (that blocks the thread). They
+    /// are truncated to the limit and get a model-visible notice at the end.
     #[test]
-    fn markdown_agent_body_has_hard_length_limit() {
+    fn markdown_agent_body_over_limit_is_truncated_with_notice() {
         let body_len = MAX_MARKDOWN_AGENT_BODY_LEN + 1;
         let body = "x".repeat(body_len);
-        // A single newline after the closing delimiter is stripped, so the body
-        // is exactly `body_len` characters.
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
 
-        let err = parse_agent_role_file_contents(
+        let parsed = parse_agent_role_file_contents(
             &contents,
             Path::new("reviewer.md"),
             Path::new("."),
             /*role_name_hint*/ None,
         )
-        .expect_err("oversized body should be rejected");
+        .expect("an oversized body must still load, not drop the role");
+        assert_eq!(parsed.role_name, "reviewer");
 
-        let message = err.to_string();
-        // The message has to name both numbers so the offending file can be
-        // trimmed without re-reading the limit from source.
+        let instructions = parsed.config["developer_instructions"]
+            .as_str()
+            .expect("developer_instructions must be present");
         assert!(
-            message.contains(&format!(
-                "body is {body_len} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}"
-            )),
-            "unexpected message: {message}"
+            instructions.starts_with(&"x".repeat(MAX_MARKDOWN_AGENT_BODY_LEN)),
+            "the body must be kept up to the limit"
         );
         assert!(
-            message.starts_with("agent role file at reviewer.md "),
-            "message must keep its existing prefix: {message}"
+            instructions.contains(&format!(
+                "[agent role truncated: original {body_len} characters exceeds the {MAX_MARKDOWN_AGENT_BODY_LEN}-character limit"
+            )),
+            "the notice must name both numbers: {instructions}"
+        );
+        assert!(
+            instructions.ends_with("Shorten the role file to remove this notice.]"),
+            "the notice must be at the end: {instructions}"
         );
     }
 
@@ -1923,19 +1935,22 @@ Review carefully.
         assert_eq!(parsed.role_name, "reviewer");
 
         let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}x");
-        let err = parse_agent_role_file_contents(
+        let parsed = parse_agent_role_file_contents(
             &contents,
             Path::new("reviewer.md"),
             Path::new("."),
             /*role_name_hint*/ None,
         )
-        .expect_err("one character over the limit must be rejected");
+        .expect("one character over the limit must be truncated, not rejected");
+        let instructions = parsed.config["developer_instructions"]
+            .as_str()
+            .expect("developer_instructions must be present");
         let over_by_one = MAX_MARKDOWN_AGENT_BODY_LEN + 1;
         assert!(
-            err.to_string().contains(&format!(
-                "body is {over_by_one} characters; limit is {MAX_MARKDOWN_AGENT_BODY_LEN}"
+            instructions.contains(&format!(
+                "[agent role truncated: original {over_by_one} characters"
             )),
-            "unexpected message: {err}"
+            "unexpected instructions: {instructions}"
         );
     }
 
@@ -1982,6 +1997,38 @@ Review carefully.
         )
         .expect("a multi-byte body at the character limit must load");
         assert_eq!(parsed.role_name, "reviewer");
+    }
+
+    /// Truncating an oversized multi-byte body must cut on a char boundary: no
+    /// panic, still valid UTF-8, and the role still loads with the notice.
+    #[test]
+    fn markdown_agent_body_truncates_multibyte_body_without_panic() {
+        let body = "角".repeat(MAX_MARKDOWN_AGENT_BODY_LEN + 17);
+        let body_len = body.chars().count();
+        let contents = format!("---\nname: reviewer\ndescription: Review code.\n---\n{body}");
+
+        let parsed = parse_agent_role_file_contents(
+            &contents,
+            Path::new("reviewer.md"),
+            Path::new("."),
+            /*role_name_hint*/ None,
+        )
+        .expect("an oversized multi-byte body must still load");
+        let instructions = parsed.config["developer_instructions"]
+            .as_str()
+            .expect("developer_instructions must be present");
+        // `str` is already valid UTF-8; assert the kept prefix is exactly the
+        // first MAX chars of the original body.
+        assert!(
+            instructions.starts_with(&"角".repeat(MAX_MARKDOWN_AGENT_BODY_LEN)),
+            "truncation must keep whole characters up to the limit"
+        );
+        assert!(
+            instructions.contains(&format!(
+                "[agent role truncated: original {body_len} characters"
+            )),
+            "the notice must report the original length"
+        );
     }
 
     #[test]

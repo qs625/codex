@@ -470,8 +470,94 @@ async fn instruction_file_larger_than_limit_is_truncated() {
     .await;
     let res = get_user_instructions(&config).await.expect("doc expected");
 
-    assert_eq!(res.len(), LIMIT);
-    assert_eq!(res, huge[..LIMIT]);
+    // Truncation must stay within the byte budget even after appending the
+    // model-visible notice.
+    assert!(
+        res.len() <= LIMIT,
+        "truncated instructions must not exceed the budget: {} > {LIMIT}",
+        res.len()
+    );
+    let kept = res
+        .split("\n\n[instruction file truncated:")
+        .next()
+        .unwrap_or("");
+    assert!(
+        !kept.is_empty() && huge.starts_with(kept),
+        "the kept content must be a prefix of the original file"
+    );
+    assert!(
+        res.contains("[instruction file truncated:"),
+        "the model must see that the instruction file was truncated: {res}"
+    );
+    assert!(
+        res.contains("Shorten this file to avoid losing instructions.]"),
+        "the notice must tell the model to shorten the file: {res}"
+    );
+}
+
+#[tokio::test]
+async fn whitespace_only_instruction_file_is_skipped_even_when_truncated() {
+    // A generous budget keeps the notice affordable even for long temp paths;
+    // otherwise `with_notice` would be false and this test would pass even
+    // without the whitespace guard.
+    const LIMIT: usize = 1024;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let instruction_path = tmp.path().join("blank.md");
+    fs::write(&instruction_path, " \n\t".repeat(LIMIT)).unwrap();
+
+    let config = make_config_with_instruction_files(
+        &tmp,
+        LIMIT,
+        None,
+        vec![AbsolutePathBuf::try_from(instruction_path).expect("absolute path")],
+    )
+    .await;
+
+    // A whitespace-only file contributes nothing, so it must not surface as a
+    // notice-only instruction section or be reported as a loaded source.
+    let res = get_user_instructions(&config).await;
+    assert!(
+        res.is_none(),
+        "whitespace-only files must not become instructions: {res:?}"
+    );
+    assert!(
+        AgentsMdManager::new(&config)
+            .instruction_sources(LOCAL_FS.as_ref())
+            .await
+            .is_empty(),
+        "whitespace-only files must not be reported as loaded sources"
+    );
+}
+
+#[tokio::test]
+async fn instruction_file_truncation_does_not_split_multibyte_characters() {
+    const LIMIT: usize = 1024;
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // 3 bytes per char; a raw byte cut at an arbitrary offset would split one.
+    let huge = "角".repeat(LIMIT);
+    let instruction_path = tmp.path().join("instruction.md");
+    fs::write(&instruction_path, &huge).unwrap();
+
+    let config = make_config_with_instruction_files(
+        &tmp,
+        LIMIT,
+        None,
+        vec![AbsolutePathBuf::try_from(instruction_path).expect("absolute path")],
+    )
+    .await;
+    let res = get_user_instructions(&config).await.expect("doc expected");
+
+    assert!(res.len() <= LIMIT, "must stay within the byte budget");
+    // The lossy conversion would introduce U+FFFD if a char were split; the
+    // char-boundary cut must avoid that.
+    assert!(
+        !res.contains('\u{FFFD}'),
+        "truncation must cut on a char boundary, got replacement chars: {res}"
+    );
+    assert!(
+        res.contains("[instruction file truncated:"),
+        "the model must see the truncation notice"
+    );
 }
 
 #[tokio::test]

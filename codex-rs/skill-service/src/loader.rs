@@ -1305,7 +1305,12 @@ fn resolve_truncated_str(
     if char_count <= max_len {
         return Some(value);
     }
+    // Keep a short, single-line marker so the model (and the user) can see the
+    // value was shortened. It is appended after the truncated text so the
+    // marker itself is never cut mid-character.
+    let marker = format!(" … [truncated: {char_count} > {max_len} characters]");
     let truncated: String = value.chars().take(max_len).collect();
+    let truncated = format!("{truncated}{marker}");
     tracing::warn!(
         "truncating {field} in {path}: {char_count} characters exceeds maximum of {max_len}; kept the first {max_len}",
         path = source.display()
