@@ -135,14 +135,22 @@ async fn thread_archive_requires_materialized_rollout() -> Result<()> {
 
     // Verify file moved.
     let archived_directory = codex_home.path().join(ARCHIVED_SESSIONS_SUBDIR);
-    // Segmented rollouts move as a directory; legacy files move directly.
-    let archived_rollout_path = if rollout_path.file_name().is_some_and(|name| name == "rollout.jsonl") {
-        archived_directory
-            .join(rollout_path.parent().and_then(|path| path.file_name()).expect("rollout directory"))
-            .join("rollout.jsonl")
-    } else {
-        archived_directory.join(rollout_path.file_name().expect("rollout file name"))
-    };
+    // Segmented rollouts move as a directory; legacy flat files move directly.
+    // Detect the directory layout structurally instead of by a specific base
+    // segment name, so both `rollout.jsonl` and `compact-000000.jsonl` work.
+    let archived_rollout_path =
+        if rollout::rollout_container_path(&rollout_path) != rollout_path {
+            archived_directory
+                .join(
+                    rollout_path
+                        .parent()
+                        .and_then(|path| path.file_name())
+                        .expect("rollout directory"),
+                )
+                .join(rollout_path.file_name().expect("rollout segment name"))
+        } else {
+            archived_directory.join(rollout_path.file_name().expect("rollout file name"))
+        };
     assert!(
         !rollout_path.exists(),
         "expected rollout path {} to be moved",
