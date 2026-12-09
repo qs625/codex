@@ -159,6 +159,18 @@ impl ElicitationClientService {
             }
         };
         let payload = mcp_types::McpInputPayload {
+            // A shared/global push channel serves many threads, so the target
+            // thread rides on the notification `_meta` (rmcp lifts
+            // `params._meta` into the notification extensions). A per-thread
+            // connection has no `_meta.threadId` and routes to its owning thread
+            // implicitly.
+            thread_id: custom
+                .extensions
+                .get::<Meta>()
+                .and_then(|meta| meta.0.get("threadId"))
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(str::to_string),
             text: params.text,
             attachments: params.attachments,
             content: params.content,

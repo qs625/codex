@@ -648,6 +648,16 @@ fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCa
     Some(extensions)
 }
 
+/// Client capability extensions for the global push channel.
+///
+/// The push channel always declares the `mcp-input` extension (it exists only to
+/// receive pushes), unlike a tool-call connection which advertises it only when
+/// it has an input sink.
+pub(crate) fn push_channel_client_capabilities() -> rmcp::model::ExtensionCapabilities {
+    mcp_input_extensions(/*has_input_sink*/ true)
+        .expect("push channel always declares the mcp-input extension")
+}
+
 /// Derive the structured provenance `source` for a server-pushed input from the
 /// MCP connection it arrived on, never from the payload. The pushing server
 /// cannot choose or spoof its own source; the backend owns the mapping. Client
@@ -655,7 +665,9 @@ fn mcp_input_extensions(has_input_sink: bool) -> Option<rmcp::model::ExtensionCa
 /// there. The model-visible envelope source is the connection name itself (see
 /// `McpInput::provenance_envelope`), so a lark push renders `source:"lark"` and
 /// any other server renders its own connection name.
-fn mcp_input_source_for_server(server_name: &str) -> Option<protocol::mcp_input::McpInputSource> {
+pub fn mcp_input_source_for_server(
+    server_name: &str,
+) -> Option<protocol::mcp_input::McpInputSource> {
     use protocol::mcp_input::McpInputSourceKind;
     match server_name {
         "lark" => Some(protocol::mcp_input::McpInputSource {

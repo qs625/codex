@@ -688,6 +688,17 @@ impl RmcpClient {
         }
     }
 
+    /// Whether the underlying transport has closed (or the client is not in a
+    /// ready state). Used by long-lived channels to detect a dropped connection
+    /// and reconnect.
+    pub async fn is_transport_closed(&self) -> bool {
+        let guard = self.state.lock().await;
+        match &*guard {
+            ClientState::Ready { service, .. } => service.peer().is_transport_closed(),
+            ClientState::Connecting { .. } | ClientState::Closed => true,
+        }
+    }
+
     /// Stop the MCP transport and any stdio server process owned by this client.
     pub async fn shutdown(&self) {
         let previous_state = {

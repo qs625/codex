@@ -1311,6 +1311,48 @@ impl ThreadRequestProcessor {
         })
     }
 
+    /// Deliver a server-pushed `mcp-input` to `thread_id`, loading the thread
+    /// first if it is not live.
+    ///
+    /// Used only by the global MCP push channel: the channel serves many
+    /// threads and belongs to none, so every push names its target thread and
+    /// arrives here. Load is serialized through the per-thread resume lock so
+    /// concurrent pushes to the same offline thread load it exactly once.
+    pub(crate) async fn deliver_mcp_push_input(
+        &self,
+        thread_id: ThreadId,
+        item: protocol::models::ResponseItem,
+    ) -> anyhow::Result<()> {
+        let lock = self
+            .thread_state_manager
+            .startup_resume_lock(thread_id)
+            .await;
+        let _resume = lock.lock().await;
+        if !self
+            .live_thread_inspection
+            .is_live_thread_loaded(thread_id)
+            .await
+        {
+            // The push itself is the reason to wake the thread; load with the
+            // normal schedule policy so its MCP children (needed to consume the
+            // message) start too.
+            self.ensure_persisted_native_thread_loaded(
+                thread_id,
+                /*parent_trace*/ None,
+                /*timings*/ None,
+                thread_service::StartupPrewarmPolicy::Schedule,
+                /*derive_restart_history*/ false,
+            )
+            .await
+            .map_err(|err| anyhow::anyhow!("failed to load thread {thread_id}: {err:?}"))?;
+        }
+        self.thread_service
+            .append_live_thread_conversation_item(thread_id, item)
+            .await
+            .map(|_submission_id| ())
+            .map_err(|err| anyhow::anyhow!("failed to enqueue MCP push into thread {thread_id}: {err}"))
+    }
+
     async fn repair_or_restore_persisted_native_thread(
         &self,
         thread_id: ThreadId,

@@ -53,6 +53,7 @@ const CONSUMER_RESPAWN_DELAY: std::time::Duration = std::time::Duration::from_mi
 pub trait Delivery: Send + Sync + 'static {
     fn deliver<'a>(
         &'a self,
+        thread_id: &'a str,
         message: &'a InboundMessage,
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 }
@@ -60,10 +61,14 @@ pub trait Delivery: Send + Sync + 'static {
 impl Delivery for Peer<RoleServer> {
     fn deliver<'a>(
         &'a self,
+        thread_id: &'a str,
         message: &'a InboundMessage,
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
-            let params = notification_params(message);
+            // The target thread rides on `_meta.threadId` so a shared push
+            // channel routes to the right thread; a per-thread session ignores
+            // it and delivers to its owning thread.
+            let params = notification_params(message, thread_id);
             let notification = CustomNotification::new(MCP_INPUT_METHOD, Some(params));
             self.send_notification(ServerNotification::CustomNotification(notification))
                 .await
@@ -135,6 +140,15 @@ impl ConsumerKey {
 pub struct InboundRouter {
     store: Arc<Store>,
     peers: Mutex<HashMap<String, RegisteredPeer>>,
+    /// The single global push channel, if one is currently connected.
+    ///
+    /// A dedicated "push" MCP session (one per app-server process, independent
+    /// of any thread's lifetime) registers here. When present it is the sole
+    /// delivery target for inbound messages: pushes carry `_meta.threadId` and
+    /// the app-server routes them, so per-thread peers never receive a push
+    /// (which would double-deliver). When absent, delivery falls back to a
+    /// thread's own peer, then to `pending_inputs`.
+    push_peer: Mutex<Option<Arc<dyn Delivery>>>,
     /// Single consumer per `(app_id, profile)` key. `None` (the CLI default profile) is
     /// deliberately never a key: unbound threads do not register a consumer, so
     /// the default profile and an explicit `--profile <that app>` can never both
@@ -161,6 +175,7 @@ impl InboundRouter {
         Self {
             store,
             peers: Mutex::new(HashMap::new()),
+            push_peer: Mutex::new(None),
             consumers: Mutex::new(HashMap::new()),
             bound_apps: Mutex::new(HashMap::new()),
             flushing: Mutex::new(std::collections::HashSet::new()),
@@ -225,6 +240,73 @@ impl InboundRouter {
         delivery: Arc<dyn Delivery>,
     ) -> Option<SessionHandle> {
         self.register_thread_delivery(thread_id, app_id, None, delivery)
+    }
+
+    /// Register the single global push channel.
+    ///
+    /// Called when a dedicated "push" MCP session connects. Replaces any
+    /// previous channel (a reconnect supersedes the old one) and then flushes
+    /// every offline-buffered message through it, grouped by the thread each
+    /// message is pinned to. Flushing here does not need the target thread to be
+    /// loaded: the push carries `_meta.threadId` and the app-server loads the
+    /// thread if needed.
+    pub fn register_push_peer(self: &Arc<Self>, delivery: Arc<dyn Delivery>) {
+        if let Ok(mut guard) = self.push_peer.lock() {
+            *guard = Some(Arc::clone(&delivery));
+        }
+        self.spawn_flush_all_pending(delivery);
+    }
+
+    /// Clear the global push channel if it is still `delivery` (so a stale
+    /// sender never removes a newer reconnected channel).
+    pub fn clear_push_peer_if(&self, delivery: &Arc<dyn Delivery>) {
+        if let Ok(mut guard) = self.push_peer.lock() {
+            if guard
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, delivery))
+            {
+                *guard = None;
+            }
+        }
+    }
+
+    /// Flush all offline-buffered messages through the global push channel,
+    /// grouped by the thread each is pinned to.
+    fn spawn_flush_all_pending(self: &Arc<Self>, delivery: Arc<dyn Delivery>) {
+        let router = Arc::clone(self);
+        tokio::spawn(async move {
+            let threads = match router.store.pending_input_threads().await {
+                Ok(threads) => threads,
+                Err(err) => {
+                    tracing::warn!(error = %err, "failed to list threads with buffered inbound messages");
+                    return;
+                }
+            };
+            let mut delivered_total = 0usize;
+            for thread_id in &threads {
+                // Serialize against a concurrent per-thread flush for the same
+                // thread so rows are never read and delivered twice.
+                {
+                    let Ok(mut flushing) = router.flushing.lock() else {
+                        continue;
+                    };
+                    if !flushing.insert(thread_id.clone()) {
+                        continue;
+                    }
+                }
+                delivered_total += router
+                    .flush_pending(thread_id, Arc::clone(&delivery))
+                    .await;
+                if let Ok(mut flushing) = router.flushing.lock() {
+                    flushing.remove(thread_id);
+                }
+            }
+            tracing::info!(
+                threads = threads.len(),
+                delivered = delivered_total,
+                "flushed buffered inbound messages through global push channel"
+            );
+        });
     }
 
     /// Test-only seam: register a thread under an explicit `(app_id, profile)`.
@@ -379,6 +461,35 @@ impl InboundRouter {
             None => return false,
         };
 
+        // Prefer the single global push channel. When it is present it is the
+        // only delivery target: pushes carry `_meta.threadId` and the app-server
+        // routes them, so we must NOT also push to the per-thread peer (that
+        // would deliver the same message twice).
+        let push_peer = self
+            .push_peer
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().cloned());
+        if let Some(push_peer) = push_peer {
+            if push_peer.deliver(&thread_id, message).await {
+                tracing::debug!(
+                    chat_id = %chat_id,
+                    thread_id = %thread_id,
+                    input_id = %message.input_id,
+                    "delivered inbound Lark message via global push channel"
+                );
+                return true;
+            }
+            // The global channel went away mid-send. Drop it so later messages
+            // skip it, then fall back to the thread peer / offline queue.
+            tracing::warn!(
+                chat_id = %chat_id,
+                thread_id = %thread_id,
+                "global push channel delivery failed; clearing and falling back"
+            );
+            self.clear_push_peer_if(&push_peer);
+        }
+
         let target = {
             let Ok(peers) = self.peers.lock() else {
                 return false;
@@ -401,7 +512,7 @@ impl InboundRouter {
             return true;
         };
 
-        if handle.delivery.deliver(message).await {
+        if handle.delivery.deliver(&thread_id, message).await {
             tracing::debug!(
                 chat_id = %chat_id,
                 thread_id = %thread_id,
@@ -477,19 +588,22 @@ impl InboundRouter {
         let router = Arc::clone(self);
         let thread_id = thread_id.to_string();
         tokio::spawn(async move {
-            router.flush_pending(&thread_id, delivery).await;
+            let _ = router.flush_pending(&thread_id, delivery).await;
             if let Ok(mut flushing) = router.flushing.lock() {
                 flushing.remove(&thread_id);
             }
         });
     }
 
-    async fn flush_pending(&self, thread_id: &str, delivery: Arc<dyn Delivery>) {
+    /// Deliver buffered messages for one thread; returns how many were marked
+    /// delivered. A delivery failure stops the flush and leaves the rest
+    /// buffered for the next registration.
+    async fn flush_pending(&self, thread_id: &str, delivery: Arc<dyn Delivery>) -> usize {
         let pending = match self.store.take_pending_inputs_for_thread(thread_id).await {
             Ok(pending) => pending,
             Err(err) => {
                 tracing::warn!(thread_id = %thread_id, error = %err, "failed to read buffered inbound messages");
-                return;
+                return 0;
             }
         };
         let mut delivered = Vec::new();
@@ -501,16 +615,18 @@ impl InboundRouter {
                 delivered.push(input_id);
                 continue;
             };
-            if delivery.deliver(&message).await {
+            if delivery.deliver(thread_id, &message).await {
                 delivered.push(input_id);
             } else {
                 // Peer went away mid-flush; leave the rest buffered.
                 break;
             }
         }
+        let count = delivered.len();
         if let Err(err) = self.store.mark_inputs_delivered(&delivered).await {
             tracing::warn!(thread_id = %thread_id, error = %err, "failed to mark buffered messages delivered");
         }
+        count
     }
 
     /// Resolve the Morpheus thread for a chat, pinning it on first sight.
@@ -604,6 +720,7 @@ mod tests {
     #[derive(Default)]
     struct RecordingDelivery {
         delivered: Mutex<Vec<String>>,
+        delivered_threads: Mutex<Vec<(String, String)>>,
         healthy: AtomicBool,
     }
 
@@ -621,17 +738,26 @@ mod tests {
         fn delivered(&self) -> Vec<String> {
             self.delivered.lock().unwrap().clone()
         }
+
+        fn delivered_thread_pairs(&self) -> Vec<(String, String)> {
+            self.delivered_threads.lock().unwrap().clone()
+        }
     }
 
     impl Delivery for RecordingDelivery {
         fn deliver<'a>(
             &'a self,
+            thread_id: &'a str,
             message: &'a InboundMessage,
         ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
             Box::pin(async move {
                 if !self.healthy.load(Ordering::SeqCst) {
                     return false;
                 }
+                self.delivered_threads
+                    .lock()
+                    .unwrap()
+                    .push((thread_id.to_string(), message.input_id.clone()));
                 self.delivered
                     .lock()
                     .unwrap()
@@ -1133,5 +1259,60 @@ mod tests {
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         assert!(sink2.delivered().is_empty());
+    }
+
+    /// A registered push peer is the sole delivery target: with both a push
+    /// peer and a per-thread peer present, one dispatch delivers exactly once,
+    /// on the push peer.
+    #[tokio::test]
+    async fn push_peer_supersedes_per_thread_peer_without_double_delivery() {
+        let (spawner, _spawns) = spawner();
+        let (router, _store) = router_with(spawner).await;
+        let thread_sink = RecordingDelivery::healthy();
+        router
+            .register_test_thread("thread-a", Some("cli_a".into()), thread_sink.clone())
+            .unwrap();
+        let push_sink = RecordingDelivery::healthy();
+        router.register_push_peer(push_sink.clone());
+
+        assert!(router.dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1"))).await);
+
+        // Delivered exactly once, and only on the push peer.
+        assert_eq!(push_sink.delivered(), vec!["om_1".to_string()]);
+        assert_eq!(
+            push_sink.delivered_thread_pairs(),
+            vec![("thread-a".to_string(), "om_1".to_string())]
+        );
+        assert!(
+            thread_sink.delivered().is_empty(),
+            "per-thread peer must not receive a push while the push channel is up"
+        );
+    }
+
+    /// While no push peer is connected, a message for an offline thread is
+    /// buffered; when the push peer registers, the buffered message is flushed
+    /// through it (not lost).
+    #[tokio::test]
+    async fn offline_message_flushes_through_push_peer_on_register() {
+        let (spawner, _spawns) = spawner();
+        let (router, store) = router_with(spawner).await;
+        // Pin the chat to a thread that has no live peer.
+        store
+            .upsert_chat_route("oc_1", "thread-a", Some("cli_a"))
+            .await
+            .unwrap();
+
+        // No push peer, no thread peer: buffered.
+        assert!(router.dispatch(Some("cli_a"), &inbound("om_1", Some("oc_1"))).await);
+
+        let push_sink = RecordingDelivery::healthy();
+        router.register_push_peer(push_sink.clone());
+        for _ in 0..100 {
+            if !push_sink.delivered().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert_eq!(push_sink.delivered(), vec!["om_1".to_string()]);
     }
 }

@@ -239,10 +239,22 @@ pub struct LarkMcpServer {
     /// can unregister without awaiting the tokio mutex and without deleting a
     /// newer session's peer.
     registration: std::sync::Mutex<Option<(String, crate::router::SessionHandle)>>,
+    /// The global push peer this session registered (if it is the push
+    /// channel), so `Drop` can clear exactly this one without removing a newer
+    /// reconnected channel.
+    push_registration: std::sync::Mutex<Option<Arc<dyn crate::router::Delivery>>>,
     /// Whether the client declared the `mcp-input` capability. Captured during
     /// `initialize` (where the client capabilities are authoritative) so that
     /// `on_initialized` does not depend on peer-info timing.
     mcp_input_declared: AtomicBool,
+    /// Whether this session is the app-server's single global push channel,
+    /// captured from `initialize`'s `_meta.mcpInputRole == "push"`.
+    ///
+    /// A push channel serves many threads: it does not belong to one thread,
+    /// registers as the router's global delivery target, and receives pushes
+    /// tagged with `_meta.threadId`. Business sessions leave this `false` and
+    /// keep the per-thread behavior.
+    is_push_channel: AtomicBool,
 }
 
 impl LarkMcpServer {
@@ -271,7 +283,9 @@ impl LarkMcpServer {
             store,
             thread_id: Mutex::new(None),
             registration: std::sync::Mutex::new(None),
+            push_registration: std::sync::Mutex::new(None),
             mcp_input_declared: AtomicBool::new(false),
+            is_push_channel: AtomicBool::new(false),
         }
     }
 
@@ -572,6 +586,14 @@ impl Drop for LarkMcpServer {
         // last thread for its app leaves. The session handle ensures an old
         // session never deletes a newer session registered under the same thread.
         self.unregister_current();
+        // If this session was the global push channel, clear exactly its slot so
+        // a newer reconnected channel (registered under a different Arc) is not
+        // removed.
+        if let Ok(mut guard) = self.push_registration.lock() {
+            if let Some(delivery) = guard.take() {
+                self.router.clear_push_peer_if(&delivery);
+            }
+        }
     }
 }
 
@@ -719,6 +741,16 @@ impl ServerHandler for LarkMcpServer {
         // Capture the client capabilities here: `initialize` is the authoritative
         // source, and `on_initialized` may fire before peer info is readable.
         self.record_initialize_capabilities(request.capabilities.extensions.as_ref());
+        // A dedicated push channel marks itself in `initialize._meta`; it is the
+        // app-server's single global delivery target and belongs to no thread.
+        let is_push_channel = request
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.0.get("mcpInputRole"))
+            .and_then(Value::as_str)
+            .or_else(|| context.meta.0.get("mcpInputRole").and_then(Value::as_str))
+            == Some("push");
+        self.is_push_channel.store(is_push_channel, Ordering::SeqCst);
         let thread_id = request
             .meta
             .as_ref()
@@ -731,7 +763,11 @@ impl ServerHandler for LarkMcpServer {
             })
             .filter(|id| !id.is_empty())
             .map(str::to_string);
-        tracing::info!(?thread_id, "lark initialize captured thread identity");
+        tracing::info!(
+            ?thread_id,
+            is_push_channel,
+            "lark initialize captured thread identity"
+        );
         if context.peer.peer_info().is_none() {
             context.peer.set_peer_info(request);
         }
@@ -746,11 +782,24 @@ impl ServerHandler for LarkMcpServer {
         context: NotificationContext<RoleServer>,
     ) -> impl std::future::Future<Output = ()> + Send + '_ {
         let declared = self.mcp_input_declared_cached();
+        let is_push_channel = self.is_push_channel.load(Ordering::SeqCst);
         async move {
             if !declared {
                 tracing::info!(
                     "client declared no mcp-input capability; inbound Lark push disabled"
                 );
+                return;
+            }
+            // The global push channel belongs to no thread: it registers as the
+            // router's single delivery target and receives pushes tagged with
+            // `_meta.threadId`. It does not consume a per-thread slot.
+            if is_push_channel {
+                let delivery: Arc<dyn crate::router::Delivery> = Arc::new(context.peer.clone());
+                self.router.register_push_peer(Arc::clone(&delivery));
+                if let Ok(mut guard) = self.push_registration.lock() {
+                    *guard = Some(delivery);
+                }
+                tracing::info!("global inbound Lark push channel registered");
                 return;
             }
             // Only thread-scoped HTTP sessions participate in inbound routing.

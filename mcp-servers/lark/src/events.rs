@@ -241,10 +241,16 @@ fn truncate_content(value: &Value) -> Value {
 /// Emits only the body (`text` + `content`); the backend derives provenance and
 /// there is no server-supplied input id. The platform `message.id` lives inside
 /// the structured `text` body.
-pub fn notification_params(message: &InboundMessage) -> Value {
+/// Build the `notifications/mcp-input` params for one inbound message.
+///
+/// `thread_id` is the routing target. It travels in `params._meta.threadId` so
+/// a shared/global push channel (one connection serving many threads) can route
+/// the push to the right thread; a per-thread connection can ignore it.
+pub fn notification_params(message: &InboundMessage, thread_id: &str) -> Value {
     json!({
         "text": message.text,
         "content": message.content,
+        "_meta": { "threadId": thread_id },
     })
 }
 
@@ -297,10 +303,12 @@ mod tests {
             text: structured_text(&serde_json::Map::new(), "om_1", "hi"),
             content: json!({"message_id": "om_1"}),
         };
-        let params = notification_params(&message);
+        let params = notification_params(&message, "thread-1");
         // Server pushes carry only the body; no input id or provenance source.
         assert!(params.get("inputId").is_none());
         assert!(params.get("source").is_none());
+        // The target thread rides on `_meta.threadId` for shared push channels.
+        assert_eq!(params["_meta"]["threadId"], json!("thread-1"));
         let text: Value = serde_json::from_str(params["text"].as_str().expect("text is a string"))
             .expect("structured json");
         assert_eq!(text["source"], json!("lark"));

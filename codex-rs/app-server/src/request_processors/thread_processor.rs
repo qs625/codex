@@ -1828,6 +1828,10 @@ fn validate_dynamic_tools(tools: &[ApiDynamicToolSpec]) -> Result<(), String> {
 
 #[derive(Clone)]
 pub(crate) struct ThreadRequestProcessor {
+    /// Concrete service handle for paths that must enqueue into a loaded
+    /// thread's session directly (the global MCP push channel). The narrow
+    /// runtime traits above do not expose conversation-item append.
+    pub(super) thread_service: Arc<ThreadService>,
     pub(super) native_thread_creation: Arc<dyn NativeThreadCreationRuntime>,
     pub(super) thread_provider_catalog: Arc<dyn thread_service_api::ThreadProviderCatalogRuntime>,
     pub(super) environment_runtime: Arc<dyn NativeThreadEnvironmentRuntime>,
@@ -1885,6 +1889,7 @@ impl ThreadRequestProcessor {
         skills_watcher: Arc<SkillsWatcher>,
     ) -> Self {
         Self {
+            thread_service: thread_service.clone(),
             native_thread_creation: thread_service.clone(),
             thread_provider_catalog: thread_service.clone(),
             environment_runtime: thread_service.clone(),

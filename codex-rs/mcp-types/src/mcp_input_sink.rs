@@ -34,6 +34,15 @@ pub struct McpInputPush {
 /// name, never supplied by the pushing server.
 #[derive(Debug, Clone, Default)]
 pub struct McpInputPayload {
+    /// Target thread the push is addressed to, read from the notification's
+    /// `params._meta.threadId`.
+    ///
+    /// Set only for pushes that arrive on a shared/global push channel serving
+    /// many threads, so the sink must route by it. A per-thread connection
+    /// leaves it `None` and the owning thread is implicit. It is a routing key,
+    /// never an authorization grant: the sink still resolves the thread through
+    /// the owning runtime before delivering.
+    pub thread_id: Option<String>,
     pub text: Option<String>,
     pub attachments: Vec<McpAttachment>,
     pub content: serde_json::Value,
@@ -45,3 +54,16 @@ pub trait McpInputSink: Send + Sync {
 }
 
 pub type McpInputSinkHandle = Arc<dyn McpInputSink>;
+
+/// Sink for a shared/global push channel that serves many threads.
+///
+/// Unlike [`McpInputSink`], which is bound to one owning thread, this sink
+/// receives the target thread on the payload (`McpInputPayload::thread_id`) and
+/// routes each push to that thread, loading it first if needed. The push
+/// channel that owns this sink belongs to no thread, so a payload without
+/// `thread_id` cannot be routed and must be rejected.
+pub trait McpPushChannelSink: Send + Sync {
+    fn push(&self, server_name: &str, payload: McpInputPayload) -> McpInputSinkFuture;
+}
+
+pub type McpPushChannelSinkHandle = Arc<dyn McpPushChannelSink>;

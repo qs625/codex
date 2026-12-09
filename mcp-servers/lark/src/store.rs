@@ -472,6 +472,30 @@ impl Store {
         Ok(rows)
     }
 
+    /// Distinct threads that still have undelivered buffered messages.
+    ///
+    /// Used when the global push channel (re)connects to flush everything that
+    /// piled up while no channel was reachable. `take_pending_inputs_for_thread`
+    /// is take-semantics (`delivered_at IS NULL`) and rows are marked delivered
+    /// after a successful send, so a reconnect never re-sends an already
+    /// delivered row.
+    ///
+    /// NOTE: rows for a thread that is later archived/deleted are intentionally
+    /// left in place this round. Nothing will ever deliver them (the thread is
+    /// gone), so they only occupy space; actively pruning them on archive is a
+    /// separate follow-up and is deliberately not done here to keep this change
+    /// scoped to delivery.
+    pub async fn pending_input_threads(&self) -> Result<Vec<String>> {
+        let rows = sqlx::query_as::<_, (String,)>(
+            "SELECT DISTINCT c.thread_id FROM pending_inputs p \
+             JOIN chat_routes c ON c.chat_id = p.chat_id \
+             WHERE p.delivered_at IS NULL",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(thread_id,)| thread_id).collect())
+    }
+
     /// Mark buffered messages as delivered so they are never replayed again.
     pub async fn mark_inputs_delivered(&self, input_ids: &[String]) -> Result<()> {
         if input_ids.is_empty() {

@@ -415,6 +415,78 @@ pub(crate) fn thread_read_log_level(
     }
 }
 
+/// Spawn the app-server's single global MCP push channel for any push-capable
+/// HTTP server in config (lark today).
+///
+/// The channel outlives individual threads so an offline thread can still
+/// receive server pushes. It routes each push to the thread named in
+/// `_meta.threadId` (see `mcp_push_channel::PushChannelInputSink`). Servers with
+/// no global push channel (stdio, or non-push servers) are left untouched.
+fn start_mcp_push_channel(
+    config: Arc<Config>,
+    environment_manager: Arc<EnvironmentManager>,
+    thread_processor: crate::request_processors::thread_processor::ThreadRequestProcessor,
+) {
+    use config_types::McpServerTransportConfig;
+
+    let delivery: Arc<dyn crate::mcp_push_channel::PushInputDelivery> = Arc::new(thread_processor);
+    let sink: mcp_types::McpPushChannelSinkHandle =
+        Arc::new(crate::mcp_push_channel::PushChannelInputSink::new(delivery));
+
+    let environment = environment_manager
+        .default_environment()
+        .unwrap_or_else(|| environment_manager.local_environment());
+    let local_http_client: Arc<dyn exec_server_api::HttpClient> =
+        Arc::new(exec_server::ReqwestHttpClient);
+    let runtime_environment = mcp_service_api::McpRuntimeEnvironment::new(
+        mcp_service_api::McpRuntimeEnvironmentParams {
+            remote_available: environment.is_remote(),
+            remote_exec_backend: environment.get_exec_backend(),
+            local_http_client,
+            remote_http_client: environment.get_http_client(),
+            fallback_cwd: config.cwd.to_path_buf(),
+        },
+    );
+    let store_mode = config.mcp_oauth_credentials_store_mode;
+
+    for (server_name, server) in config.mcp_servers.iter() {
+        if !server.enabled {
+            continue;
+        }
+        let McpServerTransportConfig::StreamableHttp {
+            url,
+            bearer_token_env_var,
+            http_headers,
+            env_http_headers,
+        } = &server.transport
+        else {
+            continue;
+        };
+        // Only servers that actually push need a global channel. Today that is
+        // lark; a server without pushes never sends on it, so wiring one costs
+        // only an idle connection.
+        if server_name != "lark" {
+            continue;
+        }
+        let bearer_token = bearer_token_env_var
+            .as_deref()
+            .and_then(|var| std::env::var(var).ok());
+        let push_config = mcp_service::PushChannelConfig {
+            server_name: server_name.clone(),
+            url: url.clone(),
+            bearer_token,
+            http_headers: http_headers.clone(),
+            env_http_headers: env_http_headers.clone(),
+            store_mode,
+        };
+        let runtime_environment = runtime_environment.clone();
+        let sink = Arc::clone(&sink);
+        tokio::spawn(async move {
+            mcp_service::run_push_channel(push_config, runtime_environment, sink).await;
+        });
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct ConnectionSessionState {
     pub(crate) rpc_gate: Arc<ConnectionRpcGate>,
@@ -829,6 +901,16 @@ impl MessageProcessor {
         );
         let workflow_processor =
             WorkflowRequestProcessor::new(config_manager, outgoing.clone(), workflow_service);
+
+        // Start the app-server's single global MCP push channel, if a push-capable
+        // HTTP server is configured. It outlives individual threads so an
+        // offline thread can still receive server pushes; each push names its
+        // target thread in `_meta.threadId`.
+        start_mcp_push_channel(
+            Arc::clone(&config),
+            Arc::clone(&environment_manager),
+            thread_processor.clone(),
+        );
 
         Self {
             outgoing,
