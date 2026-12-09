@@ -14,6 +14,7 @@ mod protocol_event;
 pub mod raw_event;
 mod thread;
 mod tool_dispatch;
+mod trace_helpers;
 pub mod writer;
 
 /// Conventional reduced-state cache name written next to a raw trace bundle.

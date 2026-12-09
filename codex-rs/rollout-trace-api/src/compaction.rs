@@ -23,6 +23,8 @@ use crate::model::CompactionRequestId;
 use crate::payload::RawPayloadKind;
 use crate::raw_event::RawTraceEventContext;
 use crate::raw_event::RawTraceEventPayload;
+use crate::trace_helpers::append_event_silent_best_effort;
+use crate::trace_helpers::write_json_payload_silent_best_effort;
 use crate::writer::TraceWriter;
 
 static NEXT_COMPACTION_REQUEST: AtomicU64 = AtomicU64::new(1);
@@ -178,7 +180,7 @@ impl CompactionTraceAttempt {
         let CompactionTraceAttemptState::Enabled(attempt) = &self.state else {
             return;
         };
-        let Some(request_payload) = write_json_payload_best_effort(
+        let Some(request_payload) = write_json_payload_silent_best_effort(
             &attempt.context.writer,
             RawPayloadKind::CompactionRequest,
             request,
@@ -186,8 +188,10 @@ impl CompactionTraceAttempt {
             return;
         };
 
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::CompactionRequestStarted {
                 compaction_id: attempt.context.compaction_id.clone(),
                 compaction_request_id: attempt.compaction_request_id.clone(),
@@ -212,7 +216,7 @@ impl CompactionTraceAttempt {
         let response_payload = TracedCompactionCompleted {
             output_items: output_items.iter().map(trace_response_item_json).collect(),
         };
-        let Some(response_payload) = write_json_payload_best_effort(
+        let Some(response_payload) = write_json_payload_silent_best_effort(
             &attempt.context.writer,
             RawPayloadKind::CompactionResponse,
             &response_payload,
@@ -220,8 +224,10 @@ impl CompactionTraceAttempt {
             return;
         };
 
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::CompactionRequestCompleted {
                 compaction_id: attempt.context.compaction_id.clone(),
                 compaction_request_id: attempt.compaction_request_id.clone(),
@@ -243,8 +249,10 @@ impl CompactionTraceAttempt {
         let CompactionTraceAttemptState::Enabled(attempt) = &self.state else {
             return;
         };
-        append_with_context_best_effort(
-            &attempt.context,
+        append_event_silent_best_effort(
+            &attempt.context.writer,
+            &attempt.context.thread_id,
+            &attempt.context.codex_turn_id,
             RawTraceEventPayload::CompactionRequestFailed {
                 compaction_id: attempt.context.compaction_id.clone(),
                 compaction_request_id: attempt.compaction_request_id.clone(),
@@ -257,23 +265,4 @@ impl CompactionTraceAttempt {
 fn next_compaction_request_id() -> CompactionRequestId {
     let ordinal = NEXT_COMPACTION_REQUEST.fetch_add(1, Ordering::Relaxed);
     format!("compaction_request:{ordinal}")
-}
-
-fn write_json_payload_best_effort(
-    writer: &TraceWriter,
-    kind: RawPayloadKind,
-    payload: &impl Serialize,
-) -> Option<crate::RawPayloadRef> {
-    writer.write_json_payload(kind, payload).ok()
-}
-
-fn append_with_context_best_effort(
-    context: &EnabledCompactionTraceContext,
-    payload: RawTraceEventPayload,
-) {
-    let event_context = RawTraceEventContext {
-        thread_id: Some(context.thread_id.clone()),
-        codex_turn_id: Some(context.codex_turn_id.clone()),
-    };
-    let _ = context.writer.append_with_context(event_context, payload);
 }
