@@ -64,8 +64,13 @@ passes a bot/app identity.
 
 ## Tools
 
-IM tools: `lark_send_message`, `lark_reply_message`, `lark_list_messages`,
-`lark_search_messages`, `lark_get_chat`, `lark_upload_file`.
+IM tools: `lark_send_message`, `lark_reply_message`, `lark_add_reaction`,
+`lark_list_messages`, `lark_search_messages`, `lark_get_chat`, `lark_upload_file`.
+
+`lark_add_reaction {message_id, emoji_type}` adds an emoji reaction to a
+message — it is an acknowledgement, not a text reply. `emoji_type` is the
+Feishu emoji enum name (`OnIt`, `OK`, `DONE`, `SMILE`, ...). Use
+`lark_reply_message` when you need to send text.
 
 `lark_send_message` / `lark_reply_message` accept exactly one content field:
 

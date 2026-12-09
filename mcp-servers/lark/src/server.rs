@@ -1,4 +1,4 @@
-//! `morpheus-lark-mcp` server: five semantic Feishu IM tools over stdio.
+//! `morpheus-lark-mcp` server: semantic Feishu IM tools over stdio/HTTP.
 //!
 //! Each tool translates to a single `lark-cli` invocation (see [`crate::cli`]).
 //! The server never talks to Feishu over HTTP itself; all auth and transport is
@@ -1420,6 +1420,34 @@ mod tests {
             &std::env::temp_dir(),
         ));
         LarkMcpServer::new(Identity::Bot, store, router, creator)
+    }
+
+    #[test]
+    fn tools_list_exposes_add_reaction() {
+        let server = test_server();
+        let names: Vec<&str> = server.tools.iter().map(|tool| tool.name.as_ref()).collect();
+        assert!(
+            names.contains(&ADD_REACTION_TOOL),
+            "tools/list must expose {ADD_REACTION_TOOL}, got {names:?}"
+        );
+        let tool = server
+            .tools
+            .iter()
+            .find(|tool| tool.name.as_ref() == ADD_REACTION_TOOL)
+            .expect("add_reaction tool");
+        assert_eq!(
+            tool.annotations
+                .as_ref()
+                .and_then(|annotations| annotations.open_world_hint),
+            Some(true)
+        );
+        assert_eq!(
+            tool.annotations
+                .as_ref()
+                .and_then(|annotations| annotations.read_only_hint),
+            None,
+            "a reaction is a write, not a read"
+        );
     }
 
     #[tokio::test]
