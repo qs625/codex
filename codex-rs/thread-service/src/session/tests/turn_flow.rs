@@ -807,8 +807,6 @@ pub(crate) enum RetractionPersistenceFailure {
     /// prepared-tools audit) so a test can prove that failure still surfaces.
     ToolsAuditAppend,
     RestartShutdown,
-    IdleFlush,
-    BlockedCanonicalAppend,
 }
 
 pub(crate) async fn hold_settings_update_for_test(
@@ -822,9 +820,6 @@ pub(crate) struct RetractionFailingThreadStore {
     failure: RetractionPersistenceFailure,
     retraction_appended: AtomicBool,
     restart_failed: AtomicBool,
-    pub(crate) fail_idle_flush: AtomicBool,
-    pub(crate) append_entered: tokio::sync::Notify,
-    pub(crate) append_release: tokio::sync::Notify,
 }
 
 impl RetractionFailingThreadStore {
@@ -834,9 +829,6 @@ impl RetractionFailingThreadStore {
             failure,
             retraction_appended: AtomicBool::new(false),
             restart_failed: AtomicBool::new(false),
-            fail_idle_flush: AtomicBool::new(false),
-            append_entered: tokio::sync::Notify::new(),
-            append_release: tokio::sync::Notify::new(),
         }
     }
 }
@@ -914,14 +906,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
         params: thread_store_api::AppendThreadItemsParams,
     ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
         Box::pin(async move {
-            if matches!(self.failure, RetractionPersistenceFailure::BlockedCanonicalAppend)
-                && params.items.iter().any(|item| matches!(item,
-                    RolloutItem::ResponseItem(ResponseItem::FunctionCallOutput { call_id, .. })
-                        if call_id == "blocked-canonical"))
-            {
-                self.append_entered.notify_one();
-                self.append_release.notified().await;
-            }
             let contains_retraction = params.items.iter().any(|item| {
                 matches!(
                     item,
@@ -975,13 +959,6 @@ impl thread_store_api::ThreadStore for RetractionFailingThreadStore {
         thread_id: ThreadId,
     ) -> thread_store_api::ThreadStoreFuture<'_, thread_store_api::ThreadStoreResult<()>> {
         Box::pin(async move {
-            if matches!(self.failure, RetractionPersistenceFailure::IdleFlush)
-                && self.fail_idle_flush.swap(false, AtomicOrdering::SeqCst)
-            {
-                return Err(thread_store_api::ThreadStoreError::Internal {
-                    message: "injected idle loaded writer flush failure".into(),
-                });
-            }
             if matches!(self.failure, RetractionPersistenceFailure::Flush)
                 && self.retraction_appended.swap(false, AtomicOrdering::SeqCst)
             {
