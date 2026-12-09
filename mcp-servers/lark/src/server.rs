@@ -292,14 +292,27 @@ impl LarkMcpServer {
         self.thread_id.lock().await.clone()
     }
 
-    /// The thread this session is bound to. Stdio sessions have no thread
-    /// identity, so they cannot use per-thread bots and must be rejected with a
+    /// Resolve the thread a request operates on.
+    ///
+    /// The caller's thread identity travels on every `tools/call` as
+    /// `params._meta.threadId` (written by the MCP client, see
+    /// `mcp_types::tool_call::MCP_TOOL_THREAD_ID_META_KEY`), so a single server
+    /// session can serve several threads when the transport is shared. The
+    /// per-request value is authoritative; the identity captured at
+    /// `initialize` is only a fallback for clients that still send it once
+    /// (e.g. older stdio sessions). A request without either is rejected with a
     /// typed error rather than borrowing a global app.
-    async fn require_thread_id(&self) -> Result<String, McpError> {
+    async fn require_thread_id(
+        &self,
+        request_thread_id: Option<String>,
+    ) -> Result<String, McpError> {
+        if let Some(thread_id) = request_thread_id {
+            return Ok(thread_id);
+        }
         self.thread_id().await.ok_or_else(|| {
             McpError::invalid_request(
                 "no thread identity: this server binds a bot per thread and needs \
-                 initialize meta.threadId (use the streamable HTTP transport)",
+                 params._meta.threadId on the request (or initialize meta.threadId)",
                 None,
             )
         })
@@ -324,9 +337,9 @@ impl LarkMcpServer {
         &self,
         tool_name: &str,
         value: Value,
+        thread_id: String,
         peer: rmcp::service::Peer<RoleServer>,
     ) -> Result<CallToolResult, McpError> {
-        let thread_id = self.require_thread_id().await?;
         match tool_name {
             AUTH_STATUS_TOOL => {
                 let binding = self
@@ -455,8 +468,13 @@ impl LarkMcpServer {
                         }
                         // Re-target inbound push to the newly bound app so the
                         // thread immediately receives its own bot's events.
-                        self.retarget_subscriber(Some(app_id.clone()), Some(profile_name), peer)
-                            .await;
+                        self.retarget_subscriber(
+                            thread_id.clone(),
+                            Some(app_id.clone()),
+                            Some(profile_name),
+                            peer,
+                        )
+                        .await;
                         Ok(typed_tool_ok(serde_json::json!({
                             "ok": true,
                             "status": "bound",
@@ -504,6 +522,7 @@ impl LarkMcpServer {
     /// mid-session, so inbound push matches outbound immediately.
     async fn retarget_subscriber(
         &self,
+        thread_id: String,
         app_id: Option<String>,
         profile_name: Option<String>,
         peer: rmcp::service::Peer<RoleServer>,
@@ -518,10 +537,6 @@ impl LarkMcpServer {
         if !self.mcp_input_declared_cached() {
             return;
         }
-        let Some(thread_id) = self.thread_id().await else {
-            // No thread identity: nothing to route to.
-            return;
-        };
         if app_id.is_none() {
             // Unbinding: drop any existing registration for this thread so a
             // stale peer is not left behind. Re-registering `None` is refused
@@ -616,6 +631,10 @@ impl ServerHandler for LarkMcpServer {
                 .into_iter()
                 .collect::<serde_json::Map<String, Value>>(),
         );
+        // The thread identity travels per request as `params._meta.threadId`,
+        // so one shared server session can serve several threads. rmcp hoists
+        // the request-level `_meta` into the context, so read it there.
+        let request_thread_id = thread_id_from_meta(&context.meta);
 
         // Auth tools operate on the thread's own pending/binding state; they do
         // not require an existing binding (that is the whole point).
@@ -623,14 +642,17 @@ impl ServerHandler for LarkMcpServer {
             tool_name.as_str(),
             AUTH_STATUS_TOOL | AUTH_LOGIN_TOOL | AUTH_POLL_TOOL
         ) {
-            return self.call_auth_tool(&tool_name, value, context.peer).await;
+            let thread_id = self.require_thread_id(request_thread_id).await?;
+            return self
+                .call_auth_tool(&tool_name, value, thread_id, context.peer)
+                .await;
         }
 
         // Every IM tool resolves the app from the thread binding. An unbound
         // thread gets a typed `lark_not_bound` telling it to run
         // `lark_auth_login` (which creates a new bot), never a silent fallback
         // to a global default app.
-        let thread_id = self.require_thread_id().await?;
+        let thread_id = self.require_thread_id(request_thread_id).await?;
         let binding = match self.store.get_binding(&thread_id).await {
             Ok(Some(binding)) => binding,
             Ok(None) => return self.not_bound_result(&thread_id).await,
@@ -772,6 +794,20 @@ impl ServerHandler for LarkMcpServer {
 
 fn parse_args<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, McpError> {
     serde_json::from_value(value).map_err(|err| McpError::invalid_params(err.to_string(), None))
+}
+
+/// The thread identity a tool call targets, read from request `_meta`.
+///
+/// The MCP client attaches `threadId` to every `tools/call` (see
+/// `mcp_types::tool_call::MCP_TOOL_THREAD_ID_META_KEY`), so a single shared
+/// server session can serve several threads. Empty values are ignored so a
+/// blank `_meta.threadId` never masquerades as a real thread.
+fn thread_id_from_meta(meta: &rmcp::model::Meta) -> Option<String> {
+    meta.0
+        .get("threadId")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
 }
 
 fn typed_tool_ok(payload: Value) -> CallToolResult {
@@ -1427,6 +1463,22 @@ mod tests {
         LarkMcpServer::new(Identity::Bot, store, router, creator)
     }
 
+    /// Async variant of [`test_server`] for `#[tokio::test]` cases: the store
+    /// opens on the current runtime instead of blocking on a fresh one.
+    async fn test_server_async() -> LarkMcpServer {
+        let store = Arc::new(
+            crate::store::Store::open_in_memory()
+                .await
+                .expect("in-memory store"),
+        );
+        let router = Arc::new(InboundRouter::new(Arc::clone(&store)));
+        let creator = Arc::new(crate::create::AppCreator::new(
+            Arc::clone(&store),
+            &std::env::temp_dir(),
+        ));
+        LarkMcpServer::new(Identity::Bot, store, router, creator)
+    }
+
     #[test]
     fn tools_list_exposes_add_reaction() {
         let server = test_server();
@@ -1466,6 +1518,115 @@ mod tests {
         assert_eq!(binding.app_id, "cli_a");
         // A different thread with no binding is independent.
         assert!(store.get_binding("thread-2").await.unwrap().is_none());
+    }
+
+    /// One shared server session serves two threads bound to different apps:
+    /// each `tools/call` resolves the app from its own `_meta.threadId`, so the
+    /// two threads never cross over. This is the T1 acceptance behavior.
+    #[tokio::test]
+    async fn shared_session_routes_two_threads_to_their_own_apps() {
+        let server = test_server_async().await;
+        // Both threads are bound up front; a shared HTTP session initialized
+        // without a thread identity still routes per request.
+        server
+            .store
+            .upsert_binding("thread-a", "cli_a", Some("ou_a"), &crate::store::now_iso())
+            .await
+            .unwrap();
+        server
+            .store
+            .upsert_binding("thread-b", "cli_b", Some("ou_b"), &crate::store::now_iso())
+            .await
+            .unwrap();
+
+        let thread_a = server
+            .require_thread_id(Some("thread-a".to_string()))
+            .await
+            .unwrap();
+        let binding_a = server.store.get_binding(&thread_a).await.unwrap().unwrap();
+        assert_eq!(binding_a.app_id, "cli_a");
+
+        let thread_b = server
+            .require_thread_id(Some("thread-b".to_string()))
+            .await
+            .unwrap();
+        let binding_b = server.store.get_binding(&thread_b).await.unwrap().unwrap();
+        assert_eq!(binding_b.app_id, "cli_b");
+    }
+
+    #[tokio::test]
+    async fn require_thread_id_prefers_request_meta_over_initialize() {
+        let server = test_server_async().await;
+        // A session initialized for `thread-init` still resolves the per-request
+        // thread when the tool call carries `_meta.threadId`. This is what lets
+        // one shared HTTP session serve several threads.
+        *server.thread_id.lock().await = Some("thread-init".to_string());
+        let resolved = server
+            .require_thread_id(Some("thread-request".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(resolved, "thread-request");
+    }
+
+    #[tokio::test]
+    async fn require_thread_id_falls_back_to_initialize() {
+        let server = test_server_async().await;
+        *server.thread_id.lock().await = Some("thread-init".to_string());
+        let resolved = server.require_thread_id(None).await.unwrap();
+        assert_eq!(resolved, "thread-init");
+    }
+
+    #[tokio::test]
+    async fn require_thread_id_rejects_when_no_identity() {
+        let server = test_server_async().await;
+        assert!(server.require_thread_id(None).await.is_err());
+    }
+
+    /// `threadId` survives the full JSON-RPC request framing into the request
+    /// metadata the server reads.
+    ///
+    /// This mirrors the real path: rmcp deserializes the whole
+    /// `Request<CallToolRequestMethod, _>` and lifts `params._meta` into the
+    /// request `extensions` (not into `params.meta`), then the server reads it
+    /// via `GetMeta::get_meta()` on the context. Both transports (stdio and
+    /// streamable HTTP) share this framing, so this covers the client→server
+    /// contract.
+    #[test]
+    fn thread_id_reads_from_call_tool_request_meta() {
+        let raw = serde_json::json!({
+            "method": "tools/call",
+            "params": {
+                "name": "lark_reply_message",
+                "arguments": { "message_id": "om_x", "text": "hi" },
+                "_meta": { "threadId": "thread-42" }
+            }
+        });
+        let request: rmcp::model::Request<
+            rmcp::model::CallToolRequestMethod,
+            CallToolRequestParams,
+        > = serde_json::from_value(raw).expect("valid tools/call request");
+        // The `_meta` is lifted to the request extensions, which is exactly what
+        // rmcp hands to the server as `RequestContext.meta`.
+        assert!(
+            request.params.meta.is_none(),
+            "rmcp lifts _meta out of params"
+        );
+        let meta = request
+            .extensions
+            .get::<rmcp::model::Meta>()
+            .expect("_meta lifted into request extensions");
+        assert_eq!(thread_id_from_meta(meta).as_deref(), Some("thread-42"));
+    }
+
+    #[test]
+    fn thread_id_ignores_blank_and_missing_meta() {
+        let blank = serde_json::json!({ "_meta": { "threadId": "" } });
+        let blank_meta: rmcp::model::Meta =
+            serde_json::from_value(blank.get("_meta").cloned().unwrap()).unwrap();
+        assert_eq!(thread_id_from_meta(&blank_meta), None);
+
+        let missing = rmcp::model::Meta::default();
+        assert_eq!(thread_id_from_meta(&missing), None);
     }
 
     #[tokio::test]
