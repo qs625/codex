@@ -105,7 +105,6 @@ members = [
     "thread-service",
     "thread-history",
     "session-telemetry-api",
-    "stdio-to-uds",
     "otel",
     "otel-init",
     "tool-config",
