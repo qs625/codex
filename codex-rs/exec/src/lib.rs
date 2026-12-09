@@ -1305,6 +1305,22 @@ fn turn_items_for_thread(
         .map(|turn| turn.items.clone())
 }
 
+pub(crate) fn final_message_from_turn_items(items: &[AppServerThreadItem]) -> Option<String> {
+    items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            AppServerThreadItem::AgentMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .or_else(|| {
+            items.iter().rev().find_map(|item| match item {
+                AppServerThreadItem::Plan { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+        })
+}
+
 fn all_thread_source_kinds() -> Vec<ThreadSourceKind> {
     vec![
         ThreadSourceKind::Cli,

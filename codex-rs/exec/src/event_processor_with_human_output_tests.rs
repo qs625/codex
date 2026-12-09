@@ -21,11 +21,11 @@ use utils_absolute_path::test_support::test_path_buf;
 
 use super::EventProcessorWithHumanOutput;
 use super::config_summary_entries;
-use super::final_message_from_turn_items;
 use super::reasoning_text;
 use super::should_print_final_message_to_stdout;
 use super::should_print_final_message_to_tty;
 use crate::event_processor::EventProcessor;
+use crate::final_message_from_turn_items;
 
 #[test]
 fn suppresses_final_stdout_message_when_both_streams_are_terminals() {
