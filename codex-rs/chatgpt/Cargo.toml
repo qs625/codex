@@ -15,26 +15,12 @@ connectors = { workspace = true }
 connectors-api = { workspace = true }
 plugin-service = { workspace = true }
 plugin-service-api = { workspace = true }
-git-info = { workspace = true, optional = true }
 login = { workspace = true }
 model-service = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
-tokio = { workspace = true, features = ["full"] }
-
-[features]
-default = []
-apply-command = ["git-info"]
-
-[[test]]
-name = "all"
-path = "tests/all.rs"
-required-features = ["apply-command"]
 
 [dev-dependencies]
-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
-serde_json = { workspace = true }
-tempfile = { workspace = true }
 
 [lib]
 doctest = false
