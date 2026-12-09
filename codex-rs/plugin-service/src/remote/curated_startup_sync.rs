@@ -17,6 +17,10 @@ use transport_client_types::Response;
 use zip::ZipArchive;
 
 use crate::git_command::ensure_git_success;
+use crate::startup_sync::CURATED_PLUGINS_SHA_FILE;
+use crate::startup_sync::curated_plugins_repo_path;
+use crate::startup_sync::has_local_curated_plugins_snapshot;
+use crate::startup_sync::read_sha_file;
 
 const GITHUB_API_BASE_URL: &str = "https://api.github.com";
 const GITHUB_API_ACCEPT_HEADER: &str = "application/vnd.github+json";
@@ -25,8 +29,6 @@ const CURATED_PLUGINS_BACKUP_ARCHIVE_API_URL: &str =
     "https://chatgpt.com/backend-api/plugins/export/curated";
 const OPENAI_PLUGINS_OWNER: &str = "openai";
 const OPENAI_PLUGINS_REPO: &str = "plugins";
-const CURATED_PLUGINS_RELATIVE_DIR: &str = ".tmp/plugins";
-const CURATED_PLUGINS_SHA_FILE: &str = ".tmp/plugins.sha";
 const CURATED_PLUGINS_BACKUP_ARCHIVE_FALLBACK_VERSION: &str = "export-backup";
 const CURATED_PLUGINS_GIT_TIMEOUT: Duration = Duration::from_secs(30);
 const CURATED_PLUGINS_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -52,18 +54,6 @@ struct GitHubGitRefObject {
 #[derive(Debug, Deserialize)]
 struct CuratedPluginsBackupArchiveResponse {
     download_url: String,
-}
-
-pub fn curated_plugins_repo_path(codex_home: &Path) -> PathBuf {
-    codex_home.join(CURATED_PLUGINS_RELATIVE_DIR)
-}
-
-pub fn read_curated_plugins_sha(codex_home: &Path) -> Option<String> {
-    read_sha_file(curated_plugins_sha_path(codex_home).as_path())
-}
-
-fn curated_plugins_sha_path(codex_home: &Path) -> PathBuf {
-    codex_home.join(CURATED_PLUGINS_SHA_FILE)
 }
 
 pub fn sync_openai_plugins_repo(
@@ -221,7 +211,7 @@ fn sync_openai_plugins_repo_via_backup_archive(
     backup_archive_api_url: &str,
 ) -> Result<String, String> {
     let repo_path = curated_plugins_repo_path(codex_home);
-    let sha_path = curated_plugins_sha_path(codex_home);
+    let sha_path = codex_home.join(CURATED_PLUGINS_SHA_FILE);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -238,13 +228,6 @@ fn sync_openai_plugins_repo_via_backup_archive(
     activate_curated_repo(&repo_path, staged_repo_dir)?;
     write_curated_plugins_sha(&sha_path, &export_version)?;
     Ok(export_version)
-}
-
-pub fn has_local_curated_plugins_snapshot(codex_home: &Path) -> bool {
-    curated_plugins_repo_path(codex_home)
-        .join(".agents/plugins/marketplace.json")
-        .is_file()
-        && codex_home.join(CURATED_PLUGINS_SHA_FILE).is_file()
 }
 
 fn prepare_curated_repo_parent_and_temp_dir(repo_path: &Path) -> Result<TempDir, String> {
@@ -843,13 +826,6 @@ fn public_request(url: &str) -> Request {
     let mut request = Request::new(http::Method::GET, url.to_string());
     request.timeout = Some(CURATED_PLUGINS_BACKUP_ARCHIVE_TIMEOUT);
     request
-}
-
-fn read_sha_file(sha_path: &Path) -> Option<String> {
-    std::fs::read_to_string(sha_path)
-        .ok()
-        .map(|sha| sha.trim().to_string())
-        .filter(|sha| !sha.is_empty())
 }
 
 fn extract_zipball_to_dir(bytes: &[u8], destination: &Path) -> Result<(), String> {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::startup_sync::read_curated_plugins_sha;
 use crate::test_support::build_test_model_service;
 use pretty_assertions::assert_eq;
 use std::cell::Cell;
