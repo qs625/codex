@@ -1957,17 +1957,12 @@ dependencies = [
  "config-types",
  "connectors",
  "connectors-api",
- "git-info",
  "login",
  "model-service",
  "plugin-service",
  "plugin-service-api",
  "pretty_assertions",
  "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "utils-cargo-bin",
 ]
 
 [[package]]
