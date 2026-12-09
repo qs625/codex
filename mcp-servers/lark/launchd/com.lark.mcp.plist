@@ -20,6 +20,10 @@
     <string>__LARK_MCP_HOME__</string>
     <key>RUST_LOG</key>
     <string>info</string>
+    <!-- lark-cli is installed via fnm (a node script), so the agent needs the
+         node bin dir on PATH; launchd's default PATH has none of it. -->
+    <key>PATH</key>
+    <string>__LARK_CLI_BIN_DIR__:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>

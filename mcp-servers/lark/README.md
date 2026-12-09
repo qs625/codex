@@ -131,7 +131,10 @@ operation, not something the MCP runs.
 ## Running under launchd (macOS)
 
 `launchd/com.lark.mcp.plist` is a template. Replace `__LARK_MCP_BIN__` with the
-installed binary path and `__LARK_MCP_HOME__` with `$HOME/.lark-mcp`, then:
+installed binary path, `__LARK_MCP_HOME__` with `$HOME/.lark-mcp`, and
+`__LARK_CLI_BIN_DIR__` with the directory holding `lark-cli` (for an fnm
+install: `$HOME/.local/share/fnm/aliases/default/bin`; launchd's default PATH
+does not include it), then:
 
 ```sh
 cp launchd/com.lark.mcp.plist ~/Library/LaunchAgents/com.lark.mcp.plist
