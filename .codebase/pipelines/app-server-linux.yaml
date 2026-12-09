@@ -124,11 +124,15 @@ jobs:
         commands:
           - set -Eeo pipefail
           - git config --global http.proxy "$http_proxy"
+          # Bits runs every `commands` entry of ONE step in the same shell with a
+          # shared cwd, so `cd codex-rs` must appear exactly once here; a second
+          # `cd codex-rs` would land in codex-rs/codex-rs and fail.
+          - cd codex-rs
           # `cargo fetch --locked` retries because the relay proxy 401s a
           # different single git dependency on some attempts; compiling
           # offline afterwards separates network flakes from real failures.
-          - cd codex-rs && for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done
-          - cd codex-rs && cargo build --locked --offline -p app-server --bin app-server --release
+          - for attempt in $(seq 1 20); do cargo fetch --locked && break; echo "cargo fetch failed (attempt $attempt/20), retrying"; sleep 5; [ "$attempt" = 20 ] && exit 1; done
+          - cargo build --locked --offline -p app-server --bin app-server --release
       # Artifact layout:
       #   app-server                    stripped ELF (what TAE will run)
       #   app-server.sha256             sha256 of the stripped binary
