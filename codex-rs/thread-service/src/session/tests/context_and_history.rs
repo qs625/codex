@@ -5173,7 +5173,9 @@ async fn queue_user_input_for_next_turn_projects_id_preview_and_time() {
         summary.queued_at_ms >= before,
         "queued_at_ms must be the enqueue time"
     );
-    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
+    // Tear down without a `Cancelled` abort: that reason would immediately
+    // admit a new turn to drain the queue we just asserted on.
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
 }
 
 #[tokio::test]
@@ -5197,7 +5199,7 @@ async fn queue_user_input_preview_is_capped_by_backend() {
 
     let summaries = sess.queued_user_input_summaries().await;
     assert_eq!(summaries[0].preview.chars().count(), 200);
-    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
 }
 
 #[tokio::test]
