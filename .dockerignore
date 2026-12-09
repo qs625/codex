@@ -1,0 +1,13 @@
+# The build context is the whole repository but only the Rust workspace and this
+# Dockerfile are needed. `*` matches top-level entries only, so re-including
+# `codex-rs` keeps its sources while everything else stays out of the upload.
+*
+!codex-rs
+!Dockerfile
+
+codex-rs/target
+codex-rs/**/target
+codex-rs/.cargo
+**/node_modules
+**/.git
+**/*.snap.new
