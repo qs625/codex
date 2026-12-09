@@ -5141,7 +5141,20 @@ fn queued_text(text: &str) -> Vec<UserInput> {
 
 #[tokio::test]
 async fn queue_user_input_for_next_turn_projects_id_preview_and_time() {
-    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    // Queue while a turn is active so the input stays pending for the next
+    // turn. Queueing with no active turn instead admits a turn immediately and
+    // the new turn consumes the queue (covered by
+    // `queue_user_input_without_active_turn_starts_one_and_consumes_queue`).
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
     let before = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock after epoch")
@@ -5160,11 +5173,25 @@ async fn queue_user_input_for_next_turn_projects_id_preview_and_time() {
         summary.queued_at_ms >= before,
         "queued_at_ms must be the enqueue time"
     );
+    // Tear down without a `Cancelled` abort: that reason would immediately
+    // admit a new turn to drain the queue we just asserted on.
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
 }
 
 #[tokio::test]
 async fn queue_user_input_preview_is_capped_by_backend() {
-    let (sess, _tc, _rx) = make_session_and_context_with_rx().await;
+    // Keep an active turn so the queued input is not immediately consumed; this
+    // asserts the backend's own preview cap, not the admission path.
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    sess.spawn_task(
+        Arc::clone(&tc),
+        queued_text("initial"),
+        NeverEndingTask {
+            kind: TaskKind::Regular,
+            listen_to_cancellation_token: false,
+        },
+    )
+    .await;
     let long = "x".repeat(500);
     sess.queue_user_input_for_next_turn(queued_text(&long), None)
         .await
@@ -5172,6 +5199,9 @@ async fn queue_user_input_preview_is_capped_by_backend() {
 
     let summaries = sess.queued_user_input_summaries().await;
     assert_eq!(summaries[0].preview.chars().count(), 200);
+    // `Replaced` (not `Cancelled`) so the teardown cannot admit a new turn to
+    // drain the queued input we just asserted on.
+    sess.abort_all_tasks(TurnAbortReason::Replaced).await;
 }
 
 #[tokio::test]
@@ -8187,7 +8217,10 @@ async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
     sess.spawn_task(Arc::clone(&tc), input, ReviewTask::new())
         .await;
 
-    sess.abort_all_tasks(TurnAbortReason::Interrupted).await;
+    // A user Stop is `Cancelled`, and only that path records the model-visible
+    // `<turn_aborted>` marker; a shutdown `Interrupted` is resumable and must
+    // not look like a user interrupt (see `tasks/mod.rs`).
+    sess.abort_all_tasks(TurnAbortReason::Cancelled).await;
 
     // Aborting a review task should exit review mode before surfacing the abort to the client.
     // We scan for these events (rather than relying on fixed ordering) since unrelated events
@@ -8210,7 +8243,7 @@ async fn abort_review_task_emits_exited_then_aborted_and_records_history() {
                 exited_review_mode_idx = Some(event_idx);
             }
             EventMsg::TurnAborted(ev) => {
-                assert_eq!(TurnAbortReason::Interrupted, ev.reason);
+                assert_eq!(TurnAbortReason::Cancelled, ev.reason);
                 turn_aborted_idx = Some(event_idx);
                 break;
             }

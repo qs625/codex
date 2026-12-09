@@ -365,6 +365,130 @@ pub fn set_thread_service_test_mode(enabled: bool) {
     thread::set_thread_service_test_mode_for_tests(enabled);
 }
 
+/// Host MCP endpoints the desktop runtime injects into this process.
+///
+/// `cargo test` inherits these, which makes the session add an `MCP Servers`
+/// initialization section to model-visible requests and diverges from request
+/// snapshots recorded on a clean machine. Tests that assert on request layout
+/// clear them for their duration and restore them on drop.
+const HOST_MCP_ENV_VARS: [&str; 3] = [
+    "MORPHEUS_BROWSER_MCP_URL",
+    "MORPHEUS_COMPUTER_USE_HTTP_URL",
+    "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN",
+];
+
+/// Removes the host-injected MCP endpoint env vars, restoring them on drop.
+///
+/// Test-scoped only: the original values are restored when the guard drops, so
+/// a test run that inherited injected endpoints keeps its prior environment.
+/// Use with `#[serial(host_mcp_env)]`: that serializes the tests which clear
+/// these vars against each other, but does not stop unrelated tests from
+/// reading the environment concurrently. No current `thread-service` test
+/// asserts the host-injected servers exist, so this is safe today; any test
+/// that starts depending on them must join the same `host_mcp_env` key.
+pub struct HostMcpEnvGuard {
+    saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+}
+
+impl HostMcpEnvGuard {
+    pub fn clear() -> Self {
+        let saved = HOST_MCP_ENV_VARS
+            .into_iter()
+            .map(|key| {
+                let original = std::env::var_os(key);
+                // SAFETY: test-only helper; callers serialize the clearing
+                // tests via `#[serial(host_mcp_env)]`. See the type docs for
+                // the (currently unmet-by-nobody) assumption about unrelated
+                // tests.
+                unsafe {
+                    std::env::remove_var(key);
+                }
+                (key, original)
+            })
+            .collect();
+        Self { saved }
+    }
+}
+
+impl Drop for HostMcpEnvGuard {
+    fn drop(&mut self) {
+        for (key, original) in self.saved.drain(..) {
+            match original {
+                Some(value) => {
+                    // SAFETY: see `HostMcpEnvGuard::clear`.
+                    unsafe {
+                        std::env::set_var(key, value);
+                    }
+                }
+                None => {
+                    // SAFETY: see `HostMcpEnvGuard::clear`.
+                    unsafe {
+                        std::env::remove_var(key);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod host_mcp_env_guard_tests {
+    use super::{HOST_MCP_ENV_VARS, HostMcpEnvGuard};
+    use serial_test::serial;
+
+    /// Restores the caller's env even if an assertion below panics, so a
+    /// failing run cannot leave a seeded endpoint behind for later tests.
+    ///
+    /// Must be declared before (or outlive) the `HostMcpEnvGuard` it wraps:
+    /// the guard writes back the seeded values on drop, so this restore has to
+    /// run last to leave the caller's original environment in place.
+    struct RestoreEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl Drop for RestoreEnv {
+        fn drop(&mut self) {
+            for (key, original) in self.0.drain(..) {
+                // SAFETY: test-only; serialized on `host_mcp_env`.
+                match original {
+                    Some(value) => unsafe { std::env::set_var(key, value) },
+                    None => unsafe { std::env::remove_var(key) },
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[serial(host_mcp_env)]
+    fn guard_clears_and_restores_saved_values() {
+        let _restore = RestoreEnv(
+            HOST_MCP_ENV_VARS
+                .into_iter()
+                .map(|key| (key, std::env::var_os(key)))
+                .collect(),
+        );
+        let originals = &_restore.0;
+        // Seed every variable so the "was set" restore branch is exercised for
+        // all of them. SAFETY: test-only; serialized on `host_mcp_env`.
+        for (key, _) in originals {
+            unsafe {
+                std::env::set_var(key, "http://127.0.0.1:1/mcp");
+            }
+        }
+        {
+            let _guard = HostMcpEnvGuard::clear();
+            for (key, _) in originals {
+                assert!(std::env::var_os(key).is_none(), "{key} should be cleared");
+            }
+        }
+        for (key, _) in originals {
+            assert_eq!(
+                std::env::var_os(key).as_deref(),
+                Some("http://127.0.0.1:1/mcp".as_ref()),
+                "{key} should be restored"
+            );
+        }
+    }
+}
+
 pub fn auth_manager_from_auth(auth: AuthMethod) -> Arc<AuthManager> {
     AuthManager::from_auth_for_testing(auth)
 }

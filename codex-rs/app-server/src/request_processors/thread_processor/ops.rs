@@ -1605,12 +1605,14 @@ mod tests {
         assert_eq!(
             runtime_teardown_thread_lifecycle_status(
                 Some(&AgentStatus::Running),
-                restart,
+                restart.clone(),
                 Some(ThreadRuntimeStatus::IdleWaitChild),
             ),
-            ThreadLifecycleStatus::Waiting {
-                reason: ThreadLifecycleWaitReason::Child,
-            },
+            // `9a4b8032f85` keeps a confirmed interruption through passive
+            // post-turn waits: an idle child/command/subscription wait carries
+            // no new turn, so a running live agent does not downgrade it back
+            // to `Waiting`.
+            restart,
         );
     }
 

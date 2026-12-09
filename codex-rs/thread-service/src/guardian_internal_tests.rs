@@ -945,9 +945,13 @@ async fn routes_approval_to_guardian_allows_granular_review_policy() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
 async fn guardian_review_request_layout_matches_model_visible_request_snapshot()
 -> anyhow::Result<()> {
     skip_if_no_network!(Ok(()));
+    // Drop host-injected MCP endpoints so the request layout matches the
+    // clean-machine snapshot instead of carrying this machine's MCP servers.
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
 
     let server = start_mock_server().await;
     let guardian_assessment = serde_json::json!({
@@ -1151,8 +1155,10 @@ async fn build_guardian_prompt_items_includes_parent_session_id() -> anyhow::Res
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
 async fn guardian_reuses_prompt_cache_key_and_appends_prior_reviews() -> anyhow::Result<()> {
     skip_if_no_network!(Ok(()));
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
 
     let server = start_mock_server().await;
     let first_rationale = "first guardian rationale from the prior review";
