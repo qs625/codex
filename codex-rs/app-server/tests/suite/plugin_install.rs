@@ -33,6 +33,10 @@ use wiremock::matchers::method;
 use wiremock::matchers::path;
 use wiremock::matchers::query_param;
 
+use super::test_config::write_plugin_source;
+use super::test_config::write_plugins_enabled_config_with_base_url;
+use super::test_config::write_remote_plugin_catalog_config;
+
 // Plugin install tests wait on connector discovery after the install response path
 // starts, which is noticeably slower on Windows CI.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -878,22 +882,6 @@ async fn plugin_install_makes_bundled_mcp_servers_available_to_followup_requests
     Ok(())
 }
 
-fn write_plugins_enabled_config_with_base_url(
-    codex_home: &std::path::Path,
-    base_url: &str,
-) -> std::io::Result<()> {
-    std::fs::write(
-        codex_home.join("config.toml"),
-        format!(
-            r#"chatgpt_base_url = "{base_url}"
-
-[features]
-plugins = true
-"#,
-        ),
-    )
-}
-
 fn write_analytics_config(codex_home: &std::path::Path, base_url: &str) -> std::io::Result<()> {
     std::fs::write(
         codex_home.join("config.toml"),
@@ -930,24 +918,6 @@ async fn wait_for_plugin_analytics_payload(server: &MockServer) -> Result<serde_
         }
     })
     .await?
-}
-
-fn write_remote_plugin_catalog_config(
-    codex_home: &std::path::Path,
-    base_url: &str,
-) -> std::io::Result<()> {
-    std::fs::write(
-        codex_home.join("config.toml"),
-        format!(
-            r#"
-chatgpt_base_url = "{base_url}"
-
-[features]
-plugins = true
-remote_plugin = true
-"#
-        ),
-    )
 }
 
 fn configure_remote_plugin_test(codex_home: &std::path::Path, server: &MockServer) -> Result<()> {
@@ -1195,29 +1165,6 @@ fn write_plugin_marketplace(
 }}"#
         ),
     )
-}
-
-fn write_plugin_source(
-    repo_root: &std::path::Path,
-    plugin_name: &str,
-    app_ids: &[&str],
-) -> Result<()> {
-    let plugin_root = repo_root.join(plugin_name);
-    std::fs::create_dir_all(plugin_root.join(".codex-plugin"))?;
-    std::fs::write(
-        plugin_root.join(".codex-plugin/plugin.json"),
-        format!(r#"{{"name":"{plugin_name}"}}"#),
-    )?;
-
-    let apps = app_ids
-        .iter()
-        .map(|app_id| ((*app_id).to_string(), json!({ "id": app_id })))
-        .collect::<serde_json::Map<_, _>>();
-    std::fs::write(
-        plugin_root.join(".app.json"),
-        serde_json::to_vec_pretty(&json!({ "apps": apps }))?,
-    )?;
-    Ok(())
 }
 
 fn remote_plugin_bundle_tar_gz_bytes(plugin_name: &str) -> Result<Vec<u8>> {

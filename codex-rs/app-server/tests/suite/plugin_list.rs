@@ -34,6 +34,9 @@ use wiremock::matchers::method;
 use wiremock::matchers::path;
 use wiremock::matchers::query_param;
 
+use super::test_config::write_plugins_enabled_config_with_base_url;
+use super::test_config::write_remote_plugin_catalog_config;
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const TEST_CURATED_PLUGIN_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const STARTUP_REMOTE_PLUGIN_SYNC_MARKER_FILE: &str = ".tmp/app-server-remote-plugin-sync-v1";
@@ -48,22 +51,6 @@ fn write_plugins_enabled_config(codex_home: &std::path::Path) -> std::io::Result
         r#"[features]
 plugins = true
 "#,
-    )
-}
-
-fn write_plugins_enabled_config_with_base_url(
-    codex_home: &std::path::Path,
-    base_url: &str,
-) -> std::io::Result<()> {
-    std::fs::write(
-        codex_home.join("config.toml"),
-        format!(
-            r#"chatgpt_base_url = "{base_url}"
-
-[features]
-plugins = true
-"#,
-        ),
     )
 }
 
@@ -2742,24 +2729,6 @@ enabled = false
 
 [plugins."calendar@openai-curated"]
 enabled = true
-"#
-        ),
-    )
-}
-
-fn write_remote_plugin_catalog_config(
-    codex_home: &std::path::Path,
-    base_url: &str,
-) -> std::io::Result<()> {
-    std::fs::write(
-        codex_home.join("config.toml"),
-        format!(
-            r#"
-chatgpt_base_url = "{base_url}"
-
-[features]
-plugins = true
-remote_plugin = true
 "#
         ),
     )

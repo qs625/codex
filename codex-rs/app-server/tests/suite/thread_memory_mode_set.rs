@@ -18,6 +18,8 @@ use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
+use super::test_config::create_config_toml_with_sqlite_features as create_config_toml;
+
 const DEFAULT_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tokio::test]
@@ -108,31 +110,4 @@ async fn init_state_db(codex_home: &Path) -> Result<Arc<StateRuntime>> {
         .mark_backfill_complete(/*last_watermark*/ None)
         .await?;
     Ok(state_db)
-}
-
-fn create_config_toml(codex_home: &Path, server_uri: &str) -> std::io::Result<()> {
-    let config_toml = codex_home.join("config.toml");
-    std::fs::write(
-        config_toml,
-        format!(
-            r#"
-model = "mock-model"
-approval_policy = "never"
-sandbox_mode = "read-only"
-
-model_provider = "mock_provider"
-suppress_unstable_features_warning = true
-
-[features]
-sqlite = true
-
-[model_providers.mock_provider]
-name = "Mock provider for test"
-base_url = "{server_uri}/v1"
-wire_api = "responses"
-request_max_retries = 0
-stream_max_retries = 0
-"#
-        ),
-    )
 }
