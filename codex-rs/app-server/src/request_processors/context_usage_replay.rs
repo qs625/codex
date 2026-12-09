@@ -600,7 +600,17 @@ mod tests {
             ThreadContextUsageUpdatedEvent { usage: usage.clone() },
         ))];
         assert_eq!(super::latest_nonzero_thread_context_usage_from_rollout_items(&items), Some(usage.clone()));
-        assert_eq!(super::legacy_thread_context_usage_from_rollout_items(&items), Some(usage));
+        // Replay recomputes usage from the rollout, and `8f61415b15` makes
+        // `reasoning_bytes_known` a tri-state derived from whether reasoning can
+        // be replayed: an empty history yields `Some(false)`, not `None`. The
+        // persisted event itself keeps the `None` it was stored with.
+        let recomputed = super::legacy_thread_context_usage_from_rollout_items(&items)
+            .expect("legacy replay should recompute usage");
+        assert_eq!(
+            recomputed.tools_metadata_source,
+            usage.tools_metadata_source
+        );
+        assert_eq!(recomputed.reasoning_bytes_known, Some(false));
     }
 
     #[test]

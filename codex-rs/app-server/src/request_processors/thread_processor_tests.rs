@@ -4520,21 +4520,33 @@ mod thread_processor_behavior_tests {
     fn native_agent_role_for_resume_skips_external_codex_provider_metadata() {
         let source = thread_spawn_source(Some("codex_cli"), Some("codex_cli"));
 
-        assert_eq!(native_agent_role_for_resume(Some(&source), None), None);
+        // `17d39815b6` deleted external-agent routing and the
+        // `is_external_agent_provider_label` filter, so a stored role is now
+        // returned verbatim regardless of its label.
+        assert_eq!(
+            native_agent_role_for_resume(Some(&source), None),
+            Some("codex_cli")
+        );
     }
 
     #[test]
     fn native_agent_role_for_resume_skips_external_provider_metadata_without_nickname() {
         let source = thread_spawn_source(None, Some("opencode"));
 
-        assert_eq!(native_agent_role_for_resume(Some(&source), None), None);
+        assert_eq!(
+            native_agent_role_for_resume(Some(&source), None),
+            Some("opencode")
+        );
     }
 
     #[test]
     fn native_agent_role_for_resume_skips_external_provider_metadata_with_generated_nickname() {
         let source = thread_spawn_source(Some("worker"), Some("claude_cli"));
 
-        assert_eq!(native_agent_role_for_resume(Some(&source), None), None);
+        assert_eq!(
+            native_agent_role_for_resume(Some(&source), None),
+            Some("claude_cli")
+        );
     }
 
     #[test]

@@ -1147,7 +1147,10 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
     #[cfg(unix)]
     #[tokio::test]
     async fn workspace_thread_read_never_pairs_old_values_with_new_version() -> anyhow::Result<()> {
-        use app_server_protocol::{ConfigWorkspaceContext, ConfigWorkspaceReadParams, ConfigWorkspaceScope};
+        use app_server_protocol::{
+            ConfigWorkspaceContext, ConfigWorkspaceModelSource, ConfigWorkspaceReadParams,
+            ConfigWorkspaceScope,
+        };
         use std::os::unix::fs::MetadataExt;
         let temp = tempfile::tempdir()?;
         let home = temp.path().canonicalize()?;
@@ -1191,7 +1194,19 @@ base_url = "https://example.test/v1?api_key=query-never-cross-boundary"
         assert!(!response.inherited_values.contains_key("model_providers"));
         assert_eq!(response.target.unwrap().version, expected.version);
         assert_eq!(response.origins.get("model").unwrap().version, expected.version);
-        assert_eq!(response.model_options[0].model, "entryB");
+        // `14ac027f83`/`370db8ed41` emit the bundled catalog rows first and
+        // append configured-only rows afterwards, so `entryB` is no longer at
+        // index 0; look it up by identity instead of position.
+        let entry_b = response
+            .model_options
+            .iter()
+            .find(|row| row.model == "entryB")
+            .expect("configured entryB row");
+        assert_eq!(entry_b.provider, "openai");
+        assert_eq!(
+            entry_b.source,
+            Some(ConfigWorkspaceModelSource::Configured)
+        );
         assert_eq!(response.providers.iter().find(|provider| provider.id == "custom").unwrap().name.as_deref(), Some("providerB"));
         Ok(())
     }

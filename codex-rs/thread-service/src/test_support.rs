@@ -365,6 +365,67 @@ pub fn set_thread_service_test_mode(enabled: bool) {
     thread::set_thread_service_test_mode_for_tests(enabled);
 }
 
+/// Host MCP endpoints the desktop runtime injects into this process.
+///
+/// `cargo test` inherits these, which makes the session add an `MCP Servers`
+/// initialization section to model-visible requests and diverges from request
+/// snapshots recorded on a clean machine. Tests that assert on request layout
+/// clear them for their duration and restore them on drop.
+const HOST_MCP_ENV_VARS: [&str; 3] = [
+    "MORPHEUS_BROWSER_MCP_URL",
+    "MORPHEUS_COMPUTER_USE_HTTP_URL",
+    "MORPHEUS_COMPUTER_USE_HTTP_BEARER_TOKEN",
+];
+
+/// Removes the host-injected MCP endpoint env vars, restoring them on drop.
+///
+/// Test-scoped only: the original values are restored when the guard drops, so
+/// a test run that inherited injected endpoints keeps its prior environment.
+/// Use with `#[serial]` so concurrent tests cannot observe the temporary
+/// removal.
+pub struct HostMcpEnvGuard {
+    saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+}
+
+impl HostMcpEnvGuard {
+    pub fn clear() -> Self {
+        let saved = HOST_MCP_ENV_VARS
+            .into_iter()
+            .map(|key| {
+                let original = std::env::var_os(key);
+                // SAFETY: test-only helper; callers serialize via `#[serial]`
+                // so no other test reads or writes these vars concurrently.
+                unsafe {
+                    std::env::remove_var(key);
+                }
+                (key, original)
+            })
+            .collect();
+        Self { saved }
+    }
+}
+
+impl Drop for HostMcpEnvGuard {
+    fn drop(&mut self) {
+        for (key, original) in self.saved.drain(..) {
+            match original {
+                Some(value) => {
+                    // SAFETY: see `HostMcpEnvGuard::clear`.
+                    unsafe {
+                        std::env::set_var(key, value);
+                    }
+                }
+                None => {
+                    // SAFETY: see `HostMcpEnvGuard::clear`.
+                    unsafe {
+                        std::env::remove_var(key);
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn auth_manager_from_auth(auth: AuthMethod) -> Arc<AuthManager> {
     AuthManager::from_auth_for_testing(auth)
 }

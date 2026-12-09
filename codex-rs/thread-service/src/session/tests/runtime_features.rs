@@ -99,8 +99,12 @@ impl LiveThreadHandle for BlockingRunConfigLiveThread {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial_test::serial(host_mcp_env)]
 async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<()> {
     let server = start_mock_server().await;
+    // Drop host-injected MCP endpoints so the request layout matches the
+    // clean-machine snapshot instead of carrying this machine's MCP servers.
+    let _host_mcp_env = crate::test_support::HostMcpEnvGuard::clear();
     mount_sse_once(
         &server,
         sse(vec![ev_response_created("resp-1"), ev_completed("resp-1")]),

@@ -1010,28 +1010,30 @@ mod tests {
         let enabled_snapshot = FeatureCatalogSnapshot::from_config(&config, true);
         let disabled_snapshot = FeatureCatalogSnapshot::from_config(&config, false);
 
-        let apps_when_enabled = enabled_snapshot
+        // `Feature::Apps` was removed with the host-owned codex_apps surface
+        // (`7e8c56a4b2`); `plugins` is the remaining workspace-gated feature.
+        let plugins_when_enabled = enabled_snapshot
             .features
             .iter()
-            .find(|feature| feature.name == "apps")
-            .expect("apps feature exists");
-        let apps_when_disabled = disabled_snapshot
+            .find(|feature| feature.name == "plugins")
+            .expect("plugins feature exists");
+        let plugins_when_disabled = disabled_snapshot
             .features
             .iter()
-            .find(|feature| feature.name == "apps")
-            .expect("apps feature exists");
+            .find(|feature| feature.name == "plugins")
+            .expect("plugins feature exists");
         let shell_when_disabled = disabled_snapshot
             .features
             .iter()
             .find(|feature| feature.name == "shell_tool")
             .expect("shell_tool feature exists");
 
-        assert!(apps_when_enabled.default_enabled);
-        assert!(apps_when_enabled.enabled);
-        assert!(!apps_when_disabled.enabled);
+        assert!(plugins_when_enabled.default_enabled);
+        assert!(plugins_when_enabled.enabled);
+        assert!(!plugins_when_disabled.enabled);
         assert!(shell_when_disabled.enabled);
         assert_eq!(
-            apps_when_disabled.stage,
+            plugins_when_disabled.stage,
             ApiExperimentalFeatureStage::Stable
         );
         Ok(())
