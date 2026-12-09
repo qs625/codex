@@ -198,7 +198,6 @@ plugin-service = { path = "plugin-service" }
 plugin-service-api = { path = "plugin-service-api" }
 skill-service-api = { path = "skill-service-api" }
 skill-service = { path = "skill-service" }
-exec = { path = "exec" }
 file-system = { path = "file-system" }
 goal-service = { path = "goal-service" }
 goal-service-api = { path = "goal-service-api" }
@@ -244,7 +243,6 @@ otel = { path = "otel" }
 otel-init = { path = "otel-init" }
 process-hardening = { path = "process-hardening" }
 protocol = { path = "protocol" }
-responses-api-proxy = { path = "responses-api-proxy" }
 rmcp-client = { path = "rmcp-client" }
 rollout = { path = "rollout" }
 rollout-api = { path = "rollout-api" }
@@ -259,7 +257,6 @@ thread-service = { path = "thread-service" }
 session-telemetry-api = { path = "session-telemetry-api" }
 skills = { path = "skills" }
 state = { path = "state" }
-stdio-to-uds = { path = "stdio-to-uds" }
 terminal-detection = { path = "terminal-detection" }
 test-binary-support = { path = "test-binary-support" }
 thread-service-api = { path = "thread-service-api" }
@@ -286,7 +283,6 @@ utils-rustls-provider = { path = "utils/rustls-provider" }
 utils-stream-parser = { path = "utils/stream-parser" }
 utils-string = { path = "utils/string" }
 utils-template = { path = "utils/template" }
-windows-sandbox = { path = "windows-sandbox-rs" }
 workflow = { path = "workflow" }
 core_test_support = { path = "core-test-support" }
 mcp_test_support = { path = "mcp-server/tests/common" }
