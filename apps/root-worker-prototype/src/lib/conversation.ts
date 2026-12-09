@@ -1794,20 +1794,35 @@ function buildLarkReplyCardEntry(
   };
 }
 
-/// The lark server's `lark_reply_message` takes `text`/`markdown` today. Map
-/// them onto the card's quote shapes so the preview matches the client reply
-/// card; unknown shapes are not turned into a card.
+/// The lark server's `lark_reply_message` takes eight mutually exclusive
+/// content shapes. Map each onto the card's quote shape so the preview matches
+/// the client reply card; a blank/unknown shape is not turned into a card.
 function larkReplyContent(
   args: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
   if (!args) {
     return null;
   }
-  if (typeof args.text === "string" && args.text.trim()) {
+  const asString = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value : undefined;
+  const text = asString(args.text);
+  if (text) {
     return { type: "text", text: args.text };
   }
-  if (typeof args.markdown === "string" && args.markdown.trim()) {
+  const markdown = asString(args.markdown);
+  if (markdown) {
     return { type: "markdown", markdown: args.markdown };
+  }
+  // `post` reuses the legacy quote shape, which carries the body under
+  // `content`; the remaining shapes are stored under the same key as their
+  // type, matching the `summarizeReplyContent` cases.
+  if (asString(args.post)) {
+    return { type: "post", content: args.post };
+  }
+  for (const type of ["interactive", "image", "file", "video", "audio"] as const) {
+    if (asString(args[type])) {
+      return { type, [type]: args[type] };
+    }
   }
   return null;
 }
@@ -1915,9 +1930,45 @@ function summarizeReplyContent(content: Record<string, unknown> | null): string 
       return asString(content.video);
     case "audio":
       return asString(content.audio);
+    case "interactive": {
+      const raw = asString(content.interactive);
+      if (!raw) {
+        return undefined;
+      }
+      // Prefer a readable title/plain-text summary of the card JSON; fall back
+      // to the raw payload, bounded so a large card cannot flood the quote.
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        const text = collectInteractiveText(parsed);
+        return text || (previewInlineText(raw, 240) ?? undefined);
+      } catch {
+        return previewInlineText(raw, 240) ?? undefined;
+      }
+    }
     default:
       return undefined;
   }
+}
+
+/// Join the first readable `title`/`text`/`content` strings in a Feishu
+/// interactive card JSON, bounded to a short preview.
+function collectInteractiveText(value: unknown, out: string[] = []): string {
+  if (Array.isArray(value)) {
+    for (const item of value) collectInteractiveText(item, out);
+  } else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (
+        (key === "title" || key === "text" || key === "content") &&
+        typeof child === "string" &&
+        child.trim()
+      ) {
+        out.push(child.trim());
+      } else {
+        collectInteractiveText(child, out);
+      }
+    }
+  }
+  return previewInlineText(out.join(" "), 240) ?? out.join(" ");
 }
 
 /// Join every `text`/`md` run in a Feishu post JSON, bounded to a short preview.

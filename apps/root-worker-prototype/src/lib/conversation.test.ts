@@ -1148,6 +1148,153 @@ test("lark_reply_message from another server does not forge a delivered card", (
   assert.equal(entry!.replyCard, undefined);
 });
 
+function larkReplyFixture(
+  id: string,
+  argumentsPayload: Record<string, unknown>,
+) {
+  const larkInput = {
+    type: "mcpInput" as const,
+    id: `mcp-${id}`,
+    serverName: "lark",
+    source: { kind: "external_app" as const, label: "飞书" },
+    text: JSON.stringify({
+      source: "lark",
+      chat: { id: "oc_1", type: "group" },
+      thread: { thread_id: null, root_id: null, reply_to: null },
+      sender: { id: "ou_1", type: "user" },
+      message: { id: `om_${id}`, type: "text", create_time: "1" },
+      mentions: [],
+      text: "hi",
+    }),
+    content: null,
+  };
+  const larkReply = {
+    type: "mcpToolCall" as const,
+    id: `lark-${id}`,
+    server: "lark",
+    tool: "lark_reply_message",
+    status: "completed" as const,
+    arguments: { message_id: `om_${id}`, ...argumentsPayload },
+    result: {
+      content: [],
+      structuredContent: { message_id: `om_${id}` },
+      _meta: null,
+    },
+    error: null,
+    durationMs: 5,
+  };
+  return { larkInput, larkReply };
+}
+
+test("lark_reply_message image reply projects a delivered card", () => {
+  const { larkInput, larkReply } = larkReplyFixture("img", {
+    image: "img_v3_abc",
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_img");
+  assert.equal(card.replyCard!.quotedText, "img_v3_abc");
+});
+
+test("lark_reply_message post reply projects a delivered card with readable body", () => {
+  const postJson = JSON.stringify({
+    zh_cn: { title: "Weekly", content: [[{ tag: "text", text: "hello world" }]] },
+  });
+  const { larkInput, larkReply } = larkReplyFixture("post", { post: postJson });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.ok(
+    card.replyCard!.quotedText?.includes("hello world"),
+    `expected readable post body, got ${card.replyCard!.quotedText}`,
+  );
+});
+
+test("lark_reply_message post reply falls back to raw JSON when unparseable", () => {
+  const { larkInput, larkReply } = larkReplyFixture("post-raw", {
+    post: "not-json-body",
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.quotedText, "not-json-body");
+});
+
+test("lark_reply_message interactive reply projects a delivered card", () => {
+  const cardJson = JSON.stringify({
+    header: { title: { tag: "plain_text", content: "Deploy done" } },
+    elements: [{ tag: "div", text: { tag: "plain_text", content: "all green" } }],
+  });
+  const { larkInput, larkReply } = larkReplyFixture("card", {
+    interactive: cardJson,
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.messageId, "om_card");
+  assert.ok(
+    card.replyCard!.quotedText?.includes("Deploy done"),
+    `expected readable card summary, got ${card.replyCard!.quotedText}`,
+  );
+});
+
+test("lark_reply_message interactive reply still renders when JSON is unparseable", () => {
+  const { larkInput, larkReply } = larkReplyFixture("card-raw", {
+    interactive: "{not valid json",
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card even with unparseable JSON");
+  assert.equal(card.replyCard!.quotedText, "{not valid json");
+});
+
+test("lark_reply_message interactive reply falls back to raw preview when no readable text", () => {
+  const { larkInput, larkReply } = larkReplyFixture("card-empty", {
+    interactive: '{"config":123}',
+  });
+  const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (entry) => entry.replyCard,
+  );
+  assert.ok(card, "expected a delivered card");
+  assert.equal(card.replyCard!.status, "delivered");
+  assert.equal(card.replyCard!.quotedText, '{"config":123}');
+});
+
+for (const [kind, value] of [
+  ["file", "file_v3_abc"],
+  ["video", "file_v3_video"],
+  ["audio", "file_v3_audio"],
+] as const) {
+  test(`lark_reply_message ${kind} reply projects a delivered card`, () => {
+    const { larkInput, larkReply } = larkReplyFixture(kind, { [kind]: value });
+    const card = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+      (entry) => entry.replyCard,
+    );
+    assert.ok(card, `expected a delivered card for ${kind}`);
+    assert.equal(card.replyCard!.status, "delivered");
+    assert.equal(card.replyCard!.messageId, `om_${kind}`);
+    assert.equal(card.replyCard!.quotedText, value);
+  });
+}
+
+test("lark_reply_message blank content does not project a card", () => {
+  const { larkInput, larkReply } = larkReplyFixture("blank", { image: "   " });
+  const entry = buildConversationEntries(makeThread([larkInput, larkReply])).find(
+    (candidate) => candidate.id === "lark-blank",
+  );
+  assert.ok(entry, "expected the tool entry to remain");
+  assert.equal(entry!.replyCard, undefined);
+});
+
 test("client text reply projects a visible agent message row, not a tool row", () => {
   const userMessage = {
     type: "userMessage" as const,
