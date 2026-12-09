@@ -40,7 +40,8 @@ Precedence: `--listen <addr>` / `--listen=<addr>` → `LARK_MCP_LISTEN` →
 
 The server owns `~/.lark-mcp/` (0700):
 
-- `state.db` (0600) — SQLite: `thread_bindings` + `pending_auth`.
+- `state.db` (0600) — SQLite: `thread_bindings`, `pending_auth`, `chat_routes`,
+  `pending_inputs`.
 - `logs/lark-mcp.log` — durable log (also mirrored to stderr).
 - `created-apps/config-init-*.log` — stdout/stderr of in-flight `config init`
   children (diagnostics only; safe to delete).
@@ -61,6 +62,23 @@ passes a bot/app identity.
   telling the caller to run `lark_auth_login` (which creates a new bot), never a
   global default app.
 - Two threads can bind different `app_id`s and never affect each other.
+
+## Inbound consumer lifecycle
+
+An inbound `event consume` consumer is a **service-level** channel for an app,
+not a session-scoped resource: it is driven by the persisted `thread_bindings`
+(the authoritative fact source), so it starts at server boot for every bound
+app and keeps running while that thread's MCP session is offline (session
+unload, app-server restart, MCP idle release). A session only decides the
+current delivery target.
+
+When a routed thread has no live peer, the message is buffered in
+`pending_inputs` and delivered in order on the thread's next registration, so
+session churn never loses inbound messages. Exactly one consumer per
+`(app_id, profile_name)` is kept (lark-cli splits events across concurrent
+consumers). Ordering is guaranteed within the buffered backlog; a live message
+arriving during a flush may interleave with older buffered ones. Delivery is
+at-least-once (a failed delivered-mark retries the row).
 
 ## Tools
 

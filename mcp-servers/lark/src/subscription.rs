@@ -87,6 +87,14 @@ impl Subscriber {
             task: tokio::spawn(async {}),
         }
     }
+
+    /// A test handle that never finishes, modelling a live consumer.
+    #[cfg(test)]
+    pub fn live() -> Self {
+        Self {
+            task: tokio::spawn(std::future::pending()),
+        }
+    }
 }
 
 async fn run_supervisor(

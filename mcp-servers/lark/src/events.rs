@@ -26,7 +26,10 @@ use serde_json::json;
 pub const MAX_CONTENT_CHARS: usize = 8_000;
 
 /// A decoded inbound message ready to be pushed into the agent context.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Serializable so an offline-thread message can be buffered in
+/// `pending_inputs` and replayed verbatim on the thread's next registration.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InboundMessage {
     pub input_id: String,
     /// Feishu chat id (`oc_...`) used to route the message to its thread.
