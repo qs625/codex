@@ -133,17 +133,31 @@ impl StreamableHttpClient for StreamableHttpClientAdapter {
                 StreamableHttpClientAdapterError::SessionExpired404,
             ));
         }
-        // Every 401 means "the credential this request carried was rejected",
+        // A 401 is usually "the credential this request carried was rejected",
         // whether or not the server bothers to send `www-authenticate`. Servers
         // in the wild (including the ChatGPT MCP endpoints) answer with a
         // `text/plain` JSON body such as `{"code":"token_expired",...}` and no
         // challenge header; letting that fall through to content-type dispatch
         // turned a routine expired token into `UnexpectedContentType`, which the
-        // rmcp worker treats as fatal. Mapping it here keeps the failure
-        // recognisable as an auth error instead of a transport bug.
+        // rmcp worker treats as fatal.
+        //
+        // But a stale `Mcp-Session-Id` (e.g. after the server restarted and lost
+        // its session store) is also reported as 401, with a body like
+        // `Unauthorized: Session not found`. Treating that as an auth failure
+        // caches "not logged in" forever. The body disambiguates: an explicit
+        // challenge header still wins (credential failure), otherwise a session
+        // body means the session expired and the client should re-initialize.
         if response.status == StatusCode::UNAUTHORIZED.as_u16() {
             let header = response_header(&response.headers, reqwest::header::WWW_AUTHENTICATE)
                 .unwrap_or_default();
+            if header.is_empty()
+                && session_id.is_some()
+                && is_session_expired_401_body(&read_body_preview(&mut body_stream).await?)
+            {
+                return Err(StreamableHttpError::Client(
+                    StreamableHttpClientAdapterError::SessionExpired404,
+                ));
+            }
             return Err(StreamableHttpError::AuthRequired(AuthRequiredError {
                 www_authenticate_header: header,
             }));
@@ -396,6 +410,37 @@ fn status_is_success(status: u16) -> bool {
     StatusCode::from_u16(status).is_ok_and(|status| status.is_success())
 }
 
+/// Read at most [`NON_JSON_RESPONSE_BODY_PREVIEW_BYTES`] of a response body so
+/// error classification never drains an unbounded stream.
+async fn read_body_preview(
+    body_stream: &mut HttpResponseBodyStream,
+) -> std::result::Result<String, StreamableHttpError<StreamableHttpClientAdapterError>> {
+    let mut body = Vec::new();
+    while body.len() < NON_JSON_RESPONSE_BODY_PREVIEW_BYTES {
+        let Some(chunk) = body_stream
+            .recv()
+            .await
+            .map_err(StreamableHttpClientAdapterError::from)
+            .map_err(StreamableHttpError::Client)?
+        else {
+            break;
+        };
+        let remaining = NON_JSON_RESPONSE_BODY_PREVIEW_BYTES.saturating_sub(body.len());
+        body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+    }
+    Ok(String::from_utf8_lossy(&body).to_string())
+}
+
+/// Whether a 401 body says the *session* is gone rather than the credential.
+///
+/// Matches only the two observed server forms, case-insensitively. Kept
+/// narrow on purpose: a real token failure (`{"code":"token_expired"}`) must
+/// stay `AuthRequired`.
+fn is_session_expired_401_body(body: &str) -> bool {
+    let body = body.to_ascii_lowercase();
+    body.contains("session not found") || body.contains("session id required")
+}
+
 async fn collect_body(
     body_stream: &mut HttpResponseBodyStream,
 ) -> std::result::Result<Vec<u8>, StreamableHttpError<StreamableHttpClientAdapterError>> {
@@ -440,6 +485,7 @@ mod tests {
     struct StatusClient {
         status: u16,
         headers: Vec<exec_server_protocol::HttpHeader>,
+        body: Vec<u8>,
         seen_methods: Mutex<Vec<String>>,
     }
 
@@ -456,6 +502,7 @@ mod tests {
             Arc::new(Self {
                 status,
                 headers: Vec::new(),
+                body: Vec::new(),
                 seen_methods: Mutex::new(Vec::new()),
             })
         }
@@ -470,6 +517,35 @@ mod tests {
                         value: value.to_string(),
                     })
                     .collect(),
+                body: Vec::new(),
+                seen_methods: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn new_with_body(status: u16, body: &str) -> Arc<Self> {
+            Arc::new(Self {
+                status,
+                headers: Vec::new(),
+                body: body.as_bytes().to_vec(),
+                seen_methods: Mutex::new(Vec::new()),
+            })
+        }
+
+        fn new_with_headers_and_body(
+            status: u16,
+            headers: &[(&str, &str)],
+            body: &str,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                status,
+                headers: headers
+                    .iter()
+                    .map(|(name, value)| exec_server_protocol::HttpHeader {
+                        name: name.to_string(),
+                        value: value.to_string(),
+                    })
+                    .collect(),
+                body: body.as_bytes().to_vec(),
                 seen_methods: Mutex::new(Vec::new()),
             })
         }
@@ -484,6 +560,23 @@ mod tests {
                 headers: self.headers.clone(),
                 body: ByteChunk::from(Vec::new()),
             }
+        }
+
+        fn body_stream(&self) -> HttpResponseBodyStream {
+            Box::new(ScriptedBody {
+                chunks: std::collections::VecDeque::from([self.body.clone()]),
+            })
+        }
+    }
+
+    /// Yields one scripted chunk, then EOF.
+    struct ScriptedBody {
+        chunks: std::collections::VecDeque<Vec<u8>>,
+    }
+
+    impl HttpResponseBody for ScriptedBody {
+        fn recv(&mut self) -> BoxFuture<'_, ExecRuntimeResult<Option<Vec<u8>>>> {
+            Box::pin(async move { Ok(self.chunks.pop_front()) })
         }
     }
 
@@ -501,10 +594,8 @@ mod tests {
             params: HttpRequestParams,
         ) -> BoxFuture<'_, ExecRuntimeResult<(HttpRequestResponse, HttpResponseBodyStream)>> {
             let response = self.response(&params);
-            Box::pin(async move {
-                let body: HttpResponseBodyStream = Box::new(EmptyBody);
-                Ok((response, body))
-            })
+            let body = self.body_stream();
+            Box::pin(async move { Ok((response, body)) })
         }
     }
 
@@ -596,11 +687,18 @@ mod tests {
     async fn post_message_error(
         client: Arc<StatusClient>,
     ) -> StreamableHttpError<StreamableHttpClientAdapterError> {
+        post_message_error_with_session(client, None).await
+    }
+
+    async fn post_message_error_with_session(
+        client: Arc<StatusClient>,
+        session_id: Option<&str>,
+    ) -> StreamableHttpError<StreamableHttpClientAdapterError> {
         adapter(client)
             .post_message(
                 Arc::from("https://example.test/mcp"),
                 initialized_notification(),
-                None,
+                session_id.map(Arc::from),
                 None,
             )
             .await
@@ -638,6 +736,78 @@ mod tests {
             "",
             "a missing challenge header must not block the auth mapping"
         );
+    }
+
+    /// A stale `Mcp-Session-Id` (server restarted, session store gone) is
+    /// reported as 401 with `Unauthorized: Session not found`. That is a lost
+    /// session, not a credential failure, so it must route to the existing
+    /// re-initialize recovery instead of caching "auth required" forever.
+    #[tokio::test]
+    async fn post_message_maps_401_session_not_found_to_session_expired() {
+        let client = StatusClient::new_with_body(401, "Unauthorized: Session not found");
+        let err = post_message_error_with_session(client, Some("session-1")).await;
+        assert!(
+            matches!(
+                err,
+                StreamableHttpError::Client(StreamableHttpClientAdapterError::SessionExpired404)
+            ),
+            "stale session must map to SessionExpired404, got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn post_message_maps_401_session_id_required_to_session_expired() {
+        let client = StatusClient::new_with_body(401, "Session ID required");
+        let err = post_message_error_with_session(client, Some("session-1")).await;
+        assert!(
+            matches!(
+                err,
+                StreamableHttpError::Client(StreamableHttpClientAdapterError::SessionExpired404)
+            ),
+            "missing session must map to SessionExpired404, got {err:?}"
+        );
+    }
+
+    /// Without a session id there is no session to expire: the same body is a
+    /// genuine credential failure.
+    #[tokio::test]
+    async fn post_message_keeps_401_session_body_without_session_id_as_auth() {
+        let client = StatusClient::new_with_body(401, "Unauthorized: Session not found");
+        let err = post_message_error_with_session(client, None).await;
+        assert_eq!(auth_header(&err), "");
+    }
+
+    /// An explicit challenge header wins: it says the credential itself was
+    /// rejected, so a session-shaped body must not downgrade it to a retryable
+    /// expiry.
+    #[tokio::test]
+    async fn post_message_keeps_401_with_challenge_as_auth_even_with_session_body() {
+        let client = StatusClient::new_with_headers_and_body(
+            401,
+            &[("www-authenticate", "Bearer realm=\"mcp\"")],
+            "Unauthorized: Session not found",
+        );
+        let err = post_message_error_with_session(client, Some("session-1")).await;
+        assert_eq!(auth_header(&err), "Bearer realm=\"mcp\"");
+    }
+
+    /// The preview is bounded: a session keyword beyond the read window is not
+    /// seen, so an oversized body must not be misclassified as session expiry.
+    #[tokio::test]
+    async fn post_message_ignores_session_keyword_beyond_preview_window() {
+        let mut body = "x".repeat(NON_JSON_RESPONSE_BODY_PREVIEW_BYTES + 64);
+        body.push_str("Session not found");
+        let client = StatusClient::new_with_body(401, &body);
+        let err = post_message_error_with_session(client, Some("session-1")).await;
+        assert_eq!(auth_header(&err), "");
+    }
+
+    /// A token-shaped body must stay an auth error even with a session id.
+    #[tokio::test]
+    async fn post_message_keeps_401_token_body_as_auth() {
+        let client = StatusClient::new_with_body(401, "{\"code\":\"token_expired\"}");
+        let err = post_message_error_with_session(client, Some("session-1")).await;
+        assert_eq!(auth_header(&err), "");
     }
 
     /// Only 401 is an auth error: a 500 must stay a server failure so a real

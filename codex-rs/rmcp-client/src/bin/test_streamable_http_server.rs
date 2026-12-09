@@ -72,12 +72,17 @@ struct SessionFailureState {
 struct ArmedFailure {
     status: StatusCode,
     remaining: usize,
+    /// Optional custom body, so tests can shape a 401 as a stale-session
+    /// response instead of the generic "forced failure" text.
+    body: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct ArmSessionPostFailureRequest {
     status: u16,
     remaining: usize,
+    #[serde(default)]
+    body: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -411,6 +416,7 @@ async fn arm_session_post_failure(
         Some(ArmedFailure {
             status,
             remaining: request.remaining,
+            body: request.body,
         })
     };
     *state.armed_failure.lock().await = armed_failure;
@@ -436,12 +442,14 @@ async fn fail_session_post_when_armed(
         {
             failure.remaining -= 1;
             let status = failure.status;
+            let body = failure
+                .body
+                .clone()
+                .unwrap_or_else(|| format!("forced session failure with status {status}"));
             if failure.remaining == 0 {
                 *armed_failure = None;
             }
-            let mut response = Response::new(Body::from(format!(
-                "forced session failure with status {status}"
-            )));
+            let mut response = Response::new(Body::from(body));
             *response.status_mut() = status;
             return response;
         }
