@@ -138,6 +138,14 @@ cp launchd/com.lark.mcp.plist ~/Library/LaunchAgents/com.lark.mcp.plist
 launchctl load -w ~/Library/LaunchAgents/com.lark.mcp.plist
 ```
 
+`WorkingDirectory` is pinned to `$HOME/.lark-mcp/files`, which is the cwd
+`lark_upload_file` accepts alongside the system temp dir. Create it before
+loading the agent:
+
+```sh
+mkdir -p ~/.lark-mcp/files
+```
+
 `KeepAlive` restarts it on exit. To stop/restart:
 
 ```sh

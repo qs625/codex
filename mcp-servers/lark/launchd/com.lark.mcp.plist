@@ -10,6 +10,10 @@
     <string>--listen</string>
     <string>127.0.0.1:8790</string>
   </array>
+  <!-- Uploads are restricted to the process cwd or the temp dir, so pin the
+       cwd to a dedicated files dir instead of inheriting "/" from launchd. -->
+  <key>WorkingDirectory</key>
+  <string>__LARK_MCP_HOME__/files</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>LARK_MCP_HOME</key>
