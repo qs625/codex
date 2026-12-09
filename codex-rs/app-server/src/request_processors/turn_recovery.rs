@@ -55,7 +55,7 @@ async fn apply_owned_display_projection_blocking(
 }
 
 impl TurnRequestProcessor {
-    pub(crate) async fn ensure_persisted_native_thread_loaded(
+    pub(super) async fn ensure_persisted_native_thread_loaded(
         &self,
         thread_id: ThreadId,
         parent_trace: Option<W3cTraceContext>,
