@@ -436,40 +436,51 @@ mod host_mcp_env_guard_tests {
     use super::{HOST_MCP_ENV_VARS, HostMcpEnvGuard};
     use serial_test::serial;
 
+    /// Restores the caller's env even if an assertion below panics, so a
+    /// failing run cannot leave a seeded endpoint behind for later tests.
+    struct RestoreEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+    impl Drop for RestoreEnv {
+        fn drop(&mut self) {
+            for (key, original) in self.0.drain(..) {
+                // SAFETY: test-only; serialized on `host_mcp_env`.
+                match original {
+                    Some(value) => unsafe { std::env::set_var(key, value) },
+                    None => unsafe { std::env::remove_var(key) },
+                }
+            }
+        }
+    }
+
     #[test]
     #[serial(host_mcp_env)]
     fn guard_clears_and_restores_saved_values() {
-        let originals: Vec<_> = HOST_MCP_ENV_VARS
-            .into_iter()
-            .map(|key| (key, std::env::var_os(key)))
-            .collect();
+        let _restore = RestoreEnv(
+            HOST_MCP_ENV_VARS
+                .into_iter()
+                .map(|key| (key, std::env::var_os(key)))
+                .collect(),
+        );
+        let originals = &_restore.0;
         // Seed every variable so the "was set" restore branch is exercised for
         // all of them. SAFETY: test-only; serialized on `host_mcp_env`.
-        for (key, _) in &originals {
+        for (key, _) in originals {
             unsafe {
                 std::env::set_var(key, "http://127.0.0.1:1/mcp");
             }
         }
         {
             let _guard = HostMcpEnvGuard::clear();
-            for (key, _) in &originals {
+            for (key, _) in originals {
                 assert!(std::env::var_os(key).is_none(), "{key} should be cleared");
             }
         }
-        for (key, _) in &originals {
+        for (key, _) in originals {
             assert_eq!(
                 std::env::var_os(key).as_deref(),
                 Some("http://127.0.0.1:1/mcp".as_ref()),
                 "{key} should be restored"
             );
-        }
-        // Restore the caller's original environment. SAFETY: test-only;
-        // serialized on `host_mcp_env`.
-        for (key, original) in originals {
-            match original {
-                Some(value) => unsafe { std::env::set_var(key, value) },
-                None => unsafe { std::env::remove_var(key) },
-            }
         }
     }
 }

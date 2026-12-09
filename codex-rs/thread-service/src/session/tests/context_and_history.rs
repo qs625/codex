@@ -5199,6 +5199,8 @@ async fn queue_user_input_preview_is_capped_by_backend() {
 
     let summaries = sess.queued_user_input_summaries().await;
     assert_eq!(summaries[0].preview.chars().count(), 200);
+    // `Replaced` (not `Cancelled`) so the teardown cannot admit a new turn to
+    // drain the queued input we just asserted on.
     sess.abort_all_tasks(TurnAbortReason::Replaced).await;
 }
 
