@@ -354,20 +354,19 @@ async fn exec_resume_accepts_global_flags_after_subcommand() -> anyhow::Result<(
         .success();
 
     // Resume while passing global flags after the subcommand to ensure clap accepts them.
-    let base = format!("{}/v1", server.uri());
-    let base_config = format!("openai_base_url={}", serde_json::to_string(&base)?);
-    test.cmd()
-        .arg("resume")
+    let mut cmd = test.cmd();
+    cmd.arg("resume")
         .arg("--last")
-        .arg("--config")
-        .arg(base_config)
         .arg("--json")
         .arg("--model")
         .arg("gpt-5.2-codex")
-        .arg("--config")
-        .arg("reasoning_level=xhigh")
         .arg("--dangerously-bypass-approvals-and-sandbox")
-        .arg("--skip-git-repo-check")
+        .arg("--skip-git-repo-check");
+    for arg in core_test_support::test_codex_exec::mock_provider_args(&server) {
+        cmd.arg("--config").arg(arg);
+    }
+    cmd.arg("--config")
+        .arg("reasoning_level=xhigh")
         .arg("echo resume-with-global-flags-after-subcommand")
         .assert()
         .success();
