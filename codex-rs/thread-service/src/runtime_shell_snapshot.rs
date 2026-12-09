@@ -631,7 +631,7 @@ async fn find_rollout_path_by_thread_id(
                             return Ok(Some(head));
                         }
                     }
-                    let base = path.join("rollout.jsonl");
+                    let base = rollout::directory_base_segment_path(&path);
                     if fs::try_exists(&base).await.unwrap_or(false) {
                         return Ok(Some(base));
                     }

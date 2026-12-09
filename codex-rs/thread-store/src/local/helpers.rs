@@ -171,7 +171,7 @@ fn head_path_for_directory_container(container: &Path) -> PathBuf {
     {
         return container.join(head);
     }
-    container.join("rollout.jsonl")
+    rollout::directory_base_segment_path(container)
 }
 
 fn related_flat_rollout_paths(base_path: &Path) -> ThreadStoreResult<Vec<PathBuf>> {

@@ -36,6 +36,7 @@ pub use config::RolloutConfigView;
 pub use layout::rollout_container_path;
 pub use layout::rollout_path_after_moving_container;
 pub use layout::parse_uuid_from_rollout_name;
+pub use layout::directory_base_segment_path;
 pub use list::Cursor;
 pub use list::RolloutCandidate;
 pub use list::SortDirection;

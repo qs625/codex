@@ -2734,6 +2734,141 @@ async fn recorder_creates_flat_thread_dir_with_role_and_path_suffix() -> std::io
 }
 
 #[tokio::test]
+async fn new_thread_starts_at_compact_000000_with_manifest() -> std::io::Result<()> {
+    let home = TempDir::new().expect("temp dir");
+    let config = test_config(home.path());
+    let thread_id = ThreadId::new();
+    let recorder = RolloutRecorder::new(
+        &config,
+        RolloutRecorderParams::new(
+            thread_id,
+            /*forked_from_id*/ None,
+            SessionSource::Exec,
+            /*thread_source*/ None,
+            /*root_thread_mode*/ None,
+            /*root_agent_role*/ None,
+            /*root_agent_path*/ None,
+            BaseInstructions::default(),
+            Vec::new(),
+        ),
+    )
+    .await?;
+    let rollout_path = recorder.rollout_path();
+    assert_eq!(
+        rollout_path.file_name().and_then(|name| name.to_str()),
+        Some("compact-000000.jsonl")
+    );
+    let container = rollout_path.parent().expect("container").to_path_buf();
+
+    recorder
+        .record_canonical_items(vec![RolloutItem::EventMsg(EventMsg::AgentMessage(
+            AgentMessageEvent {
+                message: "first".to_string(),
+                phase: None,
+                memory_citation: None,
+            },
+        ))])
+        .await?;
+    recorder.flush().await?;
+
+    let manifest_path = container.join("segments.json");
+    assert!(manifest_path.exists(), "manifest must exist after first write");
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path)?)?;
+    assert_eq!(manifest["version"], 1);
+    assert_eq!(manifest["thread_id"], thread_id.to_string());
+    assert_eq!(manifest["head"], "compact-000000.jsonl");
+    assert_eq!(manifest["segments"], serde_json::json!(["compact-000000.jsonl"]));
+    assert_eq!(
+        resolve_current_segment_path(&container).await?,
+        rollout_path,
+        "a new directory resolves to its base segment"
+    );
+
+    // First compact rotates to compact-000001 and updates the manifest.
+    recorder
+        .record_canonical_items(vec![
+            RolloutItem::Compacted(CompactedItem {
+                message: "checkpoint".to_string(),
+                replacement_history: None,
+                visible_replacement_history_len: None,
+            }),
+            RolloutItem::TurnContext(compact_turn_context_item("compact-turn")),
+        ])
+        .await?;
+    recorder.flush().await?;
+    let head_path = recorder.rollout_path();
+    assert_eq!(
+        head_path.file_name().and_then(|name| name.to_str()),
+        Some("compact-000001.jsonl")
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path)?)?;
+    assert_eq!(manifest["head"], "compact-000001.jsonl");
+    assert_eq!(
+        manifest["segments"],
+        serde_json::json!(["compact-000000.jsonl", "compact-000001.jsonl"])
+    );
+
+    recorder.shutdown().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_rollout_jsonl_directory_stays_readable_and_compactable() -> std::io::Result<()> {
+    let home = TempDir::new()?;
+    let thread_id = ThreadId::new();
+    let container = home
+        .path()
+        .join("sessions")
+        .join(format!("rollout-2026-11-17T00-00-00-{thread_id}"));
+    fs::create_dir_all(&container)?;
+    let base = container.join("rollout.jsonl");
+    append_rollout_lines(
+        &base,
+        &[
+            session_meta_rollout_line(test_session_meta(home.path(), thread_id, None)),
+            RolloutLine {
+                timestamp: "2026-11-17T00:00:01Z".to_string(),
+                item: RolloutItem::EventMsg(EventMsg::UserMessage(UserMessageEvent {
+                    message: "legacy before compact".to_string(),
+                    images: None,
+                    local_images: Vec::new(),
+                    skills: Vec::new(),
+                    text_elements: Vec::new(),
+                })),
+            },
+        ],
+    )?;
+    // No manifest: the legacy directory must resolve to its base segment.
+    assert_eq!(
+        resolve_current_segment_path(&container).await?,
+        base,
+        "legacy directory without a manifest resolves to rollout.jsonl"
+    );
+
+    let mut state = writer_state_on_base(home.path(), base.clone(), thread_id)?;
+    let head = run_one_compaction(&mut state).await?;
+    assert_eq!(
+        head.file_name().and_then(|name| name.to_str()),
+        Some("compact-000001.jsonl"),
+        "legacy directory compacts to the shared segment naming"
+    );
+    assert_eq!(head_meta_id(&head).await?, thread_id);
+
+    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
+        container.join("segments.json"),
+    )?)?;
+    assert_eq!(
+        manifest["segments"],
+        serde_json::json!(["rollout.jsonl", "compact-000001.jsonl"]),
+        "legacy base name is preserved in the manifest"
+    );
+    assert_eq!(manifest["head"], "compact-000001.jsonl");
+    Ok(())
+}
+
+#[tokio::test]
 async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()> {
     let home = TempDir::new().expect("temp dir");
     let config = test_config(home.path());
@@ -2756,7 +2891,7 @@ async fn recorder_rotates_to_head_segment_on_compaction() -> std::io::Result<()>
     let initial_path = recorder.rollout_path();
     assert_eq!(
         initial_path.file_name().and_then(|name| name.to_str()),
-        Some("rollout.jsonl")
+        Some("compact-000000.jsonl")
     );
     let session_dir = initial_path.parent().expect("session dir").to_path_buf();
     let sessions_root = home.path().join("sessions");
@@ -3090,6 +3225,9 @@ async fn compact_boundary_failure_drains_written_checkpoint_before_retry() -> st
         RolloutItem::TurnContext(compact_turn_context_item("turn-b")),
     ]);
     let manifest_path = segment_manifest_path_for_rollout(&initial_path);
+    // `persist()` now writes the initial manifest for a new thread; replace it
+    // with a directory so the next manifest persist fails.
+    fs::remove_file(&manifest_path)?;
     fs::create_dir(&manifest_path)?;
 
     state

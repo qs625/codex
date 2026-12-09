@@ -3639,6 +3639,7 @@ impl RolloutWriterState {
             return Ok(());
         }
 
+        let deferred = self.deferred_log_file_info.is_some();
         let path = self
             .deferred_log_file_info
             .as_ref()
@@ -3646,6 +3647,28 @@ impl RolloutWriterState {
             .unwrap_or(self.rollout_path.as_path());
         let file = open_log_file(path)?;
         self.writer = Some(JsonlWriter::new(tokio::fs::File::from_std(file)));
+        // A newly created thread is segmented from birth: its directory always
+        // carries a manifest describing the single base segment. Write it after
+        // the segment file exists, so a crash in between leaves a readable
+        // directory instead of a manifest pointing at a missing segment. Resumed
+        // threads are left alone, so legacy `rollout.jsonl` directories without
+        // a manifest keep working and are only upgraded when they compact.
+        if deferred {
+            let manifest_result = self.segment_chain.to_manifest();
+            let persist_result = match manifest_result {
+                Ok(manifest) => {
+                    persist_segment_manifest(self.segment_chain.manifest_path.as_path(), &manifest)
+                        .await
+                }
+                Err(err) => Err(err),
+            };
+            if let Err(err) = persist_result {
+                // Drop the handle and keep `deferred_log_file_info` so the next
+                // write retries the manifest instead of caching a failure.
+                self.writer = None;
+                return Err(err);
+            }
+        }
         self.deferred_log_file_info = None;
         Ok(())
     }

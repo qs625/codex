@@ -4,7 +4,13 @@ use std::path::PathBuf;
 
 use protocol::ThreadId;
 
-pub(crate) const DIRECTORY_BASE_SEGMENT_FILE: &str = "rollout.jsonl";
+/// First segment of a thread directory. Every thread is segmented from birth,
+/// so the base segment shares the `compact-` naming instead of a separate
+/// `rollout.jsonl`.
+pub(crate) const DIRECTORY_BASE_SEGMENT_FILE: &str = "compact-000000.jsonl";
+/// Base segment name used before the unified naming. Existing directories keep
+/// it and must stay readable without migration.
+pub(crate) const LEGACY_DIRECTORY_BASE_SEGMENT_FILE: &str = "rollout.jsonl";
 pub(crate) const DIRECTORY_MANIFEST_FILE: &str = "segments.json";
 pub(crate) const SESSION_CONTAINER_PREFIX: &str = "rollout-";
 
@@ -14,7 +20,7 @@ const PATH_SEGMENT_MAX_LEN: usize = 80;
 /// Build the rollout head path for a new thread.
 ///
 /// Threads live directly under the sessions root, one directory per thread:
-/// `sessions/rollout-<uuid>__<role>__<path-slug>/rollout.jsonl`.
+/// `sessions/rollout-<uuid>__<role>__<path-slug>/compact-000000.jsonl`.
 pub(crate) fn new_session_base_path(
     sessions_root: &Path,
     conversation_id: ThreadId,
@@ -76,8 +82,16 @@ fn sanitize_segment(raw: &str, max_len: usize) -> Option<String> {
     (!truncated.is_empty()).then(|| truncated.to_string())
 }
 
-pub(crate) fn directory_base_segment_path(container: &Path) -> PathBuf {
-    container.join(DIRECTORY_BASE_SEGMENT_FILE)
+/// Resolve a thread directory's base segment without assuming which naming it
+/// uses. New threads start at `compact-000000.jsonl`; older directories keep
+/// `rollout.jsonl`. When neither exists, the legacy name is returned so callers
+/// that create a fixture file still produce a valid old-layout directory.
+pub fn directory_base_segment_path(container: &Path) -> PathBuf {
+    let current = container.join(DIRECTORY_BASE_SEGMENT_FILE);
+    if current.exists() {
+        return current;
+    }
+    container.join(LEGACY_DIRECTORY_BASE_SEGMENT_FILE)
 }
 
 pub fn rollout_container_path(path: &Path) -> PathBuf {
@@ -191,7 +205,7 @@ pub(crate) fn is_directory_layout_segment_path(path: &Path) -> bool {
     let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;
     };
-    let is_directory_segment_name = file_name == DIRECTORY_BASE_SEGMENT_FILE
+    let is_directory_segment_name = file_name == LEGACY_DIRECTORY_BASE_SEGMENT_FILE
         || (file_name.starts_with("compact-") && file_name.ends_with(".jsonl"));
     is_directory_segment_name
         && path
