@@ -17,8 +17,8 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ### 当前安装态
 
-- Capsule `sha256:2ae66e52a6d8…`，sourceCommit `accb7750a0`，288 entries，codesign `--deep --strict` exit 0，
-  directChild pid 26135，externalPrevious `2e6a5913`（可回滚）。`02993316` 记录安装态落后 canonical。
+- Capsule `sha256:97a5b19818ed…`，sourceCommit `1b18f91da3`，安装生效（Launcher select-candidate + runtime restart），
+  含云端 Agent 管理页前端（20 文件 +6298/-2）。此前为 `2ae66e52a6d8…` / `accb7750a0`。
 - 2026-12-07 活跃队列快照已归档：[2026-12-07-active-queue.md](pm-progress-archive/2026-12-07-active-queue.md)。
 
 ### 云部署 v1（主线）
@@ -35,6 +35,26 @@ Earlier records are archived verbatim and do not override the active queue:
 - 未派：`3ce5e40e` list_instances/stop_instance、`b48d6575` 客户端远端 thread 连接。
 
 ### UI / 前端
+
+- `6239e9c0` 云端 Agent 管理页**已合入 main 并安装生效**。只摘取 2 个 commit（`d3d9bbbe06` 主体 + `1b18f91da3`
+  LOW 修复），**未整体 merge `cloud-deploy`**（实测会带回已从 main 撤下的 Rust 云部署改动，冲突在 `bin/start.sh`
+  与 `codex-rs`）。main 上独立复跑：tsc 0 error / cloudAgent+locale 6 / IPC 14 / Panels+workspaceTabs 62 /
+  浏览器回归 11 / build 通过。
+- 安装态实测：侧栏第三分组「云端 AGENT」正常、`+` 打开三步向导、向导文案与禁用态正确。
+- **安装态缺陷（已派 owner 修）**：列表页显示 `control service is not configured`。根因是
+  `resolveControlConfig()` 只读 `process.env.MORPHEUS_CONTROL_URL/API_KEY`，而 Launcher 启动的进程没有这些变量。
+  修法：env → `$MORPHEUS_HOME/cloud-control.json` 两级读取 + 错误码本地化。
+
+### 账号体系 / BYOK（新，`6d009ae6`）
+
+- 用户 2026-12-11 00:47 追问「登录账号系统 + 用户提供 provider」，已建任务 `6d009ae6` 并 request_decision。
+- 已钉死：公司内身份 = ByteCloud JWT（`/auth/api/v1/jwt` + `/auth/api/v1/jwks`，payload 含 sub/username/
+  email/employee_id/organization）；中心服务当前**无用户概念**（单共享 Bearer key、`morpheus_instances` 无 owner 列）；
+  已有 AES-256-GCM（`MORPHEUS_LARK_SECRET_KEY`）可复用。
+- BYOK 调研结论（`/self/byok_research`）：默认**代理托管**——真实 AK 只存平台凭据服务，沙箱只拿
+  `credential_id` + 短时效 scoped token，模型流量走中心服务代理；只写不读、掩码/指纹回显、KMS 信封加密、
+  per-credential DEK、审计不记 secret、provider URL 做 SSRF 防护。内部佐证：LLMBox 与 ModelHub 都是此模式。
+- 待用户拍板 4 条：代理 vs 直连、归属层级、主密钥用 env 还是 KMS、失败是否回退平台 key。
 
 - `6239e9c0` 云端 Agent 管理页：设计 reviewer 第三轮 PASS（`c98d4d1c`，`review.html` sha `ed58c35f…`，24 张图）；
   用户 22:57 说「先把 CP 前端开发一下」即批准。已派 `owner_cp_frontend` 在 `source_workspace-dev-3` 的
