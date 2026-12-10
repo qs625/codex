@@ -80,65 +80,6 @@ impl Permissions {
         self.permission_profile_state = permission_profile_state;
     }
 
-    /// Apply a permission profile snapshot emitted by core session state.
-    ///
-    /// This is a trusted-state bridge for consumers of `SessionConfigured`.
-    /// Config loading and app-server selection should resolve named profiles
-    /// through config instead of constructing this pair directly.
-    pub fn set_permission_profile_from_session_snapshot(
-        &mut self,
-        permission_profile: PermissionProfile,
-        active_permission_profile: Option<ActivePermissionProfile>,
-    ) -> ConstraintResult<()> {
-        self.set_permission_profile_from_session_snapshot_with_profile_workspace_roots(
-            permission_profile,
-            active_permission_profile,
-            Vec::new(),
-        )
-    }
-
-    pub fn set_permission_profile_from_session_snapshot_with_profile_workspace_roots(
-        &mut self,
-        permission_profile: PermissionProfile,
-        active_permission_profile: Option<ActivePermissionProfile>,
-        profile_workspace_roots: Vec<AbsolutePathBuf>,
-    ) -> ConstraintResult<()> {
-        self.permission_profile_state.set_active_permission_profile(
-            permission_profile,
-            active_permission_profile,
-            profile_workspace_roots,
-        )
-    }
-
-    /// Replace the current permission constraints with a trusted session
-    /// snapshot. This is only for clients that must mirror core session state
-    /// after their local config constraints reject the snapshot.
-    pub fn replace_permission_profile_from_session_snapshot(
-        &mut self,
-        permission_profile: Constrained<PermissionProfile>,
-        active_permission_profile: Option<ActivePermissionProfile>,
-    ) -> ConstraintResult<()> {
-        self.replace_permission_profile_from_session_snapshot_with_profile_workspace_roots(
-            permission_profile,
-            active_permission_profile,
-            Vec::new(),
-        )
-    }
-
-    pub fn replace_permission_profile_from_session_snapshot_with_profile_workspace_roots(
-        &mut self,
-        permission_profile: Constrained<PermissionProfile>,
-        active_permission_profile: Option<ActivePermissionProfile>,
-        profile_workspace_roots: Vec<AbsolutePathBuf>,
-    ) -> ConstraintResult<()> {
-        self.permission_profile_state = PermissionProfileState::from_constrained_active_profile(
-            permission_profile,
-            active_permission_profile,
-            profile_workspace_roots,
-        )?;
-        Ok(())
-    }
-
     /// Borrow the canonical profile before runtime workspace-root
     /// materialization has been applied.
     pub fn permission_profile(&self) -> &PermissionProfile {

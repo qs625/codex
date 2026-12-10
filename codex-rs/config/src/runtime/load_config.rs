@@ -1573,19 +1573,6 @@ impl Config {
         }
     }
 
-    pub fn set_windows_elevated_sandbox_enabled(&mut self, value: bool) {
-        self.permissions.windows_sandbox_mode = if value {
-            Some(WindowsSandboxModeToml::Elevated)
-        } else if matches!(
-            self.permissions.windows_sandbox_mode,
-            Some(WindowsSandboxModeToml::Elevated)
-        ) {
-            None
-        } else {
-            self.permissions.windows_sandbox_mode
-        };
-    }
-
     pub fn managed_network_requirements_enabled(&self) -> bool {
         !matches!(
             self.permissions.permission_profile(),
