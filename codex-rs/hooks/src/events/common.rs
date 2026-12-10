@@ -149,6 +149,24 @@ pub(crate) fn matcher_inputs<'a>(
         .collect()
 }
 
+/// Builds the dry-run preview for a tool-use hook event.
+///
+/// Shared by `PreToolUse` and `PostToolUse`; the only per-event input is the
+/// `event_name` used for matcher selection.
+pub(crate) fn tool_use_preview(
+    handlers: &[ConfiguredHandler],
+    event_name: HookEventName,
+    tool_name: &str,
+    matcher_aliases: &[String],
+    tool_use_id: &str,
+) -> Vec<HookRunSummary> {
+    let matcher_inputs = matcher_inputs(tool_name, matcher_aliases);
+    dispatcher::select_handlers_for_matcher_inputs(handlers, event_name, &matcher_inputs)
+        .into_iter()
+        .map(|handler| hook_run_for_tool_use(dispatcher::running_summary(&handler), tool_use_id))
+        .collect()
+}
+
 fn is_match_all_matcher(matcher: &str) -> bool {
     matcher.is_empty() || matcher == "*"
 }

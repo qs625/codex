@@ -28,17 +28,13 @@ pub(crate) fn preview(
     handlers: &[ConfiguredHandler],
     request: &PreToolUseRequest,
 ) -> Vec<HookRunSummary> {
-    let matcher_inputs = common::matcher_inputs(&request.tool_name, &request.matcher_aliases);
-    dispatcher::select_handlers_for_matcher_inputs(
+    common::tool_use_preview(
         handlers,
         HookEventName::PreToolUse,
-        &matcher_inputs,
+        &request.tool_name,
+        &request.matcher_aliases,
+        &request.tool_use_id,
     )
-    .into_iter()
-    .map(|handler| {
-        common::hook_run_for_tool_use(dispatcher::running_summary(&handler), &request.tool_use_id)
-    })
-    .collect()
 }
 
 pub(crate) async fn run(
