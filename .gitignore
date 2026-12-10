@@ -109,3 +109,6 @@ tmp
 apps/root-worker-prototype/dist-seed-capsule/
 generated_images/
 .morpheus/design-archive/
+
+# SCM/TCE build output produced by build.sh (uploaded via output_dir, never committed)
+/output/
