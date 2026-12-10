@@ -109,3 +109,6 @@ tmp
 apps/root-worker-prototype/dist-seed-capsule/
 generated_images/
 .morpheus/design-archive/
+
+# lark-cli local runtime state (per-machine, never commit)
+/.lark-cli/

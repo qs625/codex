@@ -245,3 +245,17 @@ init context 的 `sections` **不是独立数据**，它是实际发送内容的
 - 多个 cargo 同时抢 `codex-rs/target/release/.cargo-lock` 会互相阻塞成死等；构建前先确认
   `pgrep -f 'cargo build'` 为空，串行执行 Capsule 构建。
 - 构建被中途 kill 后若已产生 `Blocking waiting for file lock`，需确认无残留 cargo/rustc 与清理脚本进程再重跑。
+
+## 14. 云上部署（TAE Sandbox / TCE）
+
+详细调研与实测结论已归档：[project-understanding-cloud-deploy-2026-12-10.md](pm-progress-archive/project-understanding-cloud-deploy-2026-12-10.md)（§14 沙箱形态与 §15 云部署目标架构原样保留）。
+
+主文件保留当前生效的关键事实：
+
+- **TAE Agent-in-Sandbox（aio）不可行**：镜像必须内嵌 gem 运行时骨架，纯 run_cmd 5–9s 必 `function_exited`。
+- **Sandbox（terminal 类型）可行**：`POST /v1/sandboxes` 建长期模板 → `POST|GET|DELETE /v1/sandboxes/{sandbox_id}/sessions` 起停实例；报文 `ttl` / `expose_ports.port[]` / `envs`，响应包 `{code,data}`；网关要求 `x-bc-region-id` / `x-bcgw-tenant-id` / `x-resource-account` / `x-bcgw-vregion` / `origin` / `referer`。网关会把上游 `error_code` 塞进 `error` 字符串，幂等删除判定需匹配子串。
+- **数据面入口**：`https://port-8080-<session_id>.cn-east.ai-sandbox.byted.org`（region 用连字符）；两层鉴权 = 网关 `X-Jwt-Token` + app-server `Authorization: Bearer <capability token>`。
+- **模板创建需要 `service_center.psm.create`**：当前权限不足，且 terminal 类型不允许 session 级动态注入镜像，所以「跑我们自己的 app-server 镜像」仍缺一个模板。
+- **架构决策**：一个 thread 一个沙箱；层级关系与 `thread_id → instance` 路由由中心服务维护；实例内不注册 spawn/followup/list/read/close 五个 inter-agent 工具（保留 `poll_event`）；v1 RPC 只有 `initialize` / `thread/start` / `thread/input` / `thread/read`。
+- **通道划分**：agent→中心走 MCP；中心→agent 走 `thread/input`（复用 queue 分支，空闲立即起 turn）；app-server notification 是连接作用域 best-effort，不能当控制面协议。
+- **byted_sqlx**：`Endpoint::new_tce_endpoint` 自动拼 `_read`/`_write`，PSM 必须传基名（如 `toutiao.mysql.sia`）。
