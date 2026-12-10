@@ -22,10 +22,8 @@ use crate::RequestResult;
 use crate::SHUTDOWN_TIMEOUT;
 use crate::TypedRequestError;
 use crate::request_method_name;
-use app_server_protocol::ClientInfo;
 use app_server_protocol::ClientNotification;
 use app_server_protocol::ClientRequest;
-use app_server_protocol::InitializeCapabilities;
 use app_server_protocol::InitializeParams;
 use app_server_protocol::JSONRPCError;
 use app_server_protocol::JSONRPCErrorError;
@@ -91,24 +89,12 @@ pub struct RemoteAppServerConnectArgs {
 }
 impl RemoteAppServerConnectArgs {
     fn initialize_params(&self) -> InitializeParams {
-        let capabilities = InitializeCapabilities {
-            experimental_api: self.experimental_api,
-            request_attestation: false,
-            opt_out_notification_methods: if self.opt_out_notification_methods.is_empty() {
-                None
-            } else {
-                Some(self.opt_out_notification_methods.clone())
-            },
-        };
-
-        InitializeParams {
-            client_info: ClientInfo {
-                name: self.client_name.clone(),
-                title: None,
-                version: self.client_version.clone(),
-            },
-            capabilities: Some(capabilities),
-        }
+        crate::build_initialize_params(
+            &self.client_name,
+            &self.client_version,
+            self.experimental_api,
+            &self.opt_out_notification_methods,
+        )
     }
 }
 

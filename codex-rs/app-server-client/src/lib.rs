@@ -364,6 +364,35 @@ pub struct InProcessClientStartArgs {
     pub channel_capacity: usize,
 }
 
+/// Builds the JSON-RPC `initialize` params shared by the in-process and remote
+/// clients. Both start-args structs carry the same client metadata, so the
+/// construction lives here instead of being duplicated per impl.
+pub(crate) fn build_initialize_params(
+    client_name: &str,
+    client_version: &str,
+    experimental_api: bool,
+    opt_out_notification_methods: &[String],
+) -> InitializeParams {
+    let capabilities = InitializeCapabilities {
+        experimental_api,
+        request_attestation: false,
+        opt_out_notification_methods: if opt_out_notification_methods.is_empty() {
+            None
+        } else {
+            Some(opt_out_notification_methods.to_vec())
+        },
+    };
+
+    InitializeParams {
+        client_info: ClientInfo {
+            name: client_name.to_string(),
+            title: None,
+            version: client_version.to_string(),
+        },
+        capabilities: Some(capabilities),
+    }
+}
+
 fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoader> {
     match config.experimental_thread_config_endpoint.as_deref() {
         Some(endpoint) => Arc::new(RemoteThreadConfigLoader::new(endpoint)),
@@ -374,24 +403,12 @@ fn configured_thread_config_loader(config: &Config) -> Arc<dyn ThreadConfigLoade
 impl InProcessClientStartArgs {
     /// Builds initialize params from caller-provided metadata.
     pub fn initialize_params(&self) -> InitializeParams {
-        let capabilities = InitializeCapabilities {
-            experimental_api: self.experimental_api,
-            request_attestation: false,
-            opt_out_notification_methods: if self.opt_out_notification_methods.is_empty() {
-                None
-            } else {
-                Some(self.opt_out_notification_methods.clone())
-            },
-        };
-
-        InitializeParams {
-            client_info: ClientInfo {
-                name: self.client_name.clone(),
-                title: None,
-                version: self.client_version.clone(),
-            },
-            capabilities: Some(capabilities),
-        }
+        build_initialize_params(
+            &self.client_name,
+            &self.client_version,
+            self.experimental_api,
+            &self.opt_out_notification_methods,
+        )
     }
 
     fn into_runtime_start_args(self) -> InProcessStartArgs {
