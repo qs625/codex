@@ -100,6 +100,7 @@ use tempfile::tempdir;
 
 use super::*;
 use utils_absolute_path::AbsolutePathBuf;
+use utils_absolute_path::test_support::test_path_buf;
 use utils_absolute_path::test_support::PathBufExt;
 use utils_absolute_path::test_support::PathExt;
 use std::collections::BTreeMap;
@@ -114,21 +115,6 @@ pub(crate) use config_edits::PrecedenceTestFixture;
 fn test_absolute_path(unix_path: &str) -> AbsolutePathBuf {
     AbsolutePathBuf::from_absolute_path(test_path_buf(unix_path))
         .expect("test path should be absolute")
-}
-
-fn test_path_buf(unix_path: &str) -> std::path::PathBuf {
-    if cfg!(windows) {
-        let mut path = std::path::PathBuf::from(r"C:\");
-        path.extend(
-            unix_path
-                .trim_start_matches('/')
-                .split('/')
-                .filter(|segment| !segment.is_empty()),
-        );
-        path
-    } else {
-        std::path::PathBuf::from(unix_path)
-    }
 }
 
 trait TempDirExt {
