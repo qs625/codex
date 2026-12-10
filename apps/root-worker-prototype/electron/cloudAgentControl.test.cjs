@@ -264,6 +264,134 @@ test("an unauthorized response is typed instead of throwing", async () => {
   assert.equal(result.code, "unauthorized");
 });
 
+test("an expired MCP session re-initializes and retries the request once", async () => {
+  const calls = [];
+  let session = null;
+  let expiredOnce = false;
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ method: body.method, session: init.headers["Mcp-Session-Id"] ?? null });
+    if (body.method === "initialize") {
+      session = `session-${calls.length}`;
+      return jsonResponse(
+        { jsonrpc: "2.0", id: body.id, result: {} },
+        { headers: { "mcp-session-id": session } },
+      );
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    // The first tools/list still carries the pod-lost session id.
+    if (body.method === "tools/list" && !expiredOnce && init.headers["Mcp-Session-Id"]) {
+      expiredOnce = true;
+      return new Response("Unauthorized: Session not found", { status: 401 });
+    }
+    if (body.method === "tools/list") {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { tools: [{ name: "list_instances", inputSchema: { type: "object" } }] },
+      });
+    }
+    if (body.method === "tools/call") {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { content: [], structuredContent: { instances: [] } },
+      });
+    }
+    throw new Error(`unexpected ${body.method}`);
+  };
+
+  const result = await callControlTool(
+    "list_instances",
+    {},
+    {
+      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
+      fetchImpl,
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.structured, { instances: [] });
+
+  const methods = calls.map((call) => call.method);
+  assert.deepEqual(
+    methods.filter((method) => method !== "notifications/initialized"),
+    ["initialize", "tools/list", "initialize", "tools/list", "tools/call"],
+  );
+  // The retried tools/list must not reuse the dead session id.
+  const listed = calls.filter((call) => call.method === "tools/list");
+  assert.equal(listed.length, 2);
+  assert.notEqual(listed[0].session, listed[1].session);
+  assert.equal(listed[1].session, session);
+});
+
+test("a 401 with a non-session body stays unauthorized and is not retried", async () => {
+  const calls = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.method);
+    if (body.method === "initialize") {
+      return jsonResponse(
+        { jsonrpc: "2.0", id: body.id, result: {} },
+        { headers: { "mcp-session-id": "session-1" } },
+      );
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    return new Response("Unauthorized", { status: 401 });
+  };
+
+  const result = await callControlTool(
+    "list_instances",
+    {},
+    {
+      config: { ok: true, url: "https://control/mcp", apiKey: "wrong" },
+      fetchImpl,
+    },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "unauthorized");
+  assert.deepEqual(
+    calls.filter((method) => method !== "notifications/initialized"),
+    ["initialize", "tools/list"],
+  );
+});
+
+test("a session that never recovers is a typed error with a bounded retry", async () => {
+  let calls = 0;
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls += 1;
+    if (body.method === "initialize") {
+      return jsonResponse(
+        { jsonrpc: "2.0", id: body.id, result: {} },
+        { headers: { "mcp-session-id": "dead-session" } },
+      );
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    return new Response("Unauthorized: Session not found", { status: 401 });
+  };
+
+  const result = await callControlTool(
+    "list_instances",
+    {},
+    {
+      config: { ok: true, url: "https://control/mcp", apiKey: "k" },
+      fetchImpl,
+    },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "session_expired");
+  assert.match(result.message, /session/i);
+  // initialize+notifications+tools/list(401), then the same three once more;
+  // no third attempt.
+  assert.equal(calls, 6);
+});
+
 test("client reuses the MCP session id from initialize", async () => {
   const seen = [];
   const client = new ControlMcpClient({
@@ -635,4 +763,111 @@ test("a config file added after startup still gives spawn its long timeout", asy
   assert.deepEqual(calls, ["spawn_instance", "lark_bind_profile"]);
   assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("concurrent expired sessions share one reconnect and both succeed", async () => {
+  let initializes = 0;
+  let currentSession = null;
+  let deadSession = null;
+  let expired = false;
+  const expiredListings = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    const header = init.headers["Mcp-Session-Id"] ?? null;
+    if (body.method === "initialize") {
+      initializes += 1;
+      currentSession = `session-${initializes}`;
+      return jsonResponse(
+        { jsonrpc: "2.0", id: body.id, result: {} },
+        { headers: { "mcp-session-id": currentSession } },
+      );
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    if (body.method === "tools/list") {
+      // The two racers both still carry the session that the pod dropped.
+      if (!expired && header && header === deadSession) {
+        expiredListings.push(header);
+        // Let both requests reach the dead session before recovering.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (expiredListings.length === 2) {
+          expired = true;
+        }
+        return new Response("Unauthorized: Session not found", { status: 401 });
+      }
+      assert.equal(header, currentSession);
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { tools: [{ name: "list_instances", inputSchema: { type: "object" } }] },
+      });
+    }
+    if (body.method === "tools/call") {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { content: [], structuredContent: { instances: [] } },
+      });
+    }
+    throw new Error(`unexpected ${body.method}`);
+  };
+
+  const client = new ControlMcpClient({
+    url: "https://control/mcp",
+    apiKey: "k",
+    fetchImpl,
+  });
+  // Establish a real session first, then simulate the pod restarting.
+  await client.listTools();
+  deadSession = currentSession;
+  client.tools = null;
+
+  const [a, b] = await Promise.all([
+    client.callTool("list_instances", {}),
+    client.callTool("list_instances", {}),
+  ]);
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, true);
+  // Initial connect + exactly one shared reconnect, never one per racer.
+  assert.equal(initializes, 2);
+  assert.deepEqual(expiredListings, [deadSession, deadSession]);
+  assert.notEqual(deadSession, currentSession);
+});
+
+test("a JSON 401 body naming the session still triggers reconnect", async () => {
+  let session = null;
+  let expiredOnce = false;
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.method === "initialize") {
+      session = "s1";
+      return jsonResponse(
+        { jsonrpc: "2.0", id: body.id, result: {} },
+        { headers: { "mcp-session-id": session } },
+      );
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    if (!expiredOnce && init.headers["Mcp-Session-Id"]) {
+      expiredOnce = true;
+      return new Response(
+        JSON.stringify({ message: "Session not found" }),
+        { status: 401, headers: { "content-type": "application/json" } },
+      );
+    }
+    return jsonResponse({
+      jsonrpc: "2.0",
+      id: body.id,
+      result: { tools: [{ name: "list_instances", inputSchema: { type: "object" } }] },
+    });
+  };
+  const client = new ControlMcpClient({
+    url: "https://control/mcp",
+    apiKey: "k",
+    fetchImpl,
+  });
+  const tools = await client.listTools();
+  assert.deepEqual(tools.map((tool) => tool.name), ["list_instances"]);
 });

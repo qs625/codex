@@ -168,10 +168,11 @@ test("config failures map to localized copy and unknown codes fall back", () => 
   assert.equal(cloudAgentFailureCopyKey("not_configured"), "errorNotConfigured");
   assert.equal(cloudAgentFailureCopyKey("invalid_config"), "errorInvalidConfig");
   assert.equal(cloudAgentFailureCopyKey("unauthorized"), "errorUnauthorized");
+  assert.equal(cloudAgentFailureCopyKey("session_expired"), "errorSessionExpired");
   assert.equal(cloudAgentFailureCopyKey("timeout"), null);
   assert.equal(cloudAgentFailureCopyKey(undefined), null);
 
-  for (const key of ["errorNotConfigured", "errorInvalidConfig", "errorUnauthorized"] as const) {
+  for (const key of ["errorNotConfigured", "errorInvalidConfig", "errorUnauthorized", "errorSessionExpired"] as const) {
     assert.ok(cloudAgentZh[key].length > 0);
     assert.ok(cloudAgentEn[key].length > 0);
     assert.notEqual(cloudAgentZh[key], cloudAgentEn[key]);

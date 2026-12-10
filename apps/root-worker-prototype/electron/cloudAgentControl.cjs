@@ -191,6 +191,38 @@ async function readJsonRpcResponse(response, requestId) {
   return JSON.parse(text);
 }
 
+/// A 401 can mean "your key is wrong" or "this MCP session no longer exists"
+/// (the control pod restarted and lost its in-memory sessions). Only the
+/// response body can tell them apart, so it is always read — callers reuse it
+/// for the error message rather than reading the body twice.
+function classifyUnauthorized(bodyText) {
+  const text = unauthorizedDetail(bodyText);
+  return /session\s+not\s+found|session\s+(?:expired|invalid|unknown)|会话.*(?:失效|过期|不存在)/i.test(
+    text,
+  )
+    ? "session_expired"
+    : "unauthorized";
+}
+
+/// Flattens the 401 body into searchable text. The control service returns a
+/// plain string today, but a JSON envelope (`message`/`error`) must not hide
+/// the session detail.
+function unauthorizedDetail(bodyText) {
+  const raw = bodyText || "";
+  const trimmedBody = raw.trim();
+  if (!trimmedBody.startsWith("{") && !trimmedBody.startsWith("[")) {
+    return raw;
+  }
+  try {
+    const parsed = JSON.parse(trimmedBody);
+    return [parsed?.message, parsed?.error, parsed?.detail, parsed?.code]
+      .filter((value) => typeof value === "string")
+      .join("\n");
+  } catch {
+    return raw;
+  }
+}
+
 class ControlMcpClient {
   constructor({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS }) {
     this.url = url;
@@ -201,6 +233,13 @@ class ControlMcpClient {
     this.sessionId = null;
     this.initialized = false;
     this.tools = null;
+    // Single-flight reconnect: concurrent requests that hit the same dead
+    // session must share one initialize instead of clobbering each other's
+    // session id.
+    this.reconnectPromise = null;
+    // Same for the very first connect: two cold callers must not both
+    // initialize and overwrite each other's session.
+    this.connectPromise = null;
   }
 
   async post(body) {
@@ -226,8 +265,73 @@ class ControlMcpClient {
     }
   }
 
+  /// Drops every cached session-scoped fact so the next call initializes from
+  /// scratch. Used when the server reports that the session id is gone.
+  resetSession() {
+    this.sessionId = null;
+    this.initialized = false;
+    this.tools = null;
+  }
+
   async rpc(method, params) {
+    try {
+      return await this.rpcOnce(method, params);
+    } catch (error) {
+      if (error?.controlCode !== "session_expired") {
+        throw error;
+      }
+      // If another request already replaced the dead session while this one
+      // was in flight, reconnecting again would only churn session ids; retry
+      // against the current session instead.
+      const alreadyReplaced =
+        error.usedSession && this.sessionId && this.sessionId !== error.usedSession;
+      if (!alreadyReplaced) {
+        await this.reconnect();
+      }
+      try {
+        return await this.rpcOnce(method, params);
+      } catch (retryError) {
+        if (retryError?.controlCode === "session_expired") {
+          throw Object.assign(
+            new Error("control service session could not be re-established"),
+            { controlCode: "session_expired" },
+          );
+        }
+        throw retryError;
+      }
+    }
+  }
+
+  /// Rebuilds the session exactly once across concurrent callers. A second
+  /// session_expired after this resolves means recovery itself is failing.
+  async reconnect() {
+    if (this.reconnectPromise) {
+      return this.reconnectPromise;
+    }
+    this.reconnectPromise = (async () => {
+      this.resetSession();
+      try {
+        await this.connect();
+      } catch (reconnectError) {
+        if (reconnectError?.controlCode === "session_expired") {
+          throw Object.assign(
+            new Error("control service session could not be re-established"),
+            { controlCode: "session_expired" },
+          );
+        }
+        throw reconnectError;
+      }
+    })();
+    try {
+      return await this.reconnectPromise;
+    } finally {
+      this.reconnectPromise = null;
+    }
+  }
+
+  async rpcOnce(method, params) {
     const id = this.nextId++;
+    const usedSession = this.sessionId;
     const response = await this.post({
       jsonrpc: "2.0",
       id,
@@ -235,9 +339,16 @@ class ControlMcpClient {
       params,
     });
     if (response.status === 401) {
-      throw Object.assign(new Error("control service rejected the API key"), {
-        controlCode: "unauthorized",
-      });
+      const body = await response.text();
+      const code = classifyUnauthorized(body);
+      throw Object.assign(
+        new Error(
+          code === "session_expired"
+            ? "control service session expired"
+            : "control service rejected the API key",
+        ),
+        { controlCode: code, usedSession },
+      );
     }
     if (!response.ok) {
       throw Object.assign(
@@ -267,21 +378,38 @@ class ControlMcpClient {
     if (this.initialized) {
       return;
     }
-    await this.rpc("initialize", {
-      protocolVersion: PROTOCOL_VERSION,
-      capabilities: {},
-      clientInfo: { name: "morpheus-client", version: "0.0.0" },
-    });
-    const notification = await this.post({
-      jsonrpc: "2.0",
-      method: "notifications/initialized",
-    });
-    if (notification.status === 401) {
-      throw Object.assign(new Error("control service rejected the API key"), {
-        controlCode: "unauthorized",
-      });
+    if (this.connectPromise) {
+      return this.connectPromise;
     }
-    this.initialized = true;
+    this.connectPromise = (async () => {
+      await this.rpcOnce("initialize", {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: "morpheus-client", version: "0.0.0" },
+      });
+      const notification = await this.post({
+        jsonrpc: "2.0",
+        method: "notifications/initialized",
+      });
+      if (notification.status === 401) {
+        const body = await notification.text();
+        const code = classifyUnauthorized(body);
+        throw Object.assign(
+          new Error(
+            code === "session_expired"
+              ? "control service session expired"
+              : "control service rejected the API key",
+          ),
+          { controlCode: code },
+        );
+      }
+      this.initialized = true;
+    })();
+    try {
+      return await this.connectPromise;
+    } finally {
+      this.connectPromise = null;
+    }
   }
 
   async listTools() {

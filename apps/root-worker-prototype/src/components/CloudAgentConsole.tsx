@@ -53,7 +53,8 @@ type FailureTranslate = (
   key:
     | "errorNotConfigured"
     | "errorInvalidConfig"
-    | "errorUnauthorized",
+    | "errorUnauthorized"
+    | "errorSessionExpired",
 ) => string;
 
 /// Maps a typed failure code to a localized explanation. Unknown codes fall

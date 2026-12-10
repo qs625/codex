@@ -6,12 +6,14 @@
 export type CloudAgentFailureCopyKey =
   | "errorNotConfigured"
   | "errorInvalidConfig"
-  | "errorUnauthorized";
+  | "errorUnauthorized"
+  | "errorSessionExpired";
 
 const FAILURE_COPY: Record<string, CloudAgentFailureCopyKey> = {
   not_configured: "errorNotConfigured",
   invalid_config: "errorInvalidConfig",
   unauthorized: "errorUnauthorized",
+  session_expired: "errorSessionExpired",
 };
 
 /// Returns the catalog key for a known code, or null so the caller falls back

@@ -61,6 +61,8 @@ export const en = {
     "The control service config file is invalid. Check cloud-control.json under MORPHEUS_HOME (url and apiKey must be non-empty strings).",
   errorUnauthorized:
     "The control service rejected the API key. Update apiKey in cloud-control.json or MORPHEUS_CONTROL_API_KEY.",
+  errorSessionExpired:
+    "The control service session expired and could not be re-established. Retry; if it persists, the control service may be restarting.",
   footnoteCount_one: "{{count}} instance · data from morpheus_instances",
   footnoteCount_other: "{{count}} instances · data from morpheus_instances",
   footnoteSource: "List provided by the control service list_instances.",
@@ -260,6 +262,8 @@ export const zhCN = {
     "中心服务配置文件格式不正确。请检查 MORPHEUS_HOME 下的 cloud-control.json（url 与 apiKey 需为非空字符串）。",
   errorUnauthorized:
     "中心服务拒绝了该 API key。请更新 cloud-control.json 或 MORPHEUS_CONTROL_API_KEY 中的 apiKey。",
+  errorSessionExpired:
+    "中心服务会话已失效且未能自动重建。请重试；若持续出现，可能是中心服务正在重启。",
   footnoteCount_one: "共 {{count}} 个实例 · 数据来自 morpheus_instances",
   footnoteCount_other: "共 {{count}} 个实例 · 数据来自 morpheus_instances",
   footnoteSource: "列表由中心服务 list_instances 提供",
