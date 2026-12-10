@@ -5,8 +5,11 @@ use utils_absolute_path::AbsolutePathBuf;
 use std::path::Path;
 use std::path::PathBuf;
 
+/// Canonical location of a Codex plugin manifest inside its plugin root.
+pub const CODEX_PLUGIN_MANIFEST_RELATIVE_PATH: &str = ".codex-plugin/plugin.json";
+
 const DISCOVERABLE_PLUGIN_MANIFEST_PATHS: &[&str] =
-    &[".codex-plugin/plugin.json", ".claude-plugin/plugin.json"];
+    &[CODEX_PLUGIN_MANIFEST_RELATIVE_PATH, ".claude-plugin/plugin.json"];
 
 pub fn find_plugin_manifest_path(plugin_root: &Path) -> Option<PathBuf> {
     DISCOVERABLE_PLUGIN_MANIFEST_PATHS

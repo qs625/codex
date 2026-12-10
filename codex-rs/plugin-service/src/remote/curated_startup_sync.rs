@@ -17,6 +17,7 @@ use transport_client_types::Response;
 use zip::ZipArchive;
 
 use crate::git_command::ensure_git_success;
+use crate::marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH;
 use crate::startup_sync::CURATED_PLUGINS_SHA_FILE;
 use crate::startup_sync::curated_plugins_repo_path;
 use crate::startup_sync::has_local_curated_plugins_snapshot;
@@ -368,12 +369,12 @@ fn emit_curated_plugins_startup_sync_counter(
 }
 
 fn ensure_marketplace_manifest_exists(repo_path: &Path) -> Result<(), String> {
-    if repo_path.join(".agents/plugins/marketplace.json").is_file() {
+    if repo_path.join(PERSONAL_MARKETPLACE_RELATIVE_PATH).is_file() {
         return Ok(());
     }
     Err(format!(
         "curated plugins archive missing marketplace manifest at {}",
-        repo_path.join(".agents/plugins/marketplace.json").display()
+        repo_path.join(PERSONAL_MARKETPLACE_RELATIVE_PATH).display()
     ))
 }
 
