@@ -20,8 +20,6 @@ use plugin_service_api::plugin_namespace_for_skill_path;
 use protocol::protocol::Product;
 use protocol::protocol::SkillScope;
 use serde::Deserialize;
-#[cfg(test)]
-use skill_service_api::SkillConfigLayerEntry;
 use skill_service_api::SkillConfigLayerStack;
 use skill_service_api::SkillConfigLayerStackOrdering;
 use skill_service_api::model::SkillDependencies;
@@ -2008,30 +2006,9 @@ pub(crate) async fn skill_roots_from_layer_stack(
     cwd: &AbsolutePathBuf,
     home_dir: Option<&AbsolutePathBuf>,
 ) -> Vec<SkillRoot> {
-    let config_layer_stack = skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
+    let config_layer_stack =
+        config_service::skill_config_layer_stack_from_config_layer_stack(config_layer_stack);
     skill_roots_with_home_dir(Some(fs), &config_layer_stack, cwd, home_dir, Vec::new(), true).await
-}
-
-#[cfg(test)]
-pub(crate) fn skill_config_layer_stack_from_config_layer_stack(
-    stack: &config_service::ConfigLayerStack,
-) -> SkillConfigLayerStack {
-    let layers = stack
-        .get_layers(
-            config_service::ConfigLayerStackOrdering::LowestPrecedenceFirst,
-            /*include_disabled*/ true,
-        )
-        .into_iter()
-        .map(|layer| {
-            SkillConfigLayerEntry::new_with_config_folder(
-                layer.name.clone(),
-                layer.config.clone(),
-                layer.config_folder(),
-                layer.is_disabled(),
-            )
-        })
-        .collect();
-    SkillConfigLayerStack::new(layers)
 }
 
 #[cfg(test)]

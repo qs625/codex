@@ -2111,8 +2111,9 @@ async fn symlinked_references_dir_is_still_traversed() {
 async fn skill_roots_include_admin_with_lowest_priority() {
     let codex_home = tempfile::tempdir().expect("tempdir");
     let cfg = make_config(&codex_home).await;
-    let config_layer_stack =
-        super::skill_config_layer_stack_from_config_layer_stack(&cfg.config_layer_stack);
+    let config_layer_stack = config_service::skill_config_layer_stack_from_config_layer_stack(
+        &cfg.config_layer_stack,
+    );
 
     let scopes: Vec<SkillScope> = super::skill_roots(
         Some(Arc::clone(&LOCAL_FS)),
