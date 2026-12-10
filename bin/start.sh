@@ -30,6 +30,13 @@ fi
 export MORPHEUS_HOME="${MORPHEUS_HOME:-/root/.morpheus}"
 mkdir -p "$MORPHEUS_HOME"
 
+# This image only runs as a cloud sandbox instance, so mark it as such: the
+# app-server then seeds MORPHEUS_HOME/config.toml with `[features] collab = false`
+# before loading config, which disables the inter-agent tools (spawn_agent,
+# followup_task, list_agents, read_agent, close_agent). Set
+# MORPHEUS_ENABLE_COLLAB_TOOLS=1 to opt a specific instance back in.
+export MORPHEUS_CLOUD_INSTANCE="${MORPHEUS_CLOUD_INSTANCE:-1}"
+
 # Capability-token file for WebSocket auth. The listener is non-loopback, so the
 # app-server refuses to start without auth; a missing token file must fail loudly
 # rather than silently downgrade.
