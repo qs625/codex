@@ -186,6 +186,8 @@ use app_server_protocol::ThreadGoalSetResponse;
 use app_server_protocol::ThreadGoalUpdatedNotification;
 use app_server_protocol::ThreadIncrementElicitationParams;
 use app_server_protocol::ThreadIncrementElicitationResponse;
+use app_server_protocol::ThreadInputParams;
+use app_server_protocol::ThreadInputResponse;
 use app_server_protocol::ThreadItem;
 use app_server_protocol::ThreadLifecycleStatus;
 use app_server_protocol::ThreadListCwdFilter;

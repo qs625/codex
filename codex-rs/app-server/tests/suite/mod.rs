@@ -50,6 +50,7 @@ mod test_config;
 mod thread_archive;
 mod thread_client_recovery;
 mod thread_fork;
+mod thread_input;
 mod thread_list;
 mod thread_loaded_list;
 mod thread_memory_mode_set;
