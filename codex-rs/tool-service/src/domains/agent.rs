@@ -256,22 +256,26 @@ where
 }
 
 pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
-    vec![
-        create_spawn_agent_tool_v2(SpawnAgentToolOptions {
+    let mut specs = Vec::new();
+    if request.config.collab_tools {
+        specs.push(create_spawn_agent_tool_v2(SpawnAgentToolOptions {
             available_models: request.config.available_models.clone(),
             agent_type_description: request.params.default_agent_type_description.to_string(),
             hide_agent_type_model_reasoning: false,
             include_usage_hint: false,
             usage_hint_text: None,
             max_concurrent_threads_per_session: None,
-        }),
-        create_followup_task_tool(),
-        create_poll_event_tool(),
-        create_list_agents_tool(),
-        create_read_agent_tool(),
-        create_close_agent_tool_v2(),
-        create_agent_role_load_tool(),
-    ]
+        }));
+        specs.push(create_followup_task_tool());
+    }
+    specs.push(create_poll_event_tool());
+    if request.config.collab_tools {
+        specs.push(create_list_agents_tool());
+        specs.push(create_read_agent_tool());
+        specs.push(create_close_agent_tool_v2());
+    }
+    specs.push(create_agent_role_load_tool());
+    specs
 }
 
 pub(crate) fn owns_tool_name(_request: &TypedToolSpecRequest<'_>, tool_name: &ToolName) -> bool {
@@ -829,6 +833,71 @@ mod tests {
             EventMsg::BuiltinToolCallStarted(event) => (event, true),
             EventMsg::BuiltinToolCallCompleted(event) => (event, false),
             other => panic!("unexpected display event: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn collab_tools_gate_controls_inter_agent_specs() {
+        const INTER_AGENT_TOOLS: [&str; 5] = [
+            "spawn_agent",
+            "followup_task",
+            "list_agents",
+            "read_agent",
+            "close_agent",
+        ];
+        const ALWAYS_ON_TOOLS: [&str; 2] = ["poll_event", "agent_role_load"];
+
+        let (session, turn) = test_support::make_session_and_context().await;
+        let request = TypedToolSpecRequest::from_request(
+            test_support::code_mode_tool_spec_request(&session, &turn),
+        );
+        assert!(
+            request.config.collab_tools,
+            "default test config should have collab tools enabled"
+        );
+        let enabled_specs = specs(&request);
+        let enabled_names: Vec<&str> = enabled_specs.iter().map(|spec| spec.name()).collect();
+        assert_eq!(
+            enabled_names,
+            vec![
+                "spawn_agent",
+                "followup_task",
+                "poll_event",
+                "list_agents",
+                "read_agent",
+                "close_agent",
+                "agent_role_load",
+            ],
+        );
+
+        let (session, turn) = test_support::make_session_and_context_with(None, |config| {
+            config
+                .features
+                .disable(features::Feature::Collab)
+                .expect("collab feature should be disable-able");
+        })
+        .await;
+        let request = TypedToolSpecRequest::from_request(
+            test_support::code_mode_tool_spec_request(&session, &turn),
+        );
+        assert!(
+            !request.config.collab_tools,
+            "disabled collab feature should turn off collab tools"
+        );
+        let disabled_specs = specs(&request);
+        let disabled_names: Vec<&str> = disabled_specs.iter().map(|spec| spec.name()).collect();
+        assert_eq!(disabled_names, vec!["poll_event", "agent_role_load"]);
+        for name in INTER_AGENT_TOOLS {
+            assert!(
+                !disabled_names.contains(&name),
+                "inter-agent tool should be pruned: {name}"
+            );
+        }
+        for name in ALWAYS_ON_TOOLS {
+            assert!(
+                disabled_names.contains(&name),
+                "tool must stay registered: {name}"
+            );
         }
     }
 
