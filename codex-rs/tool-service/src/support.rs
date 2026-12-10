@@ -11,11 +11,14 @@ use protocol::models::PermissionProfile;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::protocol::AskForApproval;
 use protocol::protocol::FileChange;
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tool_service_api::FunctionCallError;
+use tool_service_api::ToolCall;
 
 #[derive(Debug)]
 pub(crate) enum ToolError {
@@ -52,6 +55,19 @@ enum SafetyCheck {
 
 pub(crate) fn should_bypass_approval(policy: AskForApproval, already_approved: bool) -> bool {
     already_approved || matches!(policy, AskForApproval::Never)
+}
+
+/// Deserializes a function-call payload into `T`, reporting failures to the model.
+pub(crate) fn parse_tool_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
+where
+    T: for<'de> Deserialize<'de>,
+{
+    serde_json::from_str(call.function_arguments()?).map_err(|err| {
+        FunctionCallError::RespondToModel(format!(
+            "failed to parse {} arguments: {err}",
+            call.tool_name
+        ))
+    })
 }
 
 pub(crate) fn wants_no_sandbox_approval(policy: AskForApproval) -> bool {

@@ -22,6 +22,7 @@ use tool_service_api::UPDATE_GOAL_TOOL_NAME;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
+use crate::support::parse_tool_arguments;
 
 pub(crate) fn specs(_request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
     vec![
@@ -65,7 +66,7 @@ pub(crate) async fn dispatch(
             CompletionBudgetReport::Omit,
         ),
         CREATE_GOAL_TOOL_NAME => {
-            let args: CreateGoalArgs = parse_arguments(&call)?;
+            let args: CreateGoalArgs = parse_tool_arguments(&call)?;
             let goal = goal_api
                 .create_thread_goal(session, turn, args.objective, args.token_budget)
                 .await
@@ -73,7 +74,7 @@ pub(crate) async fn dispatch(
             goal_response(Some(goal), CompletionBudgetReport::Omit)
         }
         UPDATE_GOAL_TOOL_NAME => {
-            let args: UpdateGoalArgs = parse_arguments(&call)?;
+            let args: UpdateGoalArgs = parse_tool_arguments(&call)?;
             if args.status != ThreadGoalStatus::Complete {
                 return Err(FunctionCallError::RespondToModel(
                     "update_goal can only mark the existing goal complete; pause, resume, and budget-limited status changes are controlled by the user or system"
@@ -162,18 +163,6 @@ impl GoalToolResponse {
             completion_budget_report,
         }
     }
-}
-
-fn parse_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
 }
 
 fn map_create_goal_error(err: String) -> FunctionCallError {

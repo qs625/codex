@@ -28,7 +28,6 @@ use mcp_types::McpServerElicitationRequest;
 use mcp_types::McpServerElicitationRequestParams;
 use mcp_types::ToolInfo;
 use protocol::mcp::RequestId;
-use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -52,6 +51,7 @@ use tracing::warn;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
+use crate::support::parse_tool_arguments;
 
 pub(crate) fn specs(
     request: &TypedToolSpecRequest<'_>,
@@ -181,7 +181,7 @@ async fn dispatch_request_plugin_install(
     discoverable_tools: Option<&[DiscoverableTool]>,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let args: RequestPluginInstallArgs = parse_function_arguments(&call)?;
+    let args: RequestPluginInstallArgs = parse_tool_arguments(&call)?;
     let suggest_reason = validate_request_plugin_install_args(&args)?;
     let discoverable_tools = discoverable_tools.unwrap_or_default().to_vec();
 
@@ -559,18 +559,6 @@ fn validate_request_plugin_install_args<'a>(
         ));
     }
     Ok(suggest_reason)
-}
-
-fn parse_function_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
 }
 
 #[cfg(test)]
