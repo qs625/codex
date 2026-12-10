@@ -99,10 +99,12 @@ fn clear_startup_phase_events() {
 /// Drop every event captured by the process-global `TurnAckCapture` layer.
 ///
 /// The layer writes into four process-wide buffers, so an event emitted by any
-/// test in this binary lands in the same vectors. Tests in this module are
-/// serialized against each other, but other modules' tests are not, and their
-/// `app_server.performance` events would otherwise be visible here. Clearing at
-/// harness setup scopes each test to the events it produced itself.
+/// test in this binary lands in the same vectors. Most tests in this module are
+/// serialized against each other via `#[serial(app_server_tracing)]`, but other
+/// modules' tests are not (and `restart_emitter_…` in this module is not
+/// serialized either), so their `app_server.performance` events would otherwise
+/// be visible here. Clearing when the harness is built scopes each test to the
+/// events it produced itself.
 ///
 /// This is cross-module test isolation, not a fix for the run-config repair
 /// flake: clearing these buffers alone does not stop that race, which is fixed
@@ -261,6 +263,7 @@ impl TracingHarness {
     ) -> Result<Self> {
         let tracing = init_test_tracing();
         tracing.exporter.reset();
+        clear_captured_events();
         tracing::callsite::rebuild_interest_cache();
         let mut harness = Self {
             _server: server,
@@ -416,7 +419,10 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
             // Let the seed turn finish before pinning the fixture. Its metadata
             // sync flushes `run_config` from the rollout asynchronously, so a
             // sync still in flight would overwrite the stale fixture below and
-            // mask the repair under test.
+            // mask the repair under test. Waiting for `TurnCompleted` is enough
+            // because the turn task flushes the rollout (and thus the pending
+            // metadata patch) before it emits `TurnComplete`; if that ordering
+            // ever flips, this race comes back.
             wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.id).await;
             let mut metadata = db
                 .get_thread(thread_uuid)
@@ -574,7 +580,10 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
             // Let the seed turn finish before pinning the fixture. Its metadata
             // sync flushes `run_config` from the rollout asynchronously, so a
             // sync still in flight would overwrite the stale fixture below and
-            // mask the repair under test.
+            // mask the repair under test. Waiting for `TurnCompleted` is enough
+            // because the turn task flushes the rollout (and thus the pending
+            // metadata patch) before it emits `TurnComplete`; if that ordering
+            // ever flips, this race comes back.
             wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.id).await;
             let mut metadata = db
                 .get_thread(thread_uuid)
