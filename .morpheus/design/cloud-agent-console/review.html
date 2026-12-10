@@ -1,0 +1,938 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云端 Agent 管理页 · 设计 review</title>
+<style>
+  :root{
+    --bg:#fafaf9; --panel:#fefdfb; --line:rgba(0,0,0,.08); --line-strong:rgba(0,0,0,.14);
+    --text:#1d1d1f; --muted:#78716c; --accent:#3b6ef5; --ok:#16a34a; --warn:#b91c1c;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"SF Pro Display","Segoe UI",sans-serif;
+    font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  .layout{display:grid; grid-template-columns:248px minmax(0,1fr); min-height:100vh}
+  nav.toc{
+    position:sticky; top:0; align-self:start; height:100vh; overflow-y:auto;
+    padding:22px 14px 32px; border-right:1px solid var(--line);
+    background:rgba(250,250,249,.92); backdrop-filter:blur(8px);
+  }
+  nav.toc .brand{font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin-bottom:14px; line-height:1.5; overflow-wrap:anywhere}
+  nav.toc ol{list-style:none; margin:0; padding:0; min-width:0}
+  nav.toc li{margin:0 0 1px}
+  nav.toc a{
+    display:block; padding:5px 9px; border-radius:8px; color:var(--text);
+    text-decoration:none; font-size:12.5px; line-height:1.4; overflow-wrap:anywhere;
+  }
+  nav.toc a:hover{background:rgba(0,0,0,.05)}
+  nav.toc a .n{color:var(--muted); font-variant-numeric:tabular-nums; margin-right:7px}
+  nav.toc .sep{height:1px; background:var(--line); margin:11px 6px}
+  main{padding:32px 38px 96px; max-width:1180px}
+  section{scroll-margin-top:20px; padding-bottom:32px; margin-bottom:32px; border-bottom:1px solid var(--line)}
+  section:last-of-type{border-bottom:0}
+  h1{font-size:21px; line-height:1.35; margin:0 0 6px; font-weight:600; letter-spacing:-.01em}
+  h2{font-size:15px; margin:0 0 4px; font-weight:600}
+  h2 .n{color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; font-weight:500}
+  h3{font-size:12.5px; margin:16px 0 5px; font-weight:600; color:var(--muted); letter-spacing:.02em}
+  p{margin:6px 0}
+  p.sub{color:var(--muted); font-size:13px; margin-bottom:14px}
+  .lead{font-size:13.5px; color:var(--muted)}
+  figure{margin:14px 0 0}
+  button.shot{
+    display:block; width:100%; padding:0; margin:0; border:1px solid var(--line-strong);
+    border-radius:var(--radius); background:#fff; cursor:zoom-in; overflow:hidden;
+    box-shadow:0 1px 2px rgba(0,0,0,.04);
+  }
+  button.shot:hover{border-color:rgba(0,0,0,.24)}
+  button.shot:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+  button.shot img{display:block; width:100%; height:auto}
+  button.shot.narrow img{max-width:340px; margin:0 auto}
+  figcaption{font-size:12px; color:var(--muted); margin-top:7px; display:flex; gap:8px; flex-wrap:wrap}
+  figcaption .src{color:var(--muted)}
+  .pair{display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start}
+  .pair.tight{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+  .grid3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; align-items:start}
+  .label{font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); margin:0 0 5px}
+  .note{border-left:2px solid var(--line-strong); padding:2px 0 2px 12px; color:var(--muted); font-size:13px; margin:14px 0}
+  .note.warn{border-left-color:var(--warn)}
+  .refgap{
+    border:1px dashed rgba(178,59,59,.4); border-radius:12px; padding:14px 16px;
+    background:#fdf7f7; color:#7c3a3a; font-size:12.5px; line-height:1.55;
+  }
+  .refgap b{display:block; margin-bottom:4px; font-size:12px}
+  ul.tight{margin:6px 0; padding-left:18px}
+  ul.tight li{margin:3px 0}
+  code{
+    font-family:"SF Mono",ui-monospace,Menlo,monospace; font-size:12px;
+    background:rgba(0,0,0,.05); padding:1px 5px; border-radius:4px;
+    overflow-wrap:anywhere;
+  }
+  table{border-collapse:collapse; width:100%; font-size:12.5px; margin:10px 0}
+  th,td{text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{color:var(--muted); font-weight:600; font-size:11.5px; letter-spacing:.03em}
+  td code{white-space:normal; overflow-wrap:anywhere}
+  .tablewrap{overflow-x:auto}
+  .tag{display:inline-block; font-size:11px; padding:0 6px; border-radius:5px; border:1px solid var(--line-strong); color:var(--muted)}
+  .tag.ok{color:var(--ok); border-color:rgba(31,138,76,.35)}
+  .tag.bad{color:var(--warn); border-color:rgba(178,59,59,.35)}
+  .srcchip{display:inline-flex; align-items:center; gap:4px; font-size:11.5px; color:var(--muted); border:1px solid var(--line-strong); border-radius:999px; padding:0 7px}
+  dialog.review-lightbox{
+    border:0; padding:0; background:transparent; max-width:none; max-height:none;
+    width:100vw; height:100vh; overflow:hidden;
+  }
+  dialog.review-lightbox::backdrop{background:rgba(12,12,14,.72)}
+  .review-lightbox__dialog{
+    position:relative; width:96vw; height:94vh; max-width:96vw; max-height:94vh;
+    margin:3vh auto; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  }
+  .review-lightbox__image{
+    max-width:100%; max-height:100%; width:auto; height:auto;
+    object-fit:contain; border-radius:10px; background:#fff;
+  }
+  .review-lightbox__caption{
+    color:rgba(255,255,255,.82); font-size:12.5px; margin-top:10px; text-align:center;
+    max-width:90vw;
+  }
+  .review-lightbox__close{
+    position:absolute; top:-6px; right:-6px; width:34px; height:34px; border-radius:50%;
+    border:1px solid rgba(255,255,255,.28); background:rgba(20,20,22,.72); color:#fff;
+    font-size:17px; line-height:1; cursor:pointer;
+  }
+  .review-lightbox__close:focus-visible{outline:2px solid #fff; outline-offset:2px}
+  body.lb-open{overflow:hidden}
+  @media (max-width:860px){
+    .layout{grid-template-columns:minmax(0,1fr)}
+    nav.toc{min-width:0;
+      position:sticky; top:0; height:auto; max-height:44vh; border-right:0;
+      border-bottom:1px solid var(--line); padding:12px 14px;
+    }
+    main{padding:20px 16px 72px}
+    .pair,.pair.tight,.grid3{grid-template-columns:1fr}
+    table{display:block; overflow-x:auto; white-space:normal}
+    .review-lightbox__dialog{width:100vw; height:100vh; max-width:100vw; max-height:100vh; margin:0}
+    .review-lightbox__image{border-radius:0}
+    .review-lightbox__close{top:8px; right:8px; width:44px; height:44px}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="设计步骤目录">
+    <div class="brand">云端 Agent · 中心服务 · 飞书 bot/user 身份</div>
+    <ol>
+      <li><a href="#baseline"><span class="n">00</span>当前 baseline</a></li>
+      <li><a href="#list"><span class="n">01</span>云端 Agent 列表</a></li>
+      <li><a href="#create-basic"><span class="n">02</span>创建 · 基本信息</a></li>
+      <li><a href="#bind-bot"><span class="n">03</span>绑定飞书 bot</a></li>
+      <li><a href="#user-auth"><span class="n">04</span>user 授权等待/过期</a></li>
+      <li><a href="#confirm"><span class="n">05</span>确认启动</a></li>
+      <li><a href="#detail"><span class="n">06</span>详情对话与失败态</a></li>
+      <li><a href="#narrow"><span class="n">07</span>窄屏三态</a></li>
+    </ol>
+    <div class="sep"></div>
+    <ol>
+      <li><a href="#contract"><span class="n">A</span>交互 contract</a></li>
+      <li><a href="#brief"><span class="n">B</span>实现 brief</a></li>
+      <li><a href="#accept"><span class="n">C</span>验收矩阵</a></li>
+      <li><a href="#gaps"><span class="n">D</span>证据缺口</a></li>
+      <li><a href="#decisions"><span class="n">E</span>本轮决策</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <h1>云端 Agent 管理页：在 Morpheus 里查看/创建跑在中心服务上的 agent，并把每个 agent 绑到一个飞书 bot（可选 user 身份）</h1>
+    <p class="lead">现状：中心服务 <code>sia.cp.morpheus_control</code> 部署在 TCE，以 MCP streamable HTTP + Bearer key 暴露，据中心服务当前对外工具清单，只有 <code>spawn_instance</code> 与 <code>send_input</code>（本仓库内无该服务实现，签名与返回待后端确认）。实例跑在 TAE Sandbox，每个实例一个独立 app-server + 独立 thread。本设计只做客户端界面：侧栏新增「云端 AGENT」分组，列表页展示实例与飞书绑定，创建走三步向导（基本信息 → 绑定 bot → 确认启动），详情复用现有 Conversation 体系并补齐连接态与失败态。<b>能力边界</b>：没有 <code>stop</code> / <code>restart</code> / <code>delete</code> / <code>list_instances</code> 工具，界面不画这些按钮，只画「将要补齐」的说明与失败恢复。</p>
+
+    <section id="baseline">
+      <h2><span class="n">00</span>当前 baseline</h2>
+      <p class="sub">安装态全窗与 Config → 应用页。后续所有画面沿用同一 shell：左侧项目/对话树、中间内容区、右侧 rail、底部 footbar，不新造导航体系。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/baseline-overview.png"
+          data-caption="Morpheus 当前安装态全窗 baseline：左侧 项目/对话 树、中间对话、右侧 Thread 分析 rail、底部 composer 与 footer 指标"
+          data-source="Morpheus installed app · 3456×2170">
+          <img src="assets/baseline-overview.png" alt="Morpheus 安装态全窗截图：左侧项目与对话列表，中间对话区，右侧 Thread 分析面板，底部输入区与指标">
+        </button>
+        <figcaption><span>真实 baseline</span><span class="src">安装态 3456×2170</span></figcaption>
+      </figure>
+      <div class="pair tight">
+        <figure>
+          <p class="label">现有设置页（Config → 应用）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/baseline-settings.png"
+            data-caption="Config → 应用页：左侧设置分栏、右侧卡片式表单；这是新建向导可复用的表单语言与卡片密度"
+            data-source="Morpheus installed app · 3456×2170">
+            <img src="assets/baseline-settings.png" alt="Morpheus 设置页截图：左侧设置导航分栏，右侧为卡片包裹的表单字段">
+          </button>
+          <figcaption><span>真实 baseline</span><span class="src">设置页表单语言</span></figcaption>
+        </figure>
+        <div>
+          <h3>沿用</h3>
+          <ul class="tight">
+            <li>左侧栏分组结构（项目 / 对话），新分组「云端 AGENT」并列在同一列，不放进设置页。</li>
+            <li>内容区宽度、卡片圆角、10px 行按钮圆角、<code>1px</code> 分隔线、灰阶文本层级。</li>
+            <li>右侧 rail 承担「实例元数据」，不新增顶部工具条入口。</li>
+            <li>详情页复用现有 Conversation（消息流 + composer + 活动折叠），不新建聊天实现。</li>
+          </ul>
+          <h3>不沿用</h3>
+          <ul class="tight">
+            <li>不把云端 agent 塞进 Config 设置页当配置项：它是有运行态、有会话的实体。</li>
+            <li>不复用 Thread 分析 rail 的内容（那是单 thread 的诊断），详情右 rail 换成语义不同的实例/bot 卡。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="list" data-review-step="1">
+      <h2><span class="n">01</span>列表：一眼看清「跑没跑、绑的哪个 bot、是不是 user 身份、有没有过期」</h2>
+      <p class="sub">用户从左侧栏「云端 AGENT」分组进入。顶部黄色提示条只汇总需要处理的事（授权过期），不弹窗。下一步：点「＋」进入创建向导。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-01-list.png"
+          data-caption="步骤 1：左侧栏新增「云端 AGENT ＋」分组，显示全部 4 个实例且与列表一一对应、同序（客服助手 · 绿点 · bot · 客服小助手 / 数据小助 · 琥珀点 · user · 授权 6 天后过期 / 值班助手 · 琥珀点 · user · 已过期 / 发布机器人 · 灰点 · bot · 已停止）；主区标题「云端 Agent」+ 刷新 / + 新建 Agent，顶部黄色提示「3 个实例运行中 · 1 个 user 授权已过期，该 agent 目前只能以 bot 身份回复」，搜索框 + 过滤 chips（全部 4 / 运行中 3 / 授权需处理 1 / 已停止 1），列头 Agent / 绑定 bot / 身份 / 状态 / 创建，行尾 ⋯；数据小助在「运行中」下追加琥珀字「授权 6 天后过期」，值班助手身份列为红标签「user 已过期」、状态列在「运行中」下追加琥珀字「user 授权已过期 · 仅 bot 身份」，两者行首状态点均为琥珀"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-01-list.png" alt="云端 Agent 列表页：左侧栏云端 AGENT 分组列出全部四个实例（客服助手绿点、数据小助琥珀点、值班助手琥珀点、发布机器人灰点），主区四行实例与侧栏同序，含顶部汇总提示条、搜索、过滤 chips、列头与行内更多操作">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · GitHub Actions 列表（采用行结构）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-gh-actions.png"
+            data-caption="GitHub Actions「All workflows」：每行 = 状态图标 + 名称 + 副信息 + 时间 + 行尾 ⋯；行高紧凑，靠状态图标而非底色区分"
+            data-source="github.com · 真实截图 · 2880×1800">
+            <img src="assets/ref-gh-actions.png" alt="GitHub Actions 工作流列表截图，每行左侧状态图标、中间名称与分支副信息、右侧时间与更多操作按钮">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub Actions</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">参考 · GitHub Status（采用状态语义）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-ghstatus.png"
+            data-caption="GitHub Status：绿色对勾徽标 + 一行状态条，用图标 + 文案表达「全部正常」"
+            data-source="githubstatus.com · 真实截图 · 2880×1800">
+            <img src="assets/ref-ghstatus.png" alt="GitHub Status 页面截图，顶部绿色对勾徽标与「All Systems Operational」状态条">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub Status</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair tight">
+        <figure>
+          <p class="label">参考 · Hugging Face Spaces 卡片网格（拒绝）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-hf-spaces.png"
+            data-caption="Hugging Face Spaces 目录：每个 Space 一张彩色渐变卡片，靠卡片承载名称、作者、时间；对比字段被分散到每张卡里"
+            data-source="huggingface.co/spaces · 真实截图 · 2880×1800">
+            <img src="assets/ref-hf-spaces.png" alt="Hugging Face Spaces 目录页截图，以彩色渐变卡片网格展示各个应用">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">HF Spaces · 拒绝卡片网格</span></figcaption>
+        </figure>
+        <div>
+          <h3>为什么不用卡片网格</h3>
+          <ul class="tight">
+            <li>卡片擅长「吸引浏览」，本页任务是「核对状态与绑定」，需要纵向对齐的列。</li>
+            <li>卡片里塞 bot 名、appId 尾号、身份、过期状态后，信息密度反而低于行。</li>
+            <li>彩色渐变会把注意力从状态色（绿/红）上抢走，破坏状态语义的唯一性。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="pair tight">
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>GitHub Actions 的行结构：状态点 → Agent 名称（主）→ 绑定 bot 名称（副）→ 身份徽标 → 状态文本 → 创建时间 → 行尾 <code>⋯</code>。整行可点进详情，<code>⋯</code> 只放「在飞书打开 / 复制 thread id」，因为当前没有 stop/delete。</li>
+            <li>GitHub Status 的「图标 + 文案」双通道状态，不靠颜色单独承担语义。</li>
+            <li>过滤 chips 用文字计数（全部 4 / 运行中 3 / 授权需处理 1 / 已停止 1），计数来自后端返回集合。<b>「授权需处理」只计「已过期」</b>（本例 = 值班助手 1 个），不含「临期」；临期与过期合称「身份待关注」，对应琥珀状态点（本例 2 个）。两者口径不同，不得用「琥珀点数量」反推该 chip。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝 Actions 的深色导航与蓝色链接文字（Morpheus 是浅色、无链接色语义）。</li>
+            <li>拒绝 Status 的大插画与营销式留白。</li>
+            <li>拒绝「卡片网格」：实例字段横向比较价值高，表格行更好扫。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>状态与身份的取值</h3>
+          <ul class="tight">
+            <li><b>状态</b>只渲染后端 <code>morpheus_instances.status</code>；客户端不推断。当前显示「运行中 / 已停止」，其中「已停止」来自库里的历史状态，<b>不是</b>本界面停止的结果 —— 脚注已写明。</li>
+            <li><b>身份</b>列显示 <span class="tag">bot</span> / <span class="tag">user 已授权</span> / <span class="tag bad">user 已过期</span>；授权过期只属身份列，不改状态列的「运行中」。<b>只有「已过期」</b>计入「授权需处理」chip 与顶部汇总条；「临期」只在身份列保持「user 已授权」并在状态列追加琥珀字，不进该 chip。</li>
+            <li><b>绑定 bot</b> 显示 bot 名称 + <code>appId</code> 尾号（<code>cli_a93f…</code>），避免同名 bot 混淆。</li>
+            <li>顶部提示条只在存在「授权需处理」时出现，点击即筛选到该子集，可关闭但关闭不改变数据。</li>
+            <li>脚注如实说明：列表数据依赖中心服务 <code>list_instances</code>（<b>当前待后端补齐</b>），补齐前该页展示空态与不可用提示。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    <section id="create-basic" data-review-step="2">
+      <h2><span class="n">02</span>创建向导第 1 步：只问必要的三件事</h2>
+      <p class="sub">点列表右上「＋」进入。右侧「将要创建」卡先交代结果：中心服务、TAE Sandbox、独立 thread、飞书绑定留到下一步。下一步：绑定飞书 bot。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-02-create-basic.png"
+          data-caption="步骤 2：三步条（1 基本信息 · 2 绑定飞书 bot · 3 确认启动）；表单为名称、说明（可选）、启动后自动发送的初始指令（可选，脚注「留空则实例启动后等待第一条消息」）；右侧「将要创建」卡列出中心服务 sia.cp.morpheus_control / 运行环境 TAE Sandbox (terminal) / 独立 thread「创建后生成」/ 飞书绑定「下一步选择」；底部「第 1 / 3 步 · 上一步（禁用）· 下一步：绑定飞书 bot」"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-02-create-basic.png" alt="创建向导第一步截图：顶部三步进度条，左侧名称、说明与初始指令表单，右侧将要创建信息卡（中心服务、TAE Sandbox、独立 thread 创建后生成、飞书绑定下一步选择），底部上一步禁用与下一步按钮">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · Vercel「New Project」入口页（采用任务名 + 小节 + 单列表单骨架）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-vercel-new.png"
+            data-caption="Vercel New Project：顶部导航中央用「New Project」标示当前任务；主区左对齐单列 —— 大标题 Start Building with Vercel、小节标题 Import Git Repository、一行仓库输入框 + 紧随其右的 Deploy 主按钮、下方登录引导卡（Continue with GitHub / GitLab / Bitbucket）、再下方 Clone Template 模板网格"
+            data-source="vercel.com/new · 真实截图 · 2880×1800">
+            <img src="assets/ref-vercel-new.png" alt="Vercel 新建项目页截图：顶部导航中央标示 New Project，主区左对齐单列，含大标题、Import Git Repository 小节与输入框加 Deploy 主按钮，下方为登录引导卡与模板网格">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">vercel.com/new</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>采用「顶部标示当前任务」的做法：它用导航中央的 New Project 说明身处哪条流程，我们用三步条承担同一职责。</li>
+            <li>采用「小节标题 + 一句说明 + 控件」的节奏，且说明写在控件上方而不是 placeholder 里，避免填完就看不见。</li>
+            <li>采用「一个主按钮、不并列多个同级操作」：它只有一个 Deploy，我们把「下一步」固定在底部 footbar 右端，左侧只放次要的上一步。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝它的全屏大留白：内容左对齐单栏，实测占 1440 宽中的 311–1127pt，右侧约 300pt 空着，标题区上方还留了 128pt 空白 —— 我们右侧要放「将要创建」结果卡，必须用双栏。</li>
+            <li>拒绝下方 Clone Template 模板网格：我们没有模板概念，画了就是假能力。</li>
+            <li>拒绝顶栏 Login / Sign Up 这类账户入口，Morpheus 已有自己的壳。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="pair tight" style="margin-top:14px">
+        <div>
+          <h3>字段</h3>
+          <ul class="tight">
+            <li><b>Agent 名称</b>（必填，1–40 字）：同时作为左侧栏该分组的条目名和列表主标题。</li>
+            <li><b>说明</b>（可选）：只作列表副信息与详情头部描述，不进入模型上下文。</li>
+            <li><b>初始指令</b>（可选）：作为实例首个 thread 的第一条 user input；留空则实例就绪后等飞书消息驱动。</li>
+          </ul>
+          <h3>校验与错误</h3>
+          <ul class="tight">
+            <li>名称为空或超长时，「下一步」禁用并在字段下方给行内错误；不在提交后才报错。</li>
+            <li>「上一步」在第 1 步为禁用（没有更早步骤），不是隐藏。</li>
+            <li>Esc / 关闭：若已填写内容，弹二次确认「放弃这次创建？」，未填写直接退出。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>为什么右侧放「将要创建」</h3>
+          <ul class="tight">
+            <li>用户对「云端 agent 到底是什么」没有既有心智，必须在填表同时看到结果：一个跑在 TAE Sandbox 的实例 + 一个独立 thread + 一个飞书 bot 绑定。</li>
+            <li>卡片里「飞书绑定」写「下一步选择」，把最关键的一步提前暴露，避免用户以为创建完就能用。</li>
+            <li>卡片不写实现细节（MCP endpoint、Bearer key、sandbox session id）。</li>
+          </ul>
+          <h3>不采用</h3>
+          <ul class="tight">
+            <li>不做单页大表单：飞书绑定有 3 种分支状态，塞进一页会失控。</li>
+            <li>不做「先创建、后补配置」：没有 bot 的实例无法收到任何消息，是死状态。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="bind-bot" data-review-step="3">
+      <h2><span class="n">03</span>第 2 步：绑定飞书 bot —— 新建 / 复用两条真实路径</h2>
+      <p class="sub">中心服务持 lark-cli，多 profile（每个 profile = 一个 appId + appSecret），<code>--profile &lt;name&gt;</code> 路由。映射是「agent → 一个 lark profile(appId)」，绑在 thread 上。下一步：可选 user 授权。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-03-bind-new-bot-wait.png"
+          data-caption="步骤 3a（新建 bot）：radio 卡选中「新建 bot」，展开「等待你在浏览器完成创建…」三步引导 —— ①在飞书开放平台创建企业自建应用 ②开启机器人能力，复制 App ID 与 App Secret ③回来粘贴凭据；提供「重新打开浏览器」「我已复制，去粘贴」；下方「复用已有 bot」为未选中的 radio 卡；右栏「将要创建」+「bot 身份 vs user 身份」两张说明卡"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-03-bind-new-bot-wait.png" alt="创建向导第二步截图：新建 bot radio 卡选中并展开三步引导与两个按钮，复用已有 bot 卡未选中，右栏为将要创建卡与 bot 身份 vs user 身份说明卡">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-04-bind-reuse-profile.png"
+          data-caption="步骤 3b（复用已有 bot）：radio 卡选中「复用已有 bot」，列出 3 个 profile —— 客服小助手（cli_a7f3…9c · bot 已就绪，右侧标注用于「客服助手」）、数据小助手（cli_c90e…41 · bot 已就绪 · user 已授权 · 2 天前）、发布小助手（cli_33de…08 · bot 已就绪 · 1 周前）；选中行高亮；脚注说明复用会带上该 profile 已有的 bot 凭据与 user 授权；右栏「将要创建」显示名称 / 飞书绑定 / 身份 / appId"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-04-bind-reuse-profile.png" alt="创建向导第二步复用 bot 状态截图：复用已有 bot radio 卡选中，列出三行 profile（名称、appId 尾号、就绪状态、user 授权与时间），脚注说明复用会带上 bot 凭据与 user 授权，右栏将要创建卡显示 appId">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <div>
+          <h3>两种模式（同一屏，radio 卡片二选一）</h3>
+          <ul class="tight">
+            <li><b>复用已有 bot</b>（默认）：从中心服务 <code>auth profile list</code> 的结果里选。行显示 bot 名称、<code>appId</code> 尾号、就绪状态、是否已有 user 授权。</li>
+            <li><b>新建 bot</b>：引导用户在飞书开放平台建应用、开启机器人能力、拿 AppID/AppSecret 回来粘贴。粘贴成功后由中心服务执行 <code>config init --new --name morpheus-bot-*</code> 生成 profile。</li>
+            <li>已在被其它 agent 使用的 profile 仍可选，但行内标注「正用于 客服助手」，提示同一 bot 会收到多个 agent 的消息。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>关键约束</h3>
+          <ul class="tight">
+            <li>凭据（AppSecret）只走一次粘贴，不在界面回显；保存后只显示 <code>appId</code> 与 bot 名称。</li>
+            <li>「打开浏览器」打开的是飞书开放平台应用创建页，由用户手动操作，产品不代填。</li>
+            <li>校验失败（凭据无效 / 机器人能力未开）在粘贴框下方行内报错，保留已填内容。</li>
+            <li>身份 <code>bot</code> / <code>user</code> 由 <code>LARK_AS</code> 固定，工具参数不能覆盖 —— 界面不提供「用 user 身份调用」这种开关。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · 飞书开放平台「企业自建应用开发流程」（采用步骤序）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-feishu-docs.png"
+            data-caption="飞书开放平台官方文档「企业自建应用开发流程」：成为企业用户 → 创建应用 → 配置应用 → 开发应用 → 测试应用 → 发布应用 → 运营及运维"
+            data-source="open.feishu.cn · 真实截图 · 2880×1800">
+            <img src="assets/ref-feishu-docs.png" alt="飞书开放平台文档页面截图，正文列出企业自建应用的开发流程步骤">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">飞书开放平台文档</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>官方流程里「创建应用 → 配置应用 → 开发应用」的顺序，映射成我们引导卡的三步：已打开浏览器 → 开启机器人能力并复制 AppID/AppSecret → 回来粘贴凭据。</li>
+            <li>每一步给出「当前该做什么」的一句动词句，而不是罗列菜单路径（平台改版频繁，路径会过期）。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝把整张官方流程图搬进向导 —— 用户只需要其中三段。</li>
+            <li>拒绝复制文档页的三栏布局与左侧目录。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="refgap" style="margin-top:14px">
+        <b>参考证据缺口</b>
+        飞书开放平台<b>登录后</b>的「机器人能力 / 凭证与基础信息」页没有取到真实截图（需登录态）。上方用的是官方公开文档页作为流程依据，不是后台实际界面；见 D 节。
+      </div>
+    </section>
+
+    <section id="user-auth" data-review-step="4">
+      <h2><span class="n">04</span>可选 user 身份：device flow 等待与过期</h2>
+      <p class="sub">user 身份要真人授权，token 会过期。等待态给 QR + 代码 + 链接，过期态明确回落 bot。下一步：确认启动。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-05-user-auth-wait.png"
+          data-caption="步骤 4a（等待授权）：已选 bot「客服小助手」（cli_a7f3…9c · 来自已有 profile）；「同时授权 user 身份（可选）」展开，左侧 QR，右侧「用飞书扫码，或打开链接授权」+ 授权范围 im:message / im:chat:readonly + 验证码 8QK2-4F7D 与复制 + 链接 https://accounts.feishu.cn/oauth/v1/device/verify + 「等待授权… 链接 4:58 后失效」；右栏「将要创建 · 身份」为 bot + user（待授权）；底部右侧「跳过授权」可点、「等待授权完成…」禁用"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-05-user-auth-wait.png" alt="user 授权等待态截图：二维码、设备验证码与复制按钮、验证链接、剩余有效期倒计时，以及跳过授权与禁用的等待按钮">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-06-user-auth-expired.png"
+          data-caption="步骤 4b（授权过期）：黄色 alert「授权链接已过期 · 上次的 device code 已失效（5 分钟）」，并说明「bot 绑定不受影响，可以只带 bot 身份继续，或重新生成授权」；二维码位置改为粉红占位框标「二维码 已过期」；右侧「重新生成授权链接 · 重新生成会作废上一个 device code」+「重新生成」按钮 + 文本按钮「不授权 user」；右栏「将要创建 · 身份」回落为 bot"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-06-user-auth-expired.png" alt="user 授权过期态截图：黄色告警条、标为已过期的粉红二维码占位、重新生成授权链接与不授权 user 按钮，右栏身份回落为 bot">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · Microsoft device code（采用心智）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-ms-device.png"
+            data-caption="Microsoft「输入代码以允许访问」页：给一段短代码 + 明确的下一步动作，用户不需要理解 OAuth"
+            data-source="microsoft.com · 真实截图 · 2880×1800">
+            <img src="assets/ref-ms-device.png" alt="Microsoft 设备代码授权页面截图，展示一段验证码与允许访问的说明">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">Microsoft device code</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">参考 · 飞书扫码登录（采用 QR 卡形态）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-feishu-app.png"
+            data-caption="飞书扫码登录页：左侧白色卡片承载「扫码登录」标题 + 二维码 + 备用登录方式；右半屏为纯营销插画区（房子/「先进团队 先用飞书」）"
+            data-source="accounts.feishu.cn · 真实截图 · 2880×1800">
+            <img src="assets/ref-feishu-app.png" alt="飞书扫码登录页面截图，左侧为二维码卡片，右侧为扫码说明文字">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">飞书扫码登录</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair tight">
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>device code 的「短码 + 明确下一步」心智：用户可以不扫码，把链接丢到自己电脑上打开并输码。</li>
+            <li>飞书扫码页的「白卡 + 居中二维码 + 备用方式」结构作为授权卡骨架，二维码尺寸足够手机扫。</li>
+            <li>倒计时用文字「4:58 后失效」，不用进度环 —— 精度不重要，知道会过期才重要。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝 Microsoft 页的单输入框形态（我们同时给 QR + 码 + 链接）。</li>
+            <li>拒绝飞书登录页右半屏的营销插画区（与任务无关，且会把授权卡挤窄）。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>状态机（三态 + 成功）</h3>
+          <ul class="tight">
+            <li><b>idle</b>：折叠卡「同时授权 user 身份（可选）」+ 一句说明，不占屏。</li>
+            <li><b>waiting</b>：显示 QR / 码 / 链接 / 倒计时；「等待授权完成…」禁用，「跳过授权」可用。</li>
+            <li><b>expired</b>：黄色 alert + 置灰 QR + 「重新生成」「不授权 user」；身份回落 bot。</li>
+            <li><b>authorized</b>：卡收起为一行「user 已授权 · 张三个人身份 · 有效期至 …」，可「解除授权」。</li>
+            <li>轮询由中心服务完成；客户端只读 <code>user_ready</code> / <code>expires_at</code>（<code>auth.rs</code> 已有该字段），不自己算过期。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="confirm" data-review-step="5">
+      <h2><span class="n">05</span>第 3 步：确认启动，并如实说明「现在还没有停止能力」</h2>
+      <p class="sub">启动后调用中心服务 <code>spawn_instance</code>，成功后直接进列表。界面不能暗示有 stop/delete。下一步：进详情看对话。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-07-confirm-start.png"
+          data-caption="步骤 5：确认页「确认信息」六行摘要（名称 客服助手 / 说明 / 初始指令 / 飞书 bot 客服小助手 cli_a7f3…9c / 身份 bot / 中心服务 sia.cp.morpheus_control），右侧「创建后会得到」卡列实例 TAE Sandbox、thread 新 thread_id、端点 MCP streamable HTTP；「启动」卡内 note 明说「当前中心服务还没有 list / stop / delete 工具，创建成功后会直接进入列表；停止能力要等后端补齐」；主按钮「启动 Agent」"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-07-confirm-start.png" alt="确认启动页截图：六行确认信息（名称、说明、初始指令、飞书 bot、身份、中心服务）、右侧创建后会得到卡片、启动说明与缺少停止能力的 note，以及启动 Agent 按钮">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · Vercel「New Project」配置页（采用标题 + 摘要块 + 登录引导区收口）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-vercel-config.png"
+            data-caption="Vercel 项目配置页：居中白卡，卡内自上而下为「New Project」标题、灰底来源摘要块（Cloning from GitHub · vercel/next.js · canary · examples/hello-world）、两句说明、分隔线后为登录引导区（三个 Continue with 按钮）；卡外底部居中为「Import a different Git Repository → / Browse Templates →」两个次级入口"
+            data-source="vercel.com/new · 真实截图 · 2880×1800">
+            <img src="assets/ref-vercel-config.png" alt="Vercel 新建项目配置页截图：居中白卡顶部为 New Project 标题与灰底来源摘要块，中部说明文字与登录引导按钮，卡外底部为两个次级入口链接">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">vercel.com/new</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>采用「标题 → 摘要块 → 说明 → 登录引导区」自上而下的收口顺序：确认页把六行信息放进同一张「确认信息」卡，用户扫一遍就能决定。</li>
+            <li>采用摘要块「浅灰底 + 分组标签」的写法，把「飞书 bot / 身份」这类关键项从正文里拎出来，而不是平铺成流水句。</li>
+            <li>采用「卡外底部放次级入口」的层级：我们把「上一步」放在 footbar 左端、主按钮在右端，保证主次分明。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝它的登录墙（Continue with GitHub / GitLab / Bitbucket 三选一）：我们的确认页不需要再认证。</li>
+            <li>拒绝「Cloning from GitHub · 仓库 · 分支 · 目录」这类来源条：我们没有代码来源概念，硬套会误导。</li>
+            <li>拒绝居中窄卡（实测内容宽约 690px）—— 我们的确认页要并排放「创建后会得到」右栏。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="refgap" style="margin-top:14px">
+        <b>未出图的中间态（有意留白，不伪造画面）</b>
+        启动 loading（按钮文案变「正在启动…」）、成功 toast（「已启动 · 可在飞书找到 客服小助手」+ 列表新行高亮 3 秒）、user 授权成功态（授权卡折叠成一行「已授权 · 张三」）三个中间态本稿只有文字契约、没有合成截图：它们都是 1–3 秒的瞬时态，画成静态图容易被误读成终态布局。失败态已有 story-09。实现时按上面文字契约做，不额外发明布局。
+      </div>
+      <div class="pair tight" style="margin-top:14px">
+        <div>
+          <h3>确认页必须交代的三件事</h3>
+          <ul class="tight">
+            <li><b>以什么身份收发消息</b>：bot 名称 + 是否附带 user 授权。</li>
+            <li><b>跑在哪</b>：中心服务 + TAE Sandbox + 独立 thread（一句话，不展开架构）。</li>
+            <li><b>之后能做什么</b>：如实写「当前没有停止 / 删除能力」，并指向后端补齐。</li>
+          </ul>
+          <h3>启动过程</h3>
+          <ul class="tight">
+            <li>点击后按钮进 loading「正在启动…」，三步条保持第 3 步，禁用「上一步」防止并发改配置。</li>
+            <li>成功：<code>spawn_instance</code> 返回实例信息 → 关闭向导 → 列表新增一行并高亮 3 秒 → 顶部 toast「已启动 · 可在飞书找到 客服小助手」。</li>
+            <li>失败：留在确认页，按后端 typed 错误展示；重试按钮复用同一份配置，不要求用户重填。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>不画什么</h3>
+          <ul class="tight">
+            <li>不画「停止 / 重启 / 删除」按钮或 <code>⋯</code> 里的这些项 —— 工具不存在，画了就是假承诺。</li>
+            <li>不画「定时 / 扩容 / 副本数」等未确认能力。</li>
+            <li>不画「预计启动耗时 xx 秒」这种没测量的数字。</li>
+          </ul>
+          <h3>启动失败的错误映射</h3>
+          <ul class="tight">
+            <li>按中心服务返回的 typed status 分支：配额不足 / 凭据失效 / 沙箱不可用。</li>
+            <li>文案给「能做什么」而不是堆错误码；错误码以 <code>code</code> 小字附在下方，便于报障。</li>
+            <li>凭据失效类错误提供「回到第 2 步重选 bot」。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+    <section id="detail" data-review-step="6">
+      <h2><span class="n">06</span>详情：就是一段真实对话，右 rail 交代「这个实例是谁」</h2>
+      <p class="sub">从列表点行进详情。中间是远端 thread 的 Conversation（消息流与 composer 直接复用，本稿不含活动行），顶栏显示 bot / 运行态 / 在飞书打开。下一步：看实例不可用时的失败态。</p>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-08-detail-conversation.png"
+          data-caption="步骤 6a（正常）：顶栏「客服助手 · bot 徽标 · 运行中 · 在飞书打开 ⋯」；对话区所有消息统一左对齐带头像 —— 张三「飞书 · 私聊」入站消息与「客服助手 bot 身份回复」交替，最后一条回复带附件卡「报价单-企业版-2026Q4.pdf · 已发送到与张三的私聊」；右 rail 上为「实例」卡（状态 运行中 / sandbox / thread / 创建），中为「飞书 bot」卡（名称 / appId / profile，带更换与解绑），下为「user 身份」卡（未授权 + 授权 user 身份）"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-08-detail-conversation.png" alt="云端 agent 详情页截图：顶栏 bot 名与运行中徽标、全宽左对齐的飞书对话（含张三入站消息、bot 身份回复与附件卡）、右侧实例与飞书 bot 及 user 身份卡片">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <figure>
+        <button type="button" class="shot"
+          data-morpheus-review-image="assets/story-09-detail-failed.png"
+          data-caption="步骤 6b（失败）：红色 alert「实例启动失败 · 中心服务返回 sandbox_start_failed · 沙箱 app-server 未在超时前就绪，错误码来自后端响应」；对话中系统消息说明 status=failed、thread 已创建但不可对话，张三的入站消息标红「未送达：bot 在线但 agent 无可用实例」；composer 置灰提示「实例不可用时不能发送 / 重试启动后可继续对话」；顶栏与右 rail 都提供「重试启动」"
+          data-source="fixture 合成状态图（非运行证据）· 2880×1800">
+          <img src="assets/story-09-detail-failed.png" alt="云端 agent 详情失败态截图：红色实例启动失败告警、标注未送达的入站消息、禁用并说明原因的输入框，以及顶栏与右栏的重试启动按钮">
+        </button>
+        <figcaption><span>动作后状态</span><span class="src">fixture 合成 · 2880×1800</span></figcaption>
+      </figure>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · GitHub Issue 对话流（采用左对齐消息卡 + 右栏属性）</p>
+          <button type="button" class="shot"
+            data-morpheus-review-image="assets/ref-gh-issue.png"
+            data-caption="GitHub Issue 详情：主列每条消息是一张左对齐卡片，卡头为头像 + 作者 + 时间 + 角色徽标，卡体为正文；右侧独立属性栏（Assignees / Labels / Type / Projects / Milestone / Participants）与主列分开滚动"
+            data-source="github.com/microsoft/vscode/issues/1 · 真实截图 · 2880×1800">
+            <img src="assets/ref-gh-issue.png" alt="GitHub Issue 详情页截图：左侧主列为左对齐的消息卡片流（头像、作者、时间、角色徽标与正文），右侧为独立的属性栏（指派人、标签、里程碑、参与者）">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub Issue · 桌面</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>采用「所有消息统一左对齐 + 卡头交代身份」：我们区分发言方靠头像 + 作者名 + 「飞书 · 私聊」/「bot 身份回复」，不用左右气泡。</li>
+            <li>采用右栏独立于主列的属性卡堆叠（实例 / 飞书 bot / user 身份三张卡），主列滚动时右栏不跟着跑。</li>
+            <li>采用卡头右侧放角色/身份徽标的位置（bot / bot+user / 已过期）。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝 GitHub 的深色导航条与紫色 Closed 状态 pill —— 与 Morpheus 的浅色系统冲突，且紫色不在我们的状态色板里。</li>
+            <li>拒绝把每条消息做成带边框的独立大卡（每条都有 1px 全框 + 圆角）：对话密度会明显下降，我们保持现有 Conversation 的无框消息流。</li>
+            <li>拒绝时间线装饰（里程碑/标签的小图标与虚线连接），我们没有这些对象。</li>
+          </ul>
+        </div>
+      </div>
+      <p class="note">窄屏（430pt）证据：同一 Issue 的单列全宽消息卡与「无横向滚动」约束见 07 节参考图 <code>ref-gh-issue-430.png</code>，此处不重复放置。</p>
+      <div class="refgap" style="margin-top:14px">
+        <b>参考证据缺口 · 详情失败态与窄屏授权</b>
+        失败态（story-09）与窄屏授权（story-11）没有形态完全对应的真实截图：失败态借用上方 Issue 消息卡结构 + 我们既有 alert 组件；窄屏授权用 <code>ref-ms-device.png</code>（device code 心智）加 07 节 Issue 430pt 的单列无横向滚动约束作为<b>间接证据</b>。未找到「窄屏 + QR + 倒计时 + 双按钮」的真实产品页，见 D 节。
+      </div>
+      <div class="pair tight" style="margin-top:14px">
+        <div>
+          <h3>与普通 thread 的差异（只有三点）</h3>
+          <ul class="tight">
+            <li>顶栏多一行来源：bot 头像 + bot 名 + 身份徽标（bot / bot+user）+ 运行态 + 「在飞书打开 / ⋯」。</li>
+            <li>右侧 rail 换成实例 / 飞书 bot / user 身份三张卡，替代 Thread 分析。</li>
+            <li>连接态：本地 app-server 与远端实例之间可能不可达，此时进入失败态而不是空白对话。</li>
+          </ul>
+          <h3>入站消息</h3>
+          <ul class="tight">
+            <li>飞书来的消息与本地消息一样统一左对齐、按头像区分，头部显示「发送人 · 飞书 · 私聊/群名」，与已有 input 来源簇一致。</li>
+            <li>bot 身份回复标注「客服助手 bot 身份回复」；user 身份回复标注「张三 个人身份回复」，用户能分辨到底以谁的名义说话。</li>
+            <li>附件按现有附件卡渲染，不新造样式。</li>
+          </ul>
+        </div>
+        <div>
+          <h3>失败态规则</h3>
+          <ul class="tight">
+            <li>错误来自后端 typed status；本稿用 <code>sandbox_start_failed</code> 作为示意码，<b>实际取值以中心服务返回为准</b>。</li>
+            <li>必须同时说清两件事：<b>哪个环节坏了</b>（bot 在线 / agent 无实例）和<b>消息有没有送达</b>（未送达）。</li>
+            <li>composer 禁用并给出禁用原因，不只灰掉；保留已输入内容。</li>
+            <li>「重试启动」调用 <code>spawn_instance</code>；没有「删除重建」——该工具不存在。</li>
+            <li>不自动重试、不轮询轰炸；用户点一次才试一次。</li>
+          </ul>
+          <h3>右 rail 的交互</h3>
+          <ul class="tight">
+            <li>「更换 bot」= 重新走第 2 步选择器，改动前提示「更换后该 agent 的飞书消息将转到新 bot」。</li>
+            <li>「解绑」需要二次确认，并说明解绑后 agent 收不到飞书消息（不是删除实例）。</li>
+            <li>「授权 user 身份」复用第 4 步的 device flow 卡，同一份实现（<code>UserAuthCard</code> 四态：未授权 / 等待 / 已过期 / 已授权）。story-08 展示的是「未授权」态；过期态与等待态复用 story-05 / story-06 的组件样式。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="narrow" data-review-step="7">
+      <h2><span class="n">07</span>窄屏：列表、授权、详情三处都不能横向溢出</h2>
+      <p class="sub">430pt 宽（移动/分栏窗口）。列表从表格降级为四行卡片（状态、身份、bot、thread 全部保留，创建时间在窄屏省略）；授权卡改为纵向堆叠；详情隐藏右 rail，收进 composer 下方的底部抽屉。</p>
+      <div class="grid3">
+        <figure>
+          <p class="label">窄屏 · 列表</p>
+          <button type="button" class="shot narrow"
+            data-morpheus-review-image="assets/story-10-narrow-list.png"
+            data-caption="窄屏列表：每个实例一张卡 —— 名称 + 行尾 ⋯ / thread 尾号 · sandbox 尾号 / 身份（bot · 客服小助手 / user 已授权 + 琥珀字「授权 6 天后过期」 / user 已过期 + 琥珀字「user 授权已过期 · 仅 bot 身份」 / bot · 已停止）/ 状态（运行中 / 已停止）；授权待关注（临期或已过期）的卡片状态点为琥珀，状态行追加琥珀字副行；过滤 chips 单行铺开（全部 4 / 运行中 3 / 授权需处理 1 / 已停止 1）；顶部汇总条与脚注保留"
+            data-source="fixture 合成状态图（非运行证据）· 860×1800">
+            <img src="assets/story-10-narrow-list.png" alt="窄屏云端 Agent 列表：每实例一张四行卡片（名称与更多操作、thread 与 sandbox、bot 与身份、状态），单行过滤 chips，顶部黄色汇总条">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">430×900 @2x</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">窄屏 · user 授权</p>
+          <button type="button" class="shot narrow"
+            data-morpheus-review-image="assets/story-11-narrow-user-auth.png"
+            data-caption="窄屏授权：授权卡内改为纵向堆叠 —— QR 在上，下面依次是「用飞书扫码，或打开链接授权」标题、授权范围 im:message / im:chat:readonly、验证码 8QK2-4F7D + 复制、折行的授权链接、倒计时「等待授权… 链接 4:58 后失效」；「将要创建」右栏卡在窄屏整块隐藏（内容与桌面一致，窄屏让位给授权流程）；底部固定按钮组「跳过授权 / 等待授权完成…」等宽两列，禁用的等待按钮在右，按钮组下方不再有被压住的摘要行"
+            data-source="fixture 合成状态图（非运行证据）· 860×1800">
+            <img src="assets/story-11-narrow-user-auth.png" alt="窄屏 user 授权页面：纵向堆叠的二维码、授权说明、验证码与复制按钮、折行授权链接与倒计时，底部为等宽两列的跳过授权与禁用等待按钮，按钮下方无其他内容">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">430×900 @2x</span></figcaption>
+        </figure>
+        <figure>
+          <p class="label">窄屏 · 详情</p>
+          <button type="button" class="shot narrow"
+            data-morpheus-review-image="assets/story-12-narrow-detail.png"
+            data-caption="窄屏详情：顶栏压缩为「bot 头像 + 客服助手 + bot 徽标 + 运行中」，不显示「在飞书打开 / ⋯」动作按钮；对话与 composer 占满宽度；右 rail 内容收进 composer 下方、底部状态栏上方的可展开抽屉，标题「实例 · 运行中　展开 ▴」；抽屉 header 与 composer 不重叠"
+            data-source="fixture 合成状态图（非运行证据）· 860×1800">
+            <img src="assets/story-12-narrow-detail.png" alt="窄屏云端 agent 详情：仅 bot 名与运行中徽标的压缩顶栏、全宽左对齐对话、底部 composer 与「实例 · 运行中 展开」抽屉、430×900 状态栏">
+          </button>
+          <figcaption><span>动作后状态</span><span class="src">430×900 @2x</span></figcaption>
+        </figure>
+      </div>
+      <div class="pair tight" style="margin-top:14px">
+        <figure>
+          <p class="label">参考 · GitHub Issue 430pt（采用单列 + 无横向滚动）</p>
+          <button type="button" class="shot narrow"
+            data-morpheus-review-image="assets/ref-gh-issue-430.png"
+            data-caption="GitHub Issue 430pt：导航收成汉堡菜单，页面单列，消息卡与按钮全宽，长标题自动折行，整页无横向滚动条"
+            data-source="github.com/microsoft/vscode/issues/1 · 真实截图 · 860×1800（430×900 @2x）">
+            <img src="assets/ref-gh-issue-430.png" alt="GitHub Issue 430pt 窄屏截图：汉堡导航、单列全宽消息卡与折行长标题，无横向滚动">
+          </button>
+          <figcaption><span>真实参考</span><span class="src">GitHub Issue · 430pt</span></figcaption>
+        </figure>
+        <div>
+          <h3>采用</h3>
+          <ul class="tight">
+            <li>采用「窄屏只保留主任务」：列表页把表格降级为卡片；创建向导把右栏摘要卡整块隐藏，只留固定按钮组。</li>
+            <li>采用长文本折行而不是省略号（我们的授权链接、bot 名同样折行完整显示）。</li>
+          </ul>
+          <h3>拒绝</h3>
+          <ul class="tight">
+            <li>拒绝它把属性信息永久压缩在标题下方：我们的做法是可展开抽屉，默认收起、需要时展开。</li>
+            <li>拒绝汉堡菜单：Morpheus 窄屏已有自己的标签栏，不新增第三套导航。</li>
+          </ul>
+        </div>
+      </div>
+      <ul class="tight" style="margin-top:14px">
+        <li>三张图均在 430×900 视口下合成，渲染时 <code>document.scrollWidth = 430</code>（无横向滚动条）；底部固定按钮组完整可见，且与上方卡片内容至少留 24px 间距、不压字。</li>
+        <li>列表降级只改排列：状态、身份、bot、thread / sandbox 全部保留，仅省略「创建时间」这一列（桌面端仍可查）。</li>
+        <li>授权卡在窄屏不允许把验证码和链接挤成省略号 —— 链接折行显示完整地址。</li>
+        <li>详情右 rail 不删除，改为 composer 下方、状态栏上方的底部抽屉，抽屉 header 显示「实例 · 运行中」摘要，与 composer 不重叠。</li>
+      </ul>
+    </section>
+
+    <section id="contract">
+      <h2><span class="n">A</span>交互 contract</h2>
+      <h3>入口与导航</h3>
+      <ul class="tight">
+        <li>左侧栏「项目」分组下方新增独立分组「云端 AGENT」，标题右侧一个 <code>+</code> 按钮（<code>aria-label="新建云端 Agent"</code>），与「对话」并列；不在右 rail 或顶栏新增入口。</li>
+        <li>分组内条目 = 左侧状态点 + 实例名称 + 一行 subline：绑定的 bot 名，或 user 身份状态（「授权 6 天后过期」/「user 已过期」）。<b>条目集合 = 全部实例，与列表行同集合、同顺序</b>（story-01 中侧栏 4 条 = 列表 4 行）；不做「只显示前 N 个」，因此侧栏不会与列表数量/顺序不一致。</li>
+        <li>状态点三色语义（侧栏与列表行首一致，宽窄屏同色，窄屏不得翻色）：<b>绿</b> <code>#16a34a</code> = 运行中且身份无需处理；<b>琥珀</b> <code>#f59e0b</code> = 实例仍运行中，但 user 授权临期或已过期（统称「身份待关注」）；<b>灰</b> <code>#d6d3d1</code> = 已停止。临期与过期不用点色区分，而用身份标签 + 状态副行：临期 = 蓝「user 已授权」标签 + 琥珀字「授权 N 天后过期」；已过期 = 红「user 已过期」标签 + 琥珀字「user 授权已过期 · 仅 bot 身份」。硬失败用红 <code>#b91c1c</code>，只出现在列表状态标签与详情告警，不用于侧栏点。<b>口径</b>：「授权需处理」chip 只计「已过期」（story-01 = 1）；「身份待关注」= 临期 + 已过期 = 琥珀点数（story-01 = 2），两者不得混用。</li>
+        <li>侧栏分组区若实例数超出可视高度：只在该分组内滚动（<code>overflow-y:auto</code>），不折叠、不截断、不加「查看全部」跳转；项目/对话分组位置不受影响。</li>
+        <li>点条目 → 详情；点分组标题 → 列表页；点 <code>+</code> → 创建向导第 1 步。</li>
+      </ul>
+      <h3>列表</h3>
+      <ul class="tight">
+        <li>整行是 <code>&lt;tr&gt;</code> 内一个 <code>&lt;a&gt;</code>（或 <code>role="link"</code> 的 button）→ 详情；行尾 <code>⋯</code> 是独立 button，<code>aria-haspopup="menu"</code>，Enter/Space 打开，Esc 关闭并回焦。</li>
+        <li>过滤 chips 是互斥单选：用 <code>role="tablist"</code> + <code>role="tab"</code> 时选中态用 <code>aria-selected="true"</code>；用 radio 组（<code>role="radiogroup"</code> + <code>input type="radio"</code>）时选中态用 <code>aria-checked="true"</code>。两者不可混用同一属性。计数来自后端集合，不做前端自算。</li>
+        <li>搜索框对名称与 bot 名做本地过滤，输入即筛，300ms 防抖；无结果显示空态文案 + 「清除筛选」。</li>
+        <li>空态（后端无 <code>list_instances</code> 时）：整页展示「列表能力待中心服务补齐」+ 一个指向创建向导的次按钮；<b>不伪造数据</b>。</li>
+        <li>顶部提示条可关闭；关闭后本次会话不再出现，刷新后若仍有过期授权则重现。</li>
+        <li>状态只渲染后端 <code>status</code>；出现未知值时显示原文 + 灰色 <code>?</code> 图标，不映射成「运行中」。</li>
+      </ul>
+      <h3>创建向导</h3>
+      <ul class="tight">
+        <li>三步条是 <code>ol</code>，当前步 <code>aria-current="step"</code>；已完成步可点击回退，未到达步不可点。</li>
+        <li>「下一步」在字段校验失败时 <code>disabled</code> 且字段下方有 <code>aria-describedby</code> 关联的错误文本。</li>
+        <li>关闭（Esc / 右上 ×）：有输入时弹确认；确认放弃后清空草稿。草稿只在内存，不持久化。</li>
+        <li>第 2 步模式切换用 radio 卡片组（复用已有 / 新建 bot 两张卡，整卡可点、选中态高亮），切换不丢失另一侧已填内容。</li>
+        <li>凭据输入框 <code>type="password"</code> + 「显示」切换；保存后不回显。</li>
+        <li>第 3 步提交中禁用全部步骤导航，避免并发改配置。</li>
+      </ul>
+      <h3>user 授权</h3>
+      <ul class="tight">
+        <li>授权卡是 <code>details/summary</code> 语义的折叠区（或 button + <code>aria-expanded</code>），<b>默认展开</b>（与 story-03/04/05/06 一致）：用户在绑定 bot 这一步主动选了「同时授权 user」，展开态才让 QR 与验证码可见。授权成功或用户手动收起后折叠为一行摘要。</li>
+        <li>waiting：QR 有 <code>alt="飞书 user 授权二维码"</code>；验证码是可选中的文本 + 复制 button（复制成功给 <code>aria-live</code> 提示）；链接是真实 <code>&lt;a&gt;</code>。</li>
+        <li>倒计时用 <code>aria-live="off"</code> 的文本每秒更新，避免读屏轰炸；进入过期时 <code>aria-live="polite"</code> 播报一次。</li>
+            <li>过期后焦点移到「重新生成」；「不授权 user」是并排的文本按钮，不隐藏。</li>
+        <li>授权成功自动收起为一行摘要，并 <code>aria-live="polite"</code> 播报「user 授权成功」。</li>
+      </ul>
+      <h3>详情与失败态</h3>
+      <ul class="tight">
+        <li>顶栏「在飞书打开」是 <code>&lt;a&gt;</code>（<code>target="_blank"</code> + <code>rel="noopener"</code>），无 <code>href</code> 时降级为禁用 button 并给 tooltip 说明原因。</li>
+        <li>实例不可用时：alert 用 <code>role="alert"</code>；composer 的 textarea <code>disabled</code> 且 <code>aria-describedby</code> 指向禁用原因；已输入内容不清空。</li>
+        <li>「重试启动」点击后进 loading，成功后 alert 消失、composer 恢复；失败则原地更新 alert 文案（带新的 <code>code</code>）。</li>
+        <li>右 rail 卡在窄屏折叠进底部抽屉，抽屉用 <code>button aria-expanded</code>，内容进 tab 顺序。</li>
+      </ul>
+      <h3>typed ownership 与 a11y</h3>
+      <ul class="tight">
+        <li>客户端只渲染后端给出的 <code>status</code>、<code>identity</code>（bot / bot+user）、<code>user_expiry_label</code>、<code>user_expires_at</code>、<code>thread_id</code>、<code>sandbox_session_id</code>、typed error <code>code</code>；不按文本推断，<b>不自行计算过期</b>。</li>
+        <li>画面上所有相对时间文案（「授权 6 天后过期」「已过期」「链接 4:58 后失效」）都由后端 typed 字段提供：<code>user_expiry_label</code> 是后端算好的展示串（如 <code>6 天后过期</code> / <code>已过期</code>），<code>user_expires_at</code> 是原始时间戳仅用于排序与 tooltip；device flow 倒计时读 <code>device_code_expires_in_sec</code> 由后端递减下发。前端不做「now − expires_at」这类本地换算，避免时钟漂移与文案不一致。</li>
+        <li>状态与身份都是「图标 + 文本」，颜色仅作辅助；对比度按现有灰阶层级（<code>#78716c</code> 以上）。</li>
+        <li>所有图标按钮有 <code>aria-label</code>；行内 <code>⋯</code> 菜单项用 <code>role="menuitem"</code>。</li>
+        <li>焦点顺序：左侧分组 → 列表行 → 行内 <code>⋯</code> → 下一条；进入详情后焦点落在标题，返回时回到原行。</li>
+      </ul>
+    </section>
+    <section id="brief">
+      <h2><span class="n">B</span>实现 brief</h2>
+      <h3>入口与路由</h3>
+      <ul class="tight">
+        <li>左侧栏组件在 <code>apps/root-worker-prototype/src/components/Panels.tsx</code>（现有「项目」「对话」分组所在文件；实现体 <code>SidebarPanelImpl</code>，导出 <code>export const SidebarPanel = memo(SidebarPanelImpl)</code>）。在该文件新增第三个分组「云端 AGENT」：标题 + <code>+</code> 图标按钮 + 条目列表。条目数据来自云端 agent store，不混进 project/thread 树。</li>
+        <li>新增两个视图：<code>CloudAgentListView</code>（列表）、<code>CloudAgentDetailView</code>（详情，内部渲染现有 Conversation）。两者与现有 Config 视图同级，通过客户端视图状态切换，不引入新路由库。</li>
+        <li>创建向导 <code>CloudAgentCreateWizard</code> 是覆盖在内容区的模态面板（复用现有 modal 容器与遮罩），三步 <code>step: 1 | 2 | 3</code>。</li>
+      </ul>
+      <h3>数据来源（全部经中心服务 MCP，客户端不直连 TAE / 飞书）</h3>
+      <ul class="tight">
+        <li>列表：<code>list_instances</code> <b>尚不存在</b>，需中心服务补齐；返回 <code>{ thread_id, sandbox_session_id, endpoint_url, created_at, status, identity, bot_name, user_expiry_label, user_expires_at }</code>（对应 <code>morpheus_instances</code> 表字段，后四项按 A 节 typed ownership 由后端计算）。客户端在工具缺失时展示空态，不 fallback 到假数据。</li>
+        <li>创建：<code>spawn_instance</code>，提交名称、说明、初始指令、lark profile。<b>当前仓库内无该工具实现</b>（全仓 grep 仅命中 git 日志），按中心服务计划提供的 MCP 工具设计，落地前需后端确认签名与返回。</li>
+        <li>发消息：<code>send_input</code>。详情页 composer 走该工具，而不是本地 app-server 的 <code>turn/start</code>。仓库内 <code>codex-rs/thread-service/src/agent/control.rs</code> 有同名本地实现，<b>需确认中心服务 MCP 暴露的是同一能力</b>（入参、排队语义、返回），未确认前按「同能力」设计。</li>
+        <li>profile 列表：中心服务执行 <code>auth profile list</code>（<code>mcp-servers/lark/src/cli.rs::profile_list_argv</code>）后返回；每个 profile 带 <code>bot_ready</code> / <code>user_ready</code> / <code>user_open_id</code> / <code>expires_at</code>（<code>auth.rs</code> 已读取这些字段）。</li>
+        <li>新建 profile：<code>config init --new --name morpheus-bot-*</code>（<code>config_init_new_argv</code>）；后续所有 lark 调用由 <code>with_profile</code> 追加 <code>--profile &lt;appId|name&gt;</code>，客户端不需要也不允许自己拼 <code>--profile</code>。</li>
+        <li>user 授权：device flow 由中心服务发起与轮询，客户端只读 <code>user_ready</code> / <code>expires_at</code>；客户端不实现 OAuth。</li>
+      </ul>
+      <h3>组件拆分</h3>
+      <ul class="tight">
+        <li><code>CloudAgentSidebarGroup</code>：分组标题 + <code>+</code> + 条目（左侧状态点 + 名称 + subline：bot 名或 <code>user_expiry_label</code>）。</li>
+        <li><code>CloudAgentList</code>：汇总条 <code>CloudAgentSummaryBar</code>（可关闭）、<code>CloudAgentFilterChips</code>、搜索、<code>CloudAgentRow</code>（<code>&lt;tr&gt;</code>）、行尾 <code>CloudAgentRowMenu</code>、脚注。</li>
+        <li><code>CloudAgentCreateWizard</code> → <code>StepBasicForm</code> / <code>StepBindBot</code>（<code>ReuseProfileList</code> + <code>NewBotGuide</code>）/ <code>StepConfirm</code> / 共享 <code>WizardFooter</code>。</li>
+        <li><code>UserAuthCard</code>：<code>idle | waiting | expired | authorized</code> 四态；创建向导第 2 步与详情右 rail 复用同一组件。</li>
+        <li><code>CloudAgentDetailHeader</code>、<code>CloudAgentRail</code>（实例卡 / 飞书 bot 卡 / user 身份卡）、<code>CloudAgentUnavailableAlert</code>。</li>
+      </ul>
+      <h3>视觉与复用</h3>
+      <ul class="tight">
+        <li>行按钮圆角 <code>10px</code>、卡片圆角 <code>14px</code>、分隔线 <code>rgba(0,0,0,.08)</code>，与现有 tree-node / 设置卡片一致。</li>
+        <li>状态色取仓库既有值（均见 <code>apps/root-worker-prototype/src/styles.css</code>，无需新增 token）：运行中 文字 <code>#166534</code> / 状态点 <code>#16a34a</code>；<b>身份待关注（user 授权临期或已过期）</b> 状态点 <code>#f59e0b</code>、副行文案 <code>#b45309</code>；已停止 状态点 <code>#d6d3d1</code> / 文字 <code>#78716c</code>；<b>硬失败</b>（启动失败 / 无法连接）<code>#b91c1c</code>。红与琥珀不同义：红 = 实例不可用，琥珀 = 实例可用但 user 身份待处理，不得互相替代。</li>
+        <li>不改 composer、不改活动折叠、不改消息气泡；详情页只是把 Conversation 挂到新数据源上。</li>
+        <li>i18n：Agent / bot / thread / profile / AppID / TAE Sandbox / device flow 保留原文；只翻周围说明与状态（运行中、已停止、未授权、授权已过期）。</li>
+      </ul>
+      <h3>明确不做（本轮）</h3>
+      <ul class="tight">
+        <li>不做停止 / 重启 / 删除 / 扩容 —— 中心服务无对应工具；等后端补齐后另出设计。</li>
+        <li>不做批量操作、不做 agent 之间互发、不做多 bot 负载均衡。</li>
+        <li>不在客户端缓存实例列表到本地持久化；每次进入列表重新拉取。</li>
+      </ul>
+    </section>
+
+    <section id="accept">
+      <h2><span class="n">C</span>验收矩阵</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>#</th><th>验收点</th><th>判定方式</th><th>证据</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>左侧栏出现独立「云端 AGENT」分组，含 <code>+</code>，与项目/对话并列，不进入设置页</td><td>目视 + DOM 结构</td><td>story-01</td></tr>
+            <tr><td>2</td><td>列表每行同时可见：名称、绑定 bot、身份（bot / bot+user）、状态、创建时间</td><td>目视</td><td>story-01</td></tr>
+            <tr><td>3</td><td>user 授权过期在列表行、顶部汇总条标出；过期态样式来自复用组件 <code>UserAuthCard</code>，详情右 rail 的 user 卡显示同一组状态（story-08 为「未授权」态）</td><td>目视 + 组件复用核对</td><td>story-01 / story-06 / story-08</td></tr>
+            <tr><td>4</td><td>列表不出现停止/删除按钮；脚注说明数据来自待补齐的 <code>list_instances</code></td><td>目视 + 文案核对</td><td>story-01</td></tr>
+            <tr><td>5</td><td>创建第 1 步三字段，说明与初始指令标为可选，校验失败时「下一步」禁用</td><td>目视 + 交互</td><td>story-02</td></tr>
+            <tr><td>6</td><td>第 2 步可切换「复用已有 bot / 新建 bot」，两态都可完成</td><td>交互</td><td>story-03 / story-04</td></tr>
+            <tr><td>7</td><td>凭据输入不回显；保存后只显示 bot 名与 appId</td><td>交互 + DOM</td><td>story-03</td></tr>
+            <tr><td>8</td><td>user 授权 waiting 态有 QR、可复制验证码、可点链接、有倒计时、可跳过</td><td>目视 + 交互</td><td>story-05</td></tr>
+            <tr><td>9</td><td>过期态明确说明身份回落 bot，并提供重新生成 / 不授权</td><td>目视</td><td>story-06</td></tr>
+            <tr><td>10</td><td>确认页写明「当前没有 stop / delete」，且无相关按钮</td><td>文案核对</td><td>story-07</td></tr>
+            <tr><td>11</td><td>详情复用现有 Conversation：消息流与 composer 形态与普通 thread 一致</td><td>目视对比 baseline</td><td>story-08 vs baseline-overview</td></tr>
+            <tr><td>12</td><td>失败态同时说明「坏在哪」与「消息是否送达」，composer 禁用带原因，已输入内容保留</td><td>目视 + 交互</td><td>story-09</td></tr>
+            <tr><td>13</td><td>430pt 宽下三处均无横向溢出（<code>scrollWidth = 430</code>），底部固定按钮组完整可见且与页面内容不重叠（窄屏隐藏「将要创建」摘要卡，只保留 footbar）</td><td>静态检查 + 目视</td><td>story-10/11/12</td></tr>
+            <tr><td>14</td><td>状态、身份、过期文案只渲染后端 typed 字段（<code>status</code> / <code>identity</code> / <code>user_expiry_label</code>），客户端无本地时间换算与推断分支</td><td>代码 review</td><td>B 节数据来源 / A 节 typed ownership</td></tr>
+            <tr><td>15</td><td>键盘可达：行、<code>⋯</code> 菜单、折叠授权卡、抽屉均可 Tab 到达，Esc 关闭回焦</td><td>交互</td><td>A 节 a11y</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="gaps">
+      <h2><span class="n">D</span>证据缺口与待确认</h2>
+      <div class="refgap">
+        <b>缺 1 · 飞书开放平台后台页（登录态）</b>
+        第 3 步「新建 bot」引导引用的后台界面（机器人能力开关、凭证与基础信息）需要登录，未取到真实截图。当前用官方公开文档 <code>ref-feishu-docs.png</code> 作为流程依据，属间接证据。
+      </div>
+      <div class="refgap" style="margin-top:12px">
+        <b>缺 2 · GitHub device flow 授权页</b>
+        原本想用 GitHub 的 device 授权页佐证「短码 + 跳转」形态，实际抓到的是登录页而非 device 授权页，已弃用、未入库。当前由 <code>ref-ms-device.png</code>（Microsoft device code）承担，形态一致。
+      </div>
+      <div class="refgap" style="margin-top:12px">
+        <b>缺 2b · 详情失败态 / 窄屏授权的专用参考（间接证据）</b>
+        story-09（启动失败）没有找到「对话流 + 顶部错误条 + 禁用输入」形态对应的真实产品页，用 GitHub Issue 的消息卡结构 + 我们既有 alert 组件推导；story-11（窄屏授权）没有找到「430pt + QR + 倒计时 + 双按钮」的真实页面，由 <code>ref-ms-device.png</code>（device code 心智）加 Issue 430 的单列无横向滚动约束承担。两者在正文对应 section 已标注为间接证据。
+      </div>
+      <div class="refgap" style="margin-top:12px">
+        <b>缺 3 · 中心服务接口未定</b>
+        <code>list_instances</code>、<code>list_profiles</code>、user 授权轮询接口都还不存在。本设计只定义界面需要什么字段，不定义协议；实现前需后端给出 typed 返回（含 <code>status</code> 枚举、<code>identity</code>、<b><code>user_expiry_label</code></b> 展示串、<code>device_code_expires_in_sec</code> 倒计时剩余秒数，以及错误 <code>code</code> 清单）。<b>相对时间文案必须由后端给</b>，前端不做本地换算。
+      </div>
+      <h3>示意而非实测</h3>
+      <ul class="tight">
+        <li><code>sandbox_start_failed</code> 是示意错误码，实际取值以中心服务为准。</li>
+        <li>授权倒计时画面上的「4:58」是示意值；真实值读后端 <code>device_code_expires_in_sec</code>，5 分钟有效期需后端确认。</li>
+        <li>story 图为 fixture 合成状态图，不是运行态截图；「运行中 / 已停止」取自库表语义，非真实请求返回。</li>
+      </ul>
+    </section>
+
+    <section id="decisions">
+      <h2><span class="n">E</span>本轮决策与待你确认</h2>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>#</th><th>决策</th><th>理由</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>云端 agent 作为侧栏第三个分组，不进设置页</td><td>它有运行态和会话，是实体而非配置项；与项目/对话并列符合用户「在哪找东西」的直觉。</td></tr>
+            <tr><td>2</td><td>列表用表格行，不用卡片网格</td><td>核心任务是对比「谁在跑、绑了哪个 bot、身份对不对」，行式扫描更快；参考 GitHub Actions。</td></tr>
+            <tr><td>3</td><td>创建必须三步，绑定 bot 不可跳过</td><td>没有 bot 的实例收不到任何飞书消息，属于死状态。</td></tr>
+            <tr><td>4</td><td>默认「复用已有 bot」，新建为次选</td><td>中心服务已有 profile 时，新建要多走一次飞书后台操作，成本高。</td></tr>
+            <tr><td>5</td><td>user 身份可选、走 device flow、允许过期回落 bot</td><td>user 授权需真人且 token 会过期，不能作为创建的前置阻塞。</td></tr>
+            <tr><td>6</td><td>不画停止/重启/删除</td><td>中心服务对外工具只有 <code>spawn_instance</code> / <code>send_input</code>，没有 stop / restart / delete；画了就是假承诺。</td></tr>
+            <tr><td>7</td><td>详情复用现有 Conversation，只加顶栏与右 rail</td><td>避免第二套聊天实现；用户对消息/活动折叠的心智可直接迁移。</td></tr>
+            <tr><td>8</td><td>失败态不自动重试，只给手动「重试启动」</td><td>spawn 有外部副作用，自动重试可能重复创建实例。</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>需要你拍板</h3>
+      <ul class="tight">
+        <li><b>Q1</b>：列表的「已停止」是否保留？它来自库里的历史状态，当前没有任何操作能产生它。保留 = 展示历史真相；去掉 = 不展示无法产生的状态。默认保留并在脚注说明。</li>
+        <li><b>Q2</b>：同一 bot 被多个 agent 复用时，是否要在创建时强提示（当前是行内小字标注）？如果飞书侧无法区分消息归属，可能需要改成阻断。</li>
+        <li><b>Q3</b>：user 授权过期后，是否需要主动通知（例如列表顶部常驻提示）还是只在列表/详情标注？当前按后者设计。</li>
+      </ul>
+      <div class="note" style="margin-top:14px">
+        说明：本稿是设计，不含实现批准。B 节列出的 <code>list_instances</code> / profile 列表 / 授权轮询接口需中心服务先补齐，界面才能落到真实数据；在此之前列表页只呈现空态。
+      </div>
+    </section>
+
+    <div id="review" data-review-status="passed" class="note" style="margin-top:0">
+      状态：<span class="tag">passed · 固定 reviewer 第三轮复审通过</span> · 复审基线 sha256 <code>a5d5de50f7ead9c857e010e1f04e6ec7a0d1d4a244d6ebefa5d8c76d9671d0e3</code>（本文件仅改本状态字段，其余内容与基线逐字一致）· 权威产物为本文件 + <code>assets/</code>。
+    </div>
+  </main>
+</div>
+
+<dialog class="review-lightbox" id="review-lightbox" aria-label="图片预览">
+  <div class="review-lightbox__dialog">
+    <button type="button" class="review-lightbox__close" aria-label="关闭预览">×</button>
+    <img class="review-lightbox__image" src="assets/baseline-overview.png" alt="设计稿图片预览">
+    <p class="review-lightbox__caption"></p>
+  </div>
+</dialog>
+<script>
+(function(){
+  var dlg = document.getElementById('review-lightbox');
+  var img = dlg.querySelector('.review-lightbox__image');
+  var cap = dlg.querySelector('.review-lightbox__caption');
+  var closeBtn = dlg.querySelector('.review-lightbox__close');
+  var lastTrigger = null;
+
+  function open(btn){
+    var src = btn.getAttribute('data-morpheus-review-image');
+    var inner = btn.querySelector('img');
+    if (inner && inner.getAttribute('src') !== src) { return; }
+    lastTrigger = btn;
+    img.src = src;
+    img.alt = inner ? inner.getAttribute('alt') : '';
+    var caption = btn.getAttribute('data-caption') || '';
+    var source = btn.getAttribute('data-source') || '';
+    cap.textContent = source ? caption + ' · ' + source : caption;
+    document.body.classList.add('lb-open');
+    if (typeof dlg.showModal === 'function') { dlg.showModal(); }
+    else { dlg.setAttribute('open',''); }
+    closeBtn.focus();
+  }
+  function close(){
+    if (typeof dlg.close === 'function' && dlg.open) { dlg.close(); }
+    else { dlg.removeAttribute('open'); }
+    document.body.classList.remove('lb-open');
+    if (lastTrigger) { lastTrigger.focus(); lastTrigger = null; }
+  }
+
+  document.querySelectorAll('button.shot[data-morpheus-review-image]').forEach(function(btn){
+    btn.addEventListener('click', function(e){ e.preventDefault(); open(btn); });
+    btn.addEventListener('keydown', function(e){
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+        e.preventDefault(); open(btn);
+      }
+    });
+  });
+
+  closeBtn.addEventListener('click', close);
+  dlg.addEventListener('cancel', function(e){ e.preventDefault(); close(); });
+  dlg.addEventListener('click', function(e){ if (e.target === dlg) { close(); } });
+})();
+</script>
+</body>
+</html>
