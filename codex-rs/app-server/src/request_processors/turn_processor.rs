@@ -495,27 +495,6 @@ impl TurnRequestProcessor {
             .map(|response| Some(response.into()))
     }
 
-    pub(crate) async fn thread_input(
-        &self,
-        request_id: &ConnectionRequestId,
-        params: ThreadInputParams,
-    ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let ThreadInputParams { thread_id, input } = params;
-        // `thread/input` is turn-agnostic: it always queues the input for the
-        // next turn, which starts one immediately when the thread is idle and
-        // is a no-op while a turn is active. Reuse the steer queue path so the
-        // input validation and error mapping stay identical to `turn/steer`.
-        let steer_params = TurnSteerParams {
-            thread_id,
-            input,
-            responsesapi_client_metadata: None,
-            expected_turn_id: String::new(),
-            queue_for_next_turn: true,
-        };
-        self.turn_steer_inner(request_id, steer_params).await?;
-        Ok(Some(ThreadInputResponse {}.into()))
-    }
-
     pub(crate) async fn turn_interrupt(
         &self,
         request_id: &ConnectionRequestId,

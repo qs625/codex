@@ -930,14 +930,6 @@ impl McpProcess {
         self.send_params_request("turn/steer", params).await
     }
 
-    /// Send a `thread/input` JSON-RPC request.
-    pub async fn send_thread_input_request(
-        &mut self,
-        params: app_server_protocol::ThreadInputParams,
-    ) -> anyhow::Result<i64> {
-        self.send_params_request("thread/input", params).await
-    }
-
     /// Send a `review/start` JSON-RPC request.
     pub async fn send_review_start_request(
         &mut self,
