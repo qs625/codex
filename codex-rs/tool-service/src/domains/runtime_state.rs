@@ -22,7 +22,7 @@ use tool_service_api::ToolCall;
 use tool_service_api::ToolName;
 
 use crate::context::TypedToolSpecRequest;
-use crate::output::FunctionToolOutput;
+use crate::support::function_tool_json_output;
 use crate::support::parse_tool_arguments;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_commands_tool;
@@ -326,20 +326,6 @@ fn runtime_state_display_msg(
             EventMsg::BuiltinToolCallCompleted(event)
         }
     }
-}
-
-fn function_tool_json_output<T>(
-    value: &T,
-    tool_name: &str,
-) -> Result<FunctionToolOutput, FunctionCallError>
-where
-    T: Serialize,
-{
-    serde_json::to_string(value)
-        .map(|text| FunctionToolOutput::from_text(text, Some(true)))
-        .map_err(|err| {
-            FunctionCallError::Fatal(format!("failed to serialize {tool_name} result: {err}"))
-        })
 }
 
 fn serialized_value<T>(value: &T, tool_name: &str) -> Result<Value, FunctionCallError>

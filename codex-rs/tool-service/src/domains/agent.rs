@@ -22,7 +22,6 @@ use protocol::protocol::InterAgentContentPart;
 use protocol::protocol::ThreadLifecycleFinalStatus;
 use protocol::protocol::ThreadLifecycleStatus;
 use serde::Deserialize;
-use serde::Serialize;
 use serde_json::json;
 use thread_service_api::NativeAgentRuntime;
 use thread_service_api::NativeTurnEventRuntime;
@@ -49,6 +48,7 @@ use tool_service_api::ToolPayload;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
+use crate::support::function_tool_json_output;
 
 const SPAWN_AGENT_TOOL_NAME: &str = "spawn_agent";
 const FOLLOWUP_TASK_TOOL_NAME: &str = "followup_task";
@@ -729,20 +729,6 @@ where
 {
     let _guard = base_path.map(|path| AbsolutePathBufGuard::new(path.as_path()));
     parse_arguments(arguments)
-}
-
-fn function_tool_json_output<T>(
-    value: &T,
-    tool_name: &str,
-) -> Result<FunctionToolOutput, FunctionCallError>
-where
-    T: Serialize,
-{
-    serde_json::to_string(value)
-        .map(|text| FunctionToolOutput::from_text(text, Some(true)))
-        .map_err(|err| {
-            FunctionCallError::Fatal(format!("failed to serialize {tool_name} result: {err}"))
-        })
 }
 
 #[cfg(test)]
