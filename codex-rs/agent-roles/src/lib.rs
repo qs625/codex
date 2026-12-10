@@ -5,8 +5,12 @@ use config_types::AgentRoleToml;
 use config_types::AgentsToml;
 use config_types::PROJECT_CONFIG_DIR_NAME;
 use config_types::frontmatter::double_quote_end as agent_frontmatter_double_quote_end;
+use config_types::frontmatter::indent as agent_frontmatter_indent;
+use config_types::frontmatter::parse_flow_list as parse_agent_frontmatter_flow_list;
 use config_types::frontmatter::parse_single_quoted_scalar as parse_agent_frontmatter_single_quoted_scalar;
+use config_types::frontmatter::split_key_value as split_agent_frontmatter_key_value;
 use config_types::frontmatter::strip_inline_comment as strip_agent_frontmatter_inline_comment;
+use config_types::frontmatter::validate_trailing_comment as validate_agent_frontmatter_trailing_comment;
 use file_system::ExecutorFileSystem;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -673,10 +677,18 @@ fn parse_agent_markdown_frontmatter(frontmatter: &str) -> Result<RawAgentRoleFil
             continue;
         }
 
-        let indent = agent_frontmatter_indent(line, line_number)?;
+        let indent = agent_frontmatter_indent(
+            line,
+            line_number,
+            "tabs are not supported in agent role frontmatter",
+        )?;
         let trimmed = &line[indent..];
         if indent == 0 {
-            let (key, value) = split_agent_frontmatter_key_value(trimmed, line_number)?;
+            let (key, value) = split_agent_frontmatter_key_value(
+                trimmed,
+                line_number,
+                "frontmatter key must not be empty",
+            )?;
             match key {
                 "name" => {
                     set_agent_frontmatter_string(&mut parsed.name, key, value, line_number)?;
@@ -774,7 +786,11 @@ fn parse_agent_frontmatter_allowlist_field(
     }
     if value.starts_with('[') {
         *target = Some(RawAgentCapabilityAllowlist::Patterns(
-            parse_agent_frontmatter_flow_list(value, line_number)?,
+            parse_agent_frontmatter_flow_list(
+                value,
+                line_number,
+                "unexpected content after scalar value",
+            )?,
         ));
         return Ok(AgentMarkdownFrontmatterBlock::None);
     }
@@ -813,38 +829,6 @@ fn parse_agent_frontmatter_allowlist_item(
     }
 }
 
-fn agent_frontmatter_indent(line: &str, line_number: usize) -> Result<usize, String> {
-    let mut indent = 0;
-    for byte in line.bytes() {
-        match byte {
-            b' ' => indent += 1,
-            b'\t' => {
-                return Err(format!(
-                    "line {line_number}: tabs are not supported in agent role frontmatter"
-                ));
-            }
-            _ => break,
-        }
-    }
-    Ok(indent)
-}
-
-fn split_agent_frontmatter_key_value(
-    line: &str,
-    line_number: usize,
-) -> Result<(&str, &str), String> {
-    let Some((key, value)) = line.split_once(':') else {
-        return Err(format!("line {line_number}: expected `key: value`"));
-    };
-    let key = key.trim();
-    if key.is_empty() {
-        return Err(format!(
-            "line {line_number}: frontmatter key must not be empty"
-        ));
-    }
-    Ok((key, value.trim_start()))
-}
-
 fn set_agent_frontmatter_string(
     target: &mut Option<String>,
     field: &str,
@@ -858,121 +842,6 @@ fn set_agent_frontmatter_string(
     Ok(())
 }
 
-fn parse_agent_frontmatter_flow_list(
-    value: &str,
-    line_number: usize,
-) -> Result<Vec<String>, String> {
-    let (inside, trailing) = agent_frontmatter_bracketed_list(value, line_number)?;
-    validate_agent_frontmatter_trailing_comment(trailing, line_number)?;
-    let mut items = Vec::new();
-    let mut rest = inside.trim();
-    while !rest.is_empty() {
-        let (item, next) = parse_agent_frontmatter_list_item(rest, line_number)?;
-        items.push(item);
-        rest = next.trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        let Some(after_comma) = rest.strip_prefix(',') else {
-            return Err(format!(
-                "line {line_number}: inline list items must be separated by commas"
-            ));
-        };
-        rest = after_comma.trim_start();
-        if rest.is_empty() {
-            return Err(format!(
-                "line {line_number}: inline list must not end with a trailing comma"
-            ));
-        }
-    }
-    Ok(items)
-}
-
-fn agent_frontmatter_bracketed_list(
-    value: &str,
-    line_number: usize,
-) -> Result<(&str, &str), String> {
-    let mut quote = None;
-    let mut escaped = false;
-    let mut iter = value.char_indices().skip(1).peekable();
-    while let Some((index, ch)) = iter.next() {
-        if let Some(active_quote) = quote {
-            if active_quote == '"' && escaped {
-                escaped = false;
-                continue;
-            }
-            if active_quote == '"' && ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if active_quote == '\''
-                && ch == '\''
-                && iter.peek().is_some_and(|(_, next)| *next == '\'')
-            {
-                iter.next();
-                continue;
-            }
-            if ch == active_quote {
-                quote = None;
-            }
-            continue;
-        }
-        match ch {
-            '"' | '\'' => quote = Some(ch),
-            ']' => return Ok((&value[1..index], &value[index + 1..])),
-            _ => {}
-        }
-    }
-    Err(format!("line {line_number}: invalid inline list"))
-}
-
-fn parse_agent_frontmatter_list_item(
-    value: &str,
-    line_number: usize,
-) -> Result<(String, &str), String> {
-    if value.starts_with('"') {
-        let end = agent_frontmatter_double_quote_end(value, line_number)?;
-        validate_agent_frontmatter_scalar_separator(&value[end + 1..], line_number)?;
-        return serde_json::from_str::<String>(&value[..=end])
-            .map(|parsed| (parsed, &value[end + 1..]))
-            .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
-    }
-    if value.starts_with('\'') {
-        let (parsed, trailing) = parse_agent_frontmatter_single_quoted_scalar(value, line_number)?;
-        validate_agent_frontmatter_scalar_separator(trailing, line_number)?;
-        return Ok((parsed, trailing));
-    }
-    let end = value
-        .char_indices()
-        .find_map(|(index, ch)| (ch == ',').then_some(index))
-        .unwrap_or(value.len());
-    let raw = value[..end].trim();
-    if raw.is_empty() {
-        return Err(format!(
-            "line {line_number}: inline list item must not be empty"
-        ));
-    }
-    if raw.starts_with('[') || raw.starts_with('{') {
-        return Err(format!(
-            "line {line_number}: nested inline collections are not supported"
-        ));
-    }
-    Ok((raw.to_string(), &value[end..]))
-}
-
-fn validate_agent_frontmatter_scalar_separator(
-    trailing: &str,
-    line_number: usize,
-) -> Result<(), String> {
-    let trailing = trailing.trim_start();
-    if trailing.is_empty() || trailing.starts_with(',') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: inline list items must be separated by commas"
-    ))
-}
-
 fn parse_agent_frontmatter_scalar(value: &str, line_number: usize) -> Result<String, String> {
     let value = value.trim();
     if value.is_empty() {
@@ -982,13 +851,21 @@ fn parse_agent_frontmatter_scalar(value: &str, line_number: usize) -> Result<Str
     }
     if value.starts_with('"') {
         let end = agent_frontmatter_double_quote_end(value, line_number)?;
-        validate_agent_frontmatter_trailing_comment(&value[end + 1..], line_number)?;
+        validate_agent_frontmatter_trailing_comment(
+            &value[end + 1..],
+            line_number,
+            "unexpected content after scalar value",
+        )?;
         return serde_json::from_str::<String>(&value[..=end])
             .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
     }
     if value.starts_with('\'') {
         let (parsed, trailing) = parse_agent_frontmatter_single_quoted_scalar(value, line_number)?;
-        validate_agent_frontmatter_trailing_comment(trailing, line_number)?;
+        validate_agent_frontmatter_trailing_comment(
+            trailing,
+            line_number,
+            "unexpected content after scalar value",
+        )?;
         return Ok(parsed);
     }
     if value.starts_with('[') || value.starts_with('{') {
@@ -1003,19 +880,6 @@ fn parse_agent_frontmatter_scalar(value: &str, line_number: usize) -> Result<Str
         ));
     }
     Ok(value.to_string())
-}
-
-fn validate_agent_frontmatter_trailing_comment(
-    trailing: &str,
-    line_number: usize,
-) -> Result<(), String> {
-    let trailing = trailing.trim();
-    if trailing.is_empty() || trailing.starts_with('#') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: unexpected content after scalar value"
-    ))
 }
 
 fn markdown_agent_role_name(name: Option<&str>, role_file_label: &Path) -> std::io::Result<String> {
