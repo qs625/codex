@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   cloudAgentCounts,
-  cloudAgentSidebarTone,
+  cloudAgentDotTone,
   cloudAgentIdentityLabel,
   cloudAgentTone,
   filterCloudAgents,
@@ -64,8 +64,8 @@ test("status/identity come from backend fields only, unknown values stay raw", (
   const failed = normalizeRow({ thread_id: "t4", status: "failed" });
   assert.equal(failed.status, "failed");
   assert.equal(cloudAgentTone(failed), "failed");
-  // Sidebar dot must stay muted; only list label/detail alert use red.
-  assert.equal(cloudAgentSidebarTone(failed), "stopped");
+  // Status dots must stay muted; only list label/detail alert use red.
+  assert.equal(cloudAgentDotTone(failed), "stopped");
   const sandboxFailed = normalizeRow({
     thread_id: "t5",
     status: "sandbox_start_failed",

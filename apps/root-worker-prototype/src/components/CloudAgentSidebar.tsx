@@ -1,7 +1,7 @@
 import "../i18n/catalogs/cloudAgent";
 import { useI18n } from "../i18n/react";
 
-import { cloudAgentSidebarTone, type CloudAgentRow } from "../lib/cloudAgent";
+import { cloudAgentDotTone, type CloudAgentRow } from "../lib/cloudAgent";
 import { PlusIcon } from "./icons";
 import "./CloudAgentConsole.css";
 
@@ -53,7 +53,7 @@ export function CloudAgentSidebarGroup({
               title={row.name || t("unnamedAgent")}
             >
               <span
-                className={`cloud-agent-dot ${cloudAgentSidebarTone(row)}`}
+                className={`cloud-agent-dot ${cloudAgentDotTone(row)}`}
                 aria-hidden="true"
               />
               <span className="cloud-agent-sidebar-copy">

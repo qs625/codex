@@ -233,9 +233,9 @@ export function cloudAgentTone(row: CloudAgentRow): CloudAgentTone {
   return "ok";
 }
 
-/// The sidebar dot stays muted for failures: the design reserves the hard red
-/// for the list status label and the detail alert, not the nav indicator.
-export function cloudAgentSidebarTone(row: CloudAgentRow): CloudAgentTone {
+/// Status dots (sidebar and row-leading) stay muted for failures: the design
+/// reserves the hard red for the list status label and the detail alert.
+export function cloudAgentDotTone(row: CloudAgentRow): CloudAgentTone {
   const tone = cloudAgentTone(row);
   return tone === "failed" ? "stopped" : tone;
 }

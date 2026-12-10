@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 
 import {
   cloudAgentCounts,
+  cloudAgentDotTone,
   cloudAgentTone,
   filterCloudAgents,
   formatCountdown,
@@ -405,7 +406,7 @@ export function CloudAgentListView({
                   {visible.map((row) => (
                     <tr key={row.threadId} className="cloud-agent-row">
                       <td className="cloud-agent-cell-agent">
-                        <span className={`cloud-agent-dot ${cloudAgentTone(row)}`} aria-hidden="true" />
+                        <span className={`cloud-agent-dot ${cloudAgentDotTone(row)}`} aria-hidden="true" />
                         <div className="cloud-agent-cell-copy">
                           <button type="button" className="cloud-agent-row-link" onClick={() => onOpen(row)}>
                             {row.name || t("unnamedAgent")}
@@ -453,7 +454,7 @@ export function CloudAgentListView({
                 {visible.map((row) => (
                   <article key={row.threadId} className="cloud-agent-card-row">
                     <div className="cloud-agent-card-head">
-                      <span className={`cloud-agent-dot ${cloudAgentTone(row)}`} aria-hidden="true" />
+                      <span className={`cloud-agent-dot ${cloudAgentDotTone(row)}`} aria-hidden="true" />
                       <button type="button" className="cloud-agent-row-link" onClick={() => onOpen(row)}>
                         {row.name || t("unnamedAgent")}
                       </button>

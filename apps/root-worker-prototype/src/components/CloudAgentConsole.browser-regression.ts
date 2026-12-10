@@ -176,6 +176,11 @@ test("a failed instance shows the alert, locks the composer and offers no retry"
       await page.getByRole("textbox", { name: "以本地身份给这个云端 agent 发指令…" }).isDisabled(),
       true,
     );
+    // Hard-failure red is reserved for the status label/alert.
+    const pillColor = await page
+      .locator(".cloud-agent-detail-badges .cloud-agent-status-pill.failed")
+      .evaluate((node) => getComputedStyle(node).color);
+    assert.equal(pillColor, "rgb(185, 28, 28)");
     assert.match(
       await page.locator(".cloud-agent-alert").innerText(),
       /重启暂不可用/,
