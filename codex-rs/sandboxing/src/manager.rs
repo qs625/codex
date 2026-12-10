@@ -10,7 +10,6 @@ use sandboxing_api::SandboxTransformError;
 use sandboxing_api::SandboxTransformRequest;
 use sandboxing_api::SandboxType;
 use sandboxing_api::SandboxablePreference;
-use sandboxing_api::select_initial_sandbox;
 use protocol::config_types::WindowsSandboxLevel;
 use protocol::permissions::FileSystemSandboxPolicy;
 use protocol::permissions::NetworkSandboxPolicy;
@@ -33,7 +32,8 @@ impl SandboxManager {
         windows_sandbox_level: WindowsSandboxLevel,
         has_managed_network_requirements: bool,
     ) -> SandboxType {
-        select_initial_sandbox(
+        <Self as SandboxRuntime>::select_initial(
+            self,
             file_system_policy,
             network_policy,
             pref,
@@ -51,23 +51,6 @@ impl SandboxManager {
 }
 
 impl SandboxRuntime for SandboxManager {
-    fn select_initial(
-        &self,
-        file_system_policy: &FileSystemSandboxPolicy,
-        network_policy: NetworkSandboxPolicy,
-        pref: SandboxablePreference,
-        windows_sandbox_level: WindowsSandboxLevel,
-        has_managed_network_requirements: bool,
-    ) -> SandboxType {
-        select_initial_sandbox(
-            file_system_policy,
-            network_policy,
-            pref,
-            windows_sandbox_level,
-            has_managed_network_requirements,
-        )
-    }
-
     fn transform(
         &self,
         request: SandboxTransformRequest<'_>,
