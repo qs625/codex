@@ -134,6 +134,21 @@ declare global {
         reason?: string;
       }>;
       setUiLocale: (locale: "en" | "zh-CN") => Promise<{ locale: "en" | "zh-CN" }>;
+      listCloudAgentInstances: () => Promise<unknown>;
+      listCloudAgentProfiles: () => Promise<unknown>;
+      spawnCloudAgentInstance: (input: {
+        name: string;
+        description: string;
+        initialInstruction: string;
+        profileName: string;
+        appId: string;
+        appSecret: string;
+        newBot: boolean;
+      }) => Promise<unknown>;
+      sendCloudAgentInput: (threadId: string, text: string) => Promise<unknown>;
+      readCloudAgentConversation: (threadId: string) => Promise<unknown>;
+      beginCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
+      pollCloudAgentUserAuth: (profileName: string) => Promise<unknown>;
       bootstrap: () => Promise<{
         workspace: string;
         threads: unknown[];

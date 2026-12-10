@@ -1536,6 +1536,31 @@ ipcMain.handle("codex:androidConnectionInfo", async () => {
   return appServerClient.getMobileConnectionInfo();
 });
 
+// Cloud agent console: the renderer asks for typed facts; this process owns
+// the MCP client and the control-service credentials. Failures resolve as
+// typed results so the UI can distinguish "not shipped yet" from "offline".
+{
+  const { createCloudAgentApi } = require("./cloudAgentControl.cjs");
+  const cloudAgentApi = createCloudAgentApi();
+  const handle = (channel, invoke) =>
+    ipcMain.handle(channel, async (_event, ...args) => invoke(...args));
+  handle("codex:cloudAgent:instances", () => cloudAgentApi.listInstances());
+  handle("codex:cloudAgent:profiles", () => cloudAgentApi.listProfiles());
+  handle("codex:cloudAgent:spawn", (input) => cloudAgentApi.spawnInstance(input));
+  handle("codex:cloudAgent:send", (threadId, text) =>
+    cloudAgentApi.sendInput(threadId, text),
+  );
+  handle("codex:cloudAgent:read", (threadId) =>
+    cloudAgentApi.readConversation(threadId),
+  );
+  handle("codex:cloudAgent:authBegin", (profileName) =>
+    cloudAgentApi.beginUserAuth(profileName),
+  );
+  handle("codex:cloudAgent:authPoll", (profileName) =>
+    cloudAgentApi.pollUserAuth(profileName),
+  );
+}
+
 [
   ["codex:startAccountLogin", "account/login/start", (payload) => payload],
   ["codex:cancelAccountLogin", "account/login/cancel", (payload) => payload],

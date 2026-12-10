@@ -140,6 +140,7 @@ function isAppDomAnnotationDraft(
 
 function SidebarPanelImpl({
   globalAction,
+  cloudAgentGroup,
   collapsedSet,
   collapsedProjectSet,
   deletingThreadIds,
@@ -167,6 +168,7 @@ function SidebarPanelImpl({
   workspacePath,
 }: {
   globalAction?: ReactNode;
+  cloudAgentGroup?: ReactNode;
   collapsedSet: Set<string>;
   collapsedProjectSet: Set<string>;
   deletingThreadIds: Set<string>;
@@ -291,6 +293,7 @@ function SidebarPanelImpl({
           selectedProjectId={selectedProjectId}
           selectedThreadId={selectedThreadId}
         />
+        {cloudAgentGroup}
       </div>
 
       {settingsAction ?? <button

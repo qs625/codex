@@ -106,6 +106,18 @@ const invokeChannels = {
     `,
   ),
   ...invokeChannelGroup(
+    "codex:cloudAgent:",
+    `
+      listCloudAgentInstances:instances
+      listCloudAgentProfiles:profiles
+      spawnCloudAgentInstance:spawn
+      sendCloudAgentInput:send
+      readCloudAgentConversation:read
+      beginCloudAgentUserAuth:authBegin
+      pollCloudAgentUserAuth:authPoll
+    `,
+  ),
+  ...invokeChannelGroup(
     "codex:projectTasks:",
     `
       snapshot:snapshot create:create

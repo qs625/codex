@@ -44,6 +44,10 @@ import { registerAppErrorDiagnosticContextProvider } from "./components/AppError
 import { useAppAnnotationController } from "./components/AppAnnotation";
 import { AppPreferences } from "./components/AppPreferences";
 import { AuthFailureBanner } from "./components/AuthFailureBanner";
+import { useCloudAgentSnapshot } from "./lib/useCloudAgentSnapshot";
+import { CloudAgentSidebarGroup } from "./components/CloudAgentSidebar";
+import { createCloudAgentBridgeApi } from "./lib/cloudAgentBridge";
+import type { CloudAgentRow } from "./lib/cloudAgent";
 import { useI18n } from "./i18n/react";
 import type { AppProductError } from "./i18n/catalogs/app";
 import { appErrorText, appText, en as appEnglish } from "./i18n/catalogs/app";
@@ -324,6 +328,12 @@ const ConfigWorkspace = lazy(async () => {
   return { default: module.ConfigWorkspace };
 });
 
+// The cloud agent console is only mounted when its tab is open.
+const CloudAgentConsole = lazy(async () => {
+  const module = await import("./components/CloudAgentConsole");
+  return { default: module.CloudAgentConsole };
+});
+
 // The tool inspector only mounts after the user opens a specific tool result,
 // so it must not be part of the first-paint chunk.
 const ToolInspectorPanel = lazy(async () => {
@@ -515,6 +525,12 @@ function App() {
   const [threadSelectionActivation, setThreadSelectionActivation] = useState(0);
   const [isCreatingChatThread, setIsCreatingChatThread] = useState(false);
   const configWorkspaceRef = useRef<ConfigWorkspaceHandle>(null);
+  const cloudAgentApiRef = useRef(createCloudAgentBridgeApi());
+  const cloudAgentApi = cloudAgentApiRef.current;
+  const [cloudAgentSelectedThreadId, setCloudAgentSelectedThreadId] =
+    useState<string | null>(null);
+  const [cloudAgentCreatePending, setCloudAgentCreatePending] = useState(false);
+  const cloudAgentSnapshot = useCloudAgentSnapshot(cloudAgentApi);
   const [newProjectName, setNewProjectName] = useState("Project chat");
   const [errorState, setError] = useState<string | AppProductError | UiError | null>(null);
   const error = appErrorText(errorState);
@@ -3600,6 +3616,19 @@ function App() {
     upsertWorkspaceObjectTab({ id: "config", kind: "config", title: "Config" });
   }
 
+  function openCloudAgents() {
+    upsertWorkspaceObjectTab({
+      id: "cloudAgents",
+      kind: "cloudAgents",
+      title: "云端 Agent",
+    });
+  }
+
+  function openCloudAgentCreator() {
+    openCloudAgents();
+    setCloudAgentCreatePending(true);
+  }
+
   function openApplicationSettings() {
     if (configWorkspaceRef.current) configWorkspaceRef.current.requestSection("application");
     else {
@@ -4376,6 +4405,14 @@ function App() {
   );
   const activeWorkspaceTab =
     workspaceTabs.find((tab) => tab.id === visibleWorkspaceTabId) ?? null;
+  // The list must not serve a stale cache: re-fetch whenever the cloud agent
+  // tab becomes active.
+  const cloudAgentsActive = activeWorkspaceTab?.kind === "cloudAgents";
+  useEffect(() => {
+    if (cloudAgentsActive) {
+      cloudAgentSnapshot.reload();
+    }
+  }, [cloudAgentsActive, cloudAgentSnapshot.reload]);
   useLayoutEffect(() => {
     const origin = patchReturnRef.current;
     if (!origin) return;
@@ -4812,6 +4849,20 @@ function App() {
       >
         <SidebarPanel
           globalAction={appAnnotation.action}
+          cloudAgentGroup={
+            <Suspense fallback={null}>
+              <CloudAgentSidebarGroup
+                rows={cloudAgentSnapshot.rows}
+                state={cloudAgentSnapshot.state}
+                selectedThreadId={cloudAgentSelectedThreadId}
+                onSelect={(threadId) => {
+                  setCloudAgentSelectedThreadId(threadId);
+                  openCloudAgents();
+                }}
+                onCreate={openCloudAgentCreator}
+              />
+            </Suspense>
+          }
           collapsedSet={collapsedSet}
           collapsedProjectSet={collapsedProjectSet}
           deletingThreadIds={deletingThreadIds}
@@ -5041,6 +5092,29 @@ function App() {
                 />
               </Suspense>
             </div>}
+            {workspaceTabs.some((tab) => tab.kind === "cloudAgents") && (
+              <div
+                className="workspace-tab-panel"
+                hidden={activeWorkspaceTab?.kind !== "cloudAgents"}
+              >
+                <Suspense
+                  fallback={
+                    <div className="preview-panel preview-empty">
+                      加载云端 Agent…
+                    </div>
+                  }
+                >
+                  <CloudAgentConsole
+                    api={cloudAgentApi}
+                    snapshot={cloudAgentSnapshot}
+                    selectedThreadId={cloudAgentSelectedThreadId}
+                    onSelectThread={setCloudAgentSelectedThreadId}
+                    createPending={cloudAgentCreatePending}
+                    onCreateConsumed={() => setCloudAgentCreatePending(false)}
+                  />
+                </Suspense>
+              </div>
+            )}
             <div
               className="workspace-tab-panel"
               hidden={activeWorkspaceTab?.kind !== "conversation"}

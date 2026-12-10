@@ -1,0 +1,359 @@
+// Typed projection for the cloud agent console.
+//
+// The control service owns status, identity and every relative-time label.
+// This module only normalizes payloads and formats the creation timestamp
+// (presentation only). It never derives expiry or status from the local clock.
+
+export type CloudAgentStatus = "running" | "stopped" | "failed" | "unknown";
+export type CloudAgentIdentity = "bot" | "bot+user" | "unknown";
+export type CloudAgentFilter = "all" | "running" | "needs_auth" | "stopped";
+export type CloudAgentTone = "ok" | "attention" | "stopped" | "failed" | "unknown";
+
+export type CloudAgentRow = {
+  threadId: string;
+  sandboxSessionId: string;
+  endpointUrl: string;
+  name: string;
+  description: string;
+  botName: string;
+  appId: string;
+  profileName: string;
+  identity: CloudAgentIdentity;
+  statusRaw: string;
+  status: CloudAgentStatus;
+  statusLabel: string;
+  userExpiryLabel: string;
+  /** Typed expiry flag: prefer the backend's `user_expired`, else its label. */
+  userExpired: boolean;
+  userExpiresAt: string | null;
+  createdAt: string;
+  feishuUrl: string | null;
+  errorCode: string;
+  errorMessage: string;
+  messageDelivery: "delivered" | "undelivered" | "unknown";
+};
+
+export type CloudAgentProfile = {
+  name: string;
+  appId: string;
+  botReady: boolean;
+  userReady: boolean;
+  userExpiryLabel: string;
+  expiresAt: string | null;
+};
+
+export type CloudAgentDeviceAuth = {
+  state: "idle" | "waiting" | "expired" | "authorized";
+  verificationUrl: string;
+  userCode: string;
+  qrDataUrl: string | null;
+  expiresInSec: number;
+  userName: string | null;
+  expiryLabel: string | null;
+};
+
+export type CloudAgentFailure = {
+  ok: false;
+  code: string;
+  message: string;
+  missing?: string[];
+  tool?: string;
+  available?: string[];
+  /** Set when the instance was already created but a later stage failed. */
+  threadId?: string;
+  stage?: "bind" | "send" | string;
+};
+
+export type CloudAgentResult<T> = { ok: true; data: T } | CloudAgentFailure;
+
+export type CloudAgentApi = {
+  listInstances: () => Promise<CloudAgentResult<CloudAgentRow[]>>;
+  listProfiles: () => Promise<CloudAgentResult<CloudAgentProfile[]>>;
+  spawnInstance: (input: {
+    name: string;
+    description: string;
+    initialInstruction: string;
+    profileName: string;
+    appId: string;
+    appSecret: string;
+    newBot: boolean;
+  }) => Promise<CloudAgentResult<{ threadId: string }>>;
+  sendInput: (threadId: string, text: string) => Promise<CloudAgentResult<null>>;
+  readConversation: (threadId: string) => Promise<CloudAgentResult<unknown>>;
+  beginUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
+  pollUserAuth: (profileName: string) => Promise<CloudAgentResult<CloudAgentDeviceAuth>>;
+};
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function nullableText(value: unknown): string | null {
+  const trimmed = text(value);
+  return trimmed ? trimmed : null;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+const RUNNING = new Set(["running", "active", "运行中"]);
+const STOPPED = new Set(["stopped", "stopping", "已停止"]);
+// Startup failures land here. `unknown` stays reserved for values the client
+// genuinely does not recognize, so a failed instance is never shown as merely
+// "unknown" (which would keep the composer enabled).
+const FAILED = new Set([
+  "failed",
+  "failed_start",
+  "sandbox_start_failed",
+  "start_failed",
+  "error",
+  "崩溃",
+]);
+
+export function normalizeStatus(raw: unknown): {
+  status: CloudAgentStatus;
+  statusRaw: string;
+} {
+  const value = text(raw);
+  const lowered = value.toLowerCase();
+  if (RUNNING.has(lowered) || RUNNING.has(value)) {
+    return { status: "running", statusRaw: value };
+  }
+  if (STOPPED.has(lowered) || STOPPED.has(value)) {
+    return { status: "stopped", statusRaw: value };
+  }
+  if (FAILED.has(lowered) || FAILED.has(value)) {
+    return { status: "failed", statusRaw: value };
+  }
+  return { status: "unknown", statusRaw: value };
+}
+
+export function normalizeIdentity(raw: unknown): CloudAgentIdentity {
+  const value = text(raw).toLowerCase();
+  if (value === "bot") {
+    return "bot";
+  }
+  if (value === "bot+user" || value === "bot_user" || value === "user") {
+    return "bot+user";
+  }
+  return "unknown";
+}
+
+export function normalizeRow(raw: unknown): CloudAgentRow {
+  const value = record(raw);
+  const { status, statusRaw } = normalizeStatus(value.status);
+  const threadId = text(value.thread_id ?? value.threadId ?? value.id);
+  return {
+    threadId,
+    sandboxSessionId: text(value.sandbox_session_id ?? value.sandboxSessionId),
+    endpointUrl: text(value.endpoint_url ?? value.endpointUrl),
+    // The control service does not persist an agent name yet; never present the
+    // thread id as if it were the user-chosen name.
+    name: text(value.name ?? value.agent_name ?? value.agentName),
+    description: text(value.description),
+    botName: text(value.bot_name ?? value.botName),
+    appId: text(value.app_id ?? value.appId),
+    profileName: text(value.profile_name ?? value.profileName),
+    identity: normalizeIdentity(value.identity),
+    statusRaw,
+    status,
+    statusLabel: statusRaw,
+    userExpiryLabel: text(value.user_expiry_label ?? value.userExpiryLabel),
+    userExpired:
+      value.user_expired === true ||
+      value.userExpired === true ||
+      text(value.user_expiry_label ?? value.userExpiryLabel) === "已过期",
+    userExpiresAt: nullableText(value.user_expires_at ?? value.userExpiresAt),
+    createdAt: text(value.created_at ?? value.createdAt),
+    feishuUrl: nullableText(value.feishu_url ?? value.feishuUrl),
+    errorCode: text(value.error_code ?? value.errorCode),
+    errorMessage: text(value.error_message ?? value.errorMessage),
+    messageDelivery:
+      value.message_delivery === "delivered" || value.messageDelivery === "delivered"
+        ? "delivered"
+        : value.message_delivery === "undelivered" ||
+            value.messageDelivery === "undelivered"
+          ? "undelivered"
+          : "unknown",
+  };
+}
+
+export function normalizeInstanceList(payload: unknown): CloudAgentRow[] {
+  const value = record(payload);
+  const list = Array.isArray(payload)
+    ? payload
+    : Array.isArray(value.instances)
+      ? value.instances
+      : Array.isArray(value.items)
+        ? value.items
+        : [];
+  return list.map(normalizeRow).filter((row) => row.threadId);
+}
+
+export function normalizeProfileList(payload: unknown): CloudAgentProfile[] {
+  const value = record(payload);
+  const list = Array.isArray(payload)
+    ? payload
+    : Array.isArray(value.profiles)
+      ? value.profiles
+      : [];
+  return list
+    .map((entry) => {
+      const profile = record(entry);
+      return {
+        name: text(profile.name ?? profile.profileName),
+        appId: text(profile.appId ?? profile.app_id),
+        botReady: profile.bot_ready === true || profile.botReady === true,
+        userReady: profile.user_ready === true || profile.userReady === true,
+        userExpiryLabel: text(profile.user_expiry_label ?? profile.userExpiryLabel),
+        expiresAt: nullableText(profile.expires_at ?? profile.expiresAt),
+      };
+    })
+    .filter((profile) => profile.name);
+}
+
+export function cloudAgentTone(row: CloudAgentRow): CloudAgentTone {
+  if (row.status === "stopped") {
+    return "stopped";
+  }
+  if (row.status === "failed") {
+    return "failed";
+  }
+  if (row.status === "unknown") {
+    return "unknown";
+  }
+  // Only an expiry-flavoured label means "needs attention"; a normal
+  // authorization label must not turn the row amber.
+  if (row.identity === "bot+user" && row.userExpiryLabel && /过期|expire/i.test(row.userExpiryLabel)) {
+    return "attention";
+  }
+  return "ok";
+}
+
+/// The sidebar dot stays muted for failures: the design reserves the hard red
+/// for the list status label and the detail alert, not the nav indicator.
+export function cloudAgentSidebarTone(row: CloudAgentRow): CloudAgentTone {
+  const tone = cloudAgentTone(row);
+  return tone === "failed" ? "stopped" : tone;
+}
+
+export function cloudAgentIdentityLabel(row: CloudAgentRow): string {
+  if (row.identity === "bot") {
+    return "bot";
+  }
+  if (row.identity === "bot+user") {
+    return row.userExpired ? "user 已过期" : "user 已授权";
+  }
+  return "—";
+}
+
+export function isUserExpired(row: CloudAgentRow): boolean {
+  return row.identity === "bot+user" && row.userExpired;
+}
+
+export function filterCloudAgents(
+  rows: readonly CloudAgentRow[],
+  filter: CloudAgentFilter,
+  query = "",
+): CloudAgentRow[] {
+  const needle = query.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (filter === "running" && row.status !== "running") {
+      return false;
+    }
+    if (filter === "needs_auth" && !isUserExpired(row)) {
+      return false;
+    }
+    if (filter === "stopped" && row.status !== "stopped") {
+      return false;
+    }
+    if (!needle) {
+      return true;
+    }
+    return [row.name, row.botName, row.threadId, row.appId, row.profileName]
+      .join("\n")
+      .toLowerCase()
+      .includes(needle);
+  });
+}
+
+export function cloudAgentCounts(rows: readonly CloudAgentRow[]) {
+  return {
+    all: rows.length,
+    running: rows.filter((row) => row.status === "running").length,
+    needsAuth: rows.filter(isUserExpired).length,
+    stopped: rows.filter((row) => row.status === "stopped").length,
+  };
+}
+
+export function tail(value: string, length = 4): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return "";
+  }
+  return trimmed.length <= length ? trimmed : trimmed.slice(-length);
+}
+
+export function shortThreadId(threadId: string): string {
+  return tail(threadId, 4);
+}
+
+export function shortSessionId(sessionId: string): string {
+  return tail(sessionId, 5);
+}
+
+/// Creation time is presentation only; never used to infer status or expiry.
+export function formatCreatedAt(value: string, locale: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const millis = /^\d+(\.\d+)?Z?$/.test(trimmed)
+    ? Number(trimmed.replace(/Z$/, "")) * 1000
+    : Date.parse(trimmed);
+  if (!Number.isFinite(millis)) {
+    return "";
+  }
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(millis));
+  } catch {
+    return "";
+  }
+}
+
+export function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+export function isValidAgentName(name: string): boolean {
+  const trimmed = name.trim();
+  return trimmed.length >= 1 && trimmed.length <= 40;
+}
+
+export function deviceAuthFromPayload(payload: unknown): CloudAgentDeviceAuth {
+  const value = record(payload);
+  const state = text(value.state);
+  const expires = Number(value.expires_in_sec ?? value.expiresInSec);
+  return {
+    state:
+      state === "waiting" || state === "expired" || state === "authorized"
+        ? state
+        : "idle",
+    verificationUrl: text(value.verification_url ?? value.verificationUrl),
+    userCode: text(value.user_code ?? value.userCode),
+    qrDataUrl: nullableText(value.qr_data_url ?? value.qrDataUrl),
+    expiresInSec: Number.isFinite(expires) ? Math.max(0, expires) : 0,
+    userName: nullableText(value.user_name ?? value.userName),
+    expiryLabel: nullableText(value.expiry_label ?? value.expiryLabel),
+  };
+}
