@@ -34,6 +34,37 @@ pub(crate) fn xcode_26_4_mcp_elicitations_auto_deny(
         && client_version.is_some_and(|version| version.starts_with("26.4"))
 }
 
+/// Forwards a thread's app-server client identity to the live thread command
+/// runtime, deriving the Xcode 26.4 elicitation auto-deny flag first.
+///
+/// Shared by the turn and thread request processors plus the thread-start task,
+/// which all set the same client info over a `LiveThreadCommandRuntime`.
+pub(crate) async fn set_app_server_client_info_via(
+    live_thread_command: &dyn LiveThreadCommandRuntime,
+    thread_id: ThreadId,
+    app_server_client_name: Option<String>,
+    app_server_client_version: Option<String>,
+) -> Result<(), JSONRPCErrorError> {
+    let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
+        app_server_client_name.as_deref(),
+        app_server_client_version.as_deref(),
+    );
+    live_thread_command
+        .set_live_thread_app_server_client_info(
+            thread_id,
+            AppServerClientInfo {
+                app_server_client_name,
+                app_server_client_version,
+                mcp_elicitations_auto_deny,
+            },
+        )
+        .await
+        .map_err(|err| match err {
+            ProtocolErr::ThreadNotFound(thread_id) => thread_not_found_error(thread_id),
+            err => internal_error(format!("failed to set app server client info: {err}")),
+        })
+}
+
 pub(super) const THREAD_TURNS_DEFAULT_LIMIT: usize = 25;
 pub(super) const THREAD_TURNS_MAX_LIMIT: usize = 100;
 

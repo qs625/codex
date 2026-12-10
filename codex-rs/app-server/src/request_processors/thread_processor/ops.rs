@@ -318,26 +318,13 @@ impl ThreadRequestProcessor {
         app_server_client_name: Option<String>,
         app_server_client_version: Option<String>,
     ) -> Result<(), JSONRPCErrorError> {
-        let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
-            app_server_client_name.as_deref(),
-            app_server_client_version.as_deref(),
-        );
-        self.live_thread_command
-            .set_live_thread_app_server_client_info(
-                thread_id,
-                AppServerClientInfo {
-                    app_server_client_name,
-                    app_server_client_version,
-                    mcp_elicitations_auto_deny,
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    thread_not_found_error(thread_id)
-                }
-                err => internal_error(format!("failed to set app server client info: {err}")),
-            })
+        set_app_server_client_info_via(
+            self.live_thread_command.as_ref(),
+            thread_id,
+            app_server_client_name,
+            app_server_client_version,
+        )
+        .await
     }
 
     pub(super) async fn finalize_thread_teardown(&self, thread_id: ThreadId) {
@@ -653,26 +640,13 @@ impl ThreadRequestProcessor {
             Some("ready"),
         );
 
-        let mcp_elicitations_auto_deny = xcode_26_4_mcp_elicitations_auto_deny(
-            app_server_client_name.as_deref(),
-            app_server_client_version.as_deref(),
-        );
-        live_thread_command
-            .set_live_thread_app_server_client_info(
-                thread_id,
-                AppServerClientInfo {
-                    app_server_client_name,
-                    app_server_client_version,
-                    mcp_elicitations_auto_deny,
-                },
-            )
-            .await
-            .map_err(|err| match err {
-                ProtocolErr::ThreadNotFound(thread_id) => {
-                    thread_not_found_error(thread_id)
-                }
-                err => internal_error(format!("failed to set app server client info: {err}")),
-            })?;
+        set_app_server_client_info_via(
+            live_thread_command.as_ref(),
+            thread_id,
+            app_server_client_name,
+            app_server_client_version,
+        )
+        .await?;
 
         let config_snapshot = listener_task_context
             .live_thread_inspection
