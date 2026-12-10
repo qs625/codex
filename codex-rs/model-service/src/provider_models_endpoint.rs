@@ -619,10 +619,8 @@ impl RequestTelemetry for ModelsRequestTelemetry {
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroU64;
-
     use super::*;
-    use protocol::config_types::ModelProviderAuthInfo;
+    use crate::test_support::provider_info_with_command_auth;
 
     fn provider_for(base_url: String) -> ModelProviderInfo {
         ModelProviderInfo {
@@ -770,23 +768,6 @@ mod tests {
             !message.contains("timeout waiting for child process"),
             "the misleading child-process timeout must not appear: {message}"
         );
-    }
-
-    fn provider_info_with_command_auth() -> ModelProviderInfo {
-        ModelProviderInfo {
-            auth: Some(ModelProviderAuthInfo {
-                command: "print-token".to_string(),
-                args: Vec::new(),
-                timeout_ms: NonZeroU64::new(5_000).expect("timeout should be non-zero"),
-                refresh_interval_ms: 300_000,
-                cwd: std::env::current_dir()
-                    .expect("current dir should be available")
-                    .try_into()
-                    .expect("current dir should be absolute"),
-            }),
-            requires_openai_auth: false,
-            ..ModelProviderInfo::create_openai_provider(/*base_url*/ None)
-        }
     }
 
     #[test]
