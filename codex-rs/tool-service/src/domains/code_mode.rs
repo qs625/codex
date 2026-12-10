@@ -465,7 +465,10 @@ mod tests {
                 | (CodeModeExecutionError::StartedAmbiguous(expected), Err(FunctionCallError::AmbiguousToolExecution(actual))) => assert_eq!(actual, expected),
                 _ => panic!("execution failure classification changed"),
             }
-            assert_eq!(*runtime.calls.lock().unwrap(), ["stored", "allocate", "execute:recorded-cell:text(1)"]);
+            assert_eq!(
+                *runtime.calls.lock().unwrap(),
+                ["allocate", "execute:recorded-cell:text(1)"]
+            );
         }
     }
 

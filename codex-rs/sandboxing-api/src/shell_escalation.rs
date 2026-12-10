@@ -387,7 +387,12 @@ pub fn map_exec_result(
     Ok(output)
 }
 
-fn is_likely_sandbox_denied(sandbox_type: SandboxType, exec_output: &ExecToolCallOutput) -> bool {
+/// Conservatively detects output patterns that usually mean the sandbox blocked
+/// a command rather than the command itself failing.
+pub fn is_likely_sandbox_denied(
+    sandbox_type: SandboxType,
+    exec_output: &ExecToolCallOutput,
+) -> bool {
     if sandbox_type == SandboxType::None || exec_output.exit_code == 0 {
         return false;
     }
