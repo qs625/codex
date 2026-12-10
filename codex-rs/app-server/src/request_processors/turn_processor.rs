@@ -717,7 +717,7 @@ impl TurnRequestProcessor {
                     .await
                     .map_err(|err| match err {
                         ProtocolErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
+                            thread_not_found_error(thread_id)
                         }
                         err => internal_error(format!("failed to load thread snapshot: {err}")),
                     })?
@@ -858,7 +858,7 @@ impl TurnRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     ProtocolErr::InvalidRequest(message) => invalid_request(message),
                     err => {
@@ -925,7 +925,7 @@ impl TurnRequestProcessor {
             .map_err(|err| {
                 let error = match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!("failed to start turn: {err}")),
                 };
@@ -945,7 +945,7 @@ impl TurnRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!("failed to load thread snapshot: {err}")),
                 })?
@@ -956,7 +956,7 @@ impl TurnRequestProcessor {
                 .await
                 .map_err(|err| match err {
                     ProtocolErr::ThreadNotFound(thread_id) => {
-                        invalid_request(format!("thread not found: {thread_id}"))
+                        thread_not_found_error(thread_id)
                     }
                     err => internal_error(format!("failed to load thread config: {err}")),
                 })?;
@@ -1014,7 +1014,7 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!("failed to set app server client info: {err}")),
             })
@@ -1069,7 +1069,7 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!("failed to steer turn: {err}")),
             })?
@@ -1158,7 +1158,7 @@ impl TurnRequestProcessor {
                     .await
                     .map_err(|err| match err {
                         ProtocolErr::ThreadNotFound(thread_id) => {
-                            invalid_request(format!("thread not found: {thread_id}"))
+                            thread_not_found_error(thread_id)
                         }
                         err => internal_error(format!("failed to read thread status: {err}")),
                     })?,
@@ -1207,7 +1207,7 @@ impl TurnRequestProcessor {
                         .pending_interrupts
                         .retain(|pending_request_id| pending_request_id != request_id);
                 }
-                Err(invalid_request(format!("thread not found: {thread_id}")))
+                Err(thread_not_found_error(thread_id))
             }
             Err(err) => {
                 if !is_startup_interrupt {

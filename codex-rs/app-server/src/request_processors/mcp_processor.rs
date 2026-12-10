@@ -630,7 +630,7 @@ async fn ensure_thread_mcp_runtime_available(
     if runtime.is_thread_mcp_runtime_available(thread_id).await {
         return Ok(());
     }
-    Err(invalid_request(format!("thread not found: {thread_id}")))
+    Err(thread_not_found_error(thread_id))
 }
 
 fn with_mcp_tool_call_thread_id_meta(
