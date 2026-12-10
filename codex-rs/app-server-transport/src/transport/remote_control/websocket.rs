@@ -260,23 +260,7 @@ impl RemoteControlStatusPublisher {
     }
 
     fn publish_status(&self, connection_status: RemoteControlConnectionStatus) {
-        self.tx.send_if_modified(|status| {
-            let next_status = RemoteControlStatusChangedNotification {
-                status: connection_status,
-                installation_id: status.installation_id.clone(),
-                environment_id: if connection_status == RemoteControlConnectionStatus::Disabled {
-                    None
-                } else {
-                    status.environment_id.clone()
-                },
-            };
-            if *status == next_status {
-                return false;
-            }
-
-            *status = next_status;
-            true
-        });
+        publish_remote_control_status(&self.tx, connection_status);
     }
 
     fn publish_environment_id(&self, environment_id: Option<String>) {
@@ -297,6 +281,29 @@ impl RemoteControlStatusPublisher {
             true
         });
     }
+}
+
+pub(super) fn publish_remote_control_status(
+    tx: &watch::Sender<RemoteControlStatusChangedNotification>,
+    connection_status: RemoteControlConnectionStatus,
+) {
+    tx.send_if_modified(|status| {
+        let next_status = RemoteControlStatusChangedNotification {
+            status: connection_status,
+            installation_id: status.installation_id.clone(),
+            environment_id: if connection_status == RemoteControlConnectionStatus::Disabled {
+                None
+            } else {
+                status.environment_id.clone()
+            },
+        };
+        if *status == next_status {
+            return false;
+        }
+
+        *status = next_status;
+        true
+    });
 }
 
 #[derive(Clone, Copy)]
