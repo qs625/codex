@@ -145,14 +145,7 @@ pub use prompt::ResponseEvent;
 pub use prompt::ResponseStream;
 pub use prompt::build_prompt;
 
-macro_rules! feedback_tags {
-    ($( $key:ident = $value:expr ),+ $(,)?) => {
-        ::tracing::info!(
-            target: "feedback_tags",
-            $( $key = ::tracing::field::debug(&$value) ),+
-        );
-    };
-}
+use feedback_api::feedback_tags;
 
 mod headers;
 mod stream;

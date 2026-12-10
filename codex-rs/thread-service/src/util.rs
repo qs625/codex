@@ -6,30 +6,7 @@ use tracing::error;
 pub use utils_backoff::backoff;
 pub use utils_backoff::capped_backoff;
 
-/// Emit structured feedback metadata as key/value pairs.
-///
-/// This logs a tracing event with `target: "feedback_tags"`. If
-/// `feedback::Feedback::metadata_layer()` is installed, these fields are captured and
-/// later attached as tags when feedback is uploaded.
-///
-/// Values are wrapped with [`tracing::field::DebugValue`], so the expression only needs to
-/// implement [`std::fmt::Debug`].
-///
-/// Example:
-///
-/// ```rust
-/// codex_core::feedback_tags!(model = "gpt-5", cached = true);
-/// codex_core::feedback_tags!(provider = provider_id, request_id = request_id);
-/// ```
-#[macro_export]
-macro_rules! feedback_tags {
-    ($( $key:ident = $value:expr ),+ $(,)?) => {
-        ::tracing::info!(
-            target: "feedback_tags",
-            $( $key = ::tracing::field::debug(&$value) ),+
-        );
-    };
-}
+pub use feedback_api::feedback_tags;
 
 #[cfg(test)]
 struct Auth401FeedbackSnapshot<'a> {
