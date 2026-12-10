@@ -13,6 +13,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const SPAWN_TIMEOUT_MS = 180_000;
 const DEFAULT_MCP_PATH = "/mcp";
 const PROTOCOL_VERSION = "2025-06-18";
+const CONTROL_CONFIG_FILE = "cloud-control.json";
 
 function trimmed(value) {
   return typeof value === "string" && value.trim() ? value.trim() : "";
@@ -43,11 +44,90 @@ function controlMcpUrl(rawUrl) {
   return `${withoutSlash}${DEFAULT_MCP_PATH}`;
 }
 
-/// Resolves the control endpoint from the environment. Missing configuration is
-/// reported, not guessed: there is no hard-coded production URL.
+function controlConfigPath(env = process.env) {
+  const home = trimmed(env.MORPHEUS_HOME) || require("node:path").join(
+    trimmed(env.HOME) || require("node:os").homedir(),
+    ".morpheus",
+  );
+  return require("node:path").join(home, CONTROL_CONFIG_FILE);
+}
+
+/// Reads the optional on-disk config. Returns `{}` when the file is absent and
+/// a typed error when it exists but cannot be used. The api key is never echoed
+/// into the message.
+function readConfigFile(configPath) {
+  const fs = require("node:fs");
+  let raw;
+  try {
+    raw = fs.readFileSync(configPath, "utf8");
+  } catch (error) {
+    if (error && error.code === "ENOENT") {
+      return { found: false };
+    }
+    return {
+      error: typedError(
+        "invalid_config",
+        `cannot read control service config at ${configPath}`,
+        { path: configPath },
+      ),
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {
+      error: typedError(
+        "invalid_config",
+        `control service config at ${configPath} is not valid JSON`,
+        { path: configPath },
+      ),
+    };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {
+      error: typedError(
+        "invalid_config",
+        `control service config at ${configPath} must be a JSON object`,
+        { path: configPath },
+      ),
+    };
+  }
+  return {
+    found: true,
+    url: trimmed(parsed.url),
+    apiKey: trimmed(parsed.apiKey),
+  };
+}
+
+/// Resolves the control endpoint from the environment first, then
+/// `$MORPHEUS_HOME/cloud-control.json`. Missing configuration is reported, not
+/// guessed: there is no hard-coded production URL.
 function resolveControlConfig(env = process.env) {
-  const url = controlMcpUrl(env.MORPHEUS_CONTROL_URL);
-  const apiKey = readSecret(env, "MORPHEUS_CONTROL_API_KEY");
+  const envUrl = controlMcpUrl(env.MORPHEUS_CONTROL_URL);
+  const envApiKey = readSecret(env, "MORPHEUS_CONTROL_API_KEY");
+  let url = envUrl;
+  let apiKey = envApiKey;
+  let configPath = null;
+
+  // Only touch the file when the environment does not fully configure us, so
+  // an env override (CI/dev) is never affected by a stale file.
+  if (!url || !apiKey) {
+    configPath = controlConfigPath(env);
+    const file = readConfigFile(configPath);
+    if (file.error) {
+      return file.error;
+    }
+    if (file.found) {
+      if (!url) {
+        url = controlMcpUrl(file.url);
+      }
+      if (!apiKey) {
+        apiKey = file.apiKey;
+      }
+    }
+  }
+
   const missing = [];
   if (!url) {
     missing.push("MORPHEUS_CONTROL_URL");
@@ -56,7 +136,15 @@ function resolveControlConfig(env = process.env) {
     missing.push("MORPHEUS_CONTROL_API_KEY");
   }
   if (missing.length > 0) {
-    return { ok: false, code: "not_configured", missing };
+    return {
+      ok: false,
+      code: "not_configured",
+      missing,
+      message: configPath
+        ? `control service is not configured (checked env and ${configPath})`
+        : "control service is not configured",
+      ...(configPath ? { path: configPath } : {}),
+    };
   }
   return { ok: true, url, apiKey };
 }
@@ -310,9 +398,14 @@ function mapThrownError(error) {
 async function callControlTool(tool, args, options = {}) {
   const config = options.config ?? resolveControlConfig(options.env ?? process.env);
   if (!config.ok) {
-    return typedError(config.code, "control service is not configured", {
-      missing: config.missing,
-    });
+    return typedError(
+      config.code,
+      config.message ?? "control service is not configured",
+      {
+        missing: config.missing,
+        ...(config.path ? { path: config.path } : {}),
+      },
+    );
   }
   const client =
     options.client ??
@@ -330,44 +423,80 @@ async function callControlTool(tool, args, options = {}) {
 }
 
 function createCloudAgentApi(options = {}) {
-  // One client per API instance: initialize + tools/list are cached, so list,
-  // bind, send and spawn share a single MCP session instead of three round
-  // trips each.
-  const config = options.config ?? resolveControlConfig(options.env ?? process.env);
-  const sharedClient =
-    options.client ??
-    (config.ok
-      ? new ControlMcpClient({
-          url: config.url,
-          apiKey: config.apiKey,
-          fetchImpl: options.fetchImpl,
-          timeoutMs: options.timeoutMs,
-        })
-      : null);
-  const call = (tool, args, callOptions = {}) =>
-    callControlTool(tool, args, {
+  const env = options.env ?? process.env;
+  const clients = new Map();
+  let cachedConfig = null;
+  let cachedStamp = null;
+
+  // The config may be added while the app is running (that is the whole point
+  // of the file source), so re-resolve lazily instead of freezing the result
+  // at startup. Re-read only when the file's stat changes.
+  function configStamp() {
+    if (options.config) {
+      return "explicit";
+    }
+    if (trimmed(env.MORPHEUS_CONTROL_URL) && readSecret(env, "MORPHEUS_CONTROL_API_KEY")) {
+      return "env";
+    }
+    try {
+      const stat = require("node:fs").statSync(controlConfigPath(env));
+      return `${stat.mtimeMs}:${stat.size}`;
+    } catch {
+      return "missing";
+    }
+  }
+
+  function currentConfig() {
+    if (options.config) {
+      return options.config;
+    }
+    const stamp = configStamp();
+    if (cachedConfig && cachedStamp === stamp) {
+      return cachedConfig;
+    }
+    cachedConfig = resolveControlConfig(env);
+    cachedStamp = stamp;
+    return cachedConfig;
+  }
+
+  // One client per (endpoint, key, timeout): initialize + tools/list are cached
+  // so list/bind/send/spawn share a session instead of three round trips each.
+  function clientFor(config, timeoutMs) {
+    if (options.client) {
+      return options.client;
+    }
+    const key = `${config.url}\u0000${config.apiKey}\u0000${timeoutMs ?? ""}`;
+    let client = clients.get(key);
+    if (!client) {
+      client = new ControlMcpClient({
+        url: config.url,
+        apiKey: config.apiKey,
+        fetchImpl: options.fetchImpl,
+        timeoutMs,
+      });
+      clients.set(key, client);
+    }
+    return client;
+  }
+
+  function call(tool, args, callOptions = {}) {
+    const config = currentConfig();
+    if (!config.ok) {
+      return callControlTool(tool, args, { ...options, config });
+    }
+    return callControlTool(tool, args, {
       ...options,
-      client: sharedClient ?? undefined,
-      ...callOptions,
+      config,
+      client: clientFor(config, callOptions.timeoutMs ?? options.timeoutMs),
     });
+  }
+
   // Sandbox provisioning routinely outlives the default 20s RPC timeout; a
   // timeout here would look like a failure while the instance is still coming
-  // up, inviting a duplicate spawn.
-  const spawnClient = options.client
-    ? options.client
-    : config.ok
-      ? new ControlMcpClient({
-          url: config.url,
-          apiKey: config.apiKey,
-          fetchImpl: options.fetchImpl,
-          timeoutMs: SPAWN_TIMEOUT_MS,
-        })
-      : null;
+  // up, inviting a duplicate spawn. Always use the spawn budget, even when the
+  // config arrived after startup.
   const callSpawn = (tool, args) =>
-    callControlTool(tool, args, {
-      ...options,
-      client: spawnClient ?? undefined,
-    });
+    call(tool, args, { timeoutMs: SPAWN_TIMEOUT_MS });
 
   async function callStructured(tool, args) {
     const result = await call(tool, args);
@@ -462,6 +591,7 @@ function createCloudAgentApi(options = {}) {
 module.exports = {
   ControlMcpClient,
   callControlTool,
+  controlConfigPath,
   controlMcpUrl,
   createCloudAgentApi,
   extractSseJson,

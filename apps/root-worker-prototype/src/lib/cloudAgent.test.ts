@@ -17,6 +17,8 @@ import {
   shortThreadId,
   type CloudAgentRow,
 } from "./cloudAgent";
+import { cloudAgentFailureCopyKey } from "./cloudAgentFailure";
+import { en as cloudAgentEn, zhCN as cloudAgentZh } from "../i18n/catalogs/cloudAgent";
 
 function row(patch: Partial<CloudAgentRow> = {}): CloudAgentRow {
   return {
@@ -160,4 +162,18 @@ test("helpers: name validation, short ids, countdown, creation time", () => {
   assert.equal(formatCountdown(298), "4:58");
   assert.match(formatCreatedAt("1796889065Z", "zh-CN"), /^2026/);
   assert.equal(formatCreatedAt("not-a-time", "zh-CN"), "");
+});
+
+test("config failures map to localized copy and unknown codes fall back", () => {
+  assert.equal(cloudAgentFailureCopyKey("not_configured"), "errorNotConfigured");
+  assert.equal(cloudAgentFailureCopyKey("invalid_config"), "errorInvalidConfig");
+  assert.equal(cloudAgentFailureCopyKey("unauthorized"), "errorUnauthorized");
+  assert.equal(cloudAgentFailureCopyKey("timeout"), null);
+  assert.equal(cloudAgentFailureCopyKey(undefined), null);
+
+  for (const key of ["errorNotConfigured", "errorInvalidConfig", "errorUnauthorized"] as const) {
+    assert.ok(cloudAgentZh[key].length > 0);
+    assert.ok(cloudAgentEn[key].length > 0);
+    assert.notEqual(cloudAgentZh[key], cloudAgentEn[key]);
+  }
 });

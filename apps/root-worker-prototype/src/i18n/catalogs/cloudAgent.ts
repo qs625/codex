@@ -55,6 +55,12 @@ export const en = {
   sidebarUserReady: "authorized",
   errorTitle: "Could not load cloud Agents",
   errorRetry: "Retry",
+  errorNotConfigured:
+    "The control service address and key are not configured. Add url and apiKey to cloud-control.json under MORPHEUS_HOME (default ~/.morpheus), or set MORPHEUS_CONTROL_URL and MORPHEUS_CONTROL_API_KEY.",
+  errorInvalidConfig:
+    "The control service config file is invalid. Check cloud-control.json under MORPHEUS_HOME (url and apiKey must be non-empty strings).",
+  errorUnauthorized:
+    "The control service rejected the API key. Update apiKey in cloud-control.json or MORPHEUS_CONTROL_API_KEY.",
   footnoteCount_one: "{{count}} instance · data from morpheus_instances",
   footnoteCount_other: "{{count}} instances · data from morpheus_instances",
   footnoteSource: "List provided by the control service list_instances.",
@@ -248,6 +254,12 @@ export const zhCN = {
   sidebarUserReady: "已授权",
   errorTitle: "云端 Agent 列表加载失败",
   errorRetry: "重试",
+  errorNotConfigured:
+    "未配置中心服务地址与密钥。请在 MORPHEUS_HOME（默认 ~/.morpheus）下的 cloud-control.json 填写 url 与 apiKey，或设置 MORPHEUS_CONTROL_URL 与 MORPHEUS_CONTROL_API_KEY。",
+  errorInvalidConfig:
+    "中心服务配置文件格式不正确。请检查 MORPHEUS_HOME 下的 cloud-control.json（url 与 apiKey 需为非空字符串）。",
+  errorUnauthorized:
+    "中心服务拒绝了该 API key。请更新 cloud-control.json 或 MORPHEUS_CONTROL_API_KEY 中的 apiKey。",
   footnoteCount_one: "共 {{count}} 个实例 · 数据来自 morpheus_instances",
   footnoteCount_other: "共 {{count}} 个实例 · 数据来自 morpheus_instances",
   footnoteSource: "列表由中心服务 list_instances 提供",

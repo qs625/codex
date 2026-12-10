@@ -1,10 +1,14 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const test = require("node:test");
 
 const {
   ControlMcpClient,
   callControlTool,
   controlMcpUrl,
+  controlConfigPath,
   createCloudAgentApi,
   extractSseJson,
   resolveControlConfig,
@@ -24,14 +28,126 @@ test("control URL gets the /mcp suffix exactly once", () => {
   assert.equal(controlMcpUrl(""), "");
 });
 
+function tempHome() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "morpheus-control-"));
+}
+
 test("missing configuration is typed, never guessed", () => {
-  const config = resolveControlConfig({});
+  const home = tempHome();
+  const config = resolveControlConfig({ MORPHEUS_HOME: home });
   assert.equal(config.ok, false);
   assert.equal(config.code, "not_configured");
   assert.deepEqual(config.missing.sort(), [
     "MORPHEUS_CONTROL_API_KEY",
     "MORPHEUS_CONTROL_URL",
   ]);
+  assert.match(config.message, /cloud-control\.json/);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("cloud-control.json supplies url and apiKey when env is absent", () => {
+  const home = tempHome();
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://[::1]:10078", apiKey: "file-key" }),
+  );
+  const config = resolveControlConfig({ MORPHEUS_HOME: home });
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://[::1]:10078/mcp");
+  assert.equal(config.apiKey, "file-key");
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("environment wins over the config file", () => {
+  const home = tempHome();
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://file-host:10078", apiKey: "file-key" }),
+  );
+  const config = resolveControlConfig({
+    MORPHEUS_HOME: home,
+    MORPHEUS_CONTROL_URL: "http://env-host:10078",
+    MORPHEUS_CONTROL_API_KEY: "env-key",
+  });
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://env-host:10078/mcp");
+  assert.equal(config.apiKey, "env-key");
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("a partial env override fills the rest from the file", () => {
+  const home = tempHome();
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://file-host:10078", apiKey: "file-key" }),
+  );
+  const config = resolveControlConfig({
+    MORPHEUS_HOME: home,
+    MORPHEUS_CONTROL_URL: "http://env-host:10078",
+  });
+  assert.equal(config.ok, true);
+  assert.equal(config.url, "http://env-host:10078/mcp");
+  assert.equal(config.apiKey, "file-key");
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("invalid JSON is a typed invalid_config naming the path but not the key", () => {
+  const home = tempHome();
+  const configPath = path.join(home, "cloud-control.json");
+  fs.writeFileSync(configPath, "{ not json: secret-file-key }");
+  const config = resolveControlConfig({ MORPHEUS_HOME: home });
+  assert.equal(config.ok, false);
+  assert.equal(config.code, "invalid_config");
+  assert.ok(config.message.includes(configPath));
+  assert.equal(config.message.includes("secret-file-key"), false);
+  assert.equal(JSON.stringify(config).includes("secret-file-key"), false);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("non-object JSON and read failures are typed invalid_config", () => {
+  const home = tempHome();
+  const configPath = path.join(home, "cloud-control.json");
+
+  for (const body of ["[]", "null", "42", '"str"']) {
+    fs.writeFileSync(configPath, body);
+    const config = resolveControlConfig({ MORPHEUS_HOME: home });
+    assert.equal(config.ok, false);
+    assert.equal(config.code, "invalid_config");
+    assert.ok(config.message.includes(configPath));
+  }
+
+  // A directory at the config path is a read failure, not a crash.
+  fs.rmSync(configPath, { force: true });
+  fs.mkdirSync(configPath);
+  const dir = resolveControlConfig({ MORPHEUS_HOME: home });
+  assert.equal(dir.ok, false);
+  assert.equal(dir.code, "invalid_config");
+  assert.ok(dir.message.includes(configPath));
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("an empty apiKey in the file is not_configured", () => {
+  const home = tempHome();
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://file-host:10078", apiKey: "   " }),
+  );
+  const config = resolveControlConfig({ MORPHEUS_HOME: home });
+  assert.equal(config.ok, false);
+  assert.equal(config.code, "not_configured");
+  assert.deepEqual(config.missing, ["MORPHEUS_CONTROL_API_KEY"]);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test("controlConfigPath defaults to ~/.morpheus", () => {
+  assert.equal(
+    controlConfigPath({ HOME: "/Users/alice" }),
+    path.join("/Users/alice", ".morpheus", "cloud-control.json"),
+  );
+  assert.equal(
+    controlConfigPath({ HOME: "/Users/alice", MORPHEUS_HOME: "/custom" }),
+    path.join("/custom", "cloud-control.json"),
+  );
 });
 
 test("SSE responses resolve by request id", () => {
@@ -423,4 +539,100 @@ test("spawnInstance leaves no input when the initial instruction is blank", asyn
     calls.map((call) => call.name),
     ["spawn_instance", "lark_bind_profile"],
   );
+});
+
+test("a config file added after startup still gives spawn its long timeout", async () => {
+  const home = tempHome();
+  const calls = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.method === "initialize") {
+      return jsonResponse({ jsonrpc: "2.0", id: body.id, result: {} });
+    }
+    if (body.method === "notifications/initialized") {
+      return new Response(null, { status: 202 });
+    }
+    if (body.method === "tools/list") {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: {
+          tools: [
+            {
+              name: "spawn_instance",
+              inputSchema: {
+                type: "object",
+                properties: { cwd: { type: "string" } },
+                additionalProperties: false,
+              },
+            },
+            {
+              name: "lark_bind_profile",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  threadId: { type: "string" },
+                  appId: { type: "string" },
+                  appSecret: { type: "string" },
+                  name: { type: "string" },
+                },
+                additionalProperties: false,
+              },
+            },
+          ],
+        },
+      });
+    }
+    if (body.method === "tools/call") {
+      calls.push(body.params.name);
+      const structured =
+        body.params.name === "spawn_instance"
+          ? { threadId: "thread-late" }
+          : { ok: true };
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { content: [], structuredContent: structured },
+      });
+    }
+    throw new Error(`unexpected ${body.method}`);
+  };
+
+  const api = createCloudAgentApi({
+    env: { MORPHEUS_HOME: home },
+    fetchImpl,
+  });
+  // Before the file exists the API is a typed failure, not a crash.
+  const before = await api.listInstances();
+  assert.equal(before.ok, false);
+  assert.equal(before.code, "not_configured");
+
+  fs.writeFileSync(
+    path.join(home, "cloud-control.json"),
+    JSON.stringify({ url: "http://[::1]:10078", apiKey: "late-key" }),
+  );
+
+  // Record the request timeout the client arms; spawn must use 180s even
+  // though the config only appeared after startup.
+  const delays = [];
+  const realSetTimeout = global.setTimeout;
+  global.setTimeout = (fn, delay, ...rest) => {
+    delays.push(delay);
+    return realSetTimeout(fn, delay, ...rest);
+  };
+  let spawned;
+  try {
+    spawned = await api.spawnInstance({
+      newBot: true,
+      appId: "cli_x",
+      appSecret: "secret",
+    });
+  } finally {
+    global.setTimeout = realSetTimeout;
+  }
+
+  assert.equal(spawned.ok, true);
+  assert.deepEqual(calls, ["spawn_instance", "lark_bind_profile"]);
+  assert.ok(delays.includes(180_000), `expected 180s timeout, saw ${delays}`);
+  fs.rmSync(home, { recursive: true, force: true });
 });

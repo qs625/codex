@@ -27,6 +27,7 @@ import {
   type CloudAgentProfile,
   type CloudAgentRow,
 } from "../lib/cloudAgent";
+import { cloudAgentFailureCopyKey } from "../lib/cloudAgentFailure";
 import type { CloudAgentSnapshot } from "../lib/useCloudAgentSnapshot";
 import type { ConversationCell, Thread } from "../types";
 import { ConversationVirtualList } from "./ConversationVirtualList";
@@ -47,6 +48,26 @@ type Translate = (
     | "statusFailed"
     | "statusUnknown",
 ) => string;
+
+type FailureTranslate = (
+  key:
+    | "errorNotConfigured"
+    | "errorInvalidConfig"
+    | "errorUnauthorized",
+) => string;
+
+/// Maps a typed failure code to a localized explanation. Unknown codes fall
+/// back to the backend message so new errors are never swallowed.
+function failureText(
+  failure: CloudAgentFailure | null,
+  t: FailureTranslate,
+): string {
+  if (!failure) {
+    return "";
+  }
+  const key = cloudAgentFailureCopyKey(failure.code);
+  return key ? t(key) : failure.message;
+}
 
 /// Status label is presentation only: known states are localized, anything else
 /// shows the backend's raw string instead of being guessed.
@@ -322,7 +343,7 @@ export function CloudAgentListView({
       ) : failed ? (
         <div className="cloud-agent-empty cloud-agent-failed" role="alert">
           <h2>{t("errorTitle")}</h2>
-          <p>{failure?.message}</p>
+          <p>{failureText(failure, t)}</p>
           <button type="button" className="cloud-agent-secondary" onClick={onReload}>
             {t("errorRetry")}
           </button>
