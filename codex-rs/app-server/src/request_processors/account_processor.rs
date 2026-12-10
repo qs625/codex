@@ -2,7 +2,6 @@ use super::*;
 use login::default_client::get_codex_user_agent;
 use futures::future::BoxFuture;
 use model_service_api::SharedModelServiceApi;
-use plugin_service::RemotePluginAuth;
 use skill_service_api::SharedSkillServiceApi;
 
 // Duration before a browser ChatGPT login attempt is abandoned.
@@ -81,17 +80,6 @@ struct AccountRateLimitSnapshots {
     by_limit_id: HashMap<String, CoreRateLimitSnapshot>,
 }
 
-fn remote_plugin_auth_from_codex_auth(auth: Option<AuthMethod>) -> Option<RemotePluginAuth> {
-    auth.map(|auth| {
-        RemotePluginAuth::new(
-            auth.request_auth_snapshot(),
-            auth.get_account_id(),
-            auth.get_chatgpt_user_id(),
-            auth.is_workspace_account(),
-        )
-    })
-}
-
 fn maybe_refresh_remote_installed_plugins_cache_for_current_config(
     thread_service: Arc<ThreadService>,
     model_service: SharedModelServiceApi,
@@ -113,7 +101,7 @@ fn maybe_refresh_remote_installed_plugins_cache_for_current_config(
                     Arc::clone(&plugins_manager),
                     model_service,
                     &config.plugins_config_input(),
-                    remote_plugin_auth_from_codex_auth(auth),
+                    remote_plugin_auth_from_codex_auth(auth.as_ref()),
                     Some(Arc::new(move || {
                         super::plugins::spawn_effective_plugins_changed_task(
                             Arc::clone(&refresh_thread_service),

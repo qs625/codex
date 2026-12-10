@@ -92,17 +92,6 @@ fn validate_remote_plugin_id_for_request(plugin_id: &str) -> Result<(), JSONRPCE
     validate_remote_plugin_id(plugin_id).map_err(|err| invalid_request(err.to_string()))
 }
 
-fn remote_plugin_auth_from_codex_auth(auth: Option<&AuthMethod>) -> Option<RemotePluginAuth> {
-    auth.map(|auth| {
-        RemotePluginAuth::new(
-            auth.request_auth_snapshot(),
-            auth.get_account_id(),
-            auth.get_chatgpt_user_id(),
-            auth.is_workspace_account(),
-        )
-    })
-}
-
 fn plugin_skills_to_info(
     skills: &[SkillMetadata],
     disabled_skill_paths: &HashSet<AbsolutePathBuf>,
