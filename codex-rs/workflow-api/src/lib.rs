@@ -32,8 +32,11 @@ use config_state::ConfigLayerEntry;
 use config_types::ConfigLayerSource;
 use config_types::PROJECT_CONFIG_DIR_NAME;
 use config_types::frontmatter::double_quote_end as workflow_manifest_double_quote_end;
+use config_types::frontmatter::indent as workflow_manifest_indent;
 use config_types::frontmatter::parse_single_quoted_scalar as parse_workflow_manifest_single_quoted_scalar;
+use config_types::frontmatter::split_key_value as split_workflow_manifest_key_value;
 use config_types::frontmatter::strip_inline_comment as strip_workflow_manifest_inline_comment;
+use config_types::frontmatter::validate_trailing_comment as validate_workflow_manifest_trailing_comment;
 use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
@@ -544,11 +547,19 @@ fn parse_workflow_manifest_frontmatter(frontmatter: &str) -> Result<WorkflowMani
             continue;
         }
 
-        let indent = workflow_manifest_indent(line, line_number)?;
+        let indent = workflow_manifest_indent(
+            line,
+            line_number,
+            "tabs are not supported in workflow manifest indentation",
+        )?;
         let trimmed = &line[indent..];
         if indent == 0 {
             current_input = None;
-            let (key, value) = split_workflow_manifest_key_value(trimmed, line_number)?;
+            let (key, value) = split_workflow_manifest_key_value(
+                trimmed,
+                line_number,
+                "manifest key must not be empty",
+            )?;
             match key {
                 "id" => {
                     set_workflow_manifest_string(&mut draft.id, key, value, line_number)?;
@@ -675,7 +686,11 @@ fn parse_workflow_manifest_input_line(
 ) -> Result<(), String> {
     match indent {
         2 => {
-            let (input_name, value) = split_workflow_manifest_key_value(trimmed, line_number)?;
+            let (input_name, value) = split_workflow_manifest_key_value(
+                trimmed,
+                line_number,
+                "manifest key must not be empty",
+            )?;
             if !value.trim().is_empty() {
                 return Err(format!(
                     "line {line_number}: workflow input `{input_name}` must use nested fields"
@@ -700,7 +715,11 @@ fn parse_workflow_manifest_input_line(
                     "line {line_number}: workflow input field appears before an input name"
                 ));
             };
-            let (field, value) = split_workflow_manifest_key_value(trimmed, line_number)?;
+            let (field, value) = split_workflow_manifest_key_value(
+                trimmed,
+                line_number,
+                "manifest key must not be empty",
+            )?;
             let input_specs = inputs.get_or_insert_with(BTreeMap::new);
             let input = input_specs.get_mut(input_name).ok_or_else(|| {
                 format!("line {line_number}: workflow input `{input_name}` was not initialized")
@@ -719,38 +738,6 @@ fn parse_workflow_manifest_input_line(
             "line {line_number}: workflow inputs must use two-space indentation"
         )),
     }
-}
-
-fn workflow_manifest_indent(line: &str, line_number: usize) -> Result<usize, String> {
-    let mut indent = 0;
-    for byte in line.bytes() {
-        match byte {
-            b' ' => indent += 1,
-            b'\t' => {
-                return Err(format!(
-                    "line {line_number}: tabs are not supported in workflow manifest indentation"
-                ));
-            }
-            _ => break,
-        }
-    }
-    Ok(indent)
-}
-
-fn split_workflow_manifest_key_value(
-    line: &str,
-    line_number: usize,
-) -> Result<(&str, &str), String> {
-    let Some((key, value)) = line.split_once(':') else {
-        return Err(format!("line {line_number}: expected `key: value`"));
-    };
-    let key = key.trim();
-    if key.is_empty() {
-        return Err(format!(
-            "line {line_number}: manifest key must not be empty"
-        ));
-    }
-    Ok((key, value.trim_start()))
 }
 
 fn set_workflow_manifest_string(
@@ -840,13 +827,21 @@ fn parse_workflow_manifest_scalar(value: &str, line_number: usize) -> Result<Str
     }
     if value.starts_with('"') {
         let end = workflow_manifest_double_quote_end(value, line_number)?;
-        validate_workflow_manifest_trailing_comment(&value[end + 1..], line_number)?;
+        validate_workflow_manifest_trailing_comment(
+            &value[end + 1..],
+            line_number,
+            "unexpected content after quoted scalar",
+        )?;
         return serde_json::from_str::<String>(&value[..=end])
             .map_err(|err| format!("line {line_number}: invalid double-quoted scalar: {err}"));
     }
     if value.starts_with('\'') {
         let (parsed, trailing) = parse_workflow_manifest_single_quoted_scalar(value, line_number)?;
-        validate_workflow_manifest_trailing_comment(trailing, line_number)?;
+        validate_workflow_manifest_trailing_comment(
+            trailing,
+            line_number,
+            "unexpected content after quoted scalar",
+        )?;
         return Ok(parsed);
     }
     if value.starts_with('[') || value.starts_with('{') {
@@ -861,19 +856,6 @@ fn parse_workflow_manifest_scalar(value: &str, line_number: usize) -> Result<Str
         ));
     }
     Ok(value.to_string())
-}
-
-fn validate_workflow_manifest_trailing_comment(
-    trailing: &str,
-    line_number: usize,
-) -> Result<(), String> {
-    let trailing = trailing.trim();
-    if trailing.is_empty() || trailing.starts_with('#') {
-        return Ok(());
-    }
-    Err(format!(
-        "line {line_number}: unexpected content after quoted scalar"
-    ))
 }
 
 fn required_workflow_manifest_string(value: Option<String>, field: &str) -> Result<String, String> {
