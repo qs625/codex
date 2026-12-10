@@ -2056,8 +2056,7 @@ impl ThreadRequestProcessor {
         params: ThreadSetNameParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadSetNameParams { thread_id, name } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
         let Some(name) = thread_service::util::normalize_thread_name(&name) else {
             return Err(invalid_request("thread name must not be empty"));
         };
@@ -2415,8 +2414,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadRunConfigSetParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         self.live_thread_turn
             .update_live_thread_run_config(thread_id, params.run_config.clone())
             .await

@@ -47,8 +47,7 @@ impl ThreadRequestProcessor {
         &self,
         params: AgentDeleteParams,
     ) -> Result<AgentDeleteResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         // Resolve the subtree first so every child can be locked (ascending id
         // order) before deletion, serializing against concurrent child establish.
         let subtree_thread_ids = self
@@ -105,8 +104,7 @@ impl ThreadRequestProcessor {
     ) -> Result<(ThreadArchiveResponse, Vec<String>), JSONRPCErrorError> {
         let trace_enabled = model_service::performance_timings_enabled();
         let total_started = trace_enabled.then(std::time::Instant::now);
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
 
         let subtree_started = trace_enabled.then(std::time::Instant::now);
         let subtree_thread_ids = self

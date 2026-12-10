@@ -22,3 +22,7 @@ pub(super) fn thread_closing_resume_error(thread_id: ThreadId) -> JSONRPCErrorEr
 pub(super) fn thread_not_found_error(thread_id: ThreadId) -> JSONRPCErrorError {
     invalid_request(format!("thread not found: {thread_id}"))
 }
+
+pub(super) fn parse_thread_id(raw: &str) -> Result<ThreadId, JSONRPCErrorError> {
+    ThreadId::from_string(raw).map_err(|err| invalid_request(format!("invalid thread id: {err}")))
+}
