@@ -96,6 +96,24 @@ fn clear_startup_phase_events() {
     STARTUP_PHASE_EVENTS.lock().unwrap().clear();
 }
 
+/// Drop every event captured by the process-global `TurnAckCapture` layer.
+///
+/// The layer writes into four process-wide buffers, so an event emitted by any
+/// test in this binary lands in the same vectors. Tests in this module are
+/// serialized against each other, but other modules' tests are not, and their
+/// `app_server.performance` events would otherwise be visible here. Clearing at
+/// harness setup scopes each test to the events it produced itself.
+///
+/// This is cross-module test isolation, not a fix for the run-config repair
+/// flake: clearing these buffers alone does not stop that race, which is fixed
+/// by waiting for the seed turn to complete before pinning the fixture.
+fn clear_captured_events() {
+    TURN_ACK_EVENTS.lock().unwrap().clear();
+    THREAD_READ_EVENTS.lock().unwrap().clear();
+    THREAD_REQUEST_EVENTS.lock().unwrap().clear();
+    clear_startup_phase_events();
+}
+
 fn startup_phases_for(conversation_id: &str, phase: &str) -> usize {
     STARTUP_PHASE_EVENTS
         .lock()
@@ -280,6 +298,7 @@ impl TracingHarness {
 
     fn reset_tracing(&self) {
         self.tracing.exporter.reset();
+        clear_captured_events();
     }
 
     async fn shutdown(self) {
