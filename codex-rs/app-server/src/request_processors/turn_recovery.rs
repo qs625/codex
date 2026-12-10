@@ -512,8 +512,7 @@ impl TurnRequestProcessor {
         }
         chrono::DateTime::parse_from_rfc3339(&params.occurred_at)
             .map_err(|err| invalid_request(format!("occurredAt must be RFC 3339: {err}")))?;
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         if self.thread_state_manager.host_lifecycle_connection().await
             != Some(request_id.connection_id)
         {

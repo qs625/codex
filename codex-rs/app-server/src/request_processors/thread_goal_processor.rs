@@ -149,7 +149,7 @@ impl ThreadGoalRequestProcessor {
             return Err(invalid_request("goals feature is disabled"));
         }
 
-        let thread_id = parse_thread_id_for_request(params.thread_id.as_str())?;
+        let thread_id = parse_thread_id(params.thread_id.as_str())?;
         let GoalMutationMaterialization {
             state_db,
             rollout_path,
@@ -295,7 +295,7 @@ impl ThreadGoalRequestProcessor {
             return Err(invalid_request("goals feature is disabled"));
         }
 
-        let thread_id = parse_thread_id_for_request(params.thread_id.as_str())?;
+        let thread_id = parse_thread_id(params.thread_id.as_str())?;
         let state_db = self.state_db_for_materialized_thread(thread_id).await?;
         let goal = state_db
             .get_thread_goal(thread_id)
@@ -314,7 +314,7 @@ impl ThreadGoalRequestProcessor {
             return Err(invalid_request("goals feature is disabled"));
         }
 
-        let thread_id = parse_thread_id_for_request(params.thread_id.as_str())?;
+        let thread_id = parse_thread_id(params.thread_id.as_str())?;
         let GoalMutationMaterialization {
             state_db,
             rollout_path,
@@ -516,11 +516,6 @@ impl ThreadGoalRequestProcessor {
 
 pub(super) fn api_thread_goal_from_state(goal: state::ThreadGoal) -> ThreadGoal {
     protocol_goal_from_state(goal).into()
-}
-
-fn parse_thread_id_for_request(thread_id: &str) -> Result<ThreadId, JSONRPCErrorError> {
-    ThreadId::from_string(thread_id)
-        .map_err(|err| invalid_request(format!("invalid thread id: {err}")))
 }
 
 #[cfg(test)]

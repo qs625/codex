@@ -235,8 +235,7 @@ impl TurnRequestProcessor {
             delivery,
         } = params;
 
-        let parent_thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let parent_thread_id = parse_thread_id(&thread_id)?;
         let (review_request, display_text) = Self::review_request_from_target(target)?;
         match delivery.unwrap_or(ApiReviewDelivery::Inline).to_core() {
             CoreReviewDelivery::Inline => {

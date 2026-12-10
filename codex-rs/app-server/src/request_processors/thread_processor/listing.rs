@@ -470,8 +470,7 @@ impl ThreadRequestProcessor {
             include_turns,
         } = params;
 
-        let thread_uuid = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_uuid = parse_thread_id(&thread_id)?;
 
         let mut auto_resume_skipped_for_unknown_agent_role = false;
         let phase_started = std::time::Instant::now();
@@ -1459,8 +1458,7 @@ impl ThreadRequestProcessor {
         } = params;
         let items_view = items_view.unwrap_or(TurnItemsView::Summary);
 
-        let thread_uuid = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_uuid = parse_thread_id(&thread_id)?;
 
         let items = self
             .load_thread_turns_list_history(thread_uuid)

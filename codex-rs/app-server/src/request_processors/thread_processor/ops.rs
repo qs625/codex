@@ -351,8 +351,7 @@ impl ThreadRequestProcessor {
         params: ThreadUnsubscribeParams,
         connection_id: ConnectionId,
     ) -> Result<ThreadUnsubscribeResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
 
         if !self
             .live_thread_inspection
@@ -856,8 +855,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadIncrementElicitationParams,
     ) -> Result<ThreadIncrementElicitationResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         let count = self
             .live_thread_elicitation
             .increment_thread_out_of_band_elicitation_count(thread_id)
@@ -880,8 +878,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadDecrementElicitationParams,
     ) -> Result<ThreadDecrementElicitationResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         let count = self
             .live_thread_elicitation
             .decrement_thread_out_of_band_elicitation_count(thread_id)
@@ -926,8 +923,7 @@ impl ThreadRequestProcessor {
         params: ThreadMemoryModeSetParams,
     ) -> Result<ThreadMemoryModeSetResponse, JSONRPCErrorError> {
         let ThreadMemoryModeSetParams { thread_id, mode } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.persisted_thread_metadata_runtime
             .update_persisted_thread_metadata(
@@ -977,8 +973,7 @@ impl ThreadRequestProcessor {
             git_info,
         } = params;
 
-        let thread_uuid = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_uuid = parse_thread_id(&thread_id)?;
 
         let Some(ThreadMetadataGitInfoUpdateParams {
             sha,
@@ -1065,8 +1060,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, ThreadUnarchivedNotification), JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
         let _thread_lifecycle_guard = self.acquire_thread_lifecycle_lock(thread_id).await;
         let (response, thread_id) = self.thread_unarchive_response(params).await?;
         Ok((response, ThreadUnarchivedNotification { thread_id }))
@@ -1076,8 +1070,7 @@ impl ThreadRequestProcessor {
         &self,
         params: ThreadUnarchiveParams,
     ) -> Result<(ThreadUnarchiveResponse, String), JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&params.thread_id)?;
 
         let fallback_provider = self.config.model_provider_id.clone();
         let stored_thread = self
@@ -1124,8 +1117,7 @@ impl ThreadRequestProcessor {
             return Err(invalid_request("numTurns must be >= 1"));
         }
 
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         let request = request_id.clone();
 
@@ -1170,8 +1162,7 @@ impl ThreadRequestProcessor {
         params: ThreadCompactStartParams,
     ) -> Result<ThreadCompactStartResponse, JSONRPCErrorError> {
         let ThreadCompactStartParams { thread_id } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -1190,8 +1181,7 @@ impl ThreadRequestProcessor {
         params: ThreadBackgroundTerminalsCleanParams,
     ) -> Result<ThreadBackgroundTerminalsCleanResponse, JSONRPCErrorError> {
         let ThreadBackgroundTerminalsCleanParams { thread_id } = params;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -1214,8 +1204,7 @@ impl ThreadRequestProcessor {
         if command.is_empty() {
             return Err(invalid_request("command must not be empty"));
         }
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,
@@ -1236,8 +1225,7 @@ impl ThreadRequestProcessor {
         let ThreadApproveGuardianDeniedActionParams { thread_id, event } = params;
         let event = serde_json::from_value(event)
             .map_err(|err| invalid_request(format!("invalid Guardian denial event: {err}")))?;
-        let thread_id = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_id = parse_thread_id(&thread_id)?;
 
         self.submit_core_op(
             request_id,

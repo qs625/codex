@@ -341,8 +341,7 @@ fn parse_turn_start_thread_id(
     phases: &mut TurnStartPhases,
     raw: &str,
 ) -> Result<ThreadId, JSONRPCErrorError> {
-    let thread_id = ThreadId::from_string(raw)
-        .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+    let thread_id = parse_thread_id(raw)?;
     phases.thread_id = Some(thread_id.to_string());
     Ok(thread_id)
 }
@@ -1025,8 +1024,7 @@ impl TurnRequestProcessor {
         request_id: &ConnectionRequestId,
         params: TurnSteerParams,
     ) -> Result<TurnSteerResponse, JSONRPCErrorError> {
-        let thread_id = ThreadId::from_string(&params.thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))
+        let thread_id = parse_thread_id(&params.thread_id)
             .inspect_err(|error| {
                 self.track_error_response(request_id, error, /*error_type*/ None);
             })?;
@@ -1145,8 +1143,7 @@ impl TurnRequestProcessor {
         let TurnInterruptParams { thread_id, turn_id } = params;
         let is_startup_interrupt = turn_id.is_empty();
 
-        let thread_uuid = ThreadId::from_string(&thread_id)
-            .map_err(|err| invalid_request(format!("invalid thread id: {err}")))?;
+        let thread_uuid = parse_thread_id(&thread_id)?;
 
         // Record turn interrupts so we can reply when TurnAborted arrives. Startup
         // interrupts do not have a turn and are acknowledged after submission.

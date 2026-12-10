@@ -1954,12 +1954,7 @@ impl ThreadRequestProcessor {
                 })
                 .await
         } else {
-            let existing_thread_id = match ThreadId::from_string(thread_id) {
-                Ok(id) => id,
-                Err(err) => {
-                    return Err(invalid_request(format!("invalid thread id: {err}")));
-                }
-            };
+            let existing_thread_id = parse_thread_id(thread_id)?;
             let params = StoreReadThreadParams {
                 thread_id: existing_thread_id,
                 include_archived: true,
