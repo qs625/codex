@@ -122,3 +122,17 @@ Earlier records are archived verbatim and do not override the active queue:
   配置时 PSM 必须用基名 `toutiao.mysql.sia`（byted_sqlx 自拼 `_read`/`_write`）。
 - 域名：`netlink list-services --psm sia.cp.morpheus_control` = 0；TLB service 工单要求 reviewer ≠ operator（我即 operator），
   待用户给 reviewer 账号（任务 `a8991a75`）。TCE 自带 `*.tce.byted.org` 入口 80/443 超时不可用。
+
+### 2026-12-11 01:2x 云端 Agent 管理页安装态收口
+
+- 三轮安装态验收修掉两个真实缺陷（均由 PM 实测发现，非单测可覆盖）：
+  1. `cloud-control.json` 配置源（`8f7c83ac4b`）：Launcher 启动的进程没有 env，页面必然 `not_configured`。
+  2. MCP session 失效误判（`a55f1501d2`）：pod 重建后旧 `Mcp-Session-Id` 返回 `401 Session not found`，
+     旧实现把任何 401 判成 key 无效。现按响应体区分并自动重建会话重试一次（reconnect/connect 单飞 +
+     `usedSession` 防迟到 401 重复重连）。
+- 当前 Capsule `sha256:047f2d6c1881…` / sourceCommit `a55f1501d2`，安装态实测：列表正常空态、
+  「+」三步向导 `steps3=true`、无横向溢出、中文错误文案生效。
+- **基础设施抖动（待观察）**：TCE pod 在 01:00–01:2x 之间重建 4 次（container id
+  `9852a77→54ceea6→1c9a5caf→04d49d70`），每次重建都会清空服务端内存 session 并短暂 NotReady（1–3 分钟）。
+  `/healthz` 恢复后连续 6 次探测均 200。TCE 侧无对应 deployment 工单，怀疑是调度/节点侧重建；
+  若继续频繁发生需查 TCE 重调度原因（memory store 也会因此丢全部实例与 lark 绑定）。
