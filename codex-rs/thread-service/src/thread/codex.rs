@@ -49,7 +49,7 @@ use tokio::sync::watch;
 
 use crate::StateDbHandle;
 
-pub(crate) fn thread_config_snapshot_sandbox_policy(
+pub fn thread_config_snapshot_sandbox_policy(
     config_snapshot: &ThreadConfigSnapshot,
 ) -> SandboxPolicy {
     let file_system_sandbox_policy = config_snapshot

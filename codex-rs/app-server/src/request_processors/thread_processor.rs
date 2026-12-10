@@ -5,6 +5,7 @@ use protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
 use protocol::protocol::EventMsg;
 #[cfg(test)]
 use std::path::PathBuf;
+use thread_service::thread::thread_config_snapshot_sandbox_policy;
 use thread_service_api::LiveThreadCommandRuntime;
 use thread_service_api::LiveThreadElicitationRuntime;
 use thread_service_api::LiveThreadGoalRuntime;
@@ -340,20 +341,6 @@ const PERSIST_EXTENDED_HISTORY_DEPRECATION_SUMMARY: &str =
     "persistExtendedHistory is deprecated and ignored";
 const PERSIST_EXTENDED_HISTORY_DEPRECATION_DETAILS: &str =
     "Remove this parameter. App-server always uses limited history persistence.";
-
-fn thread_config_snapshot_sandbox_policy(
-    config_snapshot: &ThreadConfigSnapshot,
-) -> protocol::protocol::SandboxPolicy {
-    let file_system_sandbox_policy = config_snapshot
-        .permission_profile
-        .file_system_sandbox_policy();
-    sandboxing_api::compatibility_sandbox_policy_for_permission_profile(
-        &config_snapshot.permission_profile,
-        &file_system_sandbox_policy,
-        config_snapshot.permission_profile.network_sandbox_policy(),
-        config_snapshot.cwd.as_path(),
-    )
-}
 
 fn collect_resume_override_mismatches(
     request: &ThreadResumeParams,
