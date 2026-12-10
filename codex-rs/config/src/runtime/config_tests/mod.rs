@@ -100,9 +100,9 @@ use tempfile::tempdir;
 
 use super::*;
 use utils_absolute_path::AbsolutePathBuf;
-use utils_absolute_path::test_support::test_path_buf;
 use utils_absolute_path::test_support::PathBufExt;
 use utils_absolute_path::test_support::PathExt;
+use utils_absolute_path::test_support::test_absolute_path;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
@@ -111,11 +111,6 @@ use tempfile::TempDir;
 
 pub(crate) use agent_roles_and_plugins::create_test_fixture;
 pub(crate) use config_edits::PrecedenceTestFixture;
-
-fn test_absolute_path(unix_path: &str) -> AbsolutePathBuf {
-    AbsolutePathBuf::from_absolute_path(test_path_buf(unix_path))
-        .expect("test path should be absolute")
-}
 
 trait TempDirExt {
     fn abs(&self) -> AbsolutePathBuf;
