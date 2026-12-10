@@ -376,7 +376,7 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                     /*trace*/ None,
                 )
                 .await;
-            let _: TurnStartResponse = harness
+            let seed_turn: TurnStartResponse = harness
                 .request(
                     ClientRequest::TurnStart {
                         request_id: RequestId::Integer(53_002),
@@ -394,23 +394,11 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 )
                 .await;
 
-            // Wait for the turn's own metadata sync before pinning the fixture,
-            // otherwise a late sync could race the assertions below.
-            tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
-                loop {
-                    let model = db
-                        .get_thread(thread_uuid)
-                        .await
-                        .ok()
-                        .flatten()
-                        .and_then(|metadata| metadata.model);
-                    if model.as_deref() == Some("live-model") {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                }
-            })
-            .await?;
+            // Let the seed turn finish before pinning the fixture. Its metadata
+            // sync flushes `run_config` from the rollout asynchronously, so a
+            // sync still in flight would overwrite the stale fixture below and
+            // mask the repair under test.
+            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.id).await;
             let mut metadata = db
                 .get_thread(thread_uuid)
                 .await?
@@ -469,6 +457,15 @@ fn turn_start_projected_path_repairs_superseded_run_config_in_place() -> Result<
                 "the ack must carry the accepted turn id"
             );
 
+            // The repair is already visible, but the turn's own metadata sync
+            // runs in the background. Let it settle so the durable assertions
+            // below observe a stable state instead of a mid-turn snapshot.
+            wait_for_turn_completed(
+                &mut harness.outgoing_rx,
+                &thread_id,
+                &turn_start_response.turn.id,
+            )
+            .await;
             let repaired = db
                 .get_thread(thread_uuid)
                 .await?
@@ -537,7 +534,7 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                     /*trace*/ None,
                 )
                 .await;
-            let _: TurnStartResponse = harness
+            let seed_turn: TurnStartResponse = harness
                 .request(
                     ClientRequest::TurnStart {
                         request_id: RequestId::Integer(54_002),
@@ -555,22 +552,11 @@ fn thread_read_projected_path_repairs_stale_run_config_column_only() -> Result<(
                 )
                 .await;
 
-            // Wait for the turn's own metadata sync before pinning the fixture.
-            tokio::time::timeout(TRACING_TEST_MESSAGE_TIMEOUT, async {
-                loop {
-                    let model = db
-                        .get_thread(thread_uuid)
-                        .await
-                        .ok()
-                        .flatten()
-                        .and_then(|metadata| metadata.model);
-                    if model.as_deref() == Some("live-model") {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                }
-            })
-            .await?;
+            // Let the seed turn finish before pinning the fixture. Its metadata
+            // sync flushes `run_config` from the rollout asynchronously, so a
+            // sync still in flight would overwrite the stale fixture below and
+            // mask the repair under test.
+            wait_for_turn_completed(&mut harness.outgoing_rx, &thread_id, &seed_turn.turn.id).await;
             let mut metadata = db
                 .get_thread(thread_uuid)
                 .await?
