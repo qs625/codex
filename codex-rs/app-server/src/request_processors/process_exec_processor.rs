@@ -22,7 +22,6 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use utils_absolute_path::AbsolutePathBuf;
 use utils_pty::DEFAULT_OUTPUT_BYTES_CAP;
-use utils_pty::ProcessHandle;
 use utils_pty::SpawnedProcess;
 use utils_pty::TerminalSize;
 use command_service_api::ExecExpiration;
@@ -35,6 +34,8 @@ use tokio::sync::oneshot;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use crate::command_exec::handle_process_resize;
+use crate::command_exec::handle_process_write;
 use crate::error_code::internal_error;
 use crate::error_code::invalid_params;
 use crate::error_code::invalid_request;
@@ -597,6 +598,7 @@ async fn run_process(params: RunProcessParams) {
                                     stream_stdin,
                                     delta,
                                     close_stdin,
+                                    "stdin streaming is not enabled for this process",
                                 ).await
                             }
                             ProcessControl::Resize { size } => {
@@ -709,41 +711,6 @@ fn collect_spawn_process_output(
         }
         output.finish()
     })
-}
-
-async fn handle_process_write(
-    session: &ProcessHandle,
-    stream_stdin: bool,
-    delta: Vec<u8>,
-    close_stdin: bool,
-) -> Result<(), JSONRPCErrorError> {
-    if !stream_stdin {
-        return Err(invalid_request(
-            "stdin streaming is not enabled for this process",
-        ));
-    }
-    if !delta.is_empty() {
-        session
-            .writer_sender()
-            .send(delta)
-            .await
-            .map_err(|_| invalid_request("stdin is already closed"))?;
-    }
-    if close_stdin {
-        // Closing drops our sender; the writer task still drains any bytes
-        // accepted above before its receiver observes EOF and closes stdin.
-        session.close_stdin();
-    }
-    Ok(())
-}
-
-fn handle_process_resize(
-    session: &ProcessHandle,
-    size: TerminalSize,
-) -> Result<(), JSONRPCErrorError> {
-    session
-        .resize(size)
-        .map_err(|err| invalid_request(format!("failed to resize PTY: {err}")))
 }
 
 fn terminal_size_from_protocol(

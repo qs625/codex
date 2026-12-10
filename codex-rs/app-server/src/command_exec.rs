@@ -789,6 +789,7 @@ async fn run_command(params: RunCommandParams) {
                                     stream_stdin,
                                     delta,
                                     close_stdin,
+                                    "stdin streaming is not enabled for this command/exec",
                                 ).await
                             }
                             CommandControl::Resize { size } => {
@@ -963,16 +964,15 @@ async fn terminal_notification_connection_id(
     runtime.lock().await.notification_connection_id
 }
 
-async fn handle_process_write(
+pub(crate) async fn handle_process_write(
     session: &ProcessHandle,
     stream_stdin: bool,
     delta: Vec<u8>,
     close_stdin: bool,
+    stdin_streaming_disabled_message: &str,
 ) -> Result<(), JSONRPCErrorError> {
     if !stream_stdin {
-        return Err(invalid_request(
-            "stdin streaming is not enabled for this command/exec",
-        ));
+        return Err(invalid_request(stdin_streaming_disabled_message));
     }
     if !delta.is_empty() {
         session
@@ -982,12 +982,14 @@ async fn handle_process_write(
             .map_err(|_| invalid_request("stdin is already closed"))?;
     }
     if close_stdin {
+        // Closing drops our sender; the writer task still drains any bytes
+        // accepted above before its receiver observes EOF and closes stdin.
         session.close_stdin();
     }
     Ok(())
 }
 
-fn handle_process_resize(
+pub(crate) fn handle_process_resize(
     session: &ProcessHandle,
     size: TerminalSize,
 ) -> Result<(), JSONRPCErrorError> {
