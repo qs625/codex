@@ -262,6 +262,7 @@ pub(super) async fn enroll_remote_control_server(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::remote_control::test_support::respond_with_json;
     use crate::transport::remote_control::protocol::normalize_remote_control_url;
     use pretty_assertions::assert_eq;
     use serde_json::json;
@@ -269,7 +270,6 @@ mod tests {
     use std::sync::Arc;
     use tempfile::TempDir;
     use tokio::io::AsyncBufReadExt;
-    use tokio::io::AsyncWriteExt;
     use tokio::io::BufReader;
     use tokio::net::TcpListener;
     use tokio::net::TcpStream;
@@ -502,18 +502,5 @@ mod tests {
         }
 
         reader.into_inner()
-    }
-
-    async fn respond_with_json(mut stream: TcpStream, body: serde_json::Value) {
-        let body = body.to_string();
-        let response = format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        stream
-            .write_all(response.as_bytes())
-            .await
-            .expect("response should write");
-        stream.flush().await.expect("response should flush");
     }
 }
