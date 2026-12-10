@@ -36,6 +36,9 @@ mod config {
 }
 
 #[cfg(test)]
+mod test_support;
+
+#[cfg(test)]
 mod exec_policy {
     use crate::ConfigLayerStack;
     use crate::ConfigLayerStackOrdering;
