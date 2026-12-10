@@ -489,8 +489,6 @@ export type { ThreadGoalUpdateGoalStatus } from "./ThreadGoalUpdateGoalStatus";
 export type { ThreadGoalUpdateSource } from "./ThreadGoalUpdateSource";
 export type { ThreadGoalUpdatedNotification } from "./ThreadGoalUpdatedNotification";
 export type { ThreadId } from "./ThreadId";
-export type { ThreadInputParams } from "./ThreadInputParams";
-export type { ThreadInputResponse } from "./ThreadInputResponse";
 export type { ThreadItem } from "./ThreadItem";
 export type { ThreadLifecycleActiveFlag } from "./ThreadLifecycleActiveFlag";
 export type { ThreadLifecycleFinalStatus } from "./ThreadLifecycleFinalStatus";
