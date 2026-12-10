@@ -1239,6 +1239,7 @@ fn format_remote_control_websocket_connect_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::remote_control::test_support::respond_with_status_and_headers;
     use crate::outgoing_message::OutgoingMessage;
     use crate::transport::remote_control::ServerEvent;
     use crate::transport::remote_control::protocol::StreamId;
@@ -1262,7 +1263,6 @@ mod tests {
     use tempfile::TempDir;
     use thread_service::test_support::auth_manager_from_auth;
     use tokio::io::AsyncBufReadExt;
-    use tokio::io::AsyncWriteExt;
     use tokio::io::BufReader;
     use tokio::net::TcpListener;
     use tokio::net::TcpStream;
@@ -2582,26 +2582,5 @@ mod tests {
             panic!("expected text event, got {message:?}");
         };
         serde_json::from_str(text.as_ref()).expect("server event should deserialize")
-    }
-
-    async fn respond_with_status_and_headers(
-        mut stream: TcpStream,
-        status: &str,
-        headers: &[(&str, &str)],
-        body: &str,
-    ) {
-        let extra_headers = headers
-            .iter()
-            .map(|(name, value)| format!("{name}: {value}\r\n"))
-            .collect::<String>();
-        let response = format!(
-            "HTTP/1.1 {status}\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n{extra_headers}\r\n{body}",
-            body.len(),
-        );
-        stream
-            .write_all(response.as_bytes())
-            .await
-            .expect("response should write");
-        stream.flush().await.expect("response should flush");
     }
 }

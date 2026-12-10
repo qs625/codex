@@ -198,4 +198,6 @@ pub async fn start_remote_control(
 #[cfg(test)]
 mod segment_tests;
 #[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests;
