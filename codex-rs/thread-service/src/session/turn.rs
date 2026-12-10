@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use approval_service_api::is_guardian_reviewer_source;
+use feedback_api::feedback_tags;
 use features::Feature;
 use skill_service_api::SkillLoadOutcome;
 use skill_service_api::collect_env_var_dependencies;
@@ -26,7 +27,6 @@ use crate::client_common::build_prompt;
 use crate::compact::InitialContextInjection;
 use crate::compact::collect_user_messages;
 use crate::emit_thread_skills_update;
-use crate::feedback_tags;
 use crate::mentions::build_skill_name_counts;
 use crate::mentions::collect_explicit_plugin_mentions;
 use crate::parse_turn_item;
