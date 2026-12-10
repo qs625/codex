@@ -12,6 +12,7 @@ use protocol::openai_models::ModelPreset;
 use std::num::NonZeroU64;
 
 /// Build a provider whose auth is a shell command, for command-auth tests.
+#[expect(clippy::expect_used, reason = "test fixture built from fixed literals")]
 pub fn provider_info_with_command_auth() -> ModelProviderInfo {
     ModelProviderInfo {
         auth: Some(ModelProviderAuthInfo {
