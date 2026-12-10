@@ -276,6 +276,15 @@ pub mod test_support {
         }
     }
 
+    /// Creates an [`AbsolutePathBuf`] from a Unix-style absolute test path.
+    ///
+    /// On Windows, `/tmp/example` maps to `C:\tmp\example`.
+    #[expect(clippy::expect_used)]
+    pub fn test_absolute_path(unix_path: &str) -> AbsolutePathBuf {
+        AbsolutePathBuf::from_absolute_path(test_path_buf(unix_path))
+            .expect("test path should be absolute")
+    }
+
     /// Extension methods for converting paths into [`AbsolutePathBuf`] values in tests.
     pub trait PathExt {
         /// Converts an already absolute path into an [`AbsolutePathBuf`].
