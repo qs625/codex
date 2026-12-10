@@ -23,7 +23,7 @@ pub(super) fn has_active_backend_subscriptions(
         .any(|subscription| !matches!(subscription, PersistedSubscription::Schedule { .. }))
 }
 
-pub(super) fn xcode_26_4_mcp_elicitations_auto_deny(
+pub(crate) fn xcode_26_4_mcp_elicitations_auto_deny(
     client_name: Option<&str>,
     client_version: Option<&str>,
 ) -> bool {

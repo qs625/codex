@@ -49,6 +49,7 @@ pub(crate) use self::support::stored_thread_root_agent_metadata_with_persisted;
 pub(crate) use self::support::stored_thread_session_source_with_agent_metadata;
 pub(crate) use self::support::thread_from_stored_thread;
 pub(crate) use self::support::thread_store_resume_read_error;
+pub(crate) use self::support::xcode_26_4_mcp_elicitations_auto_deny;
 use self::support::*;
 pub(crate) use self::thread_read_activity_projection::build_display_turns_from_rollout_items;
 pub(crate) use self::thread_read_activity_projection::build_display_turns_from_rollout_items_for_thread;

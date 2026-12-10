@@ -14,6 +14,7 @@ use crate::request_processors::thread_processor::stored_thread_session_source_wi
 use crate::request_processors::thread_processor::thread_id_for_display_projection;
 use crate::request_processors::thread_processor::thread_processor_new_thread;
 use crate::request_processors::thread_processor::thread_store_resume_read_error;
+use crate::request_processors::thread_processor::xcode_26_4_mcp_elicitations_auto_deny;
 use model_service_api::SharedModelServiceApi;
 use thread_service::NativeDetachedReviewRuntime;
 use thread_service::NativeMemoryStartupConfigRuntime;
@@ -1276,17 +1277,6 @@ impl TurnRequestProcessor {
         )
         .await
     }
-}
-
-fn xcode_26_4_mcp_elicitations_auto_deny(
-    client_name: Option<&str>,
-    client_version: Option<&str>,
-) -> bool {
-    // Xcode 26.4 shipped before app-server MCP elicitation requests were
-    // client-visible. Keep elicitations auto-denied for that client line.
-    // TODO: Remove this compatibility hack once Xcode 26.4 ages out.
-    client_name == Some("Xcode")
-        && client_version.is_some_and(|version| version.starts_with("26.4"))
 }
 
 #[cfg(test)]
