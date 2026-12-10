@@ -8,7 +8,7 @@ mod native_steer_runtime;
 pub use codex::SessionThread;
 #[cfg(test)]
 pub(crate) use codex::inject_user_message_without_turn_for_test;
-pub(crate) use codex::thread_config_snapshot_sandbox_policy;
+pub use codex::thread_config_snapshot_sandbox_policy;
 pub use manager::NewThread;
 pub use manager::StartThreadOptions;
 pub use manager::ThreadAuthRuntimes;
