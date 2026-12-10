@@ -177,7 +177,7 @@ pub(super) fn serialize_thread_turns_cursor(
 pub(super) fn parse_thread_turns_cursor(
     cursor: &str,
 ) -> Result<ThreadTurnsCursor, JSONRPCErrorError> {
-    serde_json::from_str(cursor).map_err(|_| invalid_request(format!("invalid cursor: {cursor}")))
+    serde_json::from_str(cursor).map_err(|_| invalid_cursor_error(cursor))
 }
 
 #[cfg(test)]

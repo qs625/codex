@@ -434,7 +434,7 @@ impl ThreadRequestProcessor {
             Some(cursor) => {
                 let cursor = match ThreadId::from_string(&cursor) {
                     Ok(id) => id.to_string(),
-                    Err(_) => return Err(invalid_request(format!("invalid cursor: {cursor}"))),
+                    Err(_) => return Err(invalid_cursor_error(&cursor)),
                 };
                 match data.binary_search(&cursor) {
                     Ok(idx) => idx + 1,

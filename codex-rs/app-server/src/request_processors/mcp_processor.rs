@@ -507,7 +507,7 @@ impl McpServerStatusPage {
         let start = match self.cursor.as_deref() {
             Some(cursor) => match cursor.parse::<usize>() {
                 Ok(idx) => idx,
-                Err(_) => return Err(invalid_request(format!("invalid cursor: {cursor}"))),
+                Err(_) => return Err(invalid_cursor_error(cursor)),
             },
             None => 0,
         };
