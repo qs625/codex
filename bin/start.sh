@@ -31,9 +31,11 @@ export MORPHEUS_HOME="${MORPHEUS_HOME:-/root/.morpheus}"
 mkdir -p "$MORPHEUS_HOME"
 
 # This image only runs as a cloud sandbox instance, so mark it as such: the
-# app-server then seeds MORPHEUS_HOME/config.toml with `[features] collab = false`
-# before loading config, which disables the inter-agent tools (spawn_agent,
-# followup_task, list_agents, read_agent, close_agent). Set
+# app-server then seeds MORPHEUS_HOME/config.toml with
+# `[features] collab = false` / `multi_agent = false` / `enable_fanout = false`
+# and re-asserts it after every config load, which disables the inter-agent
+# tools (spawn_agent, followup_task, list_agents, read_agent, close_agent) even
+# if a project/session layer tries to re-enable them. Set
 # MORPHEUS_ENABLE_COLLAB_TOOLS=1 to opt a specific instance back in.
 export MORPHEUS_CLOUD_INSTANCE="${MORPHEUS_CLOUD_INSTANCE:-1}"
 
