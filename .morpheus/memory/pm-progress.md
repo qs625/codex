@@ -23,19 +23,23 @@ Earlier records are archived verbatim and do not override the active queue:
 
 ### 云部署 v1（主线）
 
-- 中心服务 `sia/morpheus-control` main = `44c6f29`，已上线 SCM `1.0.0.8` / image `1.0.0.10`，pod Running，
-  port 9346，`/healthz` 200，7 个 MCP 工具可用，`lark_whoami` 结构化返回。详见本文件末尾 2026-12-10 三条记录。
-- 待用户决策 `db8dda4b`：沙箱模板需 `service_center.psm.create`（A 申请权限 / B image_collection / C 先跳过）。
+- 中心服务 `sia/morpheus-control` main = `4a7e92d`，已上线 SCM `1.0.0.9` / image `1.0.0.11`，pod Running
+  （port 10078），`/healthz` = `ok store=memory`，**9 个 MCP 工具**（含 `list_instances` / `stop_instance`）。
+- 已收口：`fc2d606e` DB 降级不致命（`52e47aa`）、`3ce5e40e` list/stop 工具（`4a7e92d`）。
+- 沙箱：用户 2026-12-10 22:56 决策「先不管沙箱了」，`db8dda4b` 置为不阻塞；模板权限仍缺
+  `service_center.psm.create`。另发现 `8f8c1e4a`：沙箱未写 `mcp_servers` config，实例内拿不到中心工具。
+- 域名：`a8991a75` 待用户给 TLB reviewer（service 工单要求 reviewer ≠ operator）。
 - 待审批 RDS DDL：`120776625`（lark 两列）、`120782357`（instances 补 4 列，线上只有 2 列）。
 - `18d79ad6` / `fc2d606e` 已派 `owner_dev_2_cloudfix`（分支 `fix/db-degrade-not-fatal`）：DB 失败降级 MemoryStore +
   `MORPHEUS_CONTROL_DB_REQUIRED` + `/healthz` 标注 store 后端。
 - 未派：`3ce5e40e` list_instances/stop_instance、`b48d6575` 客户端远端 thread 连接。
 
-### UI 设计（等用户确认）
+### UI / 前端
 
-- `6239e9c0` 云端 Agent 管理页：reviewer 第三轮 PASS，`c98d4d1c`，`review.html` sha `ed58c35f…`，24 张图，
-  已用内置 Browser 打开，状态 `design_complete_awaiting_user_approval`。
-- `9ecd14d7` 输入/reply 展示改版、`247288b7` 审计视图：均 `design_complete_awaiting_user_approval`。
+- `6239e9c0` 云端 Agent 管理页：设计 reviewer 第三轮 PASS（`c98d4d1c`，`review.html` sha `ed58c35f…`，24 张图）；
+  用户 22:57 说「先把 CP 前端开发一下」即批准。已派 `owner_cp_frontend` 在 `source_workspace-dev-3` 的
+  `cloud-deploy` 分支实现（严格按 B 节 + C 节 15 条验收；list 缺失时显示空态）。
+- `9ecd14d7` 输入/reply 展示改版、`247288b7` 审计视图：仍 `design_complete_awaiting_user_approval`。
 
 ### 常驻
 
@@ -82,4 +86,19 @@ Earlier records are archived verbatim and do not override the active queue:
 - **byted_sqlx 坑**：`Endpoint::new_tce_endpoint` 会自动拼 `_read` / `_write`，PSM 必须传基名 `toutiao.mysql.sia`。我误传 `toutiao.mysql.sia_write`，导致 pod 服务启动失败、控制面 5+ 分钟不可用，已回滚并用 1.0.0.8 恢复；可靠性改造见任务 `fc2d606e`。
 - 未生效的部分：`MORPHEUS_CONTROL_DB_PSM` 仍未配置 → 目前落 MemoryStore，绑定与实例行重启即丢；RDS DDL 工单 `120776625`（lark 两列）与 `120782357`（instances 补 4 列，线上表只有 2 列）均停在 DB owner 审批。
 - 沙箱模板创建被策略拦截：`service_center.psm.create` 权限不足；现有模板 `deend56b` 是 SIA perf 镜像且 terminal 类型不允许动态注入镜像。任务 `db8dda4b` 待用户选路。
-- 前端：云端 Agent 管理页设计稿 reviewer 第三轮 PASS（`c98d4d1c`，`review.html` sha `ed58c35f…`，24 张图），已用内置 Browser 打开，状态 `design_complete_awaiting_user_approval`（任务 `6239e9c0`）。
+- 前端：云端 Agent 管理页设计稿 reviewer 第三轮 PASS（`c98d4d1c`，`review.html` sha `ed58c35f…`，24 张图），
+  用户 22:57 批准实现，已派 `owner_cp_frontend` 在 dev-3 的 `cloud-deploy` 分支开发（任务 `6239e9c0`）。
+
+### 2026-12-10 中心服务 1.0.0.9：list/stop 工具 + DB 降级（安装态生效）
+
+- `52e47aa`：DB 连接失败默认降级 MemoryStore 并打 ERROR（含 PSM 与原因）；`MORPHEUS_CONTROL_DB_REQUIRED=1` 才 fail-closed；
+  `/healthz` body 改为 `ok store=memory|mysql`；`StoreSettings` + 可注入 connector（测试不联网）；`Store::backend()`。
+- `4a7e92d`：新增 `list_instances` / `stop_instance`。列表用 `morpheus_instances LEFT JOIN morpheus_lark_profiles`，
+  9 字段对齐设计稿，`identity` 固定 `bot`（user 授权未实现，字段预留），绝不返回 secret。stop 先 `release(DB session_id)`
+  成功再摘 live client 并置 `stopped`，失败保持 `running`，已 stopped 幂等。
+- 上线：SCM `1.0.0.9` → image `1.0.0.11`，工单 `432827188` finished，cluster running / pod Running（port 10078）。
+  实机：`tools/list` 9 个工具；`list_instances` 返回 `{"instances":[]}`；`/healthz` = `ok store=memory`。
+- 仍缺：`MORPHEUS_CONTROL_DB_PSM` 未配置（RDS DDL 工单 `120776625` / `120782357` 仍在 DB owner 审批），
+  配置时 PSM 必须用基名 `toutiao.mysql.sia`（byted_sqlx 自拼 `_read`/`_write`）。
+- 域名：`netlink list-services --psm sia.cp.morpheus_control` = 0；TLB service 工单要求 reviewer ≠ operator（我即 operator），
+  待用户给 reviewer 账号（任务 `a8991a75`）。TCE 自带 `*.tce.byted.org` 入口 80/443 超时不可用。
