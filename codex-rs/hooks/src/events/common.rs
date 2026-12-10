@@ -25,6 +25,10 @@ pub(crate) fn trimmed_non_empty(text: &str) -> Option<String> {
     }
 }
 
+pub(crate) fn hook_exit_code_message(exit_code: i32) -> String {
+    format!("hook exited with code {exit_code}")
+}
+
 pub(crate) fn append_additional_context(
     entries: &mut Vec<HookOutputEntry>,
     additional_contexts_for_model: &mut Vec<String>,
