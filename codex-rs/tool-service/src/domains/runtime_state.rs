@@ -23,6 +23,7 @@ use tool_service_api::ToolName;
 
 use crate::context::TypedToolSpecRequest;
 use crate::output::FunctionToolOutput;
+use crate::support::parse_tool_arguments;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_commands_tool;
 use crate::planning::create_list_subscriptions_tool;
@@ -62,7 +63,7 @@ pub(crate) async fn dispatch(
     turn: Arc<dyn ThreadRuntimeCapability>,
     call: ToolCall,
 ) -> Result<AnyToolResult, FunctionCallError> {
-    let _args: EmptyArgs = parse_arguments(&call)?;
+    let _args: EmptyArgs = parse_tool_arguments(&call)?;
     let arguments = display_arguments(&call)?;
     let tool_name = call.tool_name.name.clone();
     session
@@ -289,18 +290,6 @@ impl TryFrom<PersistedSubscription> for ActiveSubscriptionSummary {
             },
         })
     }
-}
-
-fn parse_arguments<T>(call: &ToolCall) -> Result<T, FunctionCallError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
 }
 
 fn display_arguments(call: &ToolCall) -> Result<Value, FunctionCallError> {

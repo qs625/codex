@@ -18,7 +18,6 @@ use workflow_api::WorkflowResumeArgs;
 use workflow_api::WorkflowStartArgs;
 use workflow_api::WorkflowStatusArgs;
 use workflow_api::workflow_tool_output_json;
-use serde::de::DeserializeOwned;
 use std::sync::Arc;
 use thread_service_api::ThreadTurnCapability;
 use tool_service_api::AnyToolResult;
@@ -29,6 +28,7 @@ use tool_service_api::ToolName;
 use tool_service_api::ToolSpec;
 
 use crate::output::FunctionToolOutput;
+use crate::support::parse_tool_arguments;
 
 pub(crate) fn specs() -> Vec<ToolSpec> {
     vec![
@@ -80,7 +80,7 @@ pub(crate) async fn dispatch(
             workflow_api
                 .describe_workflow(
                     workflow_discovery_context(&turn)?,
-                    parse_arguments::<WorkflowDescribeArgs>(&call)?,
+                    parse_tool_arguments::<WorkflowDescribeArgs>(&call)?,
                 )
                 .await
                 .map_err(FunctionCallError::RespondToModel)?,
@@ -92,14 +92,14 @@ pub(crate) async fn dispatch(
                         workflow_discovery_context(&turn)?,
                         Some(Arc::clone(&turn)),
                     ),
-                    parse_arguments::<WorkflowStartArgs>(&call)?,
+                    parse_tool_arguments::<WorkflowStartArgs>(&call)?,
                 )
                 .await
                 .map_err(FunctionCallError::RespondToModel)?,
         ),
         WORKFLOW_STATUS_TOOL_NAME => workflow_output(
             workflow_api
-                .workflow_status(parse_arguments::<WorkflowStatusArgs>(&call)?)
+                .workflow_status(parse_tool_arguments::<WorkflowStatusArgs>(&call)?)
                 .await
                 .map_err(FunctionCallError::RespondToModel)?,
         ),
@@ -110,7 +110,7 @@ pub(crate) async fn dispatch(
                         workflow_discovery_context(&turn)?,
                         Some(Arc::clone(&turn)),
                     ),
-                    parse_arguments::<WorkflowResumeArgs>(&call)?,
+                    parse_tool_arguments::<WorkflowResumeArgs>(&call)?,
                 )
                 .await
                 .map_err(FunctionCallError::RespondToModel)?,
@@ -122,7 +122,7 @@ pub(crate) async fn dispatch(
                         workflow_discovery_context(&turn)?,
                         Some(Arc::clone(&turn)),
                     ),
-                    parse_arguments::<WorkflowAbortArgs>(&call)?,
+                    parse_tool_arguments::<WorkflowAbortArgs>(&call)?,
                 )
                 .await
                 .map_err(FunctionCallError::RespondToModel)?,
@@ -147,15 +147,6 @@ fn workflow_output<T: serde::Serialize>(value: T) -> Result<FunctionToolOutput, 
         .map_err(|err| {
             FunctionCallError::Fatal(format!("failed to serialize workflow tool output: {err}"))
         })
-}
-
-fn parse_arguments<T: DeserializeOwned>(call: &ToolCall) -> Result<T, FunctionCallError> {
-    serde_json::from_str(call.function_arguments()?).map_err(|err| {
-        FunctionCallError::RespondToModel(format!(
-            "failed to parse {} arguments: {err}",
-            call.tool_name
-        ))
-    })
 }
 
 fn workflow_discovery_context(
