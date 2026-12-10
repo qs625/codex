@@ -6,6 +6,7 @@ use crate::loader::curated_plugin_cache_version;
 use crate::loader::refresh_curated_plugin_cache;
 use crate::marketplace::MarketplaceError;
 use crate::marketplace::MarketplacePluginSource;
+use crate::marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH;
 use crate::marketplace::load_marketplace;
 use crate::remote_state::RemoteInstalledPlugin;
 use crate::startup_sync::curated_plugins_repo_path;
@@ -703,7 +704,7 @@ pub async fn sync_plugins_from_remote(
     let configured_plugins = configured_plugins_from_stack(&config.config_layer_stack);
     let curated_marketplace_root = curated_plugins_repo_path(manager.codex_home());
     let curated_marketplace_path = AbsolutePathBuf::try_from(
-        curated_marketplace_root.join(".agents/plugins/marketplace.json"),
+        curated_marketplace_root.join(PERSONAL_MARKETPLACE_RELATIVE_PATH),
     )
     .map_err(|_| PluginRemoteSyncError::LocalMarketplaceNotFound)?;
     let curated_marketplace = match load_marketplace(&curated_marketplace_path) {

@@ -23,7 +23,6 @@ use std::path::Path;
 
 const PERSONAL_MARKETPLACE_NAME: &str = "codex-curated";
 const PERSONAL_MARKETPLACE_DISPLAY_NAME: &str = "Personal";
-const PERSONAL_MARKETPLACE_RELATIVE_PATH: &str = ".agents/plugins/marketplace.json";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemotePluginShareCheckoutResult {
@@ -263,7 +262,7 @@ fn update_personal_marketplace(
     auth_policy: PluginAuthPolicy,
     category: Option<String>,
 ) -> Result<PersonalMarketplaceUpdate, RemotePluginCatalogError> {
-    let marketplace_path = home.join(PERSONAL_MARKETPLACE_RELATIVE_PATH);
+    let marketplace_path = home.join(marketplace::PERSONAL_MARKETPLACE_RELATIVE_PATH);
     let relative_plugin_path = personal_marketplace_relative_plugin_path(home, local_plugin_path)?;
     let mut marketplace = read_or_create_personal_marketplace(marketplace_path.as_path())?;
     let Some(marketplace_object) = marketplace.as_object_mut() else {

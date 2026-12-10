@@ -35,6 +35,7 @@ pub use load_outcome::prompt_safe_plugin_description;
 pub use manifest::find_plugin_manifest_path;
 pub use manifest::plugin_manifest_candidate_paths;
 pub use manifest::plugin_namespace_for_skill_path;
+pub use manifest::CODEX_PLUGIN_MANIFEST_RELATIVE_PATH;
 pub use runtime::DisabledPluginRuntime;
 pub use runtime::PluginLoadOutcome;
 pub use runtime::PluginRuntime;
