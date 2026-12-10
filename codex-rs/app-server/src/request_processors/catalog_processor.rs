@@ -98,7 +98,7 @@ impl CatalogPagination {
         let start = match &self.cursor {
             Some(cursor) => cursor
                 .parse::<usize>()
-                .map_err(|_| invalid_request(format!("invalid cursor: {cursor}")))?,
+                .map_err(|_| invalid_cursor_error(cursor))?,
             None => 0,
         };
 
