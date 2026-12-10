@@ -614,25 +614,7 @@ impl InProcessAppServerClient {
     /// Callers that expect a concrete response type should usually prefer
     /// [`request_typed`](Self::request_typed).
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(ClientCommand::Request {
-                request: Box::new(request),
-                response_tx,
-            })
-            .await
-            .map_err(|_| {
-                IoError::new(
-                    ErrorKind::BrokenPipe,
-                    "in-process app-server worker channel is closed",
-                )
-            })?;
-        response_rx.await.map_err(|_| {
-            IoError::new(
-                ErrorKind::BrokenPipe,
-                "in-process app-server request channel is closed",
-            )
-        })?
+        request_via_command_tx(&self.command_tx, request).await
     }
 
     /// Sends a typed client request and decodes the successful response body.
@@ -645,20 +627,7 @@ impl InProcessAppServerClient {
     where
         T: DeserializeOwned,
     {
-        let method = request_method_name(&request);
-        let response =
-            self.request(request)
-                .await
-                .map_err(|source| TypedRequestError::Transport {
-                    method: method.clone(),
-                    source,
-                })?;
-        let result = response.map_err(|source| TypedRequestError::Server {
-            method: method.clone(),
-            source,
-        })?;
-        serde_json::from_value(result)
-            .map_err(|source| TypedRequestError::Deserialize { method, source })
+        request_typed_via_command_tx(&self.command_tx, request).await
     }
 
     /// Sends a typed client notification.
@@ -793,45 +762,14 @@ impl InProcessAppServerClient {
 
 impl InProcessAppServerRequestHandle {
     pub async fn request(&self, request: ClientRequest) -> IoResult<RequestResult> {
-        let (response_tx, response_rx) = oneshot::channel();
-        self.command_tx
-            .send(ClientCommand::Request {
-                request: Box::new(request),
-                response_tx,
-            })
-            .await
-            .map_err(|_| {
-                IoError::new(
-                    ErrorKind::BrokenPipe,
-                    "in-process app-server worker channel is closed",
-                )
-            })?;
-        response_rx.await.map_err(|_| {
-            IoError::new(
-                ErrorKind::BrokenPipe,
-                "in-process app-server request channel is closed",
-            )
-        })?
+        request_via_command_tx(&self.command_tx, request).await
     }
 
     pub async fn request_typed<T>(&self, request: ClientRequest) -> Result<T, TypedRequestError>
     where
         T: DeserializeOwned,
     {
-        let method = request_method_name(&request);
-        let response =
-            self.request(request)
-                .await
-                .map_err(|source| TypedRequestError::Transport {
-                    method: method.clone(),
-                    source,
-                })?;
-        let result = response.map_err(|source| TypedRequestError::Server {
-            method: method.clone(),
-            source,
-        })?;
-        serde_json::from_value(result)
-            .map_err(|source| TypedRequestError::Deserialize { method, source })
+        request_typed_via_command_tx(&self.command_tx, request).await
     }
 }
 
@@ -921,6 +859,65 @@ impl AppServerClient {
             Self::Remote(client) => AppServerRequestHandle::Remote(client.request_handle()),
         }
     }
+}
+
+/// Sends a typed client request through the in-process command channel and
+/// returns the raw JSON-RPC result.
+///
+/// Shared by [`InProcessAppServerClient::request`] and
+/// [`InProcessAppServerRequestHandle::request`], which send the identical
+/// `ClientCommand::Request` over the same channel type.
+async fn request_via_command_tx(
+    command_tx: &mpsc::Sender<ClientCommand>,
+    request: ClientRequest,
+) -> IoResult<RequestResult> {
+    let (response_tx, response_rx) = oneshot::channel();
+    command_tx
+        .send(ClientCommand::Request {
+            request: Box::new(request),
+            response_tx,
+        })
+        .await
+        .map_err(|_| {
+            IoError::new(
+                ErrorKind::BrokenPipe,
+                "in-process app-server worker channel is closed",
+            )
+        })?;
+    response_rx.await.map_err(|_| {
+        IoError::new(
+            ErrorKind::BrokenPipe,
+            "in-process app-server request channel is closed",
+        )
+    })?
+}
+
+/// Sends a typed client request through the in-process command channel and
+/// decodes the successful response body.
+///
+/// Shared by [`InProcessAppServerClient::request_typed`] and
+/// [`InProcessAppServerRequestHandle::request_typed`].
+async fn request_typed_via_command_tx<T>(
+    command_tx: &mpsc::Sender<ClientCommand>,
+    request: ClientRequest,
+) -> Result<T, TypedRequestError>
+where
+    T: DeserializeOwned,
+{
+    let method = request_method_name(&request);
+    let response =
+        request_via_command_tx(command_tx, request)
+            .await
+            .map_err(|source| TypedRequestError::Transport {
+                method: method.clone(),
+                source,
+            })?;
+    let result = response.map_err(|source| TypedRequestError::Server {
+        method: method.clone(),
+        source,
+    })?;
+    serde_json::from_value(result)
+        .map_err(|source| TypedRequestError::Deserialize { method, source })
 }
 
 /// Extracts the JSON-RPC method name for diagnostics without extending the
