@@ -122,7 +122,7 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!("failed to start review: {err}")),
             })?;
@@ -154,7 +154,7 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 err => internal_error(format!("error creating detached review thread: {err}")),
             })?;

@@ -46,7 +46,7 @@ where
                 .map_err(|err| {
                     internal_error(format!("failed to locate thread id {thread_id}: {err}"))
                 })?
-                .ok_or_else(|| invalid_request(format!("thread not found: {thread_id}")))?,
+                .ok_or_else(|| thread_not_found_error(thread_id))?,
             false,
         )),
     }
@@ -424,7 +424,7 @@ impl ThreadGoalRequestProcessor {
             .map_err(|err| {
                 internal_error(format!("failed to locate thread id {thread_id}: {err}"))
             })?
-            .ok_or_else(|| invalid_request(format!("thread not found: {thread_id}")))?;
+            .ok_or_else(|| thread_not_found_error(thread_id))?;
         }
 
         self.state_db

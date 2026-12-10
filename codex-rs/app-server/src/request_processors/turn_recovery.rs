@@ -377,7 +377,7 @@ impl TurnRequestProcessor {
             }
             repaired.map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!(
@@ -568,7 +568,7 @@ impl TurnRequestProcessor {
             .await
             .map_err(|err| match err {
                 ProtocolErr::ThreadNotFound(thread_id) => {
-                    invalid_request(format!("thread not found: {thread_id}"))
+                    thread_not_found_error(thread_id)
                 }
                 ProtocolErr::InvalidRequest(message) => invalid_request(message),
                 err => internal_error(format!("failed to record client recovery: {err}")),
