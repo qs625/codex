@@ -30,6 +30,7 @@ use crate::request_processors::McpRequestProcessor;
 use crate::request_processors::PluginRequestProcessor;
 use crate::request_processors::ProcessExecRequestProcessor;
 use crate::request_processors::RemoteControlRequestProcessor;
+use crate::request_processors::remote_plugin_auth_from_codex_auth;
 use crate::request_processors::SearchRequestProcessor;
 use crate::request_processors::ThreadGoalRequestProcessor;
 use crate::request_processors::ThreadRequestProcessor;
@@ -72,7 +73,6 @@ use chatgpt::workspace_settings;
 use exec_server::EnvironmentManager;
 use feedback::Feedback;
 use login::AuthManager;
-use login::AuthMethod;
 use login::auth::ExternalAuth;
 use login::auth::ExternalAuthRefreshContext;
 use login::auth::ExternalAuthRefreshError;
@@ -83,7 +83,6 @@ use terminal_detection::user_agent;
 use exec_server_api::ExecEnvironmentProvider;
 use plugin_service::PluginAnalyticsEventSink;
 use plugin_service::PluginsManager;
-use plugin_service::RemotePluginAuth;
 use plugin_service::RemotePluginAuthFuture;
 use plugin_service::RemotePluginAuthProvider;
 use plugin_service_api::PluginTelemetryMetadata;
@@ -124,22 +123,10 @@ impl RemotePluginAuthProvider for LoginRemotePluginAuthProvider {
     fn remote_plugin_auth(&self) -> RemotePluginAuthFuture {
         let auth_manager = Arc::clone(&self.auth_manager);
         Box::pin(async move {
-            auth_manager
-                .auth()
-                .await
-                .as_ref()
-                .map(remote_plugin_auth_from_codex_auth)
+            let auth = auth_manager.auth().await;
+            remote_plugin_auth_from_codex_auth(auth.as_ref())
         })
     }
-}
-
-fn remote_plugin_auth_from_codex_auth(auth: &AuthMethod) -> RemotePluginAuth {
-    RemotePluginAuth::new(
-        auth.request_auth_snapshot(),
-        auth.get_account_id(),
-        auth.get_chatgpt_user_id(),
-        auth.is_workspace_account(),
-    )
 }
 
 #[derive(Clone)]

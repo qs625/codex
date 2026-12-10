@@ -685,6 +685,7 @@ async fn load_latest_config_for_request(
 }
 
 mod config_errors;
+mod remote_plugin_auth;
 mod request_errors;
 mod thread_goal_processor;
 mod thread_lifecycle;
@@ -693,6 +694,7 @@ mod thread_resume_redaction;
 mod thread_summary;
 
 use self::config_errors::*;
+pub(crate) use self::remote_plugin_auth::remote_plugin_auth_from_codex_auth;
 use self::request_errors::*;
 use self::thread_goal_processor::api_thread_goal_from_state;
 use self::thread_lifecycle::*;
