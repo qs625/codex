@@ -1,8 +1,48 @@
 use crate::ToolDefinition;
 use crate::parse_tool_input_schema;
+use crate::planning::ResponsesApiNamespace;
+use crate::planning::ResponsesApiNamespaceTool;
+use crate::planning::ToolSpec;
+use crate::planning::convert_mcp_tool_for_spec;
 use mcp_types::McpTool;
+use mcp_types::ToolInfo;
 use serde_json::Value as JsonValue;
 use serde_json::json;
+
+/// Builds a namespaced `ToolSpec` from an MCP `ToolInfo`.
+///
+/// Returns `None` when the tool has no namespace or its input schema cannot be
+/// converted. `invalid_schema_message` is the crate-specific warning text used
+/// when the schema is rejected, so each caller keeps its exact wording.
+pub(crate) fn tool_info_to_spec(
+    tool: &ToolInfo,
+    deferred: bool,
+    invalid_schema_message: &'static str,
+) -> Option<ToolSpec> {
+    let tool_name = tool.canonical_tool_name();
+    tool_name.namespace.as_ref()?;
+    let function = convert_mcp_tool_for_spec(tool, deferred, invalid_schema_message)?;
+    let description = tool
+        .namespace_description
+        .as_deref()
+        .map(str::trim)
+        .filter(|value: &&str| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            tool.connector_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value: &&str| !value.is_empty())
+                .map(|value| format!("Tools for working with {value}."))
+        })
+        .unwrap_or_default();
+
+    Some(ToolSpec::Namespace(ResponsesApiNamespace {
+        name: tool_name.namespace?,
+        description,
+        tools: vec![ResponsesApiNamespaceTool::Function(function)],
+    }))
+}
 
 pub fn parse_mcp_tool(tool: &McpTool) -> Result<ToolDefinition, serde_json::Error> {
     // OpenAI models mandate the "properties" field in the schema. Some MCP

@@ -1,8 +1,6 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use crate::planning::ResponsesApiNamespace;
-use crate::planning::ResponsesApiNamespaceTool;
 use crate::planning::ToolSpec;
 use crate::planning::create_list_mcp_resource_templates_tool;
 use crate::planning::create_list_mcp_resources_tool;
@@ -54,7 +52,7 @@ pub(crate) fn specs(request: &TypedToolSpecRequest<'_>) -> Vec<ToolSpec> {
             .mcp_tools
             .into_iter()
             .flatten()
-            .filter_map(|tool| tool_info_to_spec(tool, /*deferred*/ false)),
+            .filter_map(|tool| mcp_tool_info_to_spec(tool, /*deferred*/ false)),
     );
     // Deferred MCP tools are intentionally NOT rendered as per-tool specs. The
     // model learns about them only through `tool_search`'s server catalog and
@@ -207,34 +205,12 @@ pub(crate) async fn dispatch(
     })
 }
 
-fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
-    let tool_name = tool.canonical_tool_name();
-    let namespace_name = tool_name.namespace.as_ref()?;
-    let function = crate::planning::convert_mcp_tool_for_spec(
+fn mcp_tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
+    crate::planning::tool_info_to_spec(
         tool,
         deferred,
         "skipping MCP tool with an invalid input schema",
-    )?;
-    let description = tool
-        .namespace_description
-        .as_deref()
-        .map(str::trim)
-        .filter(|value: &&str| !value.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            tool.connector_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|value: &&str| !value.is_empty())
-                .map(|value| format!("Tools for working with {value}."))
-        })
-        .unwrap_or_default();
-
-    Some(ToolSpec::Namespace(ResponsesApiNamespace {
-        name: namespace_name.clone(),
-        description,
-        tools: vec![ResponsesApiNamespaceTool::Function(function)],
-    }))
+    )
 }
 
 async fn dispatch_mcp_tool_call(
@@ -339,7 +315,7 @@ mod tests {
             .map(|_| {
                 tools
                     .iter()
-                    .filter_map(|tool| tool_info_to_spec(tool, false))
+                    .filter_map(|tool| mcp_tool_info_to_spec(tool, false))
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
@@ -379,9 +355,9 @@ mod tests {
         crate::planning::reset_registry_for_test();
 
         let broken = rea_tool(tool_name, unsupported_one_of_schema());
-        assert!(tool_info_to_spec(&broken, false).is_none());
+        assert!(mcp_tool_info_to_spec(&broken, false).is_none());
         // Same identity and same schema: silent, no conversion.
-        assert!(tool_info_to_spec(&broken, false).is_none());
+        assert!(mcp_tool_info_to_spec(&broken, false).is_none());
         let after_repeat = crate::planning::take_schema_conversion_stats();
         assert_eq!(after_repeat.warnings, 1);
         assert_eq!(after_repeat.attempted, 1);
@@ -398,7 +374,7 @@ mod tests {
                 {"required": ["second"]}
             ]
         });
-        assert!(tool_info_to_spec(&changed, false).is_none());
+        assert!(mcp_tool_info_to_spec(&changed, false).is_none());
         let after_change = crate::planning::take_schema_conversion_stats();
         assert_eq!(after_change.warnings, 1);
         assert_eq!(after_change.attempted, 1);
@@ -407,7 +383,7 @@ mod tests {
         // A fixed schema converts, and the stale rejection is dropped.
         let mut fixed = broken;
         fixed.tool.input_schema = json!({"type": "object", "properties": {}});
-        assert!(tool_info_to_spec(&fixed, false).is_some());
+        assert!(mcp_tool_info_to_spec(&fixed, false).is_some());
         let after_fix = crate::planning::take_schema_conversion_stats();
         assert_eq!(after_fix.warnings, 0);
         assert_eq!(after_fix.attempted, 1);
@@ -421,10 +397,10 @@ mod tests {
         // Both modes run the same schema validation, so a tool rejected in one
         // is rejected in the other; the memory must not report it twice.
         let tool = rea_tool("dedup_shared_modes", unsupported_one_of_schema());
-        assert!(tool_info_to_spec(&tool, false).is_none());
-        assert!(tool_info_to_spec(&tool, true).is_none());
-        assert!(tool_info_to_spec(&tool, false).is_none());
-        assert!(tool_info_to_spec(&tool, true).is_none());
+        assert!(mcp_tool_info_to_spec(&tool, false).is_none());
+        assert!(mcp_tool_info_to_spec(&tool, true).is_none());
+        assert!(mcp_tool_info_to_spec(&tool, false).is_none());
+        assert!(mcp_tool_info_to_spec(&tool, true).is_none());
 
         let stats = crate::planning::take_schema_conversion_stats();
         assert_eq!(stats.warnings, 1, "one warning per rejected tool");
@@ -514,7 +490,7 @@ mod tests {
         let specs = tools
             .iter()
             .map(|tool| {
-                tool_info_to_spec(tool, false).unwrap_or_else(|| {
+                mcp_tool_info_to_spec(tool, false).unwrap_or_else(|| {
                     panic!("exact-5 fixture must expose {}", tool.tool.name)
                 })
             })

@@ -44,6 +44,7 @@ pub(crate) use dynamic_tool::parse_dynamic_tool;
 pub(crate) use hosted_spec::WebSearchToolOptions;
 pub(crate) use hosted_spec::create_web_search_tool;
 pub(crate) use mcp_tool::parse_mcp_tool;
+pub(crate) use mcp_tool::tool_info_to_spec;
 pub(crate) use mcp_schema_rejection::convert_mcp_tool_for_spec;
 #[cfg(test)]
 pub(crate) use mcp_schema_rejection::reset_registry_for_test;

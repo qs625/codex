@@ -479,7 +479,11 @@ fn build_dynamic_search_text(tool: &protocol::dynamic_tools::DynamicToolSpec) ->
 }
 
 fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearchInfo> {
-    let spec = tool_info_to_spec(tool, deferred)?;
+    let spec = crate::planning::tool_info_to_spec(
+        tool,
+        deferred,
+        "skipping discoverable MCP tool with an invalid input schema",
+    )?;
     let source_name = tool
         .connector_name
         .as_deref()
@@ -500,36 +504,6 @@ fn tool_info_to_search_info(tool: &ToolInfo, deferred: bool) -> Option<ToolSearc
     });
 
     ToolSearchInfo::from_spec(build_mcp_search_text(tool), spec, source_info)
-}
-
-fn tool_info_to_spec(tool: &ToolInfo, deferred: bool) -> Option<ToolSpec> {
-    let tool_name = tool.canonical_tool_name();
-    tool_name.namespace.as_ref()?;
-    let function = crate::planning::convert_mcp_tool_for_spec(
-        tool,
-        deferred,
-        "skipping discoverable MCP tool with an invalid input schema",
-    )?;
-    let description = tool
-        .namespace_description
-        .as_deref()
-        .map(str::trim)
-        .filter(|value: &&str| !value.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            tool.connector_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|value: &&str| !value.is_empty())
-                .map(|value| format!("Tools for working with {value}."))
-        })
-        .unwrap_or_default();
-
-    Some(ToolSpec::Namespace(ResponsesApiNamespace {
-        name: tool_name.namespace?,
-        description,
-        tools: vec![ResponsesApiNamespaceTool::Function(function)],
-    }))
 }
 
 fn build_mcp_search_text(info: &ToolInfo) -> String {
