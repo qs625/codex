@@ -198,11 +198,7 @@ pub(super) async fn ensure_conversation_listener(
         .await
     {
         Ok(info) => info.session_id,
-        Err(_) => {
-            return Err(invalid_request(format!(
-                "thread not found: {conversation_id}"
-            )));
-        }
+        Err(_) => return Err(thread_not_found_error(conversation_id)),
     };
     if let Some(thread_state) = listener_task_context
         .thread_state_manager
@@ -230,11 +226,7 @@ pub(super) async fn ensure_conversation_listener(
     {
         Ok(Some(conversation)) => conversation,
         Ok(None) => return Ok(EnsureConversationListenerResult::Attached),
-        Err(_) => {
-            return Err(invalid_request(format!(
-                "thread not found: {conversation_id}"
-            )));
-        }
+        Err(_) => return Err(thread_not_found_error(conversation_id)),
     };
     let (thread_state, inserted_subscription) = {
         let pending_thread_unloads = listener_task_context.pending_thread_unloads.lock().await;
