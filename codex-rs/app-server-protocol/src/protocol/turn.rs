@@ -171,6 +171,28 @@ pub struct TurnSteerResponse {
 }
 
 #[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadInputParams {
+    pub thread_id: String,
+    pub input: Vec<UserInput>,
+}
+
+/// Acknowledgement that the input was accepted for the thread.
+///
+/// The response intentionally carries no turn identity: `thread/input` is a
+/// turn-agnostic submission. When the thread is idle the input starts a new
+/// turn immediately; when a turn is active the input is queued and consumed by
+/// the next turn. Callers observe progress through thread/turn notifications,
+/// not through this response.
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "schema-export", ts(export))]
+pub struct ThreadInputResponse {}
+
+#[cfg_attr(feature = "schema-export", derive(JsonSchema, TS))]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema-export", ts(export))]
