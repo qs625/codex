@@ -12,7 +12,7 @@ use serde_json::json;
 /// Builds a namespaced `ToolSpec` from an MCP `ToolInfo`.
 ///
 /// Returns `None` when the tool has no namespace or its input schema cannot be
-/// converted. `invalid_schema_message` is the crate-specific warning text used
+/// converted. `invalid_schema_message` is the caller-specific warning text used
 /// when the schema is rejected, so each caller keeps its exact wording.
 pub(crate) fn tool_info_to_spec(
     tool: &ToolInfo,
