@@ -4820,8 +4820,7 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
 }
 
 /// PM risk check: a root registered by thread id (not path key) must still be
-/// discoverable so the child-spawn path derivation (done by `thread_spawn_source`
-/// in `multi_agent`, which reads the parent path via `current_agent_path`) can
+/// discoverable so the real child-spawn derivation (`thread_spawn_source`) can
 /// compute `<root_path>/<task_name>` and pass it to the spawn plan.
 #[tokio::test]
 async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation() {
@@ -4856,10 +4855,17 @@ async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation
             .and_then(|metadata| metadata.agent_path),
         Some(root_path.clone())
     );
+    // Lock the key semantics: the root must NOT be registered under a path key.
+    // A regression back to path-keyed root registration would make this fail.
+    assert_eq!(
+        harness.control.state.agent_id_for_path(&root_path),
+        None,
+        "root must not be path-keyed"
+    );
 
-    // This is exactly what `thread_spawn_source` does: read the parent agent
-    // path (from the thread-keyed root registration) and join the task name.
-    // The plan itself never derives a path; the caller must supply it.
+    // Resolve the parent path exactly as the spawn entrypoint does: read the
+    // thread-keyed root path and inject it into the parent session source, then
+    // let the real `thread_spawn_source` derive `<parent>/<task_name>`.
     let parent_path = harness
         .control
         .current_agent_path(root_thread_id, &SessionSource::Exec);
@@ -4867,22 +4873,36 @@ async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation
         parent_path, root_path,
         "thread-keyed root must resolve as the parent path"
     );
-    let derived_child_path = parent_path
-        .join("child_task")
-        .expect("child path join");
+    let parent_session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+        parent_thread_id: root_thread_id,
+        depth: 0,
+        agent_path: Some(parent_path),
+        agent_nickname: None,
+        agent_role: None,
+    });
+    let child_source = crate::agent::spawn_support::thread_spawn_source(
+        root_thread_id,
+        &parent_session_source,
+        1,
+        None,
+        Some("child_task".to_string()),
+    )
+    .expect("thread_spawn_source should derive a child path");
+    let derived_child_path = child_source
+        .get_agent_path()
+        .expect("derived child source should carry an agent path");
+    assert_eq!(
+        derived_child_path,
+        root_path.join("child_task").expect("child path join"),
+        "thread_spawn_source must derive <root_path>/<task_name>"
+    );
 
     let child_thread_id = harness
         .control
         .spawn_agent_with_metadata(
             harness.config.clone(),
             text_input("child task"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(derived_child_path.clone()),
-                agent_nickname: None,
-                agent_role: None,
-            })),
+            Some(child_source),
             SpawnAgentOptions::default(),
         )
         .await
