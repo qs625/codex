@@ -1,0 +1,294 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+const { InterAgentStore } = require("./interAgentStore.cjs");
+const {
+  INTER_AGENT_TOOL_NAMES,
+  INTER_AGENT_TOOL_SPECS,
+  executeInterAgentTool,
+  toolLifecycleStatus,
+} = require("./interAgentTool.cjs");
+
+function makeStore() {
+  return new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+}
+
+function makeDeps(overrides = {}) {
+  const store = overrides.store ?? makeStore();
+  const started = [];
+  const sent = [];
+  const archived = [];
+  let nextThread = 1;
+  const threads = [];
+  const deps = {
+    store,
+    callerThreadId: "caller-1",
+    callerAgentPath: "/self",
+    callerCwd: "/repo/main",
+    startThread: async (payload) => {
+      started.push(payload);
+      const thread = { id: `thread-${nextThread++}`, lifecycleStatus: { type: "active", activeFlags: [] } };
+      threads.push(thread);
+      return { thread };
+    },
+    sendInput: async (threadId, text) => {
+      sent.push({ threadId, text });
+    },
+    archiveThread: async (threadId) => {
+      archived.push(threadId);
+    },
+    threads: async () => threads,
+    ...overrides.deps,
+  };
+  return { deps, started, sent, archived, threads, store };
+}
+
+test("spawn_agent assigns a child path, parent link and nickname", async () => {
+  const { deps, started, sent, store } = makeDeps();
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "owner_dev", message: "do the work" },
+    deps,
+  );
+  assert.equal(result.isError, false);
+  const payload = result.structuredContent;
+  assert.equal(payload.agentPath, "/self/owner_dev");
+  assert.equal(payload.taskName, "owner_dev");
+  assert.equal(payload.threadId, "thread-1");
+  assert.ok(payload.nickname);
+  assert.equal(started[0].agentPath, "/self/owner_dev");
+  assert.equal(started[0].cwd, "/repo/main");
+  assert.deepEqual(sent, [{ threadId: "thread-1", text: "do the work" }]);
+  const record = store.getByPath("/self/owner_dev");
+  assert.equal(record.threadId, "thread-1");
+  assert.equal(record.parentThreadId, "caller-1");
+});
+
+test("duplicate task names get a deterministic numeric suffix", async () => {
+  const { deps } = makeDeps();
+  const first = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const second = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "b" }, deps);
+  assert.equal(first.structuredContent.agentPath, "/self/worker");
+  assert.equal(second.structuredContent.agentPath, "/self/worker_2");
+});
+
+test("nicknames stay unique with the protocol ordinal suffix", async () => {
+  const { deps, store } = makeDeps();
+  const nicknames = new Set();
+  for (let index = 0; index < 120; index += 1) {
+    const spawned = await executeInterAgentTool(
+      "spawn_agent",
+      { task_name: `worker_${index}`, message: "a" },
+      deps,
+    );
+    assert.equal(spawned.isError, false);
+    nicknames.add(spawned.structuredContent.nickname);
+  }
+  assert.equal(nicknames.size, 120);
+  assert.equal(store.list().length, 120);
+});
+
+test("a failed thread/start releases the reserved name", async () => {
+  const { deps, store } = makeDeps({
+    deps: {
+      startThread: async () => {
+        throw new Error("boom");
+      },
+    },
+  });
+  const result = await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  assert.equal(result.isError, true);
+  assert.equal(store.getByPath("/self/worker"), null);
+});
+
+test("spawn_agent refuses to guess a parent when the caller path is unknown", async () => {
+  const { deps, started, store } = makeDeps({ deps: { callerAgentPath: null } });
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "a" },
+    deps,
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "unknown_caller");
+  assert.deepEqual(started, []);
+  assert.deepEqual(store.list(), []);
+});
+
+test("spawn_agent keeps the name reserved when the thread cannot be attached", async () => {
+  const { deps, store } = makeDeps();
+  // Force attachThread to miss: reserve, then bind the row out from under it.
+  const realAllocate = store.allocatePath.bind(store);
+  store.allocatePath = (options) => {
+    const allocated = realAllocate(options);
+    store.attachThread({
+      agentPath: allocated.agentPath,
+      threadId: "already-bound",
+      parentThreadId: null,
+    });
+    return allocated;
+  };
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "a" },
+    deps,
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "not_reserved");
+  assert.match(result.structuredContent.error.message, /thread-1 exists/);
+  // The path stays bound rather than being freed for a duplicate thread.
+  assert.equal(store.getByPath("/self/worker").threadId, "already-bound");
+});
+
+test("followup_task resolves an agent path and rejects unknown targets", async () => {
+  const { deps, sent } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const ok = await executeInterAgentTool(
+    "followup_task",
+    { target: "/self/worker", content: [{ type: "text", text: "status?" }] },
+    deps,
+  );
+  assert.equal(ok.isError, false);
+  assert.deepEqual(sent.at(-1), { threadId: "thread-1", text: "status?" });
+
+  const byThread = await executeInterAgentTool(
+    "followup_task",
+    { target: "thread-1", content: [{ type: "text", text: "again" }] },
+    deps,
+  );
+  assert.equal(byThread.isError, false);
+
+  const missing = await executeInterAgentTool(
+    "followup_task",
+    { target: "/self/nobody", content: [{ type: "text", text: "x" }] },
+    deps,
+  );
+  assert.equal(missing.isError, true);
+  assert.equal(missing.structuredContent.error.code, "target_not_found");
+});
+
+test("list_agents and read_agent report stored identity plus live status", async () => {
+  const { deps } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const listed = await executeInterAgentTool("list_agents", {}, deps);
+  assert.equal(listed.isError, false);
+  assert.deepEqual(listed.structuredContent.agents, [
+    {
+      agentName: "/self",
+      agentNickname: null,
+      agentRole: null,
+      lifecycleStatus: "running",
+    },
+    {
+      agentName: "/self/worker",
+      agentNickname: listed.structuredContent.agents[1].agentNickname,
+      agentRole: null,
+      lifecycleStatus: "running",
+    },
+  ]);
+
+  const filteredOut = await executeInterAgentTool("list_agents", { path_prefix: "/other" }, deps);
+  assert.deepEqual(filteredOut.structuredContent.agents, []);
+
+  // Relative prefixes resolve against the caller's path and stay segment-aware.
+  const relative = await executeInterAgentTool("list_agents", { path_prefix: "worker" }, deps);
+  assert.deepEqual(relative.structuredContent.agents.map((agent) => agent.agentName), [
+    "/self/worker",
+  ]);
+  const segmentMiss = await executeInterAgentTool("list_agents", { path_prefix: "work" }, deps);
+  assert.deepEqual(segmentMiss.structuredContent.agents, []);
+
+  const read = await executeInterAgentTool("read_agent", { target: "/self/worker" }, deps);
+  assert.equal(read.isError, false);
+  assert.equal(read.structuredContent.agent.agentName, "/self/worker");
+  assert.equal(read.structuredContent.agent.lifecycleStatus, "running");
+
+  const missing = await executeInterAgentTool("read_agent", { target: "/self/nobody" }, deps);
+  assert.equal(missing.structuredContent.error.code, "target_not_found");
+});
+
+test("list_agents never leaks agents from another root tree", async () => {
+  const { deps, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  // A different root tree lives in the same client store.
+  const other = store.allocatePath({ parentPath: "/other_project", taskName: "worker" });
+  store.attachThread({ agentPath: other.agentPath, threadId: "thread-other", parentThreadId: "x" });
+  const listed = await executeInterAgentTool("list_agents", {}, deps);
+  assert.deepEqual(listed.structuredContent.agents.map((agent) => agent.agentName), [
+    "/self",
+    "/self/worker",
+  ]);
+  // An absolute prefix is global, exactly like the protocol.
+  const global = await executeInterAgentTool(
+    "list_agents",
+    { path_prefix: "/other_project" },
+    deps,
+  );
+  assert.deepEqual(global.structuredContent.agents.map((agent) => agent.agentName), [
+    "/other_project/worker",
+  ]);
+
+  // Cross-tree addressing is rejected even when the full path is known.
+  for (const tool of ["followup_task", "read_agent", "close_agent"]) {
+    const args =
+      tool === "followup_task"
+        ? { target: "/other_project/worker", content: [{ type: "text", text: "x" }] }
+        : { target: "/other_project/worker" };
+    const result = await executeInterAgentTool(tool, args, deps);
+    assert.equal(result.isError, true);
+    assert.equal(result.structuredContent.error.code, "target_not_found");
+  }
+});
+
+test("close_agent archives descendants children-first and makes them unaddressable", async () => {
+  const { deps, archived, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  // Spawn a grandchild whose caller path is the worker.
+  const workerDeps = { ...deps, callerAgentPath: "/self/worker", callerThreadId: "thread-1" };
+  await executeInterAgentTool("spawn_agent", { task_name: "helper", message: "b" }, workerDeps);
+  const closed = await executeInterAgentTool("close_agent", { target: "/self/worker" }, deps);
+  assert.equal(closed.isError, false);
+  assert.equal(closed.structuredContent.previous_status, "running");
+  // The client owns the tree, so it archives each thread itself.
+  assert.deepEqual(archived, ["thread-2", "thread-1"]);
+  assert.notEqual(store.getByPath("/self/worker").closedAt, null);
+  assert.notEqual(store.getByPath("/self/worker/helper").closedAt, null);
+  assert.equal(store.resolveTarget("/self/worker"), null);
+
+  const followup = await executeInterAgentTool(
+    "followup_task",
+    { target: "/self/worker", content: [{ type: "text", text: "x" }] },
+    deps,
+  );
+  assert.equal(followup.structuredContent.error.code, "target_not_found");
+
+  const missing = await executeInterAgentTool("close_agent", { target: "/self/nobody" }, deps);
+  assert.equal(missing.structuredContent.error.code, "target_not_found");
+});
+
+test("tool specs publish all five inter-agent tools with strict schemas", () => {
+  assert.deepEqual(
+    INTER_AGENT_TOOL_SPECS.map((spec) => spec.name),
+    INTER_AGENT_TOOL_NAMES,
+  );
+  for (const spec of INTER_AGENT_TOOL_SPECS) {
+    assert.equal(spec.inputSchema.type, "object");
+    assert.equal(spec.inputSchema.additionalProperties, false);
+  }
+  const spawn = INTER_AGENT_TOOL_SPECS.find((spec) => spec.name === "spawn_agent");
+  assert.deepEqual(spawn.inputSchema.required, ["task_name", "message"]);
+  const followup = INTER_AGENT_TOOL_SPECS.find((spec) => spec.name === "followup_task");
+  assert.deepEqual(followup.inputSchema.required, ["target", "content"]);
+});
+
+test("lifecycle status maps app-server states into agent statuses", () => {
+  assert.equal(toolLifecycleStatus({ lifecycleStatus: { type: "active", activeFlags: [] } }), "running");
+  assert.deepEqual(
+    toolLifecycleStatus({ lifecycleStatus: { type: "final", result: { type: "completed", lastAgentMessage: "done" } } }),
+    { completed: "done" },
+  );
+  assert.deepEqual(
+    toolLifecycleStatus({ lifecycleStatus: { type: "systemError", message: "bad" } }),
+    { errored: "bad" },
+  );
+  assert.equal(toolLifecycleStatus({ lifecycleStatus: { type: "notLoaded" } }), "shutdown");
+});

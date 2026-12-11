@@ -16,6 +16,11 @@ const {
   executeProjectTaskTool,
 } = require("./projectTaskTool.cjs");
 const {
+  INTER_AGENT_TOOL_SPECS,
+  executeInterAgentTool,
+  isInterAgentToolName,
+} = require("./interAgentTool.cjs");
+const {
   SCHEDULE_TOOLS,
   isScheduleToolName,
   executeScheduleTool,
@@ -277,6 +282,50 @@ function callProjectTaskTool(input, { threadId, adapter }) {
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
 }
+
+// Run one client-owned inter-agent tool. Agent identity comes from the client
+// store; thread facts come from app-server through the adapter. The tool
+// returns a complete CallToolResult, passed through untouched.
+async function callInterAgentTool(toolName, input, { threadId, adapter }) {
+  let store = null;
+  try {
+    store = adapter.interAgentStore?.() ?? null;
+  } catch {
+    store = null;
+  }
+  let callerAgentPath =
+    typeof threadId === "string" && threadId
+      ? (adapter.threadAgentPath?.(threadId) ?? null)
+      : null;
+  if (!callerAgentPath && typeof threadId === "string" && threadId) {
+    // The caller may be a thread the client has not listed yet. One list call
+    // fills the identity map so the child path nests under the real parent
+    // instead of landing at the root.
+    try {
+      await adapter.listThreadsForAgents?.();
+    } catch {
+      // Fall through: without an identity the tool reports its own typed error.
+    }
+    callerAgentPath = adapter.threadAgentPath?.(threadId) ?? null;
+  }
+  const result = await executeInterAgentTool(toolName, input, {
+    store,
+    callerThreadId: threadId ?? null,
+    callerAgentPath,
+    callerCwd:
+      typeof threadId === "string" && threadId
+        ? (adapter.threadCwd?.(threadId) ?? null)
+        : null,
+    threads: () => adapter.listThreadsForAgents?.(),
+    startThread: (payload) => adapter.startAgentThread?.(payload),
+    sendInput: (targetThreadId, text) =>
+      adapter.sendAgentInput?.(targetThreadId, text),
+    archiveThread: (targetThreadId) =>
+      adapter.archiveAgentThread?.(targetThreadId),
+  });
+  return { mcpResult: result };
+}
+
 function supportedUrl(value) {
   if (typeof value === "string" && path.isAbsolute(value)) return pathToFileURL(value).href;
   let url;
@@ -559,6 +608,7 @@ function createBrowserMcpTools(adapter) {
     tools: [
       browserTool,
       projectTaskTool,
+      ...INTER_AGENT_TOOL_SPECS,
       artifactTool,
       replyTool,
       ...SCHEDULE_TOOLS,
@@ -570,6 +620,9 @@ function createBrowserMcpTools(adapter) {
     async callTool(toolName, input, { threadId, signal }) {
       if (toolName === PROJECT_TASK_TOOL_NAME) {
         return callProjectTaskTool(input, { threadId, adapter });
+      }
+      if (isInterAgentToolName(toolName)) {
+        return callInterAgentTool(toolName, input, { threadId, adapter });
       }
       if (toolName === ARTIFACT_TOOL_NAME) {
         return artifactCallResult(normalizeArtifactArguments(input));

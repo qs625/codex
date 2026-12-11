@@ -172,6 +172,13 @@ app.whenReady().then(async () => {
     getProjectTaskStore: () => null,
     threadCwdById: new Map(),
     broadcastProjectTasksChanged: () => {},
+    // Inter-agent tools are client-owned too. The fixture has no thread
+    // lifecycle, so keep these seams inert but present.
+    interAgentStore: () => null,
+    listThreadsForAgents: async () => [],
+    startAgentThread: async () => { throw new Error("fixture: startAgentThread unavailable"); },
+    sendAgentInput: async () => { throw new Error("fixture: sendAgentInput unavailable"); },
+    archiveAgentThread: async () => { throw new Error("fixture: archiveAgentThread unavailable"); },
     // Exercise the production `/self` app-ui seam against the real root
     // renderer. thread-A/thread-B are not `/self` threads, so they must never
     // see it; the dedicated self thread does.
