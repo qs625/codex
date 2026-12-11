@@ -635,14 +635,16 @@ async function closeAgent(args, deps) {
     try {
       await archiveThread(target.threadId);
       const closed = store.close(target.agentPath);
-      if (!closed.ok) {
+      if (!closed || !closed.ok) {
         const suffix =
           alreadyClosed.length > 0
             ? ` (already closed before the failure: ${alreadyClosed.join(", ")})`
             : "";
         return errorResult(
           "close_failed",
-          `Archived ${target.agentPath} but could not record it as closed${suffix}: ${closed.error.message}`,
+          `Archived ${target.agentPath} but could not record it as closed${suffix}: ${
+            closed?.error?.message ?? "unknown store error"
+          }`,
         );
       }
     } catch (error) {

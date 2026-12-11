@@ -328,7 +328,7 @@ test("close_agent names the already-closed children when archiving fails midway"
 });
 
 test("close_agent fails when the archive succeeds but the closed state cannot be recorded", async () => {
-  const { deps, store } = makeDeps();
+  const { deps, store, archived } = makeDeps();
   await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
   const realClose = store.close.bind(store);
   store.close = (target) =>
@@ -338,8 +338,20 @@ test("close_agent fails when the archive succeeds but the closed state cannot be
   const closed = await executeInterAgentTool("close_agent", { target: "/self/worker" }, deps);
   assert.equal(closed.isError, true);
   assert.equal(closed.structuredContent.error.code, "close_failed");
+  // The thread was archived before the store write failed.
+  assert.deepEqual(archived, ["thread-1"]);
   assert.match(closed.structuredContent.error.message, /Archived \/self\/worker/);
   assert.match(closed.structuredContent.error.message, /disk full/);
+});
+
+test("close_agent degrades to a typed error when store.close returns nothing", async () => {
+  const { deps, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  store.close = () => undefined;
+  const closed = await executeInterAgentTool("close_agent", { target: "/self/worker" }, deps);
+  assert.equal(closed.isError, true);
+  assert.equal(closed.structuredContent.error.code, "close_failed");
+  assert.match(closed.structuredContent.error.message, /unknown store error/);
 });
 
 test("close_agent archives descendants children-first and makes them unaddressable", async () => {
