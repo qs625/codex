@@ -16,7 +16,10 @@ const {
 } = require("./projectTaskStore.cjs");
 const { InterAgentStore } = require("./interAgentStore.cjs");
 const { registerThreadIdentity } = require("./threadIdentity.cjs");
-const { retireAgentIdentities, retireAgentSubtree } = require("./archiveIdentity.cjs");
+const {
+  archiveThreadIdentityCleanup,
+  deleteAgentIdentityCleanup,
+} = require("./archiveIdentity.cjs");
 const { ScheduleStore } = require("./scheduleStore.cjs");
 const {
   recomputeNextFire,
@@ -477,6 +480,13 @@ const browserMcpAdapter = {
         parentThreadId: record.parentThreadId,
       },
     });
+  },
+  // Called when a spawn finishes without attaching (attach failed). Clears the
+  // in-flight flag so list backfill stops skipping the thread.
+  onAgentThreadSettled: (threadId) => {
+    if (typeof threadId === "string" && threadId) {
+      pendingAgentSpawnThreadIds.delete(threadId);
+    }
   },
   // Inter-agent follow-up/spawn goes through the turn-agnostic `thread/input`
   // RPC: idle threads start a turn immediately, active threads queue for the
@@ -1800,7 +1810,7 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   // listed/addressable (`closed_at IS NULL`). The server archive cascades to the
   // subtree, so retire the client subtree as well. Idempotent: `close_agent`
   // may have closed rows already, and repeat archive must not error.
-  retireAgentSubtree(getInterAgentStore(), threadId);
+  archiveThreadIdentityCleanup(getInterAgentStore(), threadId);
   return { ok: true };
 });
 
@@ -1814,10 +1824,9 @@ ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
     purgeSchedulesForThread(deletedThreadId);
   }
   // Always retire the requested thread too: `AlreadyDeleted` returns an empty
-  // list, but its client identity must still be closed (the ghost-agent case).
-  const store = getInterAgentStore();
-  retireAgentIdentities(store, threadId);
-  retireAgentIdentities(store, deletedThreadIds);
+  // list, but its client identity (and its subtree) must still be closed (the
+  // ghost-agent case).
+  deleteAgentIdentityCleanup(getInterAgentStore(), threadId, deletedThreadIds);
   return response;
 });
 

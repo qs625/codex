@@ -457,7 +457,13 @@ async function spawnAgent(args, deps) {
   });
   if (!attached.ok) {
     // The thread already exists, so the name must stay taken; releasing it
-    // would let a retry create a second thread at the same path.
+    // would let a retry create a second thread at the same path. Still settle
+    // the in-flight spawn so list backfill stops skipping this thread.
+    try {
+      deps.onThreadSettled?.(threadId);
+    } catch {
+      // Cleanup is best-effort.
+    }
     return errorResult(
       attached.error.code,
       `${attached.error.message} (thread ${threadId} exists at ${allocation.agentPath})`,

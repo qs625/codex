@@ -189,6 +189,25 @@ test("spawn_agent keeps the name reserved when the thread cannot be attached", a
   assert.equal(store.getByPath("/self/worker").threadId, "already-bound");
 });
 
+test("spawn_agent settles the in-flight flag when attach fails", async () => {
+  const settled = [];
+  const { deps, store } = makeDeps({ deps: { onThreadSettled: (id) => settled.push(id) } });
+  const realAllocate = store.allocatePath.bind(store);
+  store.allocatePath = (options) => {
+    const allocated = realAllocate(options);
+    store.attachThread({ agentPath: allocated.agentPath, threadId: "already-bound", parentThreadId: null });
+    return allocated;
+  };
+  const result = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "a" },
+    deps,
+  );
+  assert.equal(result.isError, true);
+  // The just-started thread must be settled so list backfill stops skipping it.
+  assert.deepEqual(settled, ["thread-1"]);
+});
+
 test("followup_task resolves an agent path and rejects unknown targets", async () => {
   const { deps, sent } = makeDeps();
   await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);

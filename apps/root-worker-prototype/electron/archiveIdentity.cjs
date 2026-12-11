@@ -18,7 +18,15 @@ function retireAgentIdentities(store, threadIds) {
       continue;
     }
     try {
-      store.closeByThreadId(threadId);
+      const result = store.closeByThreadId(threadId);
+      // closeByThreadId reports store failures as { ok:false } instead of
+      // throwing, so check the result, not just the try/catch.
+      if (result && result.ok === false) {
+        console.warn(
+          "[prototype] inter-agent identity close skipped",
+          result.error?.message ?? result.error?.code ?? "store_error",
+        );
+      }
     } catch (error) {
       console.warn(
         "[prototype] inter-agent identity close skipped",
@@ -47,7 +55,34 @@ function retireAgentSubtree(store, threadId) {
   retireAgentIdentities(store, ids);
 }
 
+/// Post-archive identity cleanup for the `codex:archiveThread` handler.
+/// The server archive cascades to the subtree, so retire the client subtree.
+function archiveThreadIdentityCleanup(store, threadId) {
+  retireAgentSubtree(store, threadId);
+}
+
+/// Post-delete identity cleanup for the `codex:deleteAgent` handler. Retires
+/// the requested thread (even when the server returns an empty list on
+/// AlreadyDeleted) plus every thread the server reported as deleted, each with
+/// its client subtree.
+function deleteAgentIdentityCleanup(store, requestedThreadId, deletedThreadIds) {
+  const ids = new Set();
+  if (typeof requestedThreadId === "string" && requestedThreadId) {
+    ids.add(requestedThreadId);
+  }
+  for (const id of Array.isArray(deletedThreadIds) ? deletedThreadIds : []) {
+    if (typeof id === "string" && id) {
+      ids.add(id);
+    }
+  }
+  for (const id of ids) {
+    retireAgentSubtree(store, id);
+  }
+}
+
 module.exports = {
+  archiveThreadIdentityCleanup,
+  deleteAgentIdentityCleanup,
   retireAgentIdentities,
   retireAgentSubtree,
 };

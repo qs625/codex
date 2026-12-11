@@ -79,3 +79,73 @@ test("archiving a root retires its live subtree via the client parent chain", ()
   assert.deepEqual(store.list().map((record) => record.threadId), ["other"]);
   store.dispose();
 });
+
+
+test("retireAgentIdentities checks the closeByThreadId result, not just throws", () => {
+  // A store whose closeByThreadId reports failure via {ok:false} (it does not
+  // throw on store errors). The helper must observe the result; a failure is
+  // logged and swallowed, never thrown into the lifecycle operation.
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.map(String).join(" "));
+  try {
+    const failingStore = {
+      closeByThreadId() {
+        return { ok: false, error: { code: "store_error", message: "disk gone" } };
+      },
+    };
+    assert.doesNotThrow(() => retireAgentIdentities(failingStore, "thread-1"));
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /disk gone/);
+});
+
+const {
+  archiveThreadIdentityCleanup,
+  deleteAgentIdentityCleanup,
+} = require("./archiveIdentity.cjs");
+
+test("archiveThreadIdentityCleanup retires the archived thread and its subtree", () => {
+  const store = makeStore();
+  store.registerIdentity({ agentPath: "/project", threadId: "root", parentThreadId: null });
+  store.registerIdentity({ agentPath: "/project/a", threadId: "a", parentThreadId: "root" });
+  store.registerIdentity({ agentPath: "/other", threadId: "other", parentThreadId: null });
+
+  archiveThreadIdentityCleanup(store, "root");
+
+  assert.notEqual(store.getByThreadId("root").closedAt, null);
+  assert.notEqual(store.getByThreadId("a").closedAt, null);
+  assert.equal(store.getByThreadId("other").closedAt, null);
+  store.dispose();
+});
+
+test("deleteAgentIdentityCleanup retires requested id on empty AlreadyDeleted list", () => {
+  const store = makeStore();
+  store.registerIdentity({ agentPath: "/project", threadId: "root", parentThreadId: null });
+  store.registerIdentity({ agentPath: "/project/a", threadId: "a", parentThreadId: "root" });
+
+  // AlreadyDeleted: server returns no deletedThreadIds.
+  deleteAgentIdentityCleanup(store, "root", []);
+
+  assert.notEqual(store.getByThreadId("root").closedAt, null);
+  assert.notEqual(store.getByThreadId("a").closedAt, null);
+  assert.equal(store.list().length, 0);
+  store.dispose();
+});
+
+test("deleteAgentIdentityCleanup retires requested plus every returned id", () => {
+  const store = makeStore();
+  store.registerIdentity({ agentPath: "/project", threadId: "root", parentThreadId: null });
+  store.registerIdentity({ agentPath: "/project/a", threadId: "a", parentThreadId: "root" });
+  store.registerIdentity({ agentPath: "/extra", threadId: "extra", parentThreadId: null });
+
+  deleteAgentIdentityCleanup(store, "root", ["a", "extra"]);
+
+  for (const threadId of ["root", "a", "extra"]) {
+    assert.notEqual(store.getByThreadId(threadId).closedAt, null);
+  }
+  assert.equal(store.list().length, 0);
+  store.dispose();
+});
