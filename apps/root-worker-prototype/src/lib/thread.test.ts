@@ -1994,6 +1994,125 @@ test("buildAgentTree stores placeholder descendant counts", () => {
   assert.equal(tree[0]?.children[0]?.descendantCount, 0);
 });
 
+test("buildAgentTree nests by agentPath prefix without spawn parentage", () => {
+  const root = makeSidebarThread({
+    id: "path-root",
+    agentPath: "/self",
+    createdAt: 1,
+  });
+  const child = makeSidebarThread({
+    id: "path-child",
+    agentPath: "/self/alpha",
+    createdAt: 2,
+  });
+  const grandchild = makeSidebarThread({
+    id: "path-grandchild",
+    agentPath: "/self/alpha/beta",
+    createdAt: 3,
+  });
+
+  const tree = buildAgentTree([grandchild, child, root], null);
+
+  assert.equal(tree.length, 1);
+  assert.equal(tree[0]?.threadId, root.id);
+  assert.equal(tree[0]?.descendantCount, 2);
+  assert.deepEqual(
+    tree[0]?.children.map((node) => node.threadId),
+    [child.id],
+  );
+  assert.deepEqual(
+    tree[0]?.children[0]?.children.map((node) => node.threadId),
+    [grandchild.id],
+  );
+});
+
+test("buildAgentTree matches agentPath prefixes on whole segments only", () => {
+  const parent = makeSidebarThread({
+    id: "segment-parent",
+    agentPath: "/self/a",
+    createdAt: 1,
+  });
+  const sibling = makeSidebarThread({
+    id: "segment-sibling",
+    agentPath: "/self/abc",
+    createdAt: 2,
+  });
+
+  const tree = buildAgentTree([parent, sibling], null);
+
+  assert.deepEqual(
+    tree.map((node) => node.threadId),
+    [parent.id, sibling.id],
+  );
+  assert.deepEqual(tree[1]?.children, []);
+});
+
+test("buildAgentTree promotes a thread to root when its path parent is missing", () => {
+  const root = makeSidebarThread({
+    id: "orphan-root",
+    agentPath: "/self",
+    createdAt: 1,
+  });
+  const orphan = makeSidebarThread({
+    id: "orphan-grandchild",
+    agentPath: "/self/missing/leaf",
+    createdAt: 2,
+  });
+
+  const tree = buildAgentTree([root, orphan], null);
+
+  assert.deepEqual(
+    tree.map((node) => node.threadId),
+    [root.id, orphan.id],
+  );
+});
+
+test("buildAgentTree falls back to spawn parentage for a malformed agentPath", () => {
+  const root = makeSidebarThread({
+    id: "warn-root",
+    agentPath: "/self",
+    createdAt: 1,
+  });
+  const malformed = makeSidebarThread({
+    id: "warn-child",
+    agentPath: "self/relative",
+    createdAt: 2,
+    source: {
+      subAgent: {
+        thread_spawn: {
+          parent_thread_id: root.id,
+          depth: 1,
+          agent_path: null,
+          agent_nickname: null,
+          agent_role: null,
+        },
+      },
+    },
+    threadSource: "subagent",
+  });
+
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  try {
+    const tree = buildAgentTree([root, malformed], null);
+    assert.equal(tree.length, 1);
+    assert.equal(tree[0]?.threadId, root.id);
+    assert.deepEqual(
+      tree[0]?.children.map((node) => node.threadId),
+      [malformed.id],
+    );
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0] ?? "", /malformed agentPath/);
+  assert.match(warnings[0] ?? "", /warn-child/);
+});
+
 test("buildProjectAgentSidebar preserves child ordering across duplicate roots", () => {
   const primaryRoot = makeSidebarThread({
     id: "primary-root",
