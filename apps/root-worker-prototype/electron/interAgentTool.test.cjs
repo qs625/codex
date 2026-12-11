@@ -114,6 +114,20 @@ test("spawn_agent refuses to guess a parent when the caller path is unknown", as
   assert.deepEqual(store.list(), []);
 });
 
+test("list_agents refuses to enumerate the global store without a caller path", async () => {
+  const { deps, store } = makeDeps({ deps: { callerAgentPath: null } });
+  const other = store.allocatePath({ parentPath: "/other", taskName: "worker" });
+  store.attachThread({ agentPath: other.agentPath, threadId: "thread-x", parentThreadId: "p" });
+  const result = await executeInterAgentTool("list_agents", {}, deps);
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.error.code, "unknown_caller");
+  // An absolute prefix is still an explicit global lookup.
+  const global = await executeInterAgentTool("list_agents", { path_prefix: "/other" }, deps);
+  assert.deepEqual(global.structuredContent.agents.map((agent) => agent.agentName), [
+    "/other/worker",
+  ]);
+});
+
 test("spawn_agent keeps the name reserved when the thread cannot be attached", async () => {
   const { deps, store } = makeDeps();
   // Force attachThread to miss: reserve, then bind the row out from under it.

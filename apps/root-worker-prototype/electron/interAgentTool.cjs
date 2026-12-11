@@ -514,6 +514,12 @@ async function listAgents(args, deps) {
   const rootPath = rootPathOf(callerAgentPath);
   const absolutePrefix =
     typeof args?.path_prefix === "string" && args.path_prefix.trim().startsWith("/");
+  if (!rootPath && !absolutePrefix) {
+    return errorResult(
+      "unknown_caller",
+      "Cannot resolve this thread's agent path; list_agents needs a canonical caller path.",
+    );
+  }
   const records = store.list().filter(
     (record) =>
       (absolutePrefix || !rootPath || pathMatchesPrefix(record.agentPath, rootPath)) &&
