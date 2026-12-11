@@ -35,6 +35,11 @@ Earlier records are archived verbatim and do not override the active queue:
   技术可行但用户选择不继续。TLB service `116841` 保留为无害闲置（删除需 owner 权限）。
 - 当前可用入口：pod IPv6 直连 `http://[2605:340:cd51:5400:e375:e5e2:7809:e362]:10078`，`/healthz` = 200
   `ok store=memory`，`/mcp` 无 key 401；`~/.morpheus/cloud-control.json` 已指向该地址并验证。pod 重调度后需重同步。
+- **云侧行为统一（2026-12-11 15:0x 已合入 main）**：`sia/cloud-deploy` 的 3 个提交已 merge 进 main
+  （merge commit `19d1ee7b67`，已推 `sia/main`）：`cloud_config.rs`（298 行，`MORPHEUS_CLOUD_INSTANCE=1` 时写
+  `[features] collab = false`，配置加载后再强制关闭防各层级重新开启，写失败则 fail closed）+ `bin/start.sh`
+  （60 行，TCE 入口）。验证：`cargo check -p app-server --all-targets` 通过、`cloud_config` 9/9 测试通过。
+  注意 `thread/input` 仍不在 main（属被 revert 的另一条线），由 T1 在 `feat/thread-input-rpc` 落地。
 - 审批催办规则：**不要主动私聊/建群联系审批人**，先等审批流转（2026-12-11 用户明确要求，已入 Stable Preferences）。
 - 待审批 RDS DDL：`120776625`（lark 两列）、`120782357`（instances 补 4 列，线上只有 2 列）。
 - `18d79ad6` / `fc2d606e` 已派 `owner_dev_2_cloudfix`（分支 `fix/db-degrade-not-fatal`）：DB 失败降级 MemoryStore +
