@@ -169,7 +169,6 @@ impl HeadSummaryAccumulator {
                     self.summary.root_thread_mode = session_meta_line.meta.root_thread_mode;
                     self.summary.agent_nickname = session_meta_line.meta.agent_nickname.clone();
                     self.summary.agent_role = session_meta_line.meta.agent_role.clone();
-                    self.summary.agent_path = session_meta_line.meta.agent_path.clone();
                     self.summary.model_provider = session_meta_line.meta.model_provider.clone();
                     self.summary.thread_id = Some(session_meta_line.meta.id);
                     self.summary.cwd = Some(session_meta_line.meta.cwd.clone());

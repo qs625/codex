@@ -2246,65 +2246,14 @@ impl Session {
 
     async fn maybe_notify_parent_of_child_status_for_source(
         &self,
-        sub_id: &str,
+        _sub_id: &str,
         session_source: &SessionSource,
     ) {
-        let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            agent_path: Some(child_agent_path),
-            ..
-        }) = session_source
-        else {
-            return;
-        };
-        if self
-            .services
-            .agent_control
-            .is_agent_unavailable(self.conversation_id)
-            .await
-        {
-            return;
-        }
-
-        let status = self.agent_status.borrow().clone();
-        if self
-            .services
-            .agent_control
-            .get_agent_metadata(self.conversation_id)
-            .is_some_and(|metadata| metadata.agent_mode == AgentMode::Management)
-        {
-            return;
-        }
-        let post_turn_state = Box::pin(self.thread_post_turn_state()).await;
-        let system_error = self
-            .last_system_error_message
-            .lock()
-            .await
-            .clone()
-            .map(Some);
-        let Some(lifecycle_status) =
-            Self::child_notification_lifecycle_status(&post_turn_state, &status, system_error)
-        else {
-            return;
-        };
-        {
-            let last_status = self.last_parent_child_notification_status.lock().await;
-            if last_status.as_ref() == Some(&lifecycle_status) {
-                return;
-            }
-        }
-
-        let delivered = Box::pin(self.forward_child_notification_to_parent(
-            sub_id,
-            *parent_thread_id,
-            child_agent_path,
-            status,
-            lifecycle_status.clone(),
-        ))
-        .await;
-        if delivered {
-            *self.last_parent_child_notification_status.lock().await = Some(lifecycle_status);
-        }
+        // The server no longer carries the parent thread id in the session
+        // source; the client owns thread hierarchy and observes child
+        // completion through thread notifications. No parent notification is
+        // sent from the server.
+        let _ = session_source;
     }
 
     /// Sends the child status notification from a spawned MultiAgentV2 child to its parent.

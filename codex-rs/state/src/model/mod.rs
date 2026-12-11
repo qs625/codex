@@ -1,6 +1,5 @@
 mod agent_job;
 mod backfill_state;
-mod graph;
 mod log;
 mod memories;
 mod thread_goal;
@@ -15,7 +14,6 @@ pub use agent_job::AgentJobProgress;
 pub use agent_job::AgentJobStatus;
 pub use backfill_state::BackfillState;
 pub use backfill_state::BackfillStatus;
-pub use graph::DirectionalThreadSpawnEdgeStatus;
 pub use log::LogEntry;
 pub use log::LogQuery;
 pub use log::LogRow;

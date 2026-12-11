@@ -1311,6 +1311,7 @@ async fn shutdown_complete_does_not_append_to_thread_store_after_shutdown() {
                     ThreadMemoryMode::Disabled
                 },
                 root_agent_role: None,
+                root_agent_path: None,
                 root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
@@ -1448,6 +1449,7 @@ async fn submission_loop_channel_close_aborts_active_turn_before_thread_stop_lif
                 model_provider: turn_context.config.model_provider_id.clone(),
                 memory_mode: ThreadMemoryMode::Disabled,
                 root_agent_role: None,
+                root_agent_path: None,
                 root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
@@ -3138,13 +3140,7 @@ async fn build_initial_context_adds_multi_agent_v2_root_usage_hint_as_developer_
 #[tokio::test]
 async fn build_initial_context_adds_multi_agent_v2_subagent_usage_hint_as_developer_message() {
     let (session, mut turn_context) = make_multi_agent_v2_usage_hint_test_session().await;
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: ThreadId::new(),
-        depth: 1,
-        agent_path: Some(AgentPath::try_from("/root/worker").expect("agent path should parse")),
-        agent_nickname: Some("worker".to_string()),
-        agent_role: None,
-    });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: None });
     session
         .state
         .lock()

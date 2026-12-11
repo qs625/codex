@@ -180,7 +180,6 @@ fn sample_thread_with_metadata(
         thread_source,
         agent_nickname: None,
         agent_role: None,
-        agent_path: None,
         git_info: None,
         name: None,
         skills: Vec::new(),

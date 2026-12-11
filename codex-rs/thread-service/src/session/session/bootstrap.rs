@@ -286,10 +286,7 @@ impl Session {
             } else {
                 None
             };
-            let trace_agent_path = session_configuration
-                .session_source
-                .get_agent_path()
-                .unwrap_or_else(protocol::AgentPath::root);
+            let trace_agent_path = protocol::AgentPath::root();
             let trace_task_name =
                 (!trace_agent_path.is_root()).then_some(trace_agent_path.name().to_string());
             let trace_metadata = ThreadStartedTraceMetadata {

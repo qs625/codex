@@ -341,7 +341,6 @@ async fn projected_resume_rejects_owner_replaced_during_apply() -> anyhow::Resul
         Arc::new(config.clone()),
         config.cwd.clone(),
         None,
-        None,
         thread_service_api::LiveThreadHooksPolicy::Rebuild,
     ));
     assert!(futures::poll!(&mut applying).is_pending());
@@ -1404,7 +1403,6 @@ async fn concurrent_cold_resume_of_same_thread_id_reuses_one_live_thread() {
         std::fs::canonicalize(temp_dir.path().join("second"))
             .expect("canonicalize persisted winner cwd")
     );
-    assert_eq!(persisted.agent_path.as_deref(), None);
 }
 
 #[tokio::test]

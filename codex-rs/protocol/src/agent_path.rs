@@ -23,7 +23,29 @@ pub fn is_generated_chat_root_agent_path(path: &str) -> bool {
 impl AgentPath {
     pub const ROOT: &str = "/root";
     pub const MORPHEUS: &str = "/morpheus";
+    /// Maximum accepted length for a client-supplied opaque agent label.
+    pub const MAX_CLIENT_LABEL_LEN: usize = 512;
     const ROOT_SEGMENT: &str = "root";
+
+    /// Wrap a client-supplied opaque label as an `AgentPath` without imposing
+    /// path-segment semantics.
+    ///
+    /// The server no longer owns agent identity: inter-agent `author` /
+    /// `recipient` values are opaque client facts recorded verbatim. This only
+    /// rejects empty or oversized labels; it deliberately does not require an
+    /// absolute path or validate segments.
+    pub fn from_client_label(label: String) -> Result<Self, String> {
+        if label.trim().is_empty() {
+            return Err("agent label must not be empty".to_string());
+        }
+        if label.len() > Self::MAX_CLIENT_LABEL_LEN {
+            return Err(format!(
+                "agent label exceeds {} bytes",
+                Self::MAX_CLIENT_LABEL_LEN
+            ));
+        }
+        Ok(Self(label))
+    }
 
     pub fn root() -> Self {
         Self(Self::ROOT.to_string())

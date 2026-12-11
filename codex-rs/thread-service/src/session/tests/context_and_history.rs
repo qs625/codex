@@ -961,13 +961,7 @@ async fn record_context_updates_emits_injected_context_with_agent_file_instructi
         },
     )
     .await;
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: ThreadId::default(),
-        depth: 1,
-        agent_path: Some("/root/project_pm".parse().expect("agent path")),
-        agent_nickname: Some("project_pm".to_string()),
-        agent_role: Some("project-pm".to_string()),
-    });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("project_pm".to_string()), agent_role: Some("project-pm".to_string()) });
     {
         let mut state = session.state.lock().await;
         state.session_configuration.session_source = session_source.clone();
@@ -1048,13 +1042,7 @@ async fn process_compacted_history_keeps_agent_file_instructions_display_only() 
         },
     )
     .await;
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: ThreadId::default(),
-        depth: 1,
-        agent_path: Some("/root/compact_role".parse().expect("agent path")),
-        agent_nickname: Some("compact_role".to_string()),
-        agent_role: Some("compact-role".to_string()),
-    });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("compact_role".to_string()), agent_role: Some("compact-role".to_string()) });
     {
         let mut state = session.state.lock().await;
         state.session_configuration.session_source = session_source.clone();
@@ -2969,7 +2957,6 @@ async fn persisted_resume_metadata_agent_role_refresh_preserves_baseline_for_ord
         .apply_persisted_resume_metadata(
             (*turn_context.config).clone(),
             turn_context.config.cwd.clone(),
-            None,
             Some("resume-role".to_string()),
             thread_service_api::LiveThreadHooksPolicy::Rebuild,
         )

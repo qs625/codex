@@ -2004,41 +2004,10 @@ impl ThreadServiceState {
         &self,
         thread_id: ThreadId,
     ) -> ProtocolResult<Vec<ThreadId>> {
-        let thread = self.get_thread(thread_id).await?;
-
-        let mut subtree_thread_ids = Vec::new();
-        let mut seen_thread_ids = HashSet::new();
-        subtree_thread_ids.push(thread_id);
-        seen_thread_ids.insert(thread_id);
-
-        if let Some(state_db_ctx) = thread.state_db() {
-            for descendant_id in state_db_ctx
-                .list_thread_spawn_descendants(thread_id)
-                .await
-                .map_err(|err| {
-                    ProtocolErr::Fatal(format!("failed to load thread-spawn descendants: {err}"))
-                })?
-            {
-                if seen_thread_ids.insert(descendant_id) {
-                    subtree_thread_ids.push(descendant_id);
-                }
-            }
-        }
-
-        for descendant_id in thread
-            .codex
-            .session
-            .services
-            .agent_control
-            .list_live_agent_subtree_thread_ids(thread_id)
-            .await?
-        {
-            if seen_thread_ids.insert(descendant_id) {
-                subtree_thread_ids.push(descendant_id);
-            }
-        }
-
-        Ok(subtree_thread_ids)
+        // Thread hierarchy is client-owned; the server no longer maintains a
+        // spawn-edge subtree. Deletion/archival targets exactly this thread.
+        self.get_thread(thread_id).await?;
+        Ok(vec![thread_id])
     }
 
     pub(crate) async fn read_for_known_live_lifecycle(&self, thread_id: ThreadId) {
@@ -2710,29 +2679,10 @@ impl ThreadServiceState {
         session_source: &SessionSource,
         initial_history: &InitialHistory,
     ) -> rollout_trace_api::ThreadTraceContext {
-        // A fresh v2 child belongs to the same rollout tree as its parent, so
-        // session startup derives its child trace from the parent's thread
-        // context. Resumed children already have a prior `ThreadStarted` event
-        // for this thread id; deriving a child trace during resume would write
-        // that start event again and make the bundle unreplayable.
-        let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        }) = session_source
-        else {
-            return rollout_trace_api::ThreadTraceContext::disabled();
-        };
-        if matches!(initial_history, InitialHistory::Resumed(_)) {
-            return rollout_trace_api::ThreadTraceContext::disabled();
-        }
-        // Parent lookup can fail if the parent was closed or released between
-        // spawn preparation and session construction. Tracing is diagnostic, so
-        // that race should not block child creation; the child simply starts
-        // without a parent rollout trace.
-        self.get_thread(*parent_thread_id)
-            .await
-            .ok()
-            .map(|thread| thread.codex.session.services.rollout_thread_trace.clone())
-            .unwrap_or_else(rollout_trace_api::ThreadTraceContext::disabled)
+        // The server no longer carries the parent thread id (the client owns
+        // thread hierarchy), so a child cannot derive a parent rollout trace.
+        let _ = (session_source, initial_history);
+        rollout_trace_api::ThreadTraceContext::disabled()
     }
 }
 

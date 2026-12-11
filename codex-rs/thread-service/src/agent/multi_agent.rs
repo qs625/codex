@@ -2,7 +2,6 @@
 
 use crate::agent::SpawnAgentOptions;
 use crate::agent::agent_resolver::resolve_agent_target;
-use crate::agent::exceeds_thread_spawn_depth_limit;
 use crate::agent::role::apply_role_to_config;
 use crate::agent::spawn_support::*;
 use crate::session::session::Session;
@@ -619,13 +618,6 @@ async fn handle_spawn_agent_request(
     let initial_operation = parse_collab_input(Some(request.message.clone()), /*items*/ None)?;
     let prompt = render_input_preview(&initial_operation);
     let child_depth = turn.next_child_spawn_depth();
-    let agent_max_depth = turn.agent_max_depth();
-    if exceeds_thread_spawn_depth_limit(child_depth, agent_max_depth) {
-        return Err(FunctionCallError::RespondToModel(format!(
-            "agent depth limit reached: cannot spawn depth {child_depth}; configured agents.max_depth is {agent_max_depth}"
-        )));
-    }
-    let current_agent_path = session.current_agent_path_for_turn(turn.as_ref());
     let mut config = build_agent_spawn_config(
         &session.get_base_instructions().await,
         turn.as_ref(),
@@ -654,38 +646,17 @@ async fn handle_spawn_agent_request(
 
     let spawn_source = thread_spawn_source(
         session.thread_id(),
-        &SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: session.thread_id(),
-            depth: child_depth.saturating_sub(1),
-            agent_path: Some(current_agent_path.clone()),
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        &SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
         child_depth,
         role_name,
         Some(request.task_name.clone()),
     )?;
+    let _ = prompt;
+    let current_agent_path = protocol::AgentPath::root();
     let result =
         Box::pin(session.spawn_agent_with_metadata(
             config,
-            match (spawn_source.get_agent_path(), initial_operation) {
-                (Some(recipient), Op::UserInput { items, .. })
-                    if items.iter().all(|item| {
-                        matches!(item, protocol::user_input::UserInput::Text { .. })
-                    }) =>
-                {
-                    Op::InterAgentCommunication {
-                        communication: InterAgentCommunication::new(
-                            current_agent_path.clone(),
-                            recipient,
-                            Vec::new(),
-                            prompt.clone(),
-                            InterAgentOperation::SpawnAgent,
-                        ),
-                    }
-                }
-                (_, initial_operation) => initial_operation,
-            },
+            initial_operation,
             Some(spawn_source),
             SpawnAgentOptions {
                 environments: Some(turn.spawn_agent_environment_selections(request.cwd.as_ref())),
@@ -709,7 +680,7 @@ async fn handle_spawn_agent_request(
     let (new_agent_path, new_agent_nickname, new_agent_role) =
         match (&agent_snapshot, new_agent_metadata) {
             (Some(snapshot), _) => (
-                snapshot.session_source.get_agent_path().map(String::from),
+                None,
                 snapshot.session_source.get_nickname(),
                 snapshot.session_source.get_agent_role(),
             ),

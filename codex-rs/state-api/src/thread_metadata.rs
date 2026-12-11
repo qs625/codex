@@ -82,8 +82,6 @@ pub struct ThreadMetadata {
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
     pub agent_role: Option<String>,
-    /// Optional canonical agent path assigned to an AgentControl-spawned sub-agent.
-    pub agent_path: Option<String>,
     /// The model provider identifier.
     pub model_provider: String,
     /// The latest observed model for the thread.
@@ -145,8 +143,6 @@ pub struct ThreadMetadataBuilder {
     pub agent_nickname: Option<String>,
     /// Optional role (agent_role) assigned to the session.
     pub agent_role: Option<String>,
-    /// Optional canonical agent path assigned to the session.
-    pub agent_path: Option<String>,
     /// The model provider identifier, if known.
     pub model_provider: Option<String>,
     /// The working directory for the thread.
@@ -185,7 +181,6 @@ impl ThreadMetadataBuilder {
             root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             model_provider: None,
             cwd: PathBuf::new(),
             cli_version: None,
@@ -218,10 +213,6 @@ impl ThreadMetadataBuilder {
             root_thread_mode: self.root_thread_mode,
             agent_nickname: self.agent_nickname.clone(),
             agent_role: self.agent_role.clone(),
-            agent_path: self
-                .agent_path
-                .clone()
-                .or_else(|| self.source.get_agent_path().map(Into::into)),
             model_provider: self
                 .model_provider
                 .clone()
@@ -271,9 +262,6 @@ impl ThreadMetadata {
         }
         if self.agent_role.is_none() {
             self.agent_role.clone_from(&existing.agent_role);
-        }
-        if self.agent_path.is_none() {
-            self.agent_path.clone_from(&existing.agent_path);
         }
     }
 
@@ -362,9 +350,6 @@ impl ThreadMetadata {
         }
         if self.agent_role != other.agent_role {
             diffs.push("agent_role");
-        }
-        if self.agent_path != other.agent_path {
-            diffs.push("agent_path");
         }
         if self.model_provider != other.model_provider {
             diffs.push("model_provider");

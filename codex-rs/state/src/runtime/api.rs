@@ -17,7 +17,6 @@ use state_api::AgentJobItemStatus;
 use state_api::AgentJobProgress;
 use state_api::AgentJobStateRuntime;
 use state_api::Anchor;
-use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::GoalStateRuntime;
 use state_api::LogEntry;
 use state_api::LogStateRuntime;
@@ -38,7 +37,6 @@ use state_api::ThreadGoalStatus;
 use state_api::ThreadGoalUpdate;
 use state_api::ThreadMetadata;
 use state_api::ThreadMetadataBuilder;
-use state_api::ThreadSpawnEdgeAdmission;
 use state_api::ThreadStateRuntime;
 use state_api::ThreadsPage;
 use std::path::Path;
@@ -55,16 +53,6 @@ impl ThreadStateRuntime for StateRuntime {
 
     fn insert_thread_if_absent(&self, metadata: ThreadMetadata) -> StateApiFuture<'_, bool> {
         Box::pin(async move { StateRuntime::insert_thread_if_absent(self, &metadata).await })
-    }
-
-    fn backfill_thread_agent_path<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        agent_path: &'a str,
-    ) -> StateApiFuture<'a, Option<String>> {
-        Box::pin(async move {
-            StateRuntime::backfill_thread_agent_path(self, thread_id, agent_path).await
-        })
     }
 
     fn get_dynamic_tools(
@@ -125,85 +113,6 @@ impl ThreadStateRuntime for StateRuntime {
                 cwd,
             )
             .await
-        })
-    }
-
-    fn list_thread_spawn_children_with_status(
-        &self,
-        parent_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, Vec<ThreadId>> {
-        Box::pin(async move {
-            StateRuntime::list_thread_spawn_children_with_status(self, parent_thread_id, status)
-                .await
-        })
-    }
-
-    fn list_thread_spawn_descendants_with_status(
-        &self,
-        root_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, Vec<ThreadId>> {
-        Box::pin(async move {
-            StateRuntime::list_thread_spawn_descendants_with_status(self, root_thread_id, status)
-                .await
-        })
-    }
-
-    fn list_thread_spawn_descendants(
-        &self,
-        root_thread_id: ThreadId,
-    ) -> StateApiFuture<'_, Vec<ThreadId>> {
-        Box::pin(
-            async move { StateRuntime::list_thread_spawn_descendants(self, root_thread_id).await },
-        )
-    }
-
-    fn find_thread_spawn_root(
-        &self,
-        child_thread_id: ThreadId,
-    ) -> StateApiFuture<'_, Option<ThreadId>> {
-        Box::pin(async move { StateRuntime::find_thread_spawn_root(self, child_thread_id).await })
-    }
-
-    fn find_thread_spawn_parent(
-        &self,
-        child_thread_id: ThreadId,
-    ) -> StateApiFuture<'_, Option<ThreadId>> {
-        Box::pin(async move { StateRuntime::find_thread_spawn_parent(self, child_thread_id).await })
-    }
-
-    fn set_thread_spawn_edge_status(
-        &self,
-        child_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, ()> {
-        Box::pin(async move {
-            StateRuntime::set_thread_spawn_edge_status(self, child_thread_id, status).await
-        })
-    }
-
-    fn transition_thread_spawn_edge_status(
-        &self,
-        child_thread_id: ThreadId,
-        expected: DirectionalThreadSpawnEdgeStatus,
-        next: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, bool> {
-        Box::pin(async move {
-            StateRuntime::transition_thread_spawn_edge_status(self, child_thread_id, expected, next)
-                .await
-        })
-    }
-
-    fn upsert_thread_spawn_edge(
-        &self,
-        parent_thread_id: ThreadId,
-        child_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, ThreadSpawnEdgeAdmission> {
-        Box::pin(async move {
-            StateRuntime::upsert_thread_spawn_edge(self, parent_thread_id, child_thread_id, status)
-                .await
         })
     }
 

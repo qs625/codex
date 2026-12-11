@@ -479,10 +479,7 @@ pub(super) fn native_agent_role_for_resume<'a>(
     agent_metadata: Option<&'a agent_runtime::AgentMetadata>,
 ) -> Option<&'a str> {
     let role = if let Some(protocol::protocol::SessionSource::SubAgent(
-        protocol::protocol::SubAgentSource::ThreadSpawn {
-            agent_role: Some(agent_role),
-            ..
-        },
+        protocol::protocol::SubAgentSource::ThreadSpawn { agent_role: Some(agent_role), .. },
     )) = session_source
     {
         Some(agent_role.as_str())

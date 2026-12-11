@@ -1015,7 +1015,7 @@ fn stored_thread_from_meta_line_with_skills(
         root_thread_mode: meta_line.meta.root_thread_mode,
         agent_nickname: meta_line.meta.agent_nickname,
         agent_role: meta_line.meta.agent_role,
-        agent_path: meta_line.meta.agent_path,
+        agent_path: None,
         git_info: meta_line.git,
         approval_mode: AskForApproval::OnRequest,
         sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -1652,7 +1652,6 @@ mod tests {
         builder.model_provider = Some(config.default_model_provider_id.clone());
         builder.agent_nickname = Some("atlas".to_string());
         builder.agent_role = Some("explorer".to_string());
-        builder.agent_path = Some("/root/atlas".to_string());
         builder.git_branch = Some("sqlite-branch".to_string());
         let mut metadata = builder.build(config.default_model_provider_id.as_str());
         metadata.title = "SQLite title".to_string();

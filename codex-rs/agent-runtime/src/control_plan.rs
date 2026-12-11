@@ -100,9 +100,6 @@ pub struct ThreadLifecycleInputs {
 }
 
 pub struct ThreadSpawnPlanInput<'a> {
-    pub parent_thread_id: ThreadId,
-    pub depth: i32,
-    pub agent_path: Option<AgentPath>,
     pub agent_role: Option<String>,
     pub agent_mode: AgentMode,
     pub configured_nickname_candidates: Option<&'a [String]>,
@@ -133,18 +130,12 @@ pub fn prepare_thread_spawn_plan(
     input: ThreadSpawnPlanInput<'_>,
 ) -> protocol::error::ProtocolResult<(SessionSource, AgentMetadata)> {
     let ThreadSpawnPlanInput {
-        parent_thread_id,
-        depth,
-        agent_path,
         agent_role,
         agent_mode,
         configured_nickname_candidates,
         preferred_agent_nickname,
     } = input;
 
-    if let Some(agent_path) = agent_path.as_ref() {
-        reservation.reserve_agent_path(agent_path)?;
-    }
     let candidate_names = agent_nickname_candidates(configured_nickname_candidates);
     let candidate_name_refs: Vec<&str> = candidate_names.iter().map(String::as_str).collect();
     let agent_nickname =
@@ -152,16 +143,10 @@ pub fn prepare_thread_spawn_plan(
             &candidate_name_refs,
             preferred_agent_nickname,
         )?);
-    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id,
-        depth,
-        agent_path: agent_path.clone(),
-        agent_nickname: agent_nickname.clone(),
-        agent_role: agent_role.clone(),
-    });
+    let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: agent_nickname.clone(), agent_role: agent_role.clone() });
     let agent_metadata = AgentMetadata {
         agent_id: None,
-        agent_path,
+        agent_path: None,
         agent_nickname,
         agent_role,
         agent_mode,
@@ -171,13 +156,11 @@ pub fn prepare_thread_spawn_plan(
     Ok((session_source, agent_metadata))
 }
 
-pub fn thread_spawn_parent_thread_id(session_source: &SessionSource) -> Option<ThreadId> {
-    match session_source {
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        }) => Some(*parent_thread_id),
-        _ => None,
-    }
+/// Parent thread ids are no longer carried on the session source; the client
+/// owns thread hierarchy. This always returns `None` and is retained only until
+/// the remaining spawn-edge consumers are removed.
+pub fn thread_spawn_parent_thread_id(_session_source: &SessionSource) -> Option<ThreadId> {
+    None
 }
 
 pub fn should_register_session_root(session_source: &SessionSource) -> bool {
@@ -185,12 +168,11 @@ pub fn should_register_session_root(session_source: &SessionSource) -> bool {
 }
 
 pub fn current_agent_path_for_session(
-    session_source: &SessionSource,
+    _session_source: &SessionSource,
     registry_metadata: Option<&AgentMetadata>,
 ) -> AgentPath {
-    session_source
-        .get_agent_path()
-        .or_else(|| registry_metadata.and_then(|metadata| metadata.agent_path.clone()))
+    registry_metadata
+        .and_then(|metadata| metadata.agent_path.clone())
         .unwrap_or_else(AgentPath::root)
 }
 
@@ -346,11 +328,10 @@ pub fn any_agent_thread_active(active_flags: impl IntoIterator<Item = bool>) -> 
     active_flags.into_iter().any(|active| active)
 }
 
-pub fn thread_spawn_depth(session_source: &SessionSource) -> Option<i32> {
-    match session_source {
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { depth, .. }) => Some(*depth),
-        _ => None,
-    }
+/// Spawn depth is no longer carried on the session source; the client enforces
+/// its own depth limit. Retained only until consumers are removed.
+pub fn thread_spawn_depth(_session_source: &SessionSource) -> Option<i32> {
+    None
 }
 
 pub fn agent_matches_prefix(agent_path: Option<&AgentPath>, prefix: &AgentPath) -> bool {
@@ -551,9 +532,6 @@ mod tests {
         let (session_source, metadata) = prepare_thread_spawn_plan(
             &mut reservation,
             ThreadSpawnPlanInput {
-                parent_thread_id,
-                depth: 2,
-                agent_path: Some(agent_path.clone()),
                 agent_role: Some("feature-owner".to_string()),
                 agent_mode: AgentMode::Management,
                 configured_nickname_candidates: Some(&candidates),
@@ -564,15 +542,9 @@ mod tests {
 
         assert_eq!(
             session_source,
-            SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 2,
-                agent_path: Some(agent_path.clone()),
-                agent_nickname: Some("Owner".to_string()),
-                agent_role: Some("feature-owner".to_string()),
-            })
+            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("Owner".to_string()), agent_role: Some("feature-owner".to_string()) })
         );
-        assert_eq!(metadata.agent_path, Some(agent_path));
+        assert_eq!(metadata.agent_path, None);
         assert_eq!(metadata.agent_nickname, Some("Owner".to_string()));
         assert_eq!(metadata.agent_role, Some("feature-owner".to_string()));
         assert_eq!(metadata.agent_mode, AgentMode::Management);
@@ -588,9 +560,6 @@ mod tests {
         let (_, metadata) = prepare_thread_spawn_plan(
             &mut reservation,
             ThreadSpawnPlanInput {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
                 agent_role: None,
                 agent_mode: AgentMode::Normal,
                 configured_nickname_candidates: Some(&candidates),
@@ -784,7 +753,6 @@ mod tests {
             None,
             vec![AgentMetadata {
                 agent_id: Some(thread_id),
-                agent_path: None,
                 ..Default::default()
             }],
         )
@@ -938,13 +906,7 @@ mod tests {
     fn should_register_session_root_only_for_non_thread_spawn_sources() {
         assert!(should_register_session_root(&SessionSource::Exec));
         assert!(!should_register_session_root(&SessionSource::SubAgent(
-            SubAgentSource::ThreadSpawn {
-                parent_thread_id: fixed_thread_id(1),
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            }
+            SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }
         )));
     }
 
@@ -952,20 +914,8 @@ mod tests {
     fn current_agent_path_prefers_source_then_metadata_then_root() {
         let source_path = AgentPath::try_from("/root/source").expect("agent path");
         let metadata_path = AgentPath::try_from("/root/metadata").expect("agent path");
-        let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: fixed_thread_id(1),
-            depth: 1,
-            agent_path: Some(source_path.clone()),
-            agent_nickname: None,
-            agent_role: None,
-        });
-        let no_path_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: fixed_thread_id(1),
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        });
+        let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
+        let no_path_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
         let metadata = metadata_with_path(metadata_path.clone());
 
         assert_eq!(

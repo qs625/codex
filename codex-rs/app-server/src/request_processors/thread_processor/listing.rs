@@ -4177,6 +4177,7 @@ mod tests {
             thread_id: ThreadId::new(),
             rollout_path: None,
             forked_from_id: None,
+            agent_path: None,
             preview: "preview".to_string(),
             name: None,
             model_provider: "openai".to_string(),
@@ -4270,13 +4271,7 @@ mod tests {
                 ThreadSourceKind::SubAgentOther,
             ),
             (
-                SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id,
-                    depth: 1,
-                    agent_path: None,
-                    agent_nickname: None,
-                    agent_role: None,
-                }),
+                SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
                 ThreadSourceKind::SubAgentThreadSpawn,
             ),
         ];
@@ -4293,13 +4288,7 @@ mod tests {
     #[test]
     fn post_store_filter_ignores_thread_spawn_metadata_payload() {
         for nested_metadata in [false, true] {
-            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: ThreadId::new(),
-                depth: 2,
-                agent_path: None,
-                agent_nickname: nested_metadata.then(|| "nested".to_string()),
-                agent_role: nested_metadata.then(|| "nested-role".to_string()),
-            });
+            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: nested_metadata.then(|| "nested".to_string()), agent_role: nested_metadata.then(|| "nested-role".to_string()) });
             let mut thread = stored_thread_for_filter(source, test_path_buf("/workspace"));
             thread.agent_nickname = Some("top-level".to_string());
             thread.agent_role = Some("top-level-role".to_string());

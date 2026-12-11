@@ -1520,6 +1520,40 @@ pub fn project_reasoning_item_for_provider(item: &mut ResponseItem, replay_conte
     }
 }
 
+/// Render a client-authored inter-agent envelope as model-visible text.
+///
+/// Mirrors [`InterAgentCommunication::to_response_input_item`] so a plain
+/// `UserInput::InterAgent` that is folded into a `Message` (rather than the
+/// dedicated `ResponseItem::InterAgentCommunication` path) still shows the
+/// same `Inter-agent communication received.` envelope to the model.
+pub fn inter_agent_envelope_text(
+    author: &str,
+    recipient: &str,
+    operation: &str,
+    content: &str,
+) -> String {
+    let operation_label = crate::protocol::InterAgentOperation::from_client_label(operation);
+    let operation_label = match operation_label {
+        crate::protocol::InterAgentOperation::Unknown => {
+            if operation.trim().is_empty() {
+                "unknown".to_string()
+            } else {
+                operation.to_string()
+            }
+        }
+        _ => operation_label.model_context_label().to_string(),
+    };
+    [
+        "Inter-agent communication received.".to_string(),
+        format!("Author: {author}"),
+        format!("Recipient: {recipient}"),
+        format!("Operation: {operation_label}"),
+        "Content:".to_string(),
+        content.to_string(),
+    ]
+    .join("\n")
+}
+
 impl From<Vec<UserInput>> for ResponseInputItem {
     fn from(items: Vec<UserInput>) -> Self {
         let mut image_index = 0;
@@ -1573,6 +1607,16 @@ impl From<Vec<UserInput>> for ResponseInputItem {
                             selections,
                         }
                         .prompt_text(),
+                    }],
+                    UserInput::InterAgent {
+                        author,
+                        recipient,
+                        operation,
+                        content,
+                    } => vec![ContentItem::InputText {
+                        text: inter_agent_envelope_text(
+                            &author, &recipient, &operation, &content,
+                        ),
                     }],
                 })
                 .collect::<Vec<ContentItem>>(),

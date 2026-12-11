@@ -3918,6 +3918,7 @@ mod thread_processor_behavior_tests {
             thread_id: stored_thread_id(),
             rollout_path: Some(PathBuf::from("/tmp/thread.jsonl")),
             forked_from_id: None,
+            agent_path: None,
             preview: "preview".to_string(),
             name: None,
             model_provider: "openai".to_string(),
@@ -3980,13 +3981,7 @@ mod thread_processor_behavior_tests {
         thread_status: Option<ThreadLifecycleStatus>,
     ) -> StoredThread {
         StoredThread {
-            source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            }),
+            source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
             thread_source: Some(protocol::protocol::ThreadSource::Subagent),
             agent_nickname: Some("researcher".to_string()),
             agent_role: Some("explorer".to_string()),
@@ -4076,13 +4071,7 @@ mod thread_processor_behavior_tests {
             ephemeral: false,
             reasoning_effort: None,
             personality: None,
-            session_source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            }),
+            session_source: SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
             root_agent_role: None,
             thread_source: Some(protocol::protocol::ThreadSource::Subagent),
         };
@@ -4110,16 +4099,7 @@ mod thread_processor_behavior_tests {
 
         assert_eq!(
             thread.source,
-            app_server_protocol::SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(
-                    protocol::AgentPath::from_string("/root/researcher".to_string())
-                        .expect("agent path")
-                ),
-                agent_nickname: Some("researcher".to_string()),
-                agent_role: Some("explorer".to_string()),
-            })
+            app_server_protocol::SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("researcher".to_string()), agent_role: Some("explorer".to_string()) })
         );
         assert_eq!(thread.agent_nickname, Some("researcher".to_string()));
         assert_eq!(thread.agent_role, Some("explorer".to_string()));
@@ -4439,14 +4419,7 @@ mod thread_processor_behavior_tests {
         agent_role: Option<&str>,
     ) -> protocol::protocol::SessionSource {
         protocol::protocol::SessionSource::SubAgent(
-            protocol::protocol::SubAgentSource::ThreadSpawn {
-                parent_thread_id: ThreadId::from_string("45d0a78f-4c28-49d8-abd1-aaec94c423a3")
-                    .expect("valid thread id"),
-                depth: 1,
-                agent_path: None,
-                agent_nickname: agent_nickname.map(ToString::to_string),
-                agent_role: agent_role.map(ToString::to_string),
-            },
+            protocol::protocol::SubAgentSource::ThreadSpawn { agent_nickname: agent_nickname.map(ToString::to_string), agent_role: agent_role.map(ToString::to_string) },
         )
     }
 

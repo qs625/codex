@@ -8,8 +8,6 @@ mod spawn_support;
 pub(crate) mod registry {
     pub(crate) use agent_runtime::AgentMode;
     pub(crate) use agent_runtime::SpawnAgentOptions;
-    pub(crate) use agent_runtime::exceeds_thread_spawn_depth_limit;
-    pub(crate) use agent_runtime::next_thread_spawn_depth;
 }
 
 pub(crate) mod status {
@@ -124,7 +122,5 @@ pub(crate) use control::AgentControl;
 pub(crate) use protocol::protocol::AgentStatus;
 pub(crate) use registry::AgentMode;
 pub(crate) use registry::SpawnAgentOptions;
-pub(crate) use registry::exceeds_thread_spawn_depth_limit;
-pub(crate) use registry::next_thread_spawn_depth;
 pub(crate) use status::agent_status_from_event;
 pub(crate) use status::child_completion_content_from_status;

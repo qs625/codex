@@ -81,7 +81,6 @@ impl ThreadMetadataSync {
                 .metadata
                 .root_agent_path
                 .clone()
-                .or_else(|| params.source.get_agent_path().map(Into::into))
                 .map(Some),
             cwd: Some(cwd.clone()),
             cli_version: Some(env!("CARGO_PKG_VERSION").to_string()),
@@ -228,14 +227,6 @@ impl ThreadMetadataSync {
                     }
                     if let Some(agent_role) = meta_line.meta.agent_role.clone() {
                         update.agent_role = Some(Some(agent_role));
-                    }
-                    if let Some(agent_path) = meta_line
-                        .meta
-                        .agent_path
-                        .clone()
-                        .or_else(|| meta_line.meta.source.get_agent_path().map(Into::into))
-                    {
-                        update.agent_path = Some(Some(agent_path));
                     }
                     if let Some(model_provider) = meta_line.meta.model_provider.clone()
                         && !model_provider.is_empty()
@@ -712,40 +703,11 @@ mod tests {
     }
 
     #[test]
-    fn resume_history_restores_agent_path_from_session_source() {
-        let thread_id = ThreadId::new();
-        let parent_thread_id = ThreadId::new();
-        let mut meta_line = session_meta(thread_id);
-        meta_line.meta.source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: Some(
-                AgentPath::from_string("/root/researcher".to_string()).expect("agent path"),
-            ),
-            agent_nickname: Some("researcher".to_string()),
-            agent_role: Some("explorer".to_string()),
-        });
-        meta_line.meta.agent_path = None;
-
-        let sync = ThreadMetadataSync::for_resume(&resume_params(
-            thread_id,
-            vec![RolloutItem::SessionMeta(meta_line)],
-        ));
-
-        let update = sync.take_pending_update().expect("pending metadata update");
-        assert_eq!(
-            update.patch.agent_path,
-            Some(Some("/root/researcher".to_string()))
-        );
-    }
-
-    #[test]
     fn resume_history_omits_missing_agent_metadata() {
         let thread_id = ThreadId::new();
         let mut meta_line = session_meta(thread_id);
         meta_line.meta.agent_nickname = None;
         meta_line.meta.agent_role = None;
-        meta_line.meta.agent_path = None;
 
         let sync = ThreadMetadataSync::for_resume(&resume_params(
             thread_id,

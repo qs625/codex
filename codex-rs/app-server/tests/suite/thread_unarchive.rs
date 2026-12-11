@@ -226,6 +226,7 @@ fn thread_unarchive_preserves_pathless_store_metadata() -> Result<()> {
                     model_provider: "test-provider".to_string(),
                     memory_mode: ThreadMemoryMode::Disabled,
                     root_agent_role: None,
+                    root_agent_path: None,
                     root_thread_mode: None,
                 },
                 event_persistence_mode: ThreadEventPersistenceMode::default(),

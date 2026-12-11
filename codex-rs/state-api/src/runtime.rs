@@ -7,7 +7,6 @@ use crate::AgentJobItemCreateParams;
 use crate::AgentJobItemStatus;
 use crate::AgentJobProgress;
 use crate::Anchor;
-use crate::DirectionalThreadSpawnEdgeStatus;
 use crate::LogEntry;
 use crate::Phase2JobClaimOutcome;
 use crate::RemoteControlEnrollmentRecord;
@@ -23,7 +22,6 @@ use crate::ThreadGoalStatus;
 use crate::ThreadGoalUpdate;
 use crate::ThreadMetadata;
 use crate::ThreadMetadataBuilder;
-use crate::ThreadSpawnEdgeAdmission;
 use crate::ThreadsPage;
 use chrono::DateTime;
 use chrono::Utc;
@@ -89,53 +87,6 @@ pub trait ThreadStateRuntime: Send + Sync {
         cwd: Option<&'a Path>,
     ) -> StateApiFuture<'a, Option<ThreadMetadata>>;
 
-    fn list_thread_spawn_children_with_status(
-        &self,
-        parent_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, Vec<ThreadId>>;
-
-    fn list_thread_spawn_descendants_with_status(
-        &self,
-        root_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, Vec<ThreadId>>;
-
-    fn list_thread_spawn_descendants(
-        &self,
-        root_thread_id: ThreadId,
-    ) -> StateApiFuture<'_, Vec<ThreadId>>;
-
-    fn find_thread_spawn_root(
-        &self,
-        child_thread_id: ThreadId,
-    ) -> StateApiFuture<'_, Option<ThreadId>>;
-
-    fn find_thread_spawn_parent(
-        &self,
-        child_thread_id: ThreadId,
-    ) -> StateApiFuture<'_, Option<ThreadId>>;
-
-    fn set_thread_spawn_edge_status(
-        &self,
-        child_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, ()>;
-
-    fn transition_thread_spawn_edge_status(
-        &self,
-        child_thread_id: ThreadId,
-        expected: DirectionalThreadSpawnEdgeStatus,
-        next: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, bool>;
-
-    fn upsert_thread_spawn_edge(
-        &self,
-        parent_thread_id: ThreadId,
-        child_thread_id: ThreadId,
-        status: DirectionalThreadSpawnEdgeStatus,
-    ) -> StateApiFuture<'_, ThreadSpawnEdgeAdmission>;
-
     #[allow(clippy::too_many_arguments)]
     fn list_threads<'a>(
         &'a self,
@@ -161,16 +112,6 @@ pub trait ThreadStateRuntime: Send + Sync {
     ) -> StateApiFuture<'a, Vec<ThreadId>>;
 
     fn upsert_thread<'a>(&'a self, metadata: &'a ThreadMetadata) -> StateApiFuture<'a, ()>;
-
-    /// Fill a missing root agent path without reviving a deleted thread.
-    ///
-    /// Returns the persisted path after the operation, or `None` when the
-    /// thread is unavailable or no longer exists.
-    fn backfill_thread_agent_path<'a>(
-        &'a self,
-        thread_id: ThreadId,
-        agent_path: &'a str,
-    ) -> StateApiFuture<'a, Option<String>>;
 
     fn mark_archived<'a>(
         &'a self,

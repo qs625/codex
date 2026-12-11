@@ -52,7 +52,6 @@ pub(super) fn test_thread_metadata(
         root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
-        agent_path: None,
         model_provider: "test-provider".to_string(),
         model: Some("gpt-5".to_string()),
         reasoning_effort: Some(ReasoningEffort::Medium),

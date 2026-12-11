@@ -60,10 +60,8 @@ use protocol::protocol::ThreadLifecycleStatus;
 use protocol::protocol::ThreadSource;
 use state_api::AgentDeletionAdmission;
 use state_api::AgentDeletionState;
-use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::SortDirection;
 use state_api::SortKey;
-use state_api::ThreadSpawnEdgeAdmission;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -268,13 +266,6 @@ impl AgentControl {
         options: SpawnAgentOptions,
     ) -> ProtocolResult<LiveAgent> {
         let state = self.upgrade()?;
-        if let Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        })) = session_source.as_ref()
-            && self.is_agent_unavailable(*parent_thread_id).await
-        {
-            return Err(ProtocolErr::ThreadNotFound(*parent_thread_id));
-        }
         let mut reservation = self.state.reserve_spawn_slot(config.agent_max_threads)?;
         let inherited_shell_snapshot = self
             .inherited_shell_snapshot_for_source(&state, session_source.as_ref())
@@ -283,19 +274,10 @@ impl AgentControl {
             .inherited_exec_policy_for_source(&state, session_source.as_ref(), &config)
             .await;
         let (session_source, mut agent_metadata) = match session_source {
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth,
-                agent_path,
-                agent_role,
-                ..
-            })) => {
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_role, .. })) => {
                 let (session_source, agent_metadata) = self.prepare_thread_spawn(
                     &mut reservation,
                     &config,
-                    parent_thread_id,
-                    depth,
-                    agent_path,
                     agent_role,
                     options.agent_mode,
                     /*preferred_agent_nickname*/ None,
@@ -329,22 +311,7 @@ impl AgentControl {
             None => Box::pin(state.spawn_new_thread(config.clone(), self.clone())).await?,
         };
         agent_metadata.agent_id = Some(new_thread.thread_id);
-        let spawn_parent_thread_id = notification_source.as_ref().and_then(|source| {
-            if let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id, ..
-            }) = source
-            {
-                Some(*parent_thread_id)
-            } else {
-                None
-            }
-        });
-        let commit_result = match spawn_parent_thread_id {
-            Some(parent_thread_id) => {
-                reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)
-            }
-            None => reservation.commit(agent_metadata.clone()),
-        };
+        let commit_result = reservation.commit(agent_metadata.clone());
         match commit_result {
             Ok(true) => {}
             Ok(false) => {
@@ -358,30 +325,12 @@ impl AgentControl {
         }
 
         if let Some(SessionSource::SubAgent(
-            subagent_source @ SubAgentSource::ThreadSpawn {
-                parent_thread_id, ..
-            },
+            subagent_source @ SubAgentSource::ThreadSpawn { .. },
         )) = notification_source.as_ref()
         {
-            let client_metadata = match state.get_thread(*parent_thread_id).await {
-                Ok(parent_thread) => {
-                    parent_thread
-                        .codex
-                        .session
-                        .app_server_client_metadata()
-                        .await
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        error = %error,
-                        parent_thread_id = %parent_thread_id,
-                        "skipping subagent thread analytics: failed to load parent thread metadata"
-                    );
-                    crate::session::session::AppServerClientMetadata {
-                        client_name: None,
-                        client_version: None,
-                    }
-                }
+            let client_metadata = crate::session::session::AppServerClientMetadata {
+                client_name: None,
+                client_version: None,
             };
             let thread_config = new_thread.thread.codex.thread_config_snapshot().await;
             emit_subagent_session_started(
@@ -468,62 +417,32 @@ impl AgentControl {
         };
         let mut registered_count_reservation = None;
         let (session_source, agent_metadata) = match session_source {
-            SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth,
-                agent_path,
-                agent_role: _,
-                agent_nickname: _,
-            }) => {
-                let (resumed_agent_path, resumed_agent_nickname, resumed_agent_role) =
+            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_role: _, agent_nickname: _ }) => {
+                let (resumed_agent_nickname, resumed_agent_role) =
                     if let Some(state_db_ctx) = state_db_ctx.as_ref() {
                         match state_db_ctx.get_thread(thread_id).await {
                         Ok(Some(metadata)) => (
-                            metadata
-                                .agent_path
-                                .map(AgentPath::from_string)
-                                .transpose()
-                                .map_err(|err| {
-                                    ProtocolErr::Fatal(format!(
-                                        "stored agent path for thread {thread_id} is invalid: {err}"
-                                    ))
-                                })?,
                             metadata.agent_nickname,
                             metadata.agent_role,
                         ),
-                        Ok(None) | Err(_) => (None, None, None),
+                        Ok(None) | Err(_) => (None, None),
                     }
                     } else {
-                        (None, None, None)
+                        (None, None)
                     };
-                let agent_path = agent_path.or(resumed_agent_path);
                 if let Some(metadata) = registered_metadata.as_ref() {
-                    if metadata.agent_path != agent_path {
-                        return Err(ProtocolErr::UnsupportedOperation(format!(
-                            "registered agent {thread_id} has a different path from its resume source"
-                        )));
-                    }
                     registered_count_reservation = self.state.reserve_registered_agent_count(
                         metadata.clone(),
                         config.agent_max_threads,
                     )?;
                     (
-                        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                            parent_thread_id,
-                            depth,
-                            agent_path,
-                            agent_role: metadata.agent_role.clone(),
-                            agent_nickname: metadata.agent_nickname.clone(),
-                        }),
+                        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_role: metadata.agent_role.clone(), agent_nickname: metadata.agent_nickname.clone() }),
                         metadata.clone(),
                     )
                 } else {
                     self.prepare_thread_spawn(
                         reservation.as_mut().expect("new registration reservation"),
                         &config,
-                        parent_thread_id,
-                        depth,
-                        agent_path,
                         resumed_agent_role,
                         AgentMode::Normal,
                         resumed_agent_nickname,
@@ -595,22 +514,9 @@ impl AgentControl {
         self.pause_resume_before_registration_for_test().await;
         let mut agent_metadata = agent_metadata;
         agent_metadata.agent_id = Some(resumed_thread.thread_id);
-        let resume_parent_thread_id =
-            if let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id, ..
-            }) = &notification_source
-            {
-                Some(*parent_thread_id)
-            } else {
-                None
-            };
+        let resume_parent_thread_id: Option<ThreadId> = None;
         let commit_result = match reservation {
-            Some(reservation) => match resume_parent_thread_id {
-                Some(parent_thread_id) => {
-                    reservation.commit_for_parent(agent_metadata.clone(), parent_thread_id)
-                }
-                None => reservation.commit(agent_metadata.clone()),
-            },
+            Some(reservation) => reservation.commit(agent_metadata.clone()),
             None => self
                 .validate_registered_native_resume(
                     thread_id,
@@ -665,16 +571,8 @@ impl AgentControl {
                 self.cleanup_rejected_native_resume(thread_id, true).await;
                 return Err(err);
             }
-            if !registered_count_reservation
-                .as_mut()
-                .is_some_and(|reservation| {
-                    reservation.commit_for_parent(
-                        resume_parent_thread_id.expect("registered subagent parent"),
-                    )
-                })
-            {
-                self.cleanup_rejected_native_resume(thread_id, true).await;
-                return Err(ProtocolErr::ThreadNotFound(thread_id));
+            if let Some(reservation) = registered_count_reservation.take() {
+                reservation.commit();
             }
         }
         // Resumed threads are re-registered in-memory and need the same listener
@@ -752,13 +650,6 @@ impl AgentControl {
                     "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
                 ))
             })?;
-        let agent_path = agent_metadata.agent_path.as_ref().ok_or_else(|| {
-            ProtocolErr::UnsupportedOperation(format!(
-                "loaded agent thread `{thread_id}` is missing a persisted agent path"
-            ))
-        })?;
-        self.ensure_persisted_agent_path_materialization(agent_path, Some(thread_id))
-            .await?;
         let counted = matches!(
             session_source,
             SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
@@ -861,9 +752,10 @@ impl AgentControl {
 
     /// Mark `agent_id` as explicitly closed in persisted spawn-edge state, then shut down the
     /// agent and any live descendants reached from the in-memory tree.
+    /// Close `agent_id`: shut it down (no server-side subtree cascade; the
+    /// client owns thread hierarchy).
     pub(crate) async fn close_agent(&self, agent_id: ThreadId) -> ProtocolResult<String> {
-        let mut claimed_thread_ids = vec![agent_id];
-        claimed_thread_ids.extend(self.live_thread_spawn_descendants(agent_id).await?);
+        let claimed_thread_ids = vec![agent_id];
         match self.state.begin_agent_subtree_deletion(&claimed_thread_ids) {
             AgentSubtreeDeletionAdmission::Started => {}
             AgentSubtreeDeletionAdmission::AlreadyDeleted
@@ -873,104 +765,25 @@ impl AgentControl {
                 )));
             }
         }
-        if let Err(err) = self
-            .stabilize_closing_agent_subtree(agent_id, &mut claimed_thread_ids)
-            .await
-        {
-            self.state
-                .cancel_agent_subtree_deletion(&claimed_thread_ids);
-            return Err(err);
-        }
-        let result = async {
-            let state = self.upgrade()?;
-            let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-                ProtocolErr::UnsupportedOperation(
-                    "closing an agent requires persisted thread state".to_string(),
-                )
-            })?;
-            let transitioned = state_db_ctx
-                .transition_thread_spawn_edge_status(
-                    agent_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                    DirectionalThreadSpawnEdgeStatus::Closed,
-                )
-                .await
-                .map_err(|err| {
-                    ProtocolErr::Fatal(format!(
-                        "failed to durably close agent {agent_id} spawn edge: {err}"
-                    ))
-                })?;
-            if !transitioned {
-                return Err(ProtocolErr::UnsupportedOperation(format!(
-                    "agent `{agent_id}` does not have an open persisted spawn edge"
-                )));
+        let result = match self.shutdown_agent_tree_with_descendants(agent_id, Vec::new()).await {
+            Ok(result) => Ok(result),
+            Err(ProtocolErr::ThreadNotFound(_) | ProtocolErr::InternalAgentDied) => {
+                self.state.release_spawned_thread(agent_id);
+                Ok(agent_id.to_string())
             }
-            self.stabilize_closing_agent_subtree(agent_id, &mut claimed_thread_ids)
-                .await?;
-            let descendant_ids = claimed_thread_ids
-                .iter()
-                .copied()
-                .filter(|thread_id| *thread_id != agent_id)
-                .collect::<Vec<_>>();
-            match self
-                .shutdown_agent_tree_with_descendants(agent_id, descendant_ids)
-                .await
-            {
-                Ok(result) => Ok(result),
-                Err(ProtocolErr::ThreadNotFound(_) | ProtocolErr::InternalAgentDied) => {
-                    self.state.release_spawned_thread(agent_id);
-                    Ok(agent_id.to_string())
-                }
-                Err(err) => Err(err),
-            }
-        }
-        .await;
+            Err(err) => Err(err),
+        };
         self.state
             .cancel_agent_subtree_deletion(&claimed_thread_ids);
         result
-    }
-
-    async fn stabilize_closing_agent_subtree(
-        &self,
-        agent_id: ThreadId,
-        claimed_thread_ids: &mut Vec<ThreadId>,
-    ) -> ProtocolResult<()> {
-        loop {
-            let mut stabilized_thread_ids = vec![agent_id];
-            stabilized_thread_ids.extend(self.live_thread_spawn_descendants(agent_id).await?);
-            let claimed = claimed_thread_ids.iter().copied().collect::<HashSet<_>>();
-            if stabilized_thread_ids
-                .iter()
-                .all(|thread_id| claimed.contains(thread_id))
-            {
-                return Ok(());
-            }
-            match self
-                .state
-                .extend_agent_subtree_deletion(claimed_thread_ids, &stabilized_thread_ids)
-            {
-                AgentSubtreeDeletionAdmission::Started => {
-                    claimed_thread_ids.extend(
-                        stabilized_thread_ids
-                            .into_iter()
-                            .filter(|thread_id| !claimed.contains(thread_id)),
-                    );
-                }
-                AgentSubtreeDeletionAdmission::AlreadyDeleted
-                | AgentSubtreeDeletionAdmission::Conflict => {
-                    return Err(ProtocolErr::UnsupportedOperation(format!(
-                        "agent `{agent_id}` close conflicts with a concurrent subtree change"
-                    )));
-                }
-            }
-        }
     }
 
     pub(crate) async fn delete_agent_subtree(
         &self,
         agent_id: ThreadId,
     ) -> ProtocolResult<AgentSubtreeDeleteResult> {
-        let delete_started = std::time::Instant::now();
+        // Thread hierarchy is client-owned; `agent/delete` deletes exactly the
+        // requested thread and never cascades into a server-side spawn subtree.
         let state = self.upgrade()?;
         let Some(state_db_ctx) = state.thread_state_runtime() else {
             return Err(ProtocolErr::UnsupportedOperation(
@@ -1019,45 +832,14 @@ impl AgentControl {
                     .to_string(),
             ));
         }
-        let live_parent = self.live_agent_directory_tree_facts(agent_id).await.0;
-        let persisted_parent = state_db_ctx
-            .find_thread_spawn_parent(agent_id)
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to resolve persisted parent for agent {agent_id}: {err}"
-                ))
-            })?;
-        let persisted_thread_exists = state_db_ctx
-            .get_thread(agent_id)
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to read persisted metadata for agent {agent_id}: {err}"
-                ))
-            })?
-            .is_some();
-        let Some(parent_thread_id) = live_parent.or(persisted_parent) else {
-            if !persisted_thread_exists
-                && self.state.agent_metadata_for_thread(agent_id).is_none()
-            {
-                return Ok(AgentSubtreeDeleteResult {
-                    outcome: AgentSubtreeDeleteOutcome::AlreadyDeleted,
-                    thread_ids: Vec::new(),
-                });
-            }
-            return Err(ProtocolErr::UnsupportedOperation(
-                "root and standalone threads cannot be deleted through agent/delete".to_string(),
-            ));
-        };
 
-        let initially_claimed_thread_ids = self.list_agent_subtree_thread_ids(agent_id).await?;
+        let thread_ids = vec![agent_id];
         match state_db_ctx
-            .begin_agent_subtree_deletion(&initially_claimed_thread_ids)
+            .begin_agent_subtree_deletion(&thread_ids)
             .await
             .map_err(|err| {
                 ProtocolErr::Fatal(format!(
-                    "failed to claim persisted agent subtree {agent_id} for deletion: {err}"
+                    "failed to claim persisted agent {agent_id} for deletion: {err}"
                 ))
             })? {
             AgentDeletionAdmission::Started => {}
@@ -1069,34 +851,7 @@ impl AgentControl {
             }
             AgentDeletionAdmission::Conflict => {
                 return Err(ProtocolErr::UnsupportedOperation(
-                    "agent deletion conflicts with an in-progress or blocked subtree deletion"
-                        .to_string(),
-                ));
-            }
-        }
-        let claim_ms = delete_started.elapsed().as_secs_f64() * 1000.0;
-        let stabilize_started = std::time::Instant::now();
-        let thread_ids = self.list_agent_subtree_thread_ids(agent_id).await?;
-        match state_db_ctx
-            .extend_agent_subtree_deletion(&initially_claimed_thread_ids, &thread_ids)
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to stabilize persisted agent subtree {agent_id} for deletion: {err}"
-                ))
-            })? {
-            AgentDeletionAdmission::Started => {}
-            AgentDeletionAdmission::AlreadyDeleted | AgentDeletionAdmission::Conflict => {
-                state_db_ctx
-                    .clear_agent_subtree_deletion(&initially_claimed_thread_ids)
-                    .await
-                    .map_err(|err| {
-                        ProtocolErr::Fatal(format!(
-                            "failed to release unstable deletion claim for agent {agent_id}: {err}"
-                        ))
-                    })?;
-                return Err(ProtocolErr::UnsupportedOperation(
-                    "agent deletion conflicts with a concurrent subtree change".to_string(),
+                    "agent deletion conflicts with an in-progress or blocked deletion".to_string(),
                 ));
             }
         }
@@ -1126,104 +881,36 @@ impl AgentControl {
                         ))
                     })?;
                 return Err(ProtocolErr::UnsupportedOperation(
-                    "agent deletion conflicts with an in-progress or blocked subtree deletion"
+                    "agent deletion conflicts with an in-progress or blocked deletion"
                         .to_string(),
                 ));
             }
         }
 
-        let stabilize_ms = stabilize_started.elapsed().as_secs_f64() * 1000.0;
-        let mut shutdown_ms = 0.0;
-        let mut archive_ms = 0.0;
-        let mut finalize_ms = 0.0;
-        let mut pending_cleanup_ms = 0.0;
-        let mut newly_archived_thread_ids = Vec::new();
-        let mut previous_subscription_counts = HashMap::new();
-        let mut archive_step_failed = false;
+        let previous_active_count = state.active_event_subscriptions().active_count(agent_id);
+        let mut newly_archived = false;
         let delete_result = async {
-            for thread_id in thread_ids.iter().rev().copied() {
-                let phase_started = std::time::Instant::now();
-                let shutdown = self.shutdown_live_agent_record_for_delete(thread_id).await;
-                let elapsed_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
-                shutdown_ms += elapsed_ms;
-                if elapsed_ms >= 200.0 {
-                    warn!(%agent_id, %thread_id, phase = "shutdown", elapsed_ms, "slow agent deletion child phase");
-                }
-                match shutdown {
-                    Ok(_) => {}
-                    Err(err) if should_ignore_descendant_shutdown_error(&err) => {}
-                    Err(err) => return Err(err),
-                }
-                previous_subscription_counts.insert(
-                    thread_id,
-                    state.active_event_subscriptions().active_count(thread_id),
-                );
-                state
-                    .active_event_subscriptions()
-                    .set_active_count(thread_id, 0);
+            match self.shutdown_live_agent_record_for_delete(agent_id).await {
+                Ok(_) => {}
+                Err(err) if should_ignore_descendant_shutdown_error(&err) => {}
+                Err(err) => return Err(err),
             }
-            // Each child rollout is archived independently, so archive a bounded
-            // number of children concurrently. Every result is still collected:
-            // the whole subtree only succeeds when all children archive, and any
-            // failure must roll back every child that did archive.
-            let archive_phase_started = std::time::Instant::now();
-            let mut archive_results = futures::stream::iter(
-                thread_ids.iter().rev().copied().enumerate(),
-            )
-                .map(|(index, thread_id)| {
-                    let state = Arc::clone(&state);
-                    async move {
-                        let phase_started = std::time::Instant::now();
-                        let archive = state.archive_thread_for_agent_delete(thread_id).await;
-                        let elapsed_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
-                        (index, thread_id, archive, elapsed_ms)
-                    }
-                })
-                .buffer_unordered(AGENT_DELETE_ARCHIVE_CONCURRENCY)
-                .collect::<Vec<_>>()
-                .await;
-            archive_ms = archive_phase_started.elapsed().as_secs_f64() * 1000.0;
-            // Keep rollback order deterministic: replay the per-child outcomes
-            // in the same reverse-subtree order the serial loop used.
-            archive_results.sort_by_key(|(index, _, _, _)| *index);
-            let mut archive_error = None;
-            for (_, thread_id, archive, elapsed_ms) in archive_results {
-                if elapsed_ms >= 200.0 {
-                    warn!(%agent_id, %thread_id, phase = "archive", elapsed_ms, "slow agent deletion child phase");
-                }
-                match archive {
-                    Ok(true) => newly_archived_thread_ids.push(thread_id),
-                    Ok(false) => {}
-                    Err(err) => {
-                        archive_step_failed = true;
-                        archive_error.get_or_insert(err);
-                    }
-                }
+            state
+                .active_event_subscriptions()
+                .set_active_count(agent_id, 0);
+            match state.archive_thread_for_agent_delete(agent_id).await {
+                Ok(archived) => newly_archived = archived,
+                Err(err) => return Err(err),
             }
-            if let Some(err) = archive_error {
-                return Err(err);
-            }
-            let phase_started = std::time::Instant::now();
-            let finalized = state_db_ctx
+            state_db_ctx
                 .delete_thread_subtree(&thread_ids)
-                .await;
-            finalize_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
-            finalized
+                .await
                 .map_err(|err| {
                     ProtocolErr::Fatal(format!(
-                        "failed to delete persisted agent subtree {agent_id}: {err}"
+                        "failed to delete persisted agent {agent_id}: {err}"
                     ))
                 })?;
-            let phase_started = std::time::Instant::now();
-            if let Ok(parent_thread) = state.get_thread(parent_thread_id).await {
-                parent_thread
-                    .codex
-                    .session
-                    .clear_child_completion_pending_input(agent_id)
-                    .await;
-            }
             self.state.finish_agent_subtree_deletion(&thread_ids);
-            pending_cleanup_ms = phase_started.elapsed().as_secs_f64() * 1000.0;
             Ok(AgentSubtreeDeleteResult {
                 outcome: AgentSubtreeDeleteOutcome::Deleted,
                 thread_ids: thread_ids.clone(),
@@ -1231,19 +918,15 @@ impl AgentControl {
         }
         .await;
 
-        let rollback_started = std::time::Instant::now();
         if delete_result.is_err() {
-            let mut rollback_failed = archive_step_failed;
-            for thread_id in newly_archived_thread_ids.iter().rev().copied() {
-                if let Err(err) = state
-                    .unarchive_thread_after_failed_agent_delete(thread_id)
-                    .await
-                {
-                    rollback_failed = true;
-                    warn!(
-                        "failed to roll back archived thread {thread_id} after agent deletion failure: {err}"
-                    );
-                }
+            let mut rollback_failed = false;
+            if newly_archived
+                && let Err(err) = state.unarchive_thread_after_failed_agent_delete(agent_id).await
+            {
+                rollback_failed = true;
+                warn!(
+                    "failed to roll back archived thread {agent_id} after agent deletion failure: {err}"
+                );
             }
             if rollback_failed {
                 if let Err(err) = state_db_ctx
@@ -1257,37 +940,16 @@ impl AgentControl {
             } else {
                 match state_db_ctx.clear_agent_subtree_deletion(&thread_ids).await {
                     Ok(()) => {
-                        for (thread_id, active_count) in previous_subscription_counts {
-                            state
-                                .active_event_subscriptions()
-                                .set_active_count(thread_id, active_count);
-                        }
+                        state
+                            .active_event_subscriptions()
+                            .set_active_count(agent_id, previous_active_count);
                         self.state.cancel_agent_subtree_deletion(&thread_ids);
                     }
                     Err(err) => warn!(
-                        "failed to clear durable deletion state for agent {agent_id}; keeping subtree unavailable: {err}"
+                        "failed to clear durable deletion state for agent {agent_id}; keeping unavailable: {err}"
                     ),
                 }
             }
-        }
-        let total_ms = delete_started.elapsed().as_secs_f64() * 1000.0;
-        // Tests expose short isolated baselines; installed runtimes emit only
-        // slow summaries. No user history or request payload is logged.
-        if cfg!(test) || total_ms >= 200.0 {
-            warn!(
-                %agent_id,
-                target_count = thread_ids.len(),
-                success = delete_result.is_ok(),
-                total_ms,
-                claim_ms,
-                stabilize_ms,
-                shutdown_ms,
-                archive_ms,
-                finalize_ms,
-                pending_cleanup_ms,
-                rollback_ms = rollback_started.elapsed().as_secs_f64() * 1000.0,
-                "agent deletion timing"
-            );
         }
         delete_result
     }
@@ -1593,33 +1255,8 @@ impl AgentControl {
         &self,
         agent_id: ThreadId,
     ) -> ProtocolResult<Vec<ThreadId>> {
-        let state = self.upgrade()?;
-        let mut subtree_thread_ids = vec![agent_id];
-        let mut seen_thread_ids = HashSet::from([agent_id]);
-
-        if let Some(state_db_ctx) = state.thread_state_runtime() {
-            for descendant_id in state_db_ctx
-                .list_thread_spawn_descendants(agent_id)
-                .await
-                .map_err(|err| {
-                    ProtocolErr::Fatal(format!("failed to load thread-spawn descendants: {err}"))
-                })?
-            {
-                if seen_thread_ids.insert(descendant_id) {
-                    subtree_thread_ids.push(descendant_id);
-                }
-            }
-        }
-
-        if let Ok(descendant_ids) = self.live_thread_spawn_descendants(agent_id).await {
-            for descendant_id in descendant_ids {
-                if seen_thread_ids.insert(descendant_id) {
-                    subtree_thread_ids.push(descendant_id);
-                }
-            }
-        }
-
-        Ok(subtree_thread_ids)
+        // Thread hierarchy is client-owned; the server has no spawn subtree.
+        Ok(vec![agent_id])
     }
 
     pub(crate) async fn get_agent_config_snapshot(
@@ -1677,13 +1314,7 @@ impl AgentControl {
                         "agent path `{agent_path}` could not be restored: {err}"
                     ))
                 })?;
-                let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id,
-                    depth,
-                    agent_path: Some(agent_path.clone()),
-                    agent_nickname: None,
-                    agent_role: None,
-                });
+                let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
                 Box::pin(self.resume_single_agent_from_rollout(config, thread_id, session_source))
                     .await?;
                 self.state.agent_id_for_path(&agent_path).ok_or_else(|| {
@@ -1872,13 +1503,7 @@ impl AgentControl {
             let Some((parent_thread_id, depth)) = target.subagent_tree_facts() else {
                 return Ok(target_thread_id);
             };
-            let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            });
+            let session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None });
             Box::pin(self.resume_single_agent_from_rollout(
                 config,
                 target.thread_id,
@@ -2013,296 +1638,71 @@ impl AgentControl {
 
     async fn persisted_agent_target_for_thread_id_from_root(
         &self,
-        root_thread_id: ThreadId,
-        target_thread_id: ThreadId,
+        _root_thread_id: ThreadId,
+        _target_thread_id: ThreadId,
     ) -> ProtocolResult<Option<PersistedAgentTarget>> {
-        let state = self.upgrade()?;
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(None);
-        };
-        let mut queue = VecDeque::from([(root_thread_id, 0)]);
-        let mut seen = HashSet::from([root_thread_id]);
-        while let Some((parent_thread_id, parent_depth)) = queue.pop_front() {
-            let child_ids = state_db_ctx
-                .list_thread_spawn_children_with_status(
-                    parent_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-                .map_err(|err| {
-                    ProtocolErr::Fatal(format!(
-                        "failed to load persisted thread-spawn children: {err}"
-                    ))
-                })?;
-            for child_thread_id in child_ids {
-                if !seen.insert(child_thread_id) {
-                    continue;
-                }
-                let depth = parent_depth + 1;
-                let child_metadata = state_db_ctx
-                    .get_thread(child_thread_id)
-                    .await
-                    .ok()
-                    .flatten();
-                if child_thread_id == target_thread_id {
-                    let Some(metadata) = child_metadata.as_ref() else {
-                        return Err(ProtocolErr::UnsupportedOperation(format!(
-                            "agent thread `{target_thread_id}` is missing persisted agent metadata"
-                        )));
-                    };
-                    if metadata.archived_at.is_some() {
-                        return Err(ProtocolErr::UnsupportedOperation(format!(
-                            "agent thread `{target_thread_id}` is archived"
-                        )));
-                    }
-                    // The target only needs thread_id/parent/depth, all derived
-                    // from the spawn edge. A missing agent_path (e.g. a legacy
-                    // or not-yet-materialized metadata row) must not block this:
-                    // `persisted_child_is_auto_resumable_generation` treats the
-                    // same state as resumable, so rejecting here would be
-                    // inconsistent. Only a genuinely absent row (above) or an
-                    // archived thread is unavailable.
-                    return Ok(Some(PersistedAgentTarget {
-                        thread_id: child_thread_id,
-                        parent_thread_id: Some(parent_thread_id),
-                        depth: Some(depth),
-                    }));
-                }
-                let Some(metadata) = child_metadata else {
-                    continue;
-                };
-                if metadata.archived_at.is_some() {
-                    continue;
-                }
-                queue.push_back((child_thread_id, depth));
-            }
-        }
+        // Persisted agent-path directory is client-owned; no server traversal.
         Ok(None)
     }
 
     async fn root_thread_id_for_persisted_agent_lookup(
         &self,
         current_thread_id: ThreadId,
-        current_session_source: &SessionSource,
+        _current_session_source: &SessionSource,
     ) -> Option<ThreadId> {
-        if thread_spawn_parent_thread_id(current_session_source).is_none() {
-            return Some(current_thread_id);
-        }
-        self.persisted_thread_spawn_root(current_thread_id)
-            .await
-            .or_else(|| self.state.agent_id_for_path(&AgentPath::root()))
+        Some(current_thread_id)
     }
 
     async fn persisted_agent_target_for_path(
         &self,
-        root_thread_id: ThreadId,
-        agent_path: &AgentPath,
+        _root_thread_id: ThreadId,
+        _agent_path: &AgentPath,
     ) -> ProtocolResult<Option<PersistedAgentTarget>> {
-        let scan = self
-            .persisted_agent_path_scan_for_path(root_thread_id, agent_path)
-            .await?;
-        self.select_persisted_agent_path_target(agent_path, scan.available)
+        Ok(None)
     }
 
     async fn persisted_agent_path_scan_for_path(
         &self,
-        root_thread_id: ThreadId,
-        agent_path: &AgentPath,
+        _root_thread_id: ThreadId,
+        _agent_path: &AgentPath,
     ) -> ProtocolResult<PersistedAgentPathScan> {
-        let state = self.upgrade()?;
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(PersistedAgentPathScan {
-                available: Vec::new(),
-                unavailable_thread_ids: Vec::new(),
-            });
-        };
-        let mut queue = VecDeque::from([(root_thread_id, 0)]);
-        let mut seen = HashSet::from([root_thread_id]);
-        let mut available = Vec::new();
-        let mut unavailable_thread_ids = Vec::new();
-        while let Some((parent_thread_id, parent_depth)) = queue.pop_front() {
-            let child_ids = state_db_ctx
-                .list_thread_spawn_children_with_status(
-                    parent_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-                .map_err(|err| {
-                    ProtocolErr::Fatal(format!(
-                        "failed to load persisted thread-spawn children: {err}"
-                    ))
-                })?;
-            for child_thread_id in child_ids {
-                if !seen.insert(child_thread_id) {
-                    continue;
-                }
-                let depth = parent_depth + 1;
-                let Some(metadata) = state_db_ctx
-                    .get_thread(child_thread_id)
-                    .await
-                    .ok()
-                    .flatten()
-                else {
-                    continue;
-                };
-                if metadata.archived_at.is_some() {
-                    continue;
-                }
-                let unavailable = self.is_agent_unavailable(child_thread_id).await;
-                if metadata.agent_path.as_deref() == Some(agent_path.as_str()) {
-                    let target = PersistedAgentTarget {
-                        thread_id: child_thread_id,
-                        parent_thread_id: Some(parent_thread_id),
-                        depth: Some(depth),
-                    };
-                    if unavailable {
-                        unavailable_thread_ids.push(child_thread_id);
-                    } else {
-                        available.push(PersistedAgentPathCandidate { target });
-                    }
-                }
-                // Do not traverse through unavailable agents: their subtree is
-                // being (or has been) torn down, matching the previous behavior.
-                if unavailable {
-                    continue;
-                }
-                queue.push_back((child_thread_id, depth));
-            }
-        }
         Ok(PersistedAgentPathScan {
-            available,
-            unavailable_thread_ids,
+            available: Vec::new(),
+            unavailable_thread_ids: Vec::new(),
         })
     }
 
     async fn persisted_agent_target_for_global_path(
         &self,
-        agent_path: &AgentPath,
+        _agent_path: &AgentPath,
     ) -> ProtocolResult<Option<PersistedAgentTarget>> {
-        let candidates = self
-            .persisted_agent_path_candidates_for_global_path(agent_path)
-            .await?;
-        self.select_persisted_agent_path_target(agent_path, candidates)
+        Ok(None)
     }
 
     async fn persisted_agent_path_candidates_for_global_path(
         &self,
-        agent_path: &AgentPath,
+        _agent_path: &AgentPath,
     ) -> ProtocolResult<Vec<PersistedAgentPathCandidate>> {
-        Ok(self
-            .persisted_agent_path_scan_for_global_path(agent_path)
-            .await?
-            .available)
+        Ok(Vec::new())
     }
 
-    /// Read-path companion to `persisted_agent_target_for_reference`: returns
-    /// the thread id of a persisted agent matching the reference that exists but
-    /// is currently unavailable (mid-deletion or deleted), so the read path can
-    /// report `ThreadNotFound` like `read_agent` instead of an opaque
-    /// "unknown agent target".
     async fn unavailable_persisted_agent_thread_id_for_reference(
         &self,
-        current_thread_id: ThreadId,
-        current_session_source: &SessionSource,
-        agent_reference: &str,
-        agent_path: &AgentPath,
+        _current_thread_id: ThreadId,
+        _current_session_source: &SessionSource,
+        _agent_reference: &str,
+        _agent_path: &AgentPath,
     ) -> ProtocolResult<Option<ThreadId>> {
-        let scan = if agent_reference.starts_with('/') {
-            self.persisted_agent_path_scan_for_global_path(agent_path)
-                .await?
-        } else {
-            let Some(root_thread_id) = self
-                .root_thread_id_for_persisted_agent_lookup(
-                    current_thread_id,
-                    current_session_source,
-                )
-                .await
-            else {
-                return Ok(None);
-            };
-            self.persisted_agent_path_scan_for_path(root_thread_id, agent_path)
-                .await?
-        };
-        let mut thread_ids = scan.unavailable_thread_ids;
-        thread_ids.sort_by_key(ToString::to_string);
-        thread_ids.dedup();
-        Ok(thread_ids.into_iter().next())
+        Ok(None)
     }
 
     async fn persisted_agent_path_scan_for_global_path(
         &self,
-        agent_path: &AgentPath,
+        _agent_path: &AgentPath,
     ) -> ProtocolResult<PersistedAgentPathScan> {
-        let state = self.upgrade()?;
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(PersistedAgentPathScan {
-                available: Vec::new(),
-                unavailable_thread_ids: Vec::new(),
-            });
-        };
-        let mut anchor = None;
-        let mut available = Vec::new();
-        let mut unavailable_thread_ids = Vec::new();
-        let allowed_sources: &[String] = &[];
-        loop {
-            let page = state_db_ctx
-                .list_threads(
-                    1_000,
-                    false,
-                    allowed_sources,
-                    None,
-                    None,
-                    anchor.as_ref(),
-                    SortKey::UpdatedAt,
-                    SortDirection::Desc,
-                    None,
-                )
-                .await
-                .map_err(|err| {
-                    ProtocolErr::Fatal(format!("failed to load persisted agent directory: {err}"))
-                })?;
-            for mut metadata in page.items {
-                if metadata.archived_at.is_some() {
-                    continue;
-                }
-                // A row that already persisted a different global path can never
-                // match `agent_path`: `persisted_target_matches_agent_path`
-                // rejects any non-equal `metadata.agent_path` outright. Skipping
-                // here avoids the per-row `is_agent_unavailable` and spawn-root
-                // lookups for the vast majority of an agent directory.
-                if metadata
-                    .agent_path
-                    .as_deref()
-                    .is_some_and(|persisted| persisted != agent_path.as_str())
-                {
-                    continue;
-                }
-                #[cfg(test)]
-                self.agent_path_scan_rows_visited
-                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                let Some(target) = self
-                    .persisted_agent_target_for_thread_metadata(&metadata)
-                    .await?
-                else {
-                    continue;
-                };
-                if !self.persisted_target_matches_agent_path(&metadata, &target, agent_path) {
-                    continue;
-                }
-                if self.is_agent_unavailable(metadata.id).await {
-                    unavailable_thread_ids.push(metadata.id);
-                    continue;
-                }
-                available.push(PersistedAgentPathCandidate { target });
-            }
-            let Some(next_anchor) = page.next_anchor else {
-                break;
-            };
-            anchor = Some(next_anchor);
-        }
         Ok(PersistedAgentPathScan {
-            available,
-            unavailable_thread_ids,
+            available: Vec::new(),
+            unavailable_thread_ids: Vec::new(),
         })
     }
 
@@ -2310,35 +1710,20 @@ impl AgentControl {
         &self,
         metadata: &state_api::ThreadMetadata,
     ) -> ProtocolResult<Option<PersistedAgentTarget>> {
-        let state = self.upgrade()?;
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(None);
-        };
-        let root_thread_id = state_db_ctx
-            .find_thread_spawn_root(metadata.id)
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!("failed to load persisted thread-spawn root: {err}"))
-            })?
-            .unwrap_or(metadata.id);
-        if root_thread_id == metadata.id {
-            return Ok(Some(PersistedAgentTarget {
-                thread_id: metadata.id,
-                parent_thread_id: None,
-                depth: None,
-            }));
-        }
-        self.persisted_agent_target_for_thread_id_from_root(root_thread_id, metadata.id)
-            .await
+        Ok(Some(PersistedAgentTarget {
+            thread_id: metadata.id,
+            parent_thread_id: None,
+            depth: None,
+        }))
     }
 
     fn persisted_target_matches_agent_path(
         &self,
-        metadata: &state_api::ThreadMetadata,
+        _metadata: &state_api::ThreadMetadata,
         _target: &PersistedAgentTarget,
-        agent_path: &AgentPath,
+        _agent_path: &AgentPath,
     ) -> bool {
-        metadata.agent_path.as_deref() == Some(agent_path.as_str())
+        false
     }
 
     fn directory_agent_metadata_from_state_metadata(
@@ -2812,23 +2197,10 @@ impl AgentControl {
 
     async fn live_agent_directory_tree_facts(
         &self,
-        thread_id: ThreadId,
+        _thread_id: ThreadId,
     ) -> (Option<ThreadId>, Option<i32>) {
-        let Ok(state) = self.upgrade() else {
-            return (None, None);
-        };
-        let Ok(thread) = state.get_thread(thread_id).await else {
-            return (None, None);
-        };
-        let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth,
-            ..
-        }) = &thread.session_source
-        else {
-            return (None, None);
-        };
-        (Some(*parent_thread_id), Some(*depth))
+        // Parent/depth are no longer carried on the session source.
+        (None, None)
     }
 
     async fn registered_agent_directory_metadata(
@@ -2901,117 +2273,6 @@ impl AgentControl {
             .await?;
             return Ok(registered_agents);
         };
-        let Ok(state) = self.upgrade() else {
-            return Ok(registered_agents);
-        };
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(registered_agents);
-        };
-        let mut persisted_by_path: HashMap<String, Vec<AgentDirectoryMetadata>> = HashMap::new();
-        let mut queue = VecDeque::from([(root_thread_id, 0)]);
-        let mut seen = HashSet::from([root_thread_id]);
-        while let Some((parent_thread_id, parent_depth)) = queue.pop_front() {
-            let Ok(child_ids) = state_db_ctx
-                .list_thread_spawn_children_with_status(
-                    parent_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-            else {
-                return Ok(registered_agents);
-            };
-            for child_thread_id in child_ids {
-                if !seen.insert(child_thread_id) {
-                    continue;
-                }
-                if self.is_agent_unavailable(child_thread_id).await {
-                    continue;
-                }
-                let depth = parent_depth + 1;
-                let Some(metadata) = state_db_ctx
-                    .get_thread(child_thread_id)
-                    .await
-                    .ok()
-                    .flatten()
-                else {
-                    continue;
-                };
-                if metadata.archived_at.is_some() {
-                    continue;
-                }
-                if let Some(existing) = registered_agents
-                    .iter_mut()
-                    .find(|candidate| candidate.metadata.agent_id == Some(child_thread_id))
-                {
-                    existing.parent_thread_id.get_or_insert(parent_thread_id);
-                    existing.depth.get_or_insert(depth);
-                    queue.push_back((child_thread_id, depth));
-                    continue;
-                }
-                let Some(agent_metadata) =
-                    persisted_agent_metadata_from_state_metadata(child_thread_id, &metadata)
-                else {
-                    queue.push_back((child_thread_id, depth));
-                    continue;
-                };
-                if agent_metadata
-                    .agent_path
-                    .as_ref()
-                    .is_some_and(AgentPath::is_root)
-                {
-                    queue.push_back((child_thread_id, depth));
-                    continue;
-                }
-                let Some(agent_path) = agent_metadata.agent_path.as_ref() else {
-                    queue.push_back((child_thread_id, depth));
-                    continue;
-                };
-                if resolved_prefix
-                    .is_some_and(|prefix| !agent_matches_prefix(Some(agent_path), prefix))
-                {
-                    queue.push_back((child_thread_id, depth));
-                    continue;
-                }
-                if registered_agent_paths.contains(agent_path.as_str()) {
-                    queue.push_back((child_thread_id, depth));
-                    continue;
-                }
-
-                persisted_by_path
-                    .entry(agent_path.to_string())
-                    .or_default()
-                    .push(AgentDirectoryMetadata {
-                        metadata: agent_metadata,
-                        source: AgentDirectoryEntrySource::Persisted,
-                        parent_thread_id: Some(parent_thread_id),
-                        depth: Some(depth),
-                    });
-                queue.push_back((child_thread_id, depth));
-            }
-        }
-        let mut persisted_paths = persisted_by_path.into_iter().collect::<Vec<_>>();
-        persisted_paths.sort_by(|left, right| left.0.cmp(&right.0));
-        for (agent_path, mut candidates) in persisted_paths {
-            if candidates.len() > 1 {
-                let ambiguity = persisted_directory_ambiguity(&agent_path, &candidates);
-                if fail_on_ambiguity {
-                    return Err(ambiguity);
-                }
-                warn!(
-                    error = %ambiguity,
-                    "omitting ambiguous persisted agent path from unfiltered directory listing"
-                );
-                continue;
-            }
-            if let Some(candidate) = candidates.pop() {
-                if let Some(thread_id) = candidate.metadata.agent_id {
-                    registered_thread_ids.insert(thread_id);
-                }
-                registered_agent_paths.insert(agent_path);
-                registered_agents.push(candidate);
-            }
-        }
-
         Ok(registered_agents)
     }
 
@@ -3168,58 +2429,20 @@ impl AgentControl {
         current_thread_id: ThreadId,
         current_session_source: &SessionSource,
     ) -> AgentPath {
-        let current_agent_path = self.current_agent_path(current_thread_id, current_session_source);
-        if !current_agent_path.is_root() {
-            return current_agent_path;
-        }
-
-        let Ok(state) = self.upgrade() else {
-            return current_agent_path;
-        };
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return current_agent_path;
-        };
-        self.persisted_agent_metadata(current_thread_id, state_db_ctx.as_ref())
-            .await
-            .and_then(|metadata| metadata.agent_path)
-            .unwrap_or(current_agent_path)
+        // Agent identity is client-owned; the server no longer resolves a
+        // persisted path for the current thread.
+        let _ = (current_thread_id, current_session_source);
+        AgentPath::root()
     }
 
-    async fn persisted_thread_spawn_root(&self, thread_id: ThreadId) -> Option<ThreadId> {
-        let state = self.upgrade().ok()?;
-        let state_db_ctx = state.thread_state_runtime()?;
-        state_db_ctx
-            .find_thread_spawn_root(thread_id)
-            .await
-            .ok()
-            .flatten()
+    async fn persisted_thread_spawn_root(&self, _thread_id: ThreadId) -> Option<ThreadId> {
+        // No persisted spawn-edge tree exists server-side.
+        None
     }
 
-    async fn persisted_agent_has_open_ancestry(&self, thread_id: ThreadId) -> ProtocolResult<bool> {
-        let state = self.upgrade()?;
-        let state_db_ctx = state.thread_state_runtime().ok_or_else(|| {
-            ProtocolErr::UnsupportedOperation(
-                "persisted agent ancestry requires thread state".to_string(),
-            )
-        })?;
-        let Some(root_thread_id) = state_db_ctx
-            .find_thread_spawn_root(thread_id)
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to find persisted spawn root for {thread_id}: {err}"
-                ))
-            })?
-        else {
-            return Ok(false);
-        };
-        if root_thread_id == thread_id {
-            return Ok(true);
-        }
-        Ok(self
-            .persisted_agent_target_for_thread_id_from_root(root_thread_id, thread_id)
-            .await?
-            .is_some())
+    async fn persisted_agent_has_open_ancestry(&self, _thread_id: ThreadId) -> ProtocolResult<bool> {
+        // No persisted spawn-edge tree exists server-side.
+        Ok(false)
     }
 
     async fn persisted_final_agent_status(&self, thread_id: ThreadId) -> Option<AgentStatus> {
@@ -3270,14 +2493,10 @@ impl AgentControl {
             })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn prepare_thread_spawn(
         &self,
         reservation: &mut SpawnReservation,
         config: &config_service::Config,
-        parent_thread_id: ThreadId,
-        depth: i32,
-        agent_path: Option<AgentPath>,
         agent_role: Option<String>,
         agent_mode: AgentMode,
         preferred_agent_nickname: Option<String>,
@@ -3285,45 +2504,26 @@ impl AgentControl {
         self.prepare_thread_spawn_with_roles(
             reservation,
             &config.agent_roles,
-            parent_thread_id,
-            depth,
-            agent_path,
             agent_role,
             agent_mode,
             preferred_agent_nickname,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn prepare_thread_spawn_with_roles(
         &self,
         reservation: &mut SpawnReservation,
         agent_roles: &std::collections::BTreeMap<String, AgentRoleConfig>,
-        parent_thread_id: ThreadId,
-        depth: i32,
-        agent_path: Option<AgentPath>,
         agent_role: Option<String>,
         agent_mode: AgentMode,
         preferred_agent_nickname: Option<String>,
     ) -> ProtocolResult<(SessionSource, AgentMetadata)> {
-        if depth == 1
-            && self
-                .state
-                .agent_metadata_for_thread(parent_thread_id)
-                .and_then(|metadata| metadata.agent_path)
-                .is_none()
-        {
-            self.state.register_root_thread(parent_thread_id);
-        }
         let role_name = agent_role.as_deref().unwrap_or(DEFAULT_ROLE_NAME);
         let configured_candidates = resolve_role_config(agent_roles, role_name)
             .and_then(|role| role.nickname_candidates.as_deref());
         prepare_thread_spawn_plan(
             reservation,
             ThreadSpawnPlanInput {
-                parent_thread_id,
-                depth,
-                agent_path,
                 agent_role,
                 agent_mode,
                 configured_nickname_candidates: configured_candidates,
@@ -3340,195 +2540,46 @@ impl AgentControl {
 
     async fn inherited_shell_snapshot_for_source(
         &self,
-        state: &Arc<ThreadServiceState>,
-        session_source: Option<&SessionSource>,
+        _state: &Arc<ThreadServiceState>,
+        _session_source: Option<&SessionSource>,
     ) -> Option<Arc<ShellSnapshot>> {
-        let Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        })) = session_source
-        else {
-            return None;
-        };
-
-        let parent_thread = state.get_thread(*parent_thread_id).await.ok()?;
-        parent_thread.codex.session.user_shell().shell_snapshot()
+        // The server no longer knows the parent thread id (the client owns
+        // thread hierarchy), so it cannot inherit a parent shell snapshot.
+        None
     }
 
     async fn inherited_exec_policy_for_source(
         &self,
-        state: &Arc<ThreadServiceState>,
-        session_source: Option<&SessionSource>,
-        child_config: &config_service::Config,
+        _state: &Arc<ThreadServiceState>,
+        _session_source: Option<&SessionSource>,
+        _child_config: &config_service::Config,
     ) -> Option<Arc<permissions_service::ExecPolicyManager>> {
-        let Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id, ..
-        })) = session_source
-        else {
-            return None;
-        };
-
-        let parent_thread = state.get_thread(*parent_thread_id).await.ok()?;
-        let parent_config = parent_thread.codex.session.get_config().await;
-        if !config_service::child_uses_parent_exec_policy(&parent_config, child_config) {
-            return None;
-        }
-
-        Some(Arc::clone(
-            &parent_thread.codex.session.services.exec_policy,
-        ))
+        // No parent thread id is known server-side, so no parent exec policy is
+        // inherited. The client owns spawn hierarchy and can pass policy itself.
+        None
     }
 
     async fn open_thread_spawn_children(
         &self,
-        parent_thread_id: ThreadId,
+        _parent_thread_id: ThreadId,
     ) -> ProtocolResult<Vec<(ThreadId, AgentMetadata)>> {
-        let state = self.upgrade()?;
-        let mut children_by_parent = self.live_thread_spawn_children().await?;
-        let mut children = children_by_parent
-            .remove(&parent_thread_id)
-            .unwrap_or_default();
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(children);
-        };
-
-        let mut seen_child_ids = children
-            .iter()
-            .map(|(thread_id, _)| *thread_id)
-            .collect::<std::collections::HashSet<_>>();
-        let mut seen_agent_paths = children
-            .iter()
-            .filter_map(|(_, metadata)| metadata.agent_path.as_ref().map(ToString::to_string))
-            .collect::<std::collections::HashSet<_>>();
-        let child_ids = state_db_ctx
-            .list_thread_spawn_children_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .unwrap_or_default();
-        for child_thread_id in child_ids {
-            if !seen_child_ids.insert(child_thread_id) {
-                continue;
-            }
-            if let Some(metadata) = self
-                .persisted_agent_metadata(child_thread_id, state_db_ctx.as_ref())
-                .await
-            {
-                if let Some(agent_path) = metadata.agent_path.as_ref()
-                    && !seen_agent_paths.insert(agent_path.to_string())
-                {
-                    continue;
-                }
-                children.push((child_thread_id, metadata));
-            }
-        }
-        children.sort_by(|left, right| {
-            left.1
-                .agent_path
-                .as_deref()
-                .unwrap_or_default()
-                .cmp(right.1.agent_path.as_deref().unwrap_or_default())
-                .then_with(|| left.0.to_string().cmp(&right.0.to_string()))
-        });
-        Ok(children)
+        // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
+        Ok(Vec::new())
     }
 
     async fn live_thread_spawn_children(
         &self,
     ) -> ProtocolResult<HashMap<ThreadId, Vec<(ThreadId, AgentMetadata)>>> {
-        let state = self.upgrade()?;
-        let state_db_ctx = state.thread_state_runtime();
-        let mut children = Vec::new();
-
-        for thread_id in state.list_live_thread_ids().await {
-            let Ok(snapshot) = state.live_thread_config_snapshot(thread_id).await else {
-                continue;
-            };
-            let Some(parent_thread_id) = thread_spawn_parent_thread_id(&snapshot.session_source)
-            else {
-                continue;
-            };
-            let mut metadata =
-                self.state
-                    .agent_metadata_for_thread(thread_id)
-                    .unwrap_or(AgentMetadata {
-                        agent_id: Some(thread_id),
-                        ..Default::default()
-                    });
-            if metadata.agent_path.is_none() {
-                metadata.agent_path = snapshot.session_source.get_agent_path();
-            }
-            if metadata.agent_nickname.is_none() {
-                metadata.agent_nickname = snapshot.session_source.get_nickname();
-            }
-            if metadata.agent_role.is_none() {
-                metadata.agent_role = snapshot.session_source.get_agent_role();
-            }
-            if (metadata.agent_path.is_none()
-                || metadata.agent_nickname.is_none()
-                || metadata.agent_role.is_none())
-                && let Some(state_db_ctx) = state_db_ctx.as_ref()
-                && let Some(persisted_metadata) = self
-                    .persisted_agent_metadata(thread_id, state_db_ctx.as_ref())
-                    .await
-            {
-                if metadata.agent_path.is_none() {
-                    metadata.agent_path = persisted_metadata.agent_path;
-                }
-                if metadata.agent_nickname.is_none() {
-                    metadata.agent_nickname = persisted_metadata.agent_nickname;
-                }
-                if metadata.agent_role.is_none() {
-                    metadata.agent_role = persisted_metadata.agent_role;
-                }
-            }
-            children.push(ThreadSpawnChild {
-                parent_thread_id,
-                thread_id,
-                metadata,
-            });
-        }
-
-        Ok(build_thread_spawn_children_by_parent(children))
+        // Thread hierarchy is client-owned; the server keeps no spawn-edge tree.
+        Ok(HashMap::new())
     }
 
     async fn persist_thread_spawn_edge_for_source(
         &self,
-        child_thread_id: ThreadId,
-        session_source: Option<&SessionSource>,
+        _child_thread_id: ThreadId,
+        _session_source: Option<&SessionSource>,
     ) -> ProtocolResult<()> {
-        let Some(parent_thread_id) = session_source.and_then(thread_spawn_parent_thread_id) else {
-            return Ok(());
-        };
-        let Ok(state) = self.upgrade() else {
-            return Err(ProtocolErr::InternalAgentDied);
-        };
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(());
-        };
-        #[cfg(test)]
-        self.thread_spawn_edge_persist_attempts
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        match state_db_ctx
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to persist thread-spawn edge for {child_thread_id}: {err}"
-                ))
-            })? {
-            ThreadSpawnEdgeAdmission::Persisted => {}
-            ThreadSpawnEdgeAdmission::ParentUnavailable => {
-                return Err(ProtocolErr::ThreadNotFound(parent_thread_id));
-            }
-            ThreadSpawnEdgeAdmission::ChildUnavailable => {
-                return Err(ProtocolErr::ThreadNotFound(child_thread_id));
-            }
-        };
+        // No persisted spawn-edge table exists anymore.
         Ok(())
     }
 
@@ -3607,20 +2658,10 @@ fn persisted_agent_metadata_from_state_metadata(
     if metadata.archived_at.is_some() {
         return None;
     }
-    let agent_path = metadata
-        .agent_path
-        .as_deref()
-        .map(|path| AgentPath::from_string(path.to_string()))
-        .transpose()
-        .ok()??;
-
-    Some(AgentMetadata {
-        agent_id: Some(thread_id),
-        agent_path: Some(agent_path),
-        agent_nickname: metadata.agent_nickname.clone(),
-        agent_role: metadata.agent_role.clone(),
-        ..Default::default()
-    })
+    // The server no longer persists an agent path; there is no persisted
+    // agent-path identity to reconstruct.
+    let _ = (thread_id, metadata);
+    None
 }
 
 #[cfg(test)]
@@ -3647,128 +2688,19 @@ impl AgentControl {
         thread_id: ThreadId,
         session_source: SessionSource,
     ) -> ProtocolResult<ThreadId> {
-        let root_depth = thread_spawn_depth(&session_source).unwrap_or(0);
-        let resumed_thread_id = Box::pin(self.resume_single_agent_from_rollout(
-            config.clone(),
-            thread_id,
-            session_source,
-        ))
-        .await?;
-        let state = self.upgrade()?;
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(resumed_thread_id);
-        };
-
-        let tree_root_thread_id = self
-            .persisted_thread_spawn_root(thread_id)
-            .await
-            .unwrap_or(thread_id);
-        let mut resume_queue = VecDeque::from([(thread_id, root_depth)]);
-        while let Some((parent_thread_id, parent_depth)) = resume_queue.pop_front() {
-            let child_ids = match state_db_ctx
-                .list_thread_spawn_children_with_status(
-                    parent_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-            {
-                Ok(child_ids) => child_ids,
-                Err(err) => {
-                    warn!(
-                        "failed to load persisted thread-spawn children for {parent_thread_id}: {err}"
-                    );
-                    continue;
-                }
-            };
-
-            for child_thread_id in child_ids {
-                if !self
-                    .persisted_child_is_auto_resumable_generation(
-                        tree_root_thread_id,
-                        child_thread_id,
-                        state_db_ctx.as_ref(),
-                    )
-                    .await
-                {
-                    continue;
-                }
-                let child_depth = parent_depth + 1;
-                let child_resumed = if state
-                    .live_thread_config_snapshot(child_thread_id)
-                    .await
-                    .is_ok()
-                {
-                    true
-                } else {
-                    let child_session_source =
-                        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                            parent_thread_id,
-                            depth: child_depth,
-                            agent_path: None,
-                            agent_nickname: None,
-                            agent_role: None,
-                        });
-                    match self
-                        .resume_single_agent_from_rollout(
-                            config.clone(),
-                            child_thread_id,
-                            child_session_source,
-                        )
-                        .await
-                    {
-                        Ok(_) => true,
-                        Err(err) => {
-                            warn!("failed to resume descendant thread {child_thread_id}: {err}");
-                            false
-                        }
-                    }
-                };
-                if child_resumed {
-                    resume_queue.push_back((child_thread_id, child_depth));
-                }
-            }
-        }
-
-        Ok(resumed_thread_id)
+        // Thread hierarchy is client-owned; the server resumes exactly this
+        // thread and never traverses a spawn subtree.
+        Box::pin(self.resume_single_agent_from_rollout(config, thread_id, session_source)).await
     }
 
     async fn persisted_child_is_auto_resumable_generation(
         &self,
-        tree_root_thread_id: ThreadId,
-        child_thread_id: ThreadId,
-        state_db_ctx: &dyn state_api::ThreadStateRuntime,
+        _tree_root_thread_id: ThreadId,
+        _child_thread_id: ThreadId,
+        _state_db_ctx: &dyn state_api::ThreadStateRuntime,
     ) -> bool {
-        let Some(metadata) = state_db_ctx
-            .get_thread(child_thread_id)
-            .await
-            .ok()
-            .flatten()
-        else {
-            return false;
-        };
-        if metadata.archived_at.is_some() {
-            return false;
-        }
-        let Some(agent_path) = metadata
-            .agent_path
-            .and_then(|path| AgentPath::from_string(path).ok())
-        else {
-            return true;
-        };
-        match self
-            .persisted_agent_target_for_path(tree_root_thread_id, &agent_path)
-            .await
-        {
-            Ok(Some(target)) => target.thread_id == child_thread_id,
-            Ok(None) => false,
-            Err(err) => {
-                warn!(
-                    "skipping persisted child {child_thread_id}: failed to resolve selected generation for path {}: {err}",
-                    agent_path.as_str()
-                );
-                false
-            }
-        }
+        // No persisted agent-path tree exists server-side.
+        false
     }
 }
 

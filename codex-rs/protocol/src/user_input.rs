@@ -113,6 +113,22 @@ pub enum UserInput {
         comment: String,
         selections: Vec<ConversationAnnotationSelection>,
     },
+    /// Client-authored inter-agent message envelope.
+    ///
+    /// The server does not own agent identity: `author` and `recipient` are
+    /// opaque client strings recorded verbatim after only non-empty/bounded
+    /// length checks. The server maps this into a model-visible
+    /// `InterAgentCommunication` record so the existing model envelope and the
+    /// `collabAgentMessage` UI card both render without new projection code.
+    InterAgent {
+        author: String,
+        recipient: String,
+        /// Opaque operation label, e.g. `spawn_agent` or `followup_task`.
+        #[serde(default)]
+        operation: String,
+        #[serde(default)]
+        content: String,
+    },
 }
 
 impl ConversationAnnotationInput {

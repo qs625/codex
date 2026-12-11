@@ -347,7 +347,7 @@ impl TurnContext {
     }
 
     pub(crate) fn next_child_spawn_depth(&self) -> i32 {
-        crate::agent::next_thread_spawn_depth(&self.session_source)
+        0
     }
 
     pub(crate) fn agent_max_depth(&self) -> i32 {

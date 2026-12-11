@@ -11,21 +11,9 @@ pub(super) fn with_thread_spawn_agent_metadata(
 
     match source {
         protocol::protocol::SessionSource::SubAgent(
-            protocol::protocol::SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth,
-                agent_path: existing_agent_path,
-                agent_nickname: existing_agent_nickname,
-                agent_role: existing_agent_role,
-            },
+            protocol::protocol::SubAgentSource::ThreadSpawn { agent_nickname: existing_agent_nickname, agent_role: existing_agent_role },
         ) => protocol::protocol::SessionSource::SubAgent(
-            protocol::protocol::SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth,
-                agent_path: existing_agent_path,
-                agent_nickname: agent_nickname.or(existing_agent_nickname),
-                agent_role: agent_role.or(existing_agent_role),
-            },
+            protocol::protocol::SubAgentSource::ThreadSpawn { agent_nickname: agent_nickname.or(existing_agent_nickname), agent_role: agent_role.or(existing_agent_role) },
         ),
         _ => source,
     }

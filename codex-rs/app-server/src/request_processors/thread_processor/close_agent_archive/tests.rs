@@ -5,7 +5,6 @@ use crate::thread_state::ThreadStateManager;
 use crate::thread_status::ThreadWatchManager;
 use analytics::AnalyticsEventsClient;
 use app_server_protocol::ServerNotification;
-use state::DirectionalThreadSpawnEdgeStatus;
 use tempfile::TempDir;
 use thread_service_api::LiveThreadInfo;
 use thread_service_api::ThreadServiceFuture;
@@ -233,6 +232,7 @@ async fn create_thread(store: &InMemoryThreadStore, thread_id: ThreadId) {
                 model_provider: "test-provider".to_string(),
                 memory_mode: protocol::protocol::ThreadMemoryMode::Enabled,
                 root_agent_role: None,
+                root_agent_path: None,
                 root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,
@@ -309,17 +309,10 @@ async fn archives_receiver_and_subtree_once_and_notifies() {
     let receiver = tid("00000000-0000-0000-0000-000000000001");
     let child = tid("00000000-0000-0000-0000-000000000002");
     let unrelated = tid("00000000-0000-0000-0000-000000000003");
-    let parent = tid("00000000-0000-0000-0000-0000000000aa");
-    db.upsert_thread_spawn_edge(parent, receiver, DirectionalThreadSpawnEdgeStatus::Closed)
-        .await
-        .unwrap();
-
-    let store = Arc::new(InMemoryThreadStore::default());
-    for id in [receiver, child, unrelated] {
-        create_thread(&store, id).await;
-    }
+    let _parent = tid("00000000-0000-0000-0000-0000000000aa");
     let directory = FakeDirectory::new([(receiver, vec![child])]);
     let inspection = FakeInspection::new([]);
+    let store = Arc::new(InMemoryThreadStore::default());
     let mut harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
 
     assert!(harness.deps.should_archive(receiver).await);
@@ -364,13 +357,9 @@ async fn skips_archive_when_receiver_still_live() {
     let parent = tid("00000000-0000-0000-0000-0000000000bb");
     // Even a Closed edge must not archive a still-live receiver: a running agent
     // is never torn down by the archive side effect.
-    db.upsert_thread_spawn_edge(parent, receiver, DirectionalThreadSpawnEdgeStatus::Closed)
-        .await
-        .unwrap();
-    let store = Arc::new(InMemoryThreadStore::default());
-    create_thread(&store, receiver).await;
     let inspection = FakeInspection::new([receiver]);
     let directory = FakeDirectory::new([]);
+    let store = Arc::new(InMemoryThreadStore::default());
     let harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
 
     assert!(!harness.deps.should_archive(receiver).await);
@@ -386,13 +375,9 @@ async fn archives_when_edge_closed_even_if_pre_close_status_was_errored() {
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000020");
     let parent = tid("00000000-0000-0000-0000-0000000000cc");
-    db.upsert_thread_spawn_edge(parent, receiver, DirectionalThreadSpawnEdgeStatus::Closed)
-        .await
-        .unwrap();
-    let store = Arc::new(InMemoryThreadStore::default());
-    create_thread(&store, receiver).await;
     let inspection = FakeInspection::new([]);
     let directory = FakeDirectory::new([]);
+    let store = Arc::new(InMemoryThreadStore::default());
     let harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
 
     assert!(harness.deps.should_archive(receiver).await);
@@ -406,13 +391,9 @@ async fn does_not_archive_when_edge_still_open() {
     let db = state_db(home.path()).await;
     let receiver = tid("00000000-0000-0000-0000-000000000040");
     let parent = tid("00000000-0000-0000-0000-0000000000dd");
-    db.upsert_thread_spawn_edge(parent, receiver, DirectionalThreadSpawnEdgeStatus::Open)
-        .await
-        .unwrap();
-    let store = Arc::new(InMemoryThreadStore::default());
-    create_thread(&store, receiver).await;
     let inspection = FakeInspection::new([]);
     let directory = FakeDirectory::new([]);
+    let store = Arc::new(InMemoryThreadStore::default());
     let harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
 
     assert!(!harness.deps.should_archive(receiver).await);
@@ -439,15 +420,9 @@ async fn archive_failure_does_not_propagate_and_still_notifies_successes() {
     let receiver = tid("00000000-0000-0000-0000-000000000030");
     let child = tid("00000000-0000-0000-0000-000000000031");
     let parent = tid("00000000-0000-0000-0000-0000000000ee");
-    db.upsert_thread_spawn_edge(parent, receiver, DirectionalThreadSpawnEdgeStatus::Closed)
-        .await
-        .unwrap();
-    let store = Arc::new(InMemoryThreadStore::default());
-    // Only the receiver exists; the child read fails, so it is skipped without
-    // aborting the receiver's archive or notification.
-    create_thread(&store, receiver).await;
     let directory = FakeDirectory::new([(receiver, vec![child])]);
     let inspection = FakeInspection::new([]);
+    let store = Arc::new(InMemoryThreadStore::default());
     let mut harness = build_harness(store.clone(), inspection, directory, Some(db as rollout::StateDbHandle));
 
     let archived = harness

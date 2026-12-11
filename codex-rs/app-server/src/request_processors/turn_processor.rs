@@ -335,6 +335,36 @@ pub(crate) struct TurnStartObservation {
     pub(crate) turn_id: Option<String>,
 }
 
+/// Build a model-visible inter-agent communication from opaque client facts.
+///
+/// The server does not own agent identity: `author` / `recipient` are client
+/// strings recorded verbatim after only non-empty + bounded-length checks, and
+/// the operation label is mapped leniently. `sender_thread_id` is the target
+/// thread (the receiving thread); no recipient thread is inferred.
+fn build_client_inter_agent_communication(
+    author: &str,
+    recipient: &str,
+    operation: &str,
+    content: String,
+    thread_id: ThreadId,
+) -> Result<protocol::protocol::InterAgentCommunication, JSONRPCErrorError> {
+    let author = protocol::AgentPath::from_client_label(author.to_string())
+        .map_err(|err| invalid_request(format!("invalid inter-agent author: {err}")))?;
+    let recipient = protocol::AgentPath::from_client_label(recipient.to_string())
+        .map_err(|err| invalid_request(format!("invalid inter-agent recipient: {err}")))?;
+    let operation = protocol::protocol::InterAgentOperation::from_client_label(operation);
+    let mut communication = protocol::protocol::InterAgentCommunication::new(
+        author,
+        recipient,
+        Vec::new(),
+        content,
+        operation,
+    )
+    .with_trigger_turn(true);
+    communication.sender_thread_id = Some(thread_id);
+    Ok(communication)
+}
+
 /// Parses the request thread id and only then exposes it to the phase log, so
 /// an invalid `threadId` can never be recorded.
 fn parse_turn_start_thread_id(
@@ -501,13 +531,58 @@ impl TurnRequestProcessor {
         params: ThreadInputParams,
     ) -> Result<Option<ClientResponsePayload>, JSONRPCErrorError> {
         let ThreadInputParams { thread_id, input } = params;
+        // Inter-agent envelopes are client-owned facts. Route them through the
+        // existing `Op::InterAgentCommunication` path so they are recorded as
+        // `ResponseItem::InterAgentCommunication` and projected to the
+        // `collabAgentMessage` UI card (and the model-side envelope) exactly as
+        // the legacy server-side path did. Plain text keeps the steer queue path
+        // unchanged.
+        let (inter_agent_items, text_items): (Vec<_>, Vec<_>) = input
+            .into_iter()
+            .partition(|item| matches!(item, app_server_protocol::UserInput::InterAgent { .. }));
+        if !inter_agent_items.is_empty() {
+            let thread_uuid = parse_thread_id(&thread_id)?;
+            for item in inter_agent_items {
+                let app_server_protocol::UserInput::InterAgent {
+                    author,
+                    recipient,
+                    operation,
+                    content,
+                } = item
+                else {
+                    unreachable!("partitioned to InterAgent");
+                };
+                let communication = build_client_inter_agent_communication(
+                    &author, &recipient, &operation, content, thread_uuid,
+                )?;
+                self.live_thread_command
+                    .submit_live_thread_op_with_trace(
+                        thread_uuid,
+                        Op::InterAgentCommunication { communication },
+                        self.request_trace_context(request_id).await,
+                    )
+                    .await
+                    .map_err(|err| match err {
+                        ProtocolErr::ThreadNotFound(thread_id) => {
+                            thread_not_found_error(thread_id)
+                        }
+                        ProtocolErr::InvalidRequest(message) => invalid_request(message),
+                        err => internal_error(format!(
+                            "failed to deliver inter-agent input: {err}"
+                        )),
+                    })?;
+            }
+        }
+        if text_items.is_empty() {
+            return Ok(Some(ThreadInputResponse {}.into()));
+        }
         // `thread/input` is turn-agnostic: it always queues the input for the
         // next turn, which starts one immediately when the thread is idle and
         // is a no-op while a turn is active. Reuse the steer queue path so the
         // input validation and error mapping stay identical to `turn/steer`.
         let steer_params = TurnSteerParams {
             thread_id,
-            input,
+            input: text_items,
             responsesapi_client_metadata: None,
             expected_turn_id: String::new(),
             queue_for_next_turn: true,

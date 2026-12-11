@@ -357,11 +357,10 @@ pub enum InternalSessionSource {
 pub enum SubAgentSource {
     Review,
     Compact,
+    /// Legacy thread-spawn provenance marker. Older rollouts carried
+    /// `parent_thread_id`, `depth`, and `agent_path`; those fields are ignored
+    /// on deserialize and are no longer part of the server model.
     ThreadSpawn {
-        parent_thread_id: ThreadId,
-        depth: i32,
-        #[serde(default)]
-        agent_path: Option<AgentPath>,
         #[serde(default)]
         agent_nickname: Option<String>,
         #[serde(default, alias = "agent_type")]
@@ -433,15 +432,6 @@ impl SessionSource {
         }
     }
 
-    pub fn get_agent_path(&self) -> Option<AgentPath> {
-        match self {
-            SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_path, .. }) => {
-                agent_path.clone()
-            }
-            _ => None,
-        }
-    }
-
     pub fn restriction_product(&self) -> Option<Product> {
         match self {
             SessionSource::Custom(source) => Product::from_session_source_name(source),
@@ -468,13 +458,7 @@ impl fmt::Display for SubAgentSource {
             SubAgentSource::Review => f.write_str("review"),
             SubAgentSource::Compact => f.write_str("compact"),
             SubAgentSource::MemoryConsolidation => f.write_str("memory_consolidation"),
-            SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth,
-                ..
-            } => {
-                write!(f, "thread_spawn_{parent_thread_id}_d{depth}")
-            }
+            SubAgentSource::ThreadSpawn { .. } => f.write_str("thread_spawn"),
             SubAgentSource::Other(other) => f.write_str(other),
         }
     }
@@ -516,9 +500,6 @@ pub struct SessionMeta {
     /// Optional role (agent_role) assigned to an AgentControl-spawned sub-agent.
     #[serde(default, alias = "agent_type", skip_serializing_if = "Option::is_none")]
     pub agent_role: Option<String>,
-    /// Optional canonical agent path assigned to an AgentControl-spawned sub-agent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent_path: Option<String>,
     pub model_provider: Option<String>,
     /// base_instructions for the session. This *should* always be present when creating a new session,
     /// but may be missing for older sessions. If not present, fall back to rendering the base_instructions
@@ -546,7 +527,6 @@ impl Default for SessionMeta {
             root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             model_provider: None,
             base_instructions: None,
             dynamic_tools: None,

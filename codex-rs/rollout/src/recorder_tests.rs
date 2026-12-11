@@ -2119,8 +2119,7 @@ async fn state_db_init_backfills_before_returning() -> anyhow::Result<()> {
             source: SessionSource::Cli,
             thread_source: None,
             root_thread_mode: None,
-            agent_path: None,
-            agent_nickname: None,
+                agent_nickname: None,
             agent_role: None,
             model_provider: None,
             base_instructions: None,
@@ -3638,7 +3637,6 @@ async fn list_threads_state_db_only_keeps_metadata_with_missing_rollout_path() -
     );
     builder.model_provider = Some(config.model_provider_id.clone());
     builder.cwd = home.path().to_path_buf();
-    builder.agent_path = Some("/my_codex".to_string());
     let mut metadata = builder.build(config.model_provider_id.as_str());
     metadata.first_user_message = Some("Hello from db metadata".to_string());
     metadata.preview = metadata.first_user_message.clone();
@@ -3672,7 +3670,6 @@ async fn list_threads_state_db_only_keeps_metadata_with_missing_rollout_path() -
     assert_eq!(page.items.len(), 1);
     assert_eq!(page.items[0].thread_id, Some(thread_id));
     assert_eq!(page.items[0].path, missing_path);
-    assert_eq!(page.items[0].agent_path.as_deref(), Some("/my_codex"));
     assert_eq!(page.items[0].thread_status, Some(lifecycle_status));
     let stored_path = runtime
         .find_rollout_path_by_id(thread_id, Some(false))
@@ -4213,6 +4210,7 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
     let state_path = PathBuf::from("/tmp/state-rollout.jsonl");
     let mut item = ThreadItem {
         path: filesystem_path.clone(),
+        agent_path: None,
         thread_id: Some(filesystem_thread_id),
         first_user_message: Some("filesystem message".to_string()),
         preview: Some("filesystem preview".to_string()),
@@ -4226,7 +4224,6 @@ fn fill_missing_thread_item_metadata_preserves_identity_and_prefers_state_git_fi
         root_thread_mode: None,
         agent_nickname: None,
         agent_role: None,
-        agent_path: None,
         thread_status: None,
         model_provider: None,
         cli_version: None,
@@ -6512,7 +6509,6 @@ fn test_session_meta(home: &Path, id: ThreadId, forked_from_id: Option<ThreadId>
         source: SessionSource::Cli,
         thread_source: None,
         root_thread_mode: None,
-        agent_path: None,
         agent_nickname: None,
         agent_role: None,
         model_provider: None,
@@ -6840,8 +6836,7 @@ async fn seeded_initial_git_survives_first_write_failure_and_retry() -> std::io:
             root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
-            model_provider: Some("test-provider".to_string()),
+                model_provider: Some("test-provider".to_string()),
             base_instructions: None,
             dynamic_tools: None,
             memory_mode: None,

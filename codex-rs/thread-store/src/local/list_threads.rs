@@ -445,7 +445,6 @@ mod tests {
         builder.cli_version = Some("test_version".to_string());
         builder.agent_nickname = Some("atlas".to_string());
         builder.agent_role = Some("explorer".to_string());
-        builder.agent_path = Some("/root/atlas".to_string());
         let metadata = builder.build(config.default_model_provider_id.as_str());
         runtime
             .upsert_thread(&metadata)

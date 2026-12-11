@@ -66,7 +66,6 @@ mod remote_control;
 #[cfg(test)]
 mod test_support;
 mod threads;
-mod threads_spawn;
 
 pub use remote_control::RemoteControlEnrollmentRecord;
 pub use state_api::ThreadGoalAccountingMode;

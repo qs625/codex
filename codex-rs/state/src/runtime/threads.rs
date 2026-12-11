@@ -34,7 +34,6 @@ SELECT
     threads.root_thread_mode,
     threads.agent_nickname,
     threads.agent_role,
-    threads.agent_path,
     threads.model_provider,
     threads.model,
     threads.reasoning_effort,
@@ -322,37 +321,6 @@ ORDER BY position ASC
             .await
     }
 
-    pub async fn backfill_thread_agent_path(
-        &self,
-        thread_id: ThreadId,
-        agent_path: &str,
-    ) -> anyhow::Result<Option<String>> {
-        let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let unavailable = sqlx::query_scalar::<_, i64>(
-            "SELECT 1 FROM agent_deletion_states WHERE thread_id = ? LIMIT 1",
-        )
-        .bind(thread_id.to_string())
-        .fetch_optional(&mut *transaction)
-        .await?
-        .is_some();
-        if unavailable {
-            transaction.rollback().await?;
-            return Ok(None);
-        }
-        sqlx::query("UPDATE threads SET agent_path = ? WHERE id = ? AND agent_path IS NULL")
-            .bind(agent_path)
-            .bind(thread_id.to_string())
-            .execute(&mut *transaction)
-            .await?;
-        let persisted_path =
-            sqlx::query_scalar::<_, String>("SELECT agent_path FROM threads WHERE id = ?")
-                .bind(thread_id.to_string())
-                .fetch_optional(&mut *transaction)
-                .await?;
-        transaction.commit().await?;
-        Ok(persisted_path)
-    }
-
     pub async fn insert_thread_if_absent(
         &self,
         metadata: &crate::ThreadMetadata,
@@ -373,7 +341,6 @@ INSERT INTO threads (
     root_thread_mode,
     agent_nickname,
     agent_role,
-    agent_path,
     model_provider,
     model,
     reasoning_effort,
@@ -414,7 +381,6 @@ ON CONFLICT(id) DO NOTHING
         .bind(metadata.root_thread_mode.map(root_thread_mode_as_str))
         .bind(metadata.agent_nickname.as_deref())
         .bind(metadata.agent_role.as_deref())
-        .bind(metadata.agent_path.as_deref())
         .bind(metadata.model_provider.as_str())
         .bind(metadata.model.as_deref())
         .bind(
@@ -451,8 +417,6 @@ ON CONFLICT(id) DO NOTHING
         .bind(thread_title_is_initialized(metadata))
         .execute(self.pool.as_ref())
         .await?;
-        self.insert_thread_spawn_edge_from_source_if_absent(metadata.id, metadata.source.as_str())
-            .await?;
         Ok(result.rows_affected() > 0)
     }
 
@@ -636,7 +600,6 @@ INSERT INTO threads (
     root_thread_mode,
     agent_nickname,
     agent_role,
-    agent_path,
     model_provider,
     model,
     reasoning_effort,
@@ -670,7 +633,6 @@ ON CONFLICT(id) DO UPDATE SET
     root_thread_mode = COALESCE(excluded.root_thread_mode, threads.root_thread_mode),
     agent_nickname = excluded.agent_nickname,
     agent_role = excluded.agent_role,
-    agent_path = excluded.agent_path,
     model_provider = excluded.model_provider,
     model = excluded.model,
     reasoning_effort = excluded.reasoning_effort,
@@ -710,7 +672,6 @@ ON CONFLICT(id) DO UPDATE SET
         .bind(metadata.root_thread_mode.map(root_thread_mode_as_str))
         .bind(metadata.agent_nickname.as_deref())
         .bind(metadata.agent_role.as_deref())
-        .bind(metadata.agent_path.as_deref())
         .bind(metadata.model_provider.as_str())
         .bind(metadata.model.as_deref())
         .bind(
@@ -747,8 +708,6 @@ ON CONFLICT(id) DO UPDATE SET
         .bind(thread_title_is_initialized(metadata))
         .execute(self.pool.as_ref())
         .await?;
-        self.insert_thread_spawn_edge_from_source_if_absent(metadata.id, metadata.source.as_str())
-            .await?;
         Ok(())
     }
 
@@ -1079,26 +1038,6 @@ WHERE archived = 1
     /// Atomically delete persisted thread metadata and spawn edges, then commit deleted tombstones.
     pub async fn delete_thread_subtree(&self, thread_ids: &[ThreadId]) -> anyhow::Result<u64> {
         let mut transaction = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        for chunk in thread_ids.chunks(THREAD_SUBTREE_DELETE_CHUNK_SIZE) {
-            let mut builder = QueryBuilder::<Sqlite>::new(
-                "DELETE FROM thread_spawn_edges WHERE child_thread_id IN (",
-            );
-            {
-                let mut separated = builder.separated(", ");
-                for thread_id in chunk {
-                    separated.push_bind(thread_id.to_string());
-                }
-            }
-            builder.push(") OR parent_thread_id IN (");
-            {
-                let mut separated = builder.separated(", ");
-                for thread_id in chunk {
-                    separated.push_bind(thread_id.to_string());
-                }
-            }
-            builder.push(")");
-            builder.build().execute(&mut *transaction).await?;
-        }
         let mut deleted_threads = 0;
         for chunk in thread_ids.chunks(THREAD_SUBTREE_DELETE_CHUNK_SIZE) {
             let mut builder = QueryBuilder::<Sqlite>::new("DELETE FROM threads WHERE id IN (");
@@ -1159,7 +1098,6 @@ SELECT
     threads.root_thread_mode,
     threads.agent_nickname,
     threads.agent_role,
-    threads.agent_path,
     threads.model_provider,
     threads.model,
     threads.reasoning_effort,
@@ -1436,7 +1374,6 @@ fn root_thread_mode_as_str(mode: protocol::protocol::RootThreadMode) -> &'static
 mod tests {
     use super::*;
     use crate::Anchor;
-    use crate::DirectionalThreadSpawnEdgeStatus;
     use crate::runtime::test_support::test_thread_metadata;
     use crate::runtime::test_support::unique_temp_dir;
     use chrono::Utc;
@@ -1450,7 +1387,6 @@ mod tests {
     use protocol::protocol::ThreadSkillKind;
     use protocol::subscriptions::PersistedSubscription;
     use serde_json::json;
-    use state_api::ThreadSpawnEdgeAdmission;
     use std::path::PathBuf;
 
     fn dynamic_tool(position: usize, namespace: Option<String>) -> DynamicToolSpec {
@@ -2457,18 +2393,6 @@ END
                 .await
                 .expect("original deletion states should persist");
         }
-        for (parent, child) in [
-            (thread_ids[0], thread_ids[1]),
-            (
-                thread_ids[DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE - 1],
-                thread_ids[DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE],
-            ),
-        ] {
-            runtime
-                .upsert_thread_spawn_edge(parent, child, DirectionalThreadSpawnEdgeStatus::Closed)
-                .await
-                .expect("spawn edge should persist");
-        }
         let failing_thread_id = thread_ids[DELETED_TOMBSTONES_UPSERT_CHUNK_SIZE];
         let trigger = format!(
             r#"
@@ -2495,11 +2419,6 @@ END
             .await
             .expect("threads should count");
         assert_eq!(thread_count, thread_ids.len() as i64);
-        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
-            .fetch_one(runtime.pool.as_ref())
-            .await
-            .expect("spawn edges should count");
-        assert_eq!(edge_count, 2);
         for (state, expected) in [("deleting", 34_i64), ("blocked", 34), ("deleted", 33)] {
             let count = sqlx::query_scalar::<_, i64>(
                 "SELECT COUNT(*) FROM agent_deletion_states WHERE state = ?",
@@ -2527,11 +2446,6 @@ END
             .await
             .expect("deleted threads should count");
         assert_eq!(thread_count, 0);
-        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
-            .fetch_one(runtime.pool.as_ref())
-            .await
-            .expect("deleted spawn edges should count");
-        assert_eq!(edge_count, 0);
         let (deleted_count, distinct_timestamps) = sqlx::query_as::<_, (i64, i64)>(
             "SELECT COUNT(*), COUNT(DISTINCT updated_at_ms) FROM agent_deletion_states WHERE state = 'deleted'",
         )
@@ -2540,153 +2454,6 @@ END
         .expect("deleted tombstones should summarize");
         assert_eq!(deleted_count, thread_ids.len() as i64);
         assert_eq!(distinct_timestamps, 1);
-    }
-
-    #[tokio::test]
-    async fn delete_thread_subtree_chunked_deletes_preserve_edge_coverage_and_count() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let thread_ids = (0..=THREAD_SUBTREE_DELETE_CHUNK_SIZE)
-            .map(|_| ThreadId::new())
-            .collect::<Vec<_>>();
-        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
-            let metadata = test_thread_metadata(
-                &codex_home,
-                thread_id,
-                codex_home.join(format!("chunked-delete-{position}")),
-            );
-            runtime
-                .upsert_thread(&metadata)
-                .await
-                .expect("target thread should persist");
-        }
-        let outgoing_external_id = ThreadId::new();
-        let incoming_external_id = ThreadId::new();
-        let unrelated_parent_id = ThreadId::new();
-        let unrelated_child_id = ThreadId::new();
-        for (parent, child) in [
-            (thread_ids[0], thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE]),
-            (thread_ids[1], outgoing_external_id),
-            (incoming_external_id, thread_ids[2]),
-            (unrelated_parent_id, unrelated_child_id),
-        ] {
-            runtime
-                .upsert_thread_spawn_edge(parent, child, DirectionalThreadSpawnEdgeStatus::Closed)
-                .await
-                .expect("coverage edge should persist");
-        }
-        let missing_id = ThreadId::new();
-        let mut input = vec![thread_ids[0], thread_ids[0]];
-        input.extend(thread_ids.iter().copied().skip(1));
-        input.extend([missing_id, missing_id, thread_ids[0]]);
-
-        assert_eq!(
-            runtime
-                .delete_thread_subtree(&input)
-                .await
-                .expect("chunked subtree deletion should succeed"),
-            thread_ids.len() as u64
-        );
-        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
-            .fetch_one(runtime.pool.as_ref())
-            .await
-            .expect("remaining threads should count");
-        assert_eq!(thread_count, 0);
-        let remaining_edges = sqlx::query_as::<_, (String, String)>(
-            "SELECT parent_thread_id, child_thread_id FROM thread_spawn_edges",
-        )
-        .fetch_all(runtime.pool.as_ref())
-        .await
-        .expect("remaining edges should load");
-        assert_eq!(
-            remaining_edges,
-            vec![(
-                unrelated_parent_id.to_string(),
-                unrelated_child_id.to_string(),
-            )]
-        );
-        assert_eq!(
-            runtime
-                .get_agent_deletion_state(missing_id)
-                .await
-                .expect("missing tombstone should load"),
-            Some(AgentDeletionState::Deleted)
-        );
-    }
-
-    #[tokio::test]
-    async fn delete_thread_subtree_rolls_back_when_later_edge_chunk_fails() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let thread_ids = (0..=THREAD_SUBTREE_DELETE_CHUNK_SIZE)
-            .map(|_| ThreadId::new())
-            .collect::<Vec<_>>();
-        for (position, thread_id) in thread_ids.iter().copied().enumerate() {
-            let metadata = test_thread_metadata(
-                &codex_home,
-                thread_id,
-                codex_home.join(format!("edge-rollback-{position}")),
-            );
-            runtime
-                .upsert_thread(&metadata)
-                .await
-                .expect("edge rollback thread should persist");
-            sqlx::query(
-                "INSERT INTO thread_spawn_edges (parent_thread_id, child_thread_id, status) VALUES (?, ?, ?)",
-            )
-            .bind(ThreadId::new().to_string())
-            .bind(thread_id.to_string())
-            .bind(DirectionalThreadSpawnEdgeStatus::Closed.as_ref())
-            .execute(runtime.pool.as_ref())
-            .await
-            .expect("edge rollback edge should persist");
-        }
-        runtime
-            .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
-            .await
-            .expect("original blocked states should persist");
-        let failing_thread_id = thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE];
-        let trigger = format!(
-            r#"
-CREATE TRIGGER fail_later_edge_delete_chunk
-BEFORE DELETE ON thread_spawn_edges
-WHEN OLD.child_thread_id = '{failing_thread_id}'
-BEGIN
-    SELECT RAISE(ABORT, 'forced edge delete failure');
-END
-            "#,
-        );
-        sqlx::query(trigger.as_str())
-            .execute(runtime.pool.as_ref())
-            .await
-            .expect("edge failure trigger should install");
-
-        runtime
-            .delete_thread_subtree(&thread_ids)
-            .await
-            .expect_err("second edge chunk should fail");
-
-        let thread_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM threads")
-            .fetch_one(runtime.pool.as_ref())
-            .await
-            .expect("rolled back threads should count");
-        assert_eq!(thread_count, thread_ids.len() as i64);
-        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
-            .fetch_one(runtime.pool.as_ref())
-            .await
-            .expect("rolled back edges should count");
-        assert_eq!(edge_count, thread_ids.len() as i64);
-        let blocked_count = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM agent_deletion_states WHERE state = 'blocked'",
-        )
-        .fetch_one(runtime.pool.as_ref())
-        .await
-        .expect("rolled back blocked states should count");
-        assert_eq!(blocked_count, thread_ids.len() as i64);
     }
 
     #[tokio::test]
@@ -2708,18 +2475,6 @@ END
                 .upsert_thread(&metadata)
                 .await
                 .expect("thread rollback thread should persist");
-        }
-        for (parent, child) in [
-            (thread_ids[0], thread_ids[1]),
-            (
-                thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE - 1],
-                thread_ids[THREAD_SUBTREE_DELETE_CHUNK_SIZE],
-            ),
-        ] {
-            runtime
-                .upsert_thread_spawn_edge(parent, child, DirectionalThreadSpawnEdgeStatus::Closed)
-                .await
-                .expect("thread rollback edge should persist");
         }
         runtime
             .set_agent_subtree_deletion_state(&thread_ids, AgentDeletionState::Blocked)
@@ -2751,11 +2506,6 @@ END
             .await
             .expect("rolled back threads should count");
         assert_eq!(thread_count, thread_ids.len() as i64);
-        let edge_count = sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM thread_spawn_edges")
-            .fetch_one(runtime.pool.as_ref())
-            .await
-            .expect("rolled back edges should count");
-        assert_eq!(edge_count, 2);
         let blocked_count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM agent_deletion_states WHERE state = 'blocked'",
         )
@@ -3057,59 +2807,6 @@ END
                 .await
                 .expect("second repair should succeed"),
             0,
-        );
-    }
-
-    #[tokio::test]
-    async fn backfill_thread_agent_path_is_stable_and_does_not_revive_deleted_thread() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home.clone(), "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let thread_id = ThreadId::new();
-        let metadata =
-            test_thread_metadata(&codex_home, thread_id, codex_home.join("shared-chat-cwd"));
-        runtime
-            .upsert_thread(&metadata)
-            .await
-            .expect("thread metadata should persist");
-
-        assert_eq!(
-            runtime
-                .backfill_thread_agent_path(thread_id, "/chat_first")
-                .await
-                .expect("backfill should succeed")
-                .as_deref(),
-            Some("/chat_first")
-        );
-        assert_eq!(
-            runtime
-                .backfill_thread_agent_path(thread_id, "/chat_second")
-                .await
-                .expect("repeated backfill should succeed")
-                .as_deref(),
-            Some("/chat_first"),
-            "an existing identity must never be replaced"
-        );
-
-        runtime
-            .delete_thread_subtree(&[thread_id])
-            .await
-            .expect("thread should be deleted");
-        assert_eq!(
-            runtime
-                .backfill_thread_agent_path(thread_id, "/chat_revived")
-                .await
-                .expect("deleted backfill should be rejected"),
-            None
-        );
-        assert!(
-            runtime
-                .get_thread(thread_id)
-                .await
-                .expect("thread lookup should succeed")
-                .is_none(),
-            "backfill must not recreate deleted metadata"
         );
     }
 
@@ -3759,7 +3456,6 @@ END
                 source: SessionSource::Cli,
                 thread_source: None,
                 root_thread_mode: None,
-                agent_path: None,
                 agent_nickname: None,
                 agent_role: None,
                 model_provider: None,
@@ -3820,7 +3516,6 @@ END
                 source: SessionSource::Cli,
                 thread_source: None,
                 root_thread_mode: None,
-                agent_path: None,
                 agent_nickname: None,
                 agent_role: None,
                 model_provider: None,
@@ -4365,331 +4060,5 @@ END
         assert_eq!(persisted.updated_at, override_updated_at);
     }
 
-    #[tokio::test]
-    async fn thread_spawn_edges_track_directional_status() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let parent_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000900").expect("valid thread id");
-        let child_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000901").expect("valid thread id");
-        let grandchild_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000902").expect("valid thread id");
 
-        runtime
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("child edge insert should succeed");
-        runtime
-            .upsert_thread_spawn_edge(
-                child_thread_id,
-                grandchild_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("grandchild edge insert should succeed");
-
-        let children = runtime
-            .list_thread_spawn_children_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open child list should load");
-        assert_eq!(children, vec![child_thread_id]);
-
-        let descendants = runtime
-            .list_thread_spawn_descendants_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open descendants should load");
-        assert_eq!(descendants, vec![child_thread_id, grandchild_thread_id]);
-
-        runtime
-            .set_thread_spawn_edge_status(child_thread_id, DirectionalThreadSpawnEdgeStatus::Closed)
-            .await
-            .expect("edge close should succeed");
-        runtime
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("resume-style upsert should succeed");
-
-        let open_children = runtime
-            .list_thread_spawn_children_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open child list should load");
-        assert_eq!(open_children, Vec::<ThreadId>::new());
-
-        let closed_children = runtime
-            .list_thread_spawn_children_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Closed,
-            )
-            .await
-            .expect("closed child list should load");
-        assert_eq!(closed_children, vec![child_thread_id]);
-
-        let closed_descendants = runtime
-            .list_thread_spawn_descendants_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Closed,
-            )
-            .await
-            .expect("closed descendants should load");
-        assert_eq!(closed_descendants, vec![child_thread_id]);
-
-        let open_descendants_from_child = runtime
-            .list_thread_spawn_descendants_with_status(
-                child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open descendants from child should load");
-        assert_eq!(open_descendants_from_child, vec![grandchild_thread_id]);
-
-        let all_descendants = runtime
-            .list_thread_spawn_descendants(parent_thread_id)
-            .await
-            .expect("all descendants should load");
-        assert_eq!(all_descendants, vec![child_thread_id, grandchild_thread_id]);
-
-        let grandchild_root = runtime
-            .find_thread_spawn_root(grandchild_thread_id)
-            .await
-            .expect("spawn root lookup should load");
-        assert_eq!(grandchild_root, Some(parent_thread_id));
-
-        let parent_root = runtime
-            .find_thread_spawn_root(parent_thread_id)
-            .await
-            .expect("missing spawn root lookup should load");
-        assert_eq!(parent_root, None);
-    }
-
-    #[tokio::test]
-    async fn thread_spawn_edge_transition_requires_matching_existing_status() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let parent_thread_id = ThreadId::new();
-        let child_thread_id = ThreadId::new();
-        runtime
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open edge insert");
-
-        assert!(
-            runtime
-                .transition_thread_spawn_edge_status(
-                    child_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                    DirectionalThreadSpawnEdgeStatus::Closed,
-                )
-                .await
-                .expect("open edge transition")
-        );
-        assert!(
-            !runtime
-                .transition_thread_spawn_edge_status(
-                    child_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                    DirectionalThreadSpawnEdgeStatus::Closed,
-                )
-                .await
-                .expect("closed edge must not transition from open")
-        );
-        assert!(
-            !runtime
-                .transition_thread_spawn_edge_status(
-                    ThreadId::new(),
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                    DirectionalThreadSpawnEdgeStatus::Closed,
-                )
-                .await
-                .expect("missing edge must not transition")
-        );
-    }
-
-    #[tokio::test]
-    async fn thread_spawn_children_without_status_filter_lists_all_statuses() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let parent_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000910").expect("valid thread id");
-        let open_child_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000911").expect("valid thread id");
-        let closed_child_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000912").expect("valid thread id");
-        let future_child_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000913").expect("valid thread id");
-
-        runtime
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                open_child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open child edge insert should succeed");
-        runtime
-            .upsert_thread_spawn_edge(
-                parent_thread_id,
-                closed_child_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Closed,
-            )
-            .await
-            .expect("closed child edge insert should succeed");
-        sqlx::query(
-            r#"
-INSERT INTO thread_spawn_edges (
-    parent_thread_id,
-    child_thread_id,
-    status
-) VALUES (?, ?, ?)
-            "#,
-        )
-        .bind(parent_thread_id.to_string())
-        .bind(future_child_thread_id.to_string())
-        .bind("future")
-        .execute(runtime.pool.as_ref())
-        .await
-        .expect("future-status child edge insert should succeed");
-
-        let children = runtime
-            .list_thread_spawn_children(parent_thread_id)
-            .await
-            .expect("all children should load");
-        assert_eq!(
-            children,
-            vec![
-                open_child_thread_id,
-                closed_child_thread_id,
-                future_child_thread_id,
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn open_spawn_edge_is_rejected_when_parent_or_ancestor_is_deleting() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let root_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000930").expect("valid id");
-        let child_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000931").expect("valid id");
-        let grandchild_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000932").expect("valid id");
-        assert_eq!(
-            runtime
-                .upsert_thread_spawn_edge(
-                    root_thread_id,
-                    child_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-                .expect("initial child edge"),
-            ThreadSpawnEdgeAdmission::Persisted
-        );
-        assert_eq!(
-            runtime
-                .begin_agent_subtree_deletion(&[root_thread_id])
-                .await
-                .expect("claim root deletion"),
-            AgentDeletionAdmission::Started
-        );
-        assert_eq!(
-            runtime
-                .upsert_thread_spawn_edge(
-                    child_thread_id,
-                    grandchild_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-                .expect("grandchild admission"),
-            ThreadSpawnEdgeAdmission::ParentUnavailable
-        );
-        assert_eq!(
-            runtime
-                .get_agent_deletion_state(grandchild_thread_id)
-                .await
-                .expect("grandchild deletion state"),
-            Some(AgentDeletionState::Blocked)
-        );
-        assert!(
-            runtime
-                .list_thread_spawn_children(child_thread_id)
-                .await
-                .expect("grandchildren")
-                .is_empty()
-        );
-    }
-
-    #[tokio::test]
-    async fn deletion_claim_can_extend_to_a_child_discovered_after_initial_enumeration() {
-        let codex_home = unique_temp_dir();
-        let runtime = StateRuntime::init(codex_home, "test-provider".to_string())
-            .await
-            .expect("state db should initialize");
-        let parent_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000940").expect("valid id");
-        let child_thread_id =
-            ThreadId::from_string("00000000-0000-0000-0000-000000000941").expect("valid id");
-        assert_eq!(
-            runtime
-                .begin_agent_subtree_deletion(&[parent_thread_id])
-                .await
-                .expect("initial deletion claim"),
-            AgentDeletionAdmission::Started
-        );
-        sqlx::query(
-            "INSERT INTO thread_spawn_edges (parent_thread_id, child_thread_id, status) VALUES (?, ?, ?)",
-        )
-        .bind(parent_thread_id.to_string())
-        .bind(child_thread_id.to_string())
-        .bind(DirectionalThreadSpawnEdgeStatus::Open.as_ref())
-        .execute(runtime.pool.as_ref())
-        .await
-        .expect("simulate edge committed across the initial enumeration boundary");
-        assert_eq!(
-            runtime
-                .extend_agent_subtree_deletion(
-                    &[parent_thread_id],
-                    &[parent_thread_id, child_thread_id],
-                )
-                .await
-                .expect("extend deletion claim"),
-            AgentDeletionAdmission::Started
-        );
-        assert_eq!(
-            runtime
-                .get_agent_deletion_state(child_thread_id)
-                .await
-                .expect("child deletion state"),
-            Some(AgentDeletionState::Deleting)
-        );
-    }
 }

@@ -26,7 +26,7 @@ impl ThreadMetadataOverlay {
             title: distinct_thread_metadata_title(metadata),
             agent_nickname: metadata.agent_nickname.clone(),
             agent_role: metadata.agent_role.clone(),
-            agent_path: metadata.agent_path.clone(),
+            agent_path: None,
             root_thread_mode: metadata.root_thread_mode,
         }
     }
@@ -120,7 +120,7 @@ pub(super) async fn stored_thread_from_sqlite_metadata_with_forked_from_id(
         root_thread_mode: metadata.root_thread_mode,
         agent_nickname: metadata.agent_nickname,
         agent_role: metadata.agent_role,
-        agent_path: metadata.agent_path,
+        agent_path: None,
         git_info: git_info_from_parts(
             metadata.git_sha,
             metadata.git_branch,
@@ -153,9 +153,6 @@ pub(super) fn apply_sqlite_metadata_overlay_to_rollout_thread(
     }
     if thread.agent_role.is_none() {
         thread.agent_role = metadata.agent_role;
-    }
-    if thread.agent_path.is_none() {
-        thread.agent_path = metadata.agent_path;
     }
     if thread.root_thread_mode.is_none() {
         thread.root_thread_mode = metadata.root_thread_mode;

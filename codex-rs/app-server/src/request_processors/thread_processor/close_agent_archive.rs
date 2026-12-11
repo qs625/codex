@@ -15,8 +15,6 @@ use std::time::Duration;
 use super::*;
 use app_server_protocol::ServerNotification;
 use app_server_protocol::ThreadArchivedNotification;
-use state::DirectionalThreadSpawnEdgeStatus;
-use state_api::StateDbRuntime;
 use thread_service_api::LiveThreadInspectionRuntime;
 use thread_service_api::ThreadAgentDirectoryRuntime;
 use thread_service_api::ThreadLifecycleRuntime;
@@ -165,49 +163,10 @@ impl CloseAgentArchiveDeps {
             // archive a running agent.
             return false;
         }
-        let Some(state_db) = self.state_db.as_ref() else {
-            return true;
-        };
-        match self.receiver_edge_closed(state_db.as_ref(), receiver_thread_id).await {
-            Some(closed) => closed,
-            None => false,
-        }
-    }
-
-    /// Returns `Some(true)` when the receiver's persisted spawn edge is
-    /// `Closed`, `Some(false)` when it is still `Open`, and `None` when the
-    /// edge cannot be resolved (no parent or a state error) — in which case we
-    /// cannot prove a successful close and must not archive.
-    async fn receiver_edge_closed(
-        &self,
-        state_db: &dyn StateDbRuntime,
-        receiver_thread_id: ThreadId,
-    ) -> Option<bool> {
-        let parent = match state_db.find_thread_spawn_parent(receiver_thread_id).await {
-            Ok(Some(parent)) => parent,
-            Ok(None) => return None,
-            Err(err) => {
-                debug!(
-                    "cannot resolve spawn parent for closed agent {receiver_thread_id}: {err}"
-                );
-                return None;
-            }
-        };
-        match state_db
-            .list_thread_spawn_children_with_status(
-                parent,
-                DirectionalThreadSpawnEdgeStatus::Closed,
-            )
-            .await
-        {
-            Ok(closed_children) => Some(closed_children.contains(&receiver_thread_id)),
-            Err(err) => {
-                debug!(
-                    "cannot read spawn-edge status for closed agent {receiver_thread_id}: {err}"
-                );
-                None
-            }
-        }
+        // Thread hierarchy is client-owned; there is no server spawn edge to
+        // consult. Archive per the caller's instruction once the receiver is no
+        // longer live.
+        true
     }
 
     /// Archive `receiver_thread_id` and its persisted agent subtree, emitting

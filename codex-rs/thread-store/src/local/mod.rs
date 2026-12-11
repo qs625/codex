@@ -2541,7 +2541,6 @@ mod tests {
         builder.cwd = home.path().to_path_buf();
         builder.agent_nickname = Some("steady-nickname".to_string());
         builder.agent_role = Some("steady-role".to_string());
-        builder.agent_path = Some("steady/path".to_string());
         let metadata = builder.build("claude_cli");
         runtime
             .upsert_thread(&metadata)

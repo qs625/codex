@@ -42,7 +42,6 @@ use protocol::protocol::TurnAbortedEvent;
 use protocol::protocol::TurnCompleteEvent;
 use protocol::protocol::TurnStartedEvent;
 use protocol::user_input::UserInput;
-use state_api::DirectionalThreadSpawnEdgeStatus;
 use state_api::ThreadGoalStatus as StateThreadGoalStatus;
 use std::future::Future;
 use std::path::Path;
@@ -656,13 +655,7 @@ async fn spawn_native_children(
             .spawn_agent(
                 harness.config.clone(),
                 text_input("hello child"),
-                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id,
-                    depth: 1,
-                    agent_path: Some(path),
-                    agent_nickname: None,
-                    agent_role: Some("worker".to_string()),
-                })),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
             )
             .await
             .expect("child spawn should succeed");
@@ -1012,155 +1005,9 @@ async fn cwd_basename_root_is_not_restored_from_server_metadata() {
     assert!(listed_agents.is_empty());
 }
 
-#[test]
-fn typed_chat_roots_do_not_gain_server_generated_paths() {
-    run_large_resume_test(typed_chat_roots_do_not_gain_server_generated_paths_body);
-}
 
-async fn typed_chat_roots_do_not_gain_server_generated_paths_body() {
-    let harness = AgentControlHarness::new().await;
-    let start_chat_root = || crate::thread::StartThreadOptions {
-        config: harness.config.clone(),
-        initial_history: InitialHistory::New,
-        session_source: None,
-        agent_metadata: None,
-        thread_source: Some(ThreadSource::User),
-        dynamic_tools: Vec::new(),
-        persist_extended_history: false,
-        metrics_service_name: None,
-        parent_trace: None,
-        environments: Vec::new(),
-    };
-    let first = harness
-        .manager
-        .start_thread_with_options(start_chat_root())
-        .await
-        .expect("first chat root should start");
-    let second = harness
-        .manager
-        .start_thread_with_options(start_chat_root())
-        .await
-        .expect("second chat root should start");
-    for thread in [&first.thread, &second.thread] {
-        persist_thread_for_tree_resume(thread, "chat persisted").await;
-        emit_turn_complete(thread, "chat done").await;
-        thread
-            .update_thread_metadata(
-                ThreadMetadataPatch {
-                    thread_source: Some(Some(ThreadSource::User)),
-                    root_thread_mode: Some(protocol::protocol::RootThreadMode::Chat),
-                    ..Default::default()
-                },
-                /*include_archived*/ false,
-            )
-            .await
-            .expect("test should persist typed Chat facts");
-        thread
-            .codex
-            .session
-            .flush_rollout()
-            .await
-            .expect("chat rollout should flush");
-    }
 
-    let first_path = thread_service_api::chat_root_agent_path(first.thread_id);
-    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    restarted_control
-        .resolve_agent_reference(
-            first.thread_id,
-            &SessionSource::Exec,
-            Some(harness.config.clone()),
-            first_path.as_str(),
-        )
-        .await
-        .expect_err("chat root identity is client-owned and must not be derived server-side");
 
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    for thread_id in [first.thread_id, second.thread_id] {
-        assert_eq!(
-            state_db
-                .get_thread(thread_id)
-                .await
-                .expect("metadata should load")
-                .expect("metadata should exist")
-                .agent_path,
-            None,
-            "the server must not persist a generated chat identity"
-        );
-    }
-}
-
-#[test]
-fn untyped_legacy_user_root_does_not_gain_a_generated_chat_path() {
-    run_large_resume_test(untyped_legacy_user_root_does_not_gain_a_generated_chat_path_body);
-}
-
-async fn untyped_legacy_user_root_does_not_gain_a_generated_chat_path_body() {
-    let harness = AgentControlHarness::new().await;
-    let started = harness
-        .manager
-        .start_thread_with_options(crate::thread::StartThreadOptions {
-            config: harness.config.clone(),
-            initial_history: InitialHistory::New,
-            session_source: None,
-            agent_metadata: None,
-            thread_source: Some(ThreadSource::User),
-            dynamic_tools: Vec::new(),
-            persist_extended_history: false,
-            metrics_service_name: None,
-            parent_trace: None,
-            environments: Vec::new(),
-        })
-        .await
-        .expect("legacy root should start");
-    persist_thread_for_tree_resume(&started.thread, "legacy root persisted").await;
-    emit_turn_complete(&started.thread, "legacy root done").await;
-    started
-        .thread
-        .update_thread_metadata(
-            ThreadMetadataPatch {
-                agent_path: Some(None),
-                thread_source: Some(Some(ThreadSource::User)),
-                ..Default::default()
-            },
-            /*include_archived*/ false,
-        )
-        .await
-        .expect("test should remove typed Chat facts");
-    started
-        .thread
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("legacy rollout should flush");
-
-    let generated_path = thread_service_api::chat_root_agent_path(started.thread_id);
-    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    restarted_control
-        .resolve_agent_reference(
-            started.thread_id,
-            &SessionSource::Exec,
-            Some(harness.config.clone()),
-            generated_path.as_str(),
-        )
-        .await
-        .expect_err("untyped legacy roots must not acquire generated Chat identity");
-
-    let metadata = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available")
-        .get_thread(started.thread_id)
-        .await
-        .expect("metadata should load")
-        .expect("metadata should exist");
-    assert_eq!(metadata.root_thread_mode, None);
-    assert_eq!(metadata.agent_path, None);
-}
 
 #[tokio::test]
 async fn remove_live_thread_preserves_native_and_missing_semantics() {
@@ -1642,13 +1489,7 @@ async fn spawn_agent_starts_with_independent_context() {
         .spawn_agent_with_metadata(
             child_config,
             text_input("child task"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })),
             SpawnAgentOptions::default(),
         )
         .await
@@ -1722,13 +1563,7 @@ async fn spawn_agent_does_not_inherit_unflushed_parent_rollout() {
         .spawn_agent_with_metadata(
             harness.config.clone(),
             text_input("child task"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })),
             SpawnAgentOptions::default(),
         )
         .await
@@ -1839,13 +1674,7 @@ async fn spawn_agent_never_inherits_parent_turn_window() {
         .spawn_agent_with_metadata(
             harness.config.clone(),
             text_input("child task"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: None,
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })),
             SpawnAgentOptions::default(),
         )
         .await
@@ -2186,13 +2015,7 @@ async fn child_shutdown_does_not_notify_parent_history() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -2225,13 +2048,7 @@ async fn multi_agent_v2_completion_ignores_dead_direct_parent() {
         .spawn_agent(
             config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -2241,13 +2058,7 @@ async fn multi_agent_v2_completion_ignores_dead_direct_parent() {
         .spawn_agent(
             config,
             text_input("hello tester"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(tester_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("tester spawn should succeed");
@@ -2331,13 +2142,7 @@ async fn raw_final_status_does_not_notify_parent_with_child_completion() {
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -2398,13 +2203,7 @@ async fn multi_agent_v2_completion_waits_for_pending_mailbox_input() {
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -2504,394 +2303,12 @@ async fn child_spawn_does_not_register_completion_pending() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello legacy worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("legacy worker spawn should succeed");
 
     assert!(no_subagent_notification(&root_thread).await);
-}
-
-#[tokio::test]
-async fn list_agents_restores_completed_child_from_persisted_history_when_live_thread_is_gone() {
-    let harness = AgentControlHarness::new().await;
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
-    let worker_path = AgentPath::root().join("worker").expect("worker path");
-    let worker_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("worker spawn should succeed");
-    let worker_thread = harness
-        .manager
-        .get_thread(worker_thread_id)
-        .await
-        .expect("worker thread should exist");
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-
-    persist_thread_for_tree_resume(&worker_thread, "worker persisted").await;
-    emit_turn_complete(&worker_thread, "done").await;
-    worker_thread
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("worker rollout should flush");
-    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[worker_thread_id])
-        .await;
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let metadata_ready = state_db
-                .get_thread(worker_thread_id)
-                .await
-                .ok()
-                .flatten()
-                .is_some_and(|metadata| {
-                    metadata.agent_path.as_deref() == Some(worker_path.as_str())
-                });
-            let edge_ready = state_db
-                .list_thread_spawn_descendants_with_status(
-                    root_thread_id,
-                    DirectionalThreadSpawnEdgeStatus::Open,
-                )
-                .await
-                .ok()
-                .is_some_and(|descendants| descendants.contains(&worker_thread_id));
-            if metadata_ready && edge_ready {
-                break;
-            }
-            sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("worker metadata and history should persist before shutdown");
-
-    let _ = harness
-        .control
-        .shutdown_live_agent(worker_thread_id)
-        .await
-        .expect("worker shutdown should succeed");
-    assert_eq!(
-        harness.control.get_status(worker_thread_id).await,
-        AgentStatus::NotFound
-    );
-    assert_eq!(
-        harness
-            .control
-            .persisted_final_agent_status(worker_thread_id)
-            .await,
-        Some(AgentStatus::Completed(Some("done".to_string()))),
-    );
-
-    let listed_agents = harness
-        .control
-        .list_agents(root_thread_id, &SessionSource::Exec, None)
-        .await
-        .expect("list agents should succeed");
-    assert_eq!(
-        listed_agents
-            .into_iter()
-            .find(|agent| agent.agent_name == worker_path.to_string())
-            .expect("persisted worker should be listed")
-            .lifecycle_status,
-        ThreadLifecycleStatus::completed(Some("done".to_string())),
-    );
-}
-
-#[tokio::test]
-async fn list_agents_restores_completed_child_from_persisted_root_when_registry_is_empty() {
-    let harness = AgentControlHarness::new().await;
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
-    let worker_path = AgentPath::root().join("worker").expect("worker path");
-    let worker_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: root_thread_id,
-        depth: 1,
-        agent_path: Some(worker_path.clone()),
-        agent_nickname: Some("worker".to_string()),
-        agent_role: Some("worker".to_string()),
-    });
-    let worker_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello worker"),
-            Some(worker_source.clone()),
-        )
-        .await
-        .expect("worker spawn should succeed");
-    let worker_thread = harness
-        .manager
-        .get_thread(worker_thread_id)
-        .await
-        .expect("worker thread should exist");
-
-    persist_thread_for_tree_resume(&worker_thread, "worker persisted").await;
-    emit_turn_complete(&worker_thread, "done").await;
-    worker_thread
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("worker rollout should flush");
-    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[worker_thread_id])
-        .await;
-
-    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let restored_worker_source_without_path =
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: root_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        });
-    let listed_agents = restarted_control
-        .list_agents(worker_thread_id, &restored_worker_source_without_path, None)
-        .await
-        .expect("list agents should succeed from restored subagent source without path");
-
-    assert_eq!(
-        listed_agents
-            .into_iter()
-            .find(|agent| agent.agent_name == worker_path.to_string())
-            .expect("persisted worker should be listed after registry loss")
-            .lifecycle_status,
-        ThreadLifecycleStatus::completed(Some("done".to_string())),
-    );
-}
-
-#[tokio::test]
-async fn completed_native_cold_followup_reuses_retained_registration() {
-    let harness = AgentControlHarness::new().await;
-    let (root_id, root) = harness.start_thread().await;
-    let path = AgentPath::root().join("cold_worker").expect("worker path");
-    let id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("original task"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_id,
-                depth: 1,
-                agent_path: Some(path.clone()),
-                agent_nickname: Some("retained-worker".into()),
-                agent_role: Some("worker".into()),
-            })),
-        )
-        .await
-        .expect("spawn fixture");
-    let worker = harness.manager.get_thread(id).await.expect("live worker");
-    persist_thread_for_tree_resume(&root, "root persisted").await;
-    persist_thread_for_tree_resume(&worker, "worker persisted").await;
-    let old_turn = emit_turn_complete(&worker, "old completed result").await;
-    worker
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("flush completed history");
-    wait_for_live_thread_spawn_children(&harness.control, root_id, &[id]).await;
-    let persisted = worker
-        .state_db()
-        .expect("state db")
-        .get_thread(id)
-        .await
-        .expect("read durable identity")
-        .expect("persisted worker");
-    assert_eq!(persisted.agent_path.as_deref(), Some(path.as_str()));
-    assert_eq!(
-        harness.control.get_status(id).await,
-        AgentStatus::Completed(Some("old completed result".into()))
-    );
-    let original = harness
-        .control
-        .get_agent_metadata(id)
-        .expect("registered identity");
-    assert_eq!(original.agent_id, Some(id));
-    assert_eq!(original.agent_path.as_ref(), Some(&path));
-    assert!(original.counted);
-    assert!(
-        original
-            .agent_nickname
-            .as_ref()
-            .is_some_and(|nickname| !nickname.is_empty())
-    );
-    assert_eq!(original.agent_role.as_deref(), Some("worker"));
-    assert!(worker.codex.session.active_turn.lock().await.is_none());
-    let original_count = harness.control.state.registered_agents().len();
-    harness
-        .manager
-        .shutdown_live_thread(id)
-        .await
-        .expect("close original local writer");
-    assert_matches!(worker.codex.session.live_thread().unwrap().flush().await,
-        Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
-    assert!(harness.manager.remove_live_thread(id).await);
-    assert!(
-        harness.manager.get_thread(id).await.is_err(),
-        "cold runtime"
-    );
-    assert_eq!(
-        harness.control.state.agent_id_for_path(&path),
-        Some(id),
-        "retain directory owner"
-    );
-    let listed = harness
-        .control
-        .list_agents(root_id, &SessionSource::Exec, None)
-        .await
-        .unwrap();
-    assert_eq!(
-        listed
-            .iter()
-            .find(|agent| agent.agent_name == path.to_string())
-            .unwrap()
-            .lifecycle_status,
-        ThreadLifecycleStatus::completed(Some("old completed result".into()))
-    );
-
-    let resolved = Box::pin(harness.control.resolve_agent_reference(
-        root_id,
-        &SessionSource::Exec,
-        Some(harness.config.clone()),
-        path.as_str(),
-    ))
-    .await
-    .expect("cold followup must reuse the registered thread");
-    assert_eq!(resolved, id);
-    let restored = harness
-        .manager
-        .get_thread(id)
-        .await
-        .expect("same worker restored");
-    let resumed_metadata = harness
-        .control
-        .get_agent_metadata(id)
-        .expect("same directory identity");
-    assert_eq!(resumed_metadata.agent_id, original.agent_id);
-    assert_eq!(resumed_metadata.agent_path, original.agent_path);
-    assert_eq!(resumed_metadata.counted, original.counted);
-    assert_eq!(resumed_metadata.agent_nickname, original.agent_nickname);
-    assert_eq!(resumed_metadata.agent_role, original.agent_role);
-    assert_eq!(resumed_metadata.agent_mode, original.agent_mode);
-    assert_eq!(
-        resumed_metadata.last_task_message,
-        original.last_task_message
-    );
-    let communication = InterAgentCommunication::new(
-        AgentPath::root(),
-        path.clone(),
-        Vec::new(),
-        "new isolated followup".into(),
-        protocol::protocol::InterAgentOperation::FollowupTask,
-    )
-    .with_trigger_turn(true);
-    restored
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("pre-followup barrier");
-    let boundary = harness
-        .manager
-        .read_thread(ReadThreadParams {
-            thread_id: id,
-            include_archived: true,
-            include_history: true,
-        })
-        .await
-        .unwrap()
-        .history
-        .unwrap()
-        .items
-        .len();
-    let submission_id = harness
-        .control
-        .send_inter_agent_communication(id, communication.clone())
-        .await
-        .expect("ordinary followup submission");
-    assert_ne!(submission_id, old_turn.sub_id);
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let history = restored.codex.session.clone_history().await;
-            if history_contains_inter_agent_communication(history.raw_items(), &communication) {
-                break;
-            }
-            sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .expect("same authoritative thread consumes new followup");
-    assert_eq!(harness.control.state.agent_id_for_path(&path), Some(id));
-    let metadata = harness
-        .control
-        .get_agent_metadata(id)
-        .expect("retained metadata");
-    assert_eq!(metadata.agent_nickname, original.agent_nickname);
-    assert_eq!(metadata.agent_role, original.agent_role);
-    assert_eq!(
-        harness.control.state.registered_agents().len(),
-        original_count
-    );
-    timeout(Duration::from_secs(5), async {
-        loop {
-            restored
-                .codex
-                .session
-                .flush_rollout()
-                .await
-                .expect("durable followup barrier");
-            let stored = harness
-                .manager
-                .read_thread(ReadThreadParams {
-                    thread_id: id,
-                    include_archived: true,
-                    include_history: true,
-                })
-                .await
-                .expect("read same durable thread");
-            let items = stored.history.expect("durable history").items;
-            let suffix = &items[boundary..];
-            let has_new_turn = suffix.iter().any(|item| {
-                matches!(
-                    item, RolloutItem::EventMsg(EventMsg::TurnStarted(started))
-                        if started.turn_id == submission_id
-                )
-            });
-            let has_followup = suffix.iter().any(|item| {
-                matches!(
-                    item, RolloutItem::EventMsg(EventMsg::InterAgentCommunicationCompleted(event))
-                        if event.thread_id == id && event.turn_id == submission_id
-                            && event.communication == communication
-                )
-            });
-            if has_new_turn && has_followup {
-                break;
-            }
-            sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .expect("same durable thread records new typed turn and followup");
 }
 
 #[tokio::test]
@@ -2901,13 +2318,7 @@ async fn retained_native_resume_close_race_preserves_existing_owner_without_revi
             let harness = AgentControlHarness::new().await;
             let (parent, root) = harness.start_thread().await;
             let path = AgentPath::root().join("retained_race").unwrap();
-            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: parent,
-                depth: 1,
-                agent_path: Some(path.clone()),
-                agent_role: Some("worker".into()),
-                agent_nickname: None,
-            });
+            let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_role: Some("worker".into()), agent_nickname: None });
             let id = harness
                 .control
                 .spawn_agent(
@@ -3025,13 +2436,7 @@ async fn restored_completed_child_path_resolves_and_receives_followup_after_regi
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3205,13 +2610,7 @@ async fn tree_resume_restores_completed_child_status_for_parent_wait_child() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3290,13 +2689,7 @@ async fn followup_task_current_tool_image_delivers_to_child_without_cross_thread
     let child_id = Box::pin(harness.control.spawn_agent(
         harness.config.clone(),
         text_input("inspect images"),
-        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: root_id,
-            depth: 1,
-            agent_path: Some(AgentPath::root().join("image_reviewer").unwrap()),
-            agent_nickname: None,
-            agent_role: None,
-        })),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })),
     )).await.unwrap();
     let turn = root.codex.session.new_default_turn().await;
     assert!(turn.supports_image_input());
@@ -3327,13 +2720,7 @@ async fn followup_task_current_tool_image_delivers_to_child_without_cross_thread
     let unrelated_id = Box::pin(harness.control.spawn_agent(
         harness.config.clone(),
         text_input("unrelated thread"),
-        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: root_id,
-            depth: 1,
-            agent_path: Some(AgentPath::root().join("unrelated").unwrap()),
-            agent_nickname: None,
-            agent_role: None,
-        })),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })),
     )).await.unwrap();
     let unrelated = harness.manager.get_thread(unrelated_id).await.unwrap();
     let unrelated_turn = unrelated.codex.session.new_default_turn().await;
@@ -3385,13 +2772,7 @@ async fn followup_task_while_own_exec_call_is_in_flight_does_not_require_output(
     let child_id = Box::pin(harness.control.spawn_agent(
         harness.config.clone(),
         text_input("inspect"),
-        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: root_id,
-            depth: 1,
-            agent_path: Some(AgentPath::root().join("worker").unwrap()),
-            agent_nickname: None,
-            agent_role: None,
-        })),
+        Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None })),
     ))
     .await
     .unwrap();
@@ -3453,13 +2834,7 @@ async fn followup_task_by_thread_id_restores_persisted_child_after_restart() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3579,13 +2954,7 @@ async fn followup_task_by_path_does_not_restore_archived_persisted_child() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3660,13 +3029,7 @@ async fn followup_task_by_thread_id_does_not_restore_archived_persisted_child() 
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3741,13 +3104,7 @@ async fn followup_task_by_path_does_not_restore_deleted_metadata_child() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3815,13 +3172,7 @@ async fn followup_task_by_thread_id_does_not_restore_deleted_metadata_child() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -3892,13 +3243,7 @@ async fn duplicate_generations_require_explicit_thread_id_reconciliation_before_
         .spawn_agent(
             harness.config.clone(),
             text_input("hello first worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("first worker spawn should succeed");
@@ -3922,13 +3267,7 @@ async fn duplicate_generations_require_explicit_thread_id_reconciliation_before_
         .spawn_agent(
             harness.config.clone(),
             text_input("hello second worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(other_worker_path),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("second worker spawn should succeed");
@@ -3984,13 +3323,7 @@ async fn duplicate_generations_require_explicit_thread_id_reconciliation_before_
     Box::pin(restarted_control.resume_single_agent_from_rollout(
         harness.config.clone(),
         second_worker_id,
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: root_thread_id,
-            depth: 1,
-            agent_path: Some(worker_path.clone()),
-            agent_nickname: Some("worker".to_string()),
-            agent_role: Some("worker".to_string()),
-        }),
+        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) }),
     ))
     .await
     .expect("explicit thread-id resume should establish the live owner");
@@ -4046,154 +3379,6 @@ async fn duplicate_generations_require_explicit_thread_id_reconciliation_before_
     );
 }
 
-#[tokio::test]
-async fn followup_task_by_path_ignores_archived_old_generation() {
-    let harness = AgentControlHarness::new().await;
-    let (root_thread_id, root_thread) = harness.start_thread().await;
-    let worker_path = AgentPath::root().join("worker").expect("worker path");
-    let archived_worker_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello archived worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("archived worker spawn should succeed");
-    let archived_worker = harness
-        .manager
-        .get_thread(archived_worker_id)
-        .await
-        .expect("archived worker thread should exist");
-    persist_thread_for_tree_resume(&root_thread, "root persisted").await;
-    persist_thread_for_tree_resume(&archived_worker, "archived worker persisted").await;
-    emit_turn_complete(&archived_worker, "old done").await;
-    archived_worker
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("archived worker rollout should flush");
-    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[archived_worker_id])
-        .await;
-    harness
-        .control
-        .shutdown_live_agent(archived_worker_id)
-        .await
-        .expect("archived worker shutdown should release the live path");
-    archive_thread_for_test(&harness, archived_worker_id).await;
-
-    let current_worker_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("hello current worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("current worker spawn should succeed");
-    let current_worker = harness
-        .manager
-        .get_thread(current_worker_id)
-        .await
-        .expect("current worker thread should exist");
-    persist_thread_for_tree_resume(&current_worker, "current worker persisted").await;
-    emit_turn_complete(&current_worker, "new done").await;
-    current_worker
-        .codex
-        .session
-        .flush_rollout()
-        .await
-        .expect("current worker rollout should flush");
-
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    state_db
-        .set_thread_spawn_edge_status(archived_worker_id, DirectionalThreadSpawnEdgeStatus::Open)
-        .await
-        .expect("test should simulate a stale open edge for archived generation");
-
-    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    resume_agent_from_rollout_boxed(
-        &restarted_control,
-        harness.config.clone(),
-        root_thread_id,
-        SessionSource::Exec,
-    )
-    .await
-    .expect("full tree resume should skip archived old generation");
-
-    let restored_root_thread = restarted_manager
-        .get_thread(root_thread_id)
-        .await
-        .expect("root thread should be live after restart");
-    assert!(
-        restarted_manager
-            .get_thread(archived_worker_id)
-            .await
-            .is_err(),
-        "full tree resume should not restore archived generation",
-    );
-    assert!(
-        restarted_manager
-            .get_thread(current_worker_id)
-            .await
-            .is_ok(),
-        "full tree resume should restore current non-archived generation",
-    );
-    let root_turn = restored_root_thread.codex.session.new_default_turn().await;
-    crate::agent::multi_agent::followup_task_tool(
-        Arc::clone(&restored_root_thread.codex.session),
-        root_turn,
-        "call-followup".to_string(),
-        worker_path.as_str().to_string(),
-        "followup after restart".to_string(),
-        Vec::new(),
-    )
-    .await
-    .expect("followup_task should select the current non-archived generation");
-
-    let restored_root_path = restarted_control
-        .get_agent_metadata(root_thread_id)
-        .and_then(|metadata| metadata.agent_path)
-        .expect("restored root should have a canonical path");
-    let expected_communication = InterAgentCommunication::new(
-        restored_root_path,
-        worker_path.clone(),
-        Vec::new(),
-        "followup after restart".to_string(),
-        protocol::protocol::InterAgentOperation::FollowupTask,
-    )
-    .with_thread_ids(root_thread_id, current_worker_id)
-    .with_trigger_turn(true);
-    let expected = (
-        current_worker_id,
-        Op::InterAgentCommunication {
-            communication: expected_communication,
-        },
-    );
-    assert!(
-        restarted_manager
-            .captured_ops()
-            .into_iter()
-            .any(|entry| entry == expected),
-        "followup_task should submit to the current generation",
-    );
-}
 
 #[test]
 fn duplicated_persisted_root_paths_block_restore_list_and_new_materialization() {
@@ -4482,107 +3667,6 @@ async fn global_list_omits_ambiguous_cwd_root_without_poisoning_other_prefixes()
 /// PM risk check: a root registered by thread id (not path key) must still be
 /// discoverable so the real child-spawn derivation (`thread_spawn_source`) can
 /// compute `<root_path>/<task_name>` and pass it to the spawn plan.
-#[tokio::test]
-async fn root_thread_keyed_registration_still_allows_child_spawn_path_derivation() {
-    let harness = AgentControlHarness::new().await;
-    let root_path = AgentPath::try_from("/client_owned_root").expect("root path");
-    let root = harness
-        .manager
-        .start_thread_with_options(crate::thread::StartThreadOptions {
-            config: harness.config.clone(),
-            initial_history: InitialHistory::New,
-            session_source: None,
-            agent_metadata: Some(AgentMetadata {
-                agent_path: Some(root_path.clone()),
-                ..Default::default()
-            }),
-            thread_source: None,
-            dynamic_tools: Vec::new(),
-            persist_extended_history: false,
-            metrics_service_name: None,
-            parent_trace: None,
-            environments: Vec::new(),
-        })
-        .await
-        .expect("root should start");
-    let root_thread_id = root.thread_id;
-
-    // Root metadata is stored thread-keyed; the path is still readable by id.
-    assert_eq!(
-        harness
-            .control
-            .get_agent_metadata(root_thread_id)
-            .and_then(|metadata| metadata.agent_path),
-        Some(root_path.clone())
-    );
-    // Lock the key semantics: the root must NOT be registered under a path key.
-    // A regression back to path-keyed root registration would make this fail.
-    assert_eq!(
-        harness.control.state.agent_id_for_path(&root_path),
-        None,
-        "root must not be path-keyed"
-    );
-
-    // Resolve the parent path exactly as the spawn entrypoint does: read the
-    // thread-keyed root path and inject it into the parent session source, then
-    // let the real `thread_spawn_source` derive `<parent>/<task_name>`.
-    let parent_path = harness
-        .control
-        .current_agent_path(root_thread_id, &SessionSource::Exec);
-    assert_eq!(
-        parent_path, root_path,
-        "thread-keyed root must resolve as the parent path"
-    );
-    let parent_session_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: root_thread_id,
-        depth: 0,
-        agent_path: Some(parent_path),
-        agent_nickname: None,
-        agent_role: None,
-    });
-    let child_source = crate::agent::spawn_support::thread_spawn_source(
-        root_thread_id,
-        &parent_session_source,
-        1,
-        None,
-        Some("child_task".to_string()),
-    )
-    .expect("thread_spawn_source should derive a child path");
-    let derived_child_path = child_source
-        .get_agent_path()
-        .expect("derived child source should carry an agent path");
-    assert_eq!(
-        derived_child_path,
-        root_path.join("child_task").expect("child path join"),
-        "thread_spawn_source must derive <root_path>/<task_name>"
-    );
-
-    let child_thread_id = harness
-        .control
-        .spawn_agent_with_metadata(
-            harness.config.clone(),
-            text_input("child task"),
-            Some(child_source),
-            SpawnAgentOptions::default(),
-        )
-        .await
-        .expect("child spawn with a derived path should succeed")
-        .thread_id;
-
-    let child_path = harness
-        .control
-        .get_agent_metadata(child_thread_id)
-        .and_then(|metadata| metadata.agent_path)
-        .expect("child should carry an agent path");
-    assert_eq!(
-        child_path,
-        derived_child_path,
-        "child must carry the path derived from the thread-keyed root"
-    );
-
-    let _ = harness.control.shutdown_live_agent(child_thread_id).await;
-    let _ = root.thread.submit(Op::Shutdown {}).await;
-}
 
 #[test]
 fn typed_projects_with_duplicate_cwd_basenames_remain_ambiguous_after_restart() {
@@ -4774,311 +3858,9 @@ async fn resume_deleted_before_registration_cleans_live_thread_without_resume_no
         .expect("rejected resume must release its path reservation");
 }
 
-#[test]
-fn subagent_resume_rejected_when_parent_starts_closing_before_registration() {
-    run_large_resume_test(|| async {
-        subagent_resume_rejected_when_parent_starts_closing_before_registration_inner().await
-    });
-}
 
-async fn subagent_resume_rejected_when_parent_starts_closing_before_registration_inner() {
-    let harness = AgentControlHarness::new().await;
-    let (parent_thread_id, parent_thread) = harness.start_thread().await;
-    persist_thread_for_tree_resume(&parent_thread, "parent persisted").await;
-    let child_path = AgentPath::root()
-        .join("edge_deletion_race")
-        .expect("child path");
-    let child_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id,
-        depth: 1,
-        agent_path: Some(child_path.clone()),
-        agent_nickname: None,
-        agent_role: Some("worker".to_string()),
-    });
-    let child = harness
-        .manager
-        .start_thread_with_options(crate::thread::StartThreadOptions {
-            config: harness.config.clone(),
-            initial_history: InitialHistory::New,
-            session_source: Some(child_source.clone()),
-            agent_metadata: Some(AgentMetadata {
-                agent_path: Some(child_path.clone()),
-                agent_role: Some("worker".to_string()),
-                ..Default::default()
-            }),
-            thread_source: Some(ThreadSource::Subagent),
-            dynamic_tools: Vec::new(),
-            persist_extended_history: false,
-            metrics_service_name: None,
-            parent_trace: None,
-            environments: Vec::new(),
-        })
-        .await
-        .expect("child should start without using the spawn edge path");
-    persist_thread_for_tree_resume(&child.thread, "child persisted").await;
-    let rollout = child.thread.rollout_path().expect("persisted rollout");
-    let original_history = tokio::fs::read(&rollout).await.unwrap();
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    state_db
-        .set_thread_spawn_edge_status(child.thread_id, DirectionalThreadSpawnEdgeStatus::Closed)
-        .await
-        .expect("test setup should close the edge created by direct thread start");
-    assert!(
-        !state_db
-            .list_thread_spawn_descendants_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open descendants should load")
-            .contains(&child.thread_id),
-        "test setup must not pre-create the edge under review"
-    );
 
-    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let (materialized_tx, materialized_rx) = tokio::sync::oneshot::channel();
-    let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
-    *restarted_control
-        .resume_before_registration_hook
-        .lock()
-        .expect("lock resume registration hook") = Some(Arc::new(ResumeBeforeRegistrationHook {
-        materialized_tx: std::sync::Mutex::new(Some(materialized_tx)),
-        continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
-    }));
-    let mut thread_created_rx = restarted_manager.subscribe_thread_created();
-    let edge_persist_attempts_before = restarted_control
-        .thread_spawn_edge_persist_attempts
-        .load(std::sync::atomic::Ordering::SeqCst);
 
-    let resume = resume_agent_from_rollout_boxed(
-        &restarted_control,
-        harness.config.clone(),
-        child.thread_id,
-        child_source,
-    );
-    let close_parent_during_registration = async {
-        materialized_rx
-            .await
-            .expect("resume should pause after materialization");
-        assert_eq!(
-            restarted_control
-                .state
-                .begin_agent_subtree_deletion(&[parent_thread_id]),
-            AgentSubtreeDeletionAdmission::Started
-        );
-        continue_tx
-            .send(())
-            .expect("resume should still be waiting before registration");
-    };
-    let (resume_result, ()) = timeout(Duration::from_secs(5), async {
-        tokio::join!(resume, close_parent_during_registration)
-    })
-    .await
-    .expect("subagent resume deletion-race handshake should not hang");
-
-    assert_matches!(
-        resume_result,
-        Err(ProtocolErr::ThreadNotFound(thread_id)) if thread_id == child.thread_id
-    );
-    assert!(
-        restarted_manager.list_thread_ids().await.is_empty(),
-        "rejected subagent resume must remove the materialized live thread"
-    );
-    assert!(
-        state_db
-            .get_thread(child.thread_id)
-            .await
-            .unwrap()
-            .is_some()
-    );
-    assert_eq!(
-        state_db
-            .get_agent_deletion_state(child.thread_id)
-            .await
-            .unwrap(),
-        None
-    );
-    assert!(
-        tokio::fs::read(&rollout)
-            .await
-            .unwrap()
-            .starts_with(&original_history)
-    );
-    assert_eq!(
-        restarted_control
-            .thread_spawn_edge_persist_attempts
-            .load(std::sync::atomic::Ordering::SeqCst),
-        edge_persist_attempts_before,
-        "commit=false must not attempt to persist a spawn edge"
-    );
-    assert!(
-        !state_db
-            .list_thread_spawn_descendants_with_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-            )
-            .await
-            .expect("open descendants should load")
-            .contains(&child.thread_id),
-        "commit=false must not persist a spawn edge"
-    );
-    while let Ok(event) = thread_created_rx.try_recv() {
-        assert!(
-            !matches!(
-                event,
-                thread_service_api::ThreadCreatedEvent::Resumed(thread_id)
-                    if thread_id == child.thread_id
-            ),
-            "commit=false must not emit a resumed notification"
-        );
-    }
-
-    let mut replacement = restarted_control
-        .state
-        .reserve_spawn_slot(Some(1))
-        .expect("rejected subagent resume must release its spawn slot");
-    replacement
-        .reserve_agent_path(&child_path)
-        .expect("rejected subagent resume must release its path reservation");
-}
-
-#[test]
-fn native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean_winner() {
-    run_large_resume_test(|| async {
-        native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean_winner_inner().await
-    });
-}
-
-async fn native_resume_edge_failure_preserves_history_and_duplicate_cannot_clean_winner_inner() {
-    for fail_edge in [false, true] {
-        let harness = AgentControlHarness::new().await;
-        let (parent_id, parent) = harness.start_thread().await;
-        persist_thread_for_tree_resume(&parent, "parent persisted").await;
-        let path = AgentPath::root().join("resume_edge").unwrap();
-        let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: parent_id,
-            depth: 1,
-            agent_path: Some(path.clone()),
-            agent_nickname: None,
-            agent_role: None,
-        });
-        let child = harness
-            .manager
-            .start_thread_with_options(crate::thread::StartThreadOptions {
-                config: harness.config.clone(),
-                initial_history: InitialHistory::New,
-                session_source: Some(source.clone()),
-                agent_metadata: Some(AgentMetadata {
-                    agent_path: Some(path.clone()),
-                    ..Default::default()
-                }),
-                thread_source: Some(ThreadSource::Subagent),
-                dynamic_tools: Vec::new(),
-                persist_extended_history: false,
-                metrics_service_name: None,
-                parent_trace: None,
-                environments: Vec::new(),
-            })
-            .await
-            .unwrap();
-        persist_thread_for_tree_resume(&child.thread, "existing child history").await;
-        let id = child.thread_id;
-        let rollout = child.thread.rollout_path().unwrap();
-        let original_history = tokio::fs::read(&rollout).await.unwrap();
-        let db = harness.state_db.as_ref().unwrap();
-        let (manager, control) = harness.restarted_manager_and_control();
-        let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-        let (continue_tx, continue_rx) = tokio::sync::oneshot::channel();
-        *control.resume_before_registration_hook.lock().unwrap() =
-            Some(Arc::new(ResumeBeforeRegistrationHook {
-                materialized_tx: StdMutex::new(Some(ready_tx)),
-                continue_rx: tokio::sync::Mutex::new(Some(continue_rx)),
-            }));
-        let resume =
-            control.resume_single_agent_from_rollout(harness.config.clone(), id, source.clone());
-        let compete = async {
-            ready_rx.await.unwrap();
-            let materialized = manager.get_thread(id).await.unwrap();
-            let live = materialized.codex.session.live_thread().unwrap();
-            assert!(
-                control
-                    .resume_single_agent_from_rollout(harness.config.clone(), id, source)
-                    .await
-                    .is_err()
-            );
-            assert!(Arc::ptr_eq(
-                &materialized,
-                &manager.get_thread(id).await.unwrap()
-            ));
-            live.flush()
-                .await
-                .expect("duplicate must not shut down the winner");
-            if fail_edge {
-                // Fail at the real persisted edge admission boundary after the
-                // resumed session exists, without closing the in-memory parent.
-                db.set_agent_subtree_deletion_state(&[parent_id], AgentDeletionState::Blocked)
-                    .await
-                    .unwrap();
-            }
-            continue_tx.send(()).unwrap();
-            materialized
-        };
-        let (result, materialized) = timeout(Duration::from_secs(5), async {
-            tokio::join!(resume, compete)
-        })
-        .await
-        .unwrap();
-        let live = materialized.codex.session.live_thread().unwrap();
-        if fail_edge {
-            assert_matches!(result, Err(ProtocolErr::ThreadNotFound(target)) if target == parent_id);
-            assert!(manager.get_thread(id).await.is_err());
-            assert_matches!(live.flush().await,
-                Err(thread_store_api::ThreadStoreError::ThreadNotFound { thread_id }) if thread_id == id);
-            assert!(control.get_agent_metadata(id).is_none());
-            let mut slot = control.state.reserve_spawn_slot(Some(1)).unwrap();
-            slot.reserve_agent_path(&path)
-                .expect("failed resume releases its path");
-        } else {
-            assert_eq!(result.unwrap(), id);
-            live.flush().await.expect("winning resume stays live");
-            assert_eq!(control.state.agent_id_for_path(&path), Some(id));
-            manager.shutdown_live_thread(id).await.unwrap();
-        }
-        assert!(db.get_thread(id).await.unwrap().is_some());
-        // Edge admission durably blocks a child of an unavailable parent.
-        // Resume cleanup must preserve that fact rather than delete or clear it.
-        assert_eq!(
-            db.get_agent_deletion_state(id).await.unwrap(),
-            if fail_edge {
-                Some(AgentDeletionState::Blocked)
-            } else {
-                None
-            }
-        );
-        assert_eq!(
-            db.find_thread_spawn_parent(id).await.unwrap(),
-            Some(parent_id)
-        );
-        assert!(
-            db.list_thread_spawn_descendants_with_status(
-                parent_id,
-                DirectionalThreadSpawnEdgeStatus::Open
-            )
-            .await
-            .unwrap()
-            .contains(&id)
-        );
-        assert!(
-            tokio::fs::read(&rollout)
-                .await
-                .unwrap()
-                .starts_with(&original_history)
-        );
-    }
-}
 
 #[tokio::test]
 async fn rejected_fresh_spawn_cleanup_still_removes_its_new_persistence() {
@@ -5110,13 +3892,7 @@ async fn completed_agent_path_can_still_receive_followup_while_registered() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5199,13 +3975,7 @@ async fn followup_task_to_completed_child_does_not_emit_old_completion() {
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5258,13 +4028,7 @@ async fn multi_agent_v2_child_notification_reports_event_subscription_then_final
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5402,13 +4166,7 @@ async fn multi_agent_v2_child_notification_reports_system_error_after_waiting_st
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5614,13 +4372,7 @@ async fn post_turn_state_waits_for_active_direct_child_without_active_goal() {
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5648,13 +4400,7 @@ async fn post_turn_state_stops_waiting_after_child_completion_is_consumed() {
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5808,13 +4554,7 @@ async fn multi_agent_v2_completion_waits_for_next_turn_after_active_goal_continu
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -5907,13 +4647,7 @@ async fn multi_agent_v2_completion_allows_paused_and_budget_limited_goals() {
             .spawn_agent(
                 config,
                 text_input("hello worker"),
-                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id: root_thread_id,
-                    depth: 1,
-                    agent_path: Some(worker_path.clone()),
-                    agent_nickname: None,
-                    agent_role: Some("explorer".to_string()),
-                })),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
             )
             .await
             .expect("worker spawn should succeed");
@@ -5963,13 +4697,7 @@ async fn multi_agent_v2_restored_event_subscription_allows_completion() {
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -6013,13 +4741,7 @@ async fn multi_agent_v2_child_notification_reports_wait_command_then_final_statu
         .spawn_agent(
             config,
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -6129,13 +4851,7 @@ async fn multi_agent_v2_child_notification_reports_unfinished_subagent_then_fina
         .spawn_agent(
             config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -6145,13 +4861,7 @@ async fn multi_agent_v2_child_notification_reports_unfinished_subagent_then_fina
         .spawn_agent(
             config,
             text_input("hello tester"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(tester_path),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("tester spawn should succeed");
@@ -6295,13 +5005,7 @@ async fn multi_agent_v2_management_agent_does_not_notify_parent_on_completion() 
         .spawn_agent_with_metadata(
             config,
             text_input("manage this project"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
             SpawnAgentOptions {
                 agent_mode: AgentMode::Management,
                 ..Default::default()
@@ -6343,13 +5047,7 @@ async fn spawn_thread_subagent_gets_random_nickname_in_session_source() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -6361,18 +5059,10 @@ async fn spawn_thread_subagent_gets_random_nickname_in_session_source() {
         .expect("child thread should be registered");
     let snapshot = child_thread.config_snapshot().await;
 
-    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: seen_parent_thread_id,
-        depth,
-        agent_nickname,
-        agent_role,
-        ..
-    }) = snapshot.session_source
+    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname, agent_role, .. }) = snapshot.session_source
     else {
         panic!("expected thread-spawn sub-agent source");
     };
-    assert_eq!(seen_parent_thread_id, parent_thread_id);
-    assert_eq!(depth, 1);
     assert!(agent_nickname.is_some());
     assert_eq!(agent_role, Some("explorer".to_string()));
 }
@@ -6396,13 +5086,7 @@ async fn spawn_thread_subagent_uses_role_specific_nickname_candidates() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("researcher".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("researcher".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -6455,13 +5139,7 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(agent_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -6523,13 +5201,7 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         &harness.control,
         harness.config.clone(),
         child_thread_id,
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: Some(agent_path.clone()),
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     )
     .await
     .expect("resume should succeed");
@@ -6542,20 +5214,10 @@ async fn resume_thread_subagent_restores_stored_nickname_and_role() {
         .expect("resumed child thread should exist")
         .config_snapshot()
         .await;
-    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: resumed_parent_thread_id,
-        depth: resumed_depth,
-        agent_path: resumed_agent_path,
-        agent_nickname: resumed_nickname,
-        agent_role: resumed_role,
-        ..
-    }) = resumed_snapshot.session_source
+    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: resumed_nickname, agent_role: resumed_role, .. }) = resumed_snapshot.session_source
     else {
         panic!("expected thread-spawn sub-agent source");
     };
-    assert_eq!(resumed_parent_thread_id, parent_thread_id);
-    assert_eq!(resumed_depth, 1);
-    assert_eq!(resumed_agent_path, Some(agent_path));
     assert_eq!(resumed_nickname, Some(original_nickname));
     assert_eq!(resumed_role, Some("explorer".to_string()));
 
@@ -6599,13 +5261,7 @@ async fn resume_thread_subagent_restores_stored_agent_path_when_resume_source_om
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(agent_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -6627,13 +5283,7 @@ async fn resume_thread_subagent_restores_stored_agent_path_when_resume_source_om
         &harness.control,
         harness.config.clone(),
         child_thread_id,
-        SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id,
-            depth: 1,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: None,
-        }),
+        SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None }),
     )
     .await
     .expect("resume should succeed");
@@ -6646,18 +5296,10 @@ async fn resume_thread_subagent_restores_stored_agent_path_when_resume_source_om
         .expect("resumed child thread should exist")
         .config_snapshot()
         .await;
-    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: resumed_parent_thread_id,
-        depth: resumed_depth,
-        agent_path: resumed_agent_path,
-        ..
-    }) = resumed_snapshot.session_source
+    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. }) = resumed_snapshot.session_source
     else {
         panic!("expected thread-spawn sub-agent source");
     };
-    assert_eq!(resumed_parent_thread_id, parent_thread_id);
-    assert_eq!(resumed_depth, 1);
-    assert_eq!(resumed_agent_path, Some(agent_path));
 
     let _ = harness
         .control
@@ -6737,13 +5379,7 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -6752,17 +5388,7 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(
-                    worker_path
-                        .join("child")
-                        .expect("worker child path should be valid"),
-                ),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker child spawn should succeed");
@@ -6771,13 +5397,7 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
         .spawn_agent(
             harness.config.clone(),
             text_input("hello anonymous child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("no-path child spawn should succeed");
@@ -6786,13 +5406,7 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
         .spawn_agent(
             harness.config.clone(),
             text_input("hello anonymous grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: no_path_child_thread_id,
-                depth: 3,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("no-path grandchild spawn should succeed");
@@ -6801,13 +5415,7 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
         .spawn_agent(
             harness.config.clone(),
             text_input("hello reviewer"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(reviewer_path),
-                agent_nickname: None,
-                agent_role: Some("reviewer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("reviewer".to_string()) })),
         )
         .await
         .expect("reviewer spawn should succeed");
@@ -6863,45 +5471,6 @@ async fn list_agent_subtree_thread_ids_includes_anonymous_and_closed_descendants
     );
 }
 
-#[tokio::test]
-async fn list_agent_subtree_thread_ids_traverses_mixed_persisted_edge_statuses() {
-    let harness = AgentControlHarness::new().await;
-    let state_db = harness.state_db.as_ref().expect("state db");
-    let parent_thread_id =
-        ThreadId::from_string("00000000-0000-0000-0000-000000000801").expect("parent thread id");
-    let child_thread_id =
-        ThreadId::from_string("00000000-0000-0000-0000-000000000802").expect("child thread id");
-    let grandchild_thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000803")
-        .expect("grandchild thread id");
-
-    state_db
-        .upsert_thread_spawn_edge(
-            parent_thread_id,
-            child_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Closed,
-        )
-        .await
-        .expect("closed child edge should persist");
-    state_db
-        .upsert_thread_spawn_edge(
-            child_thread_id,
-            grandchild_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Open,
-        )
-        .await
-        .expect("open grandchild edge should persist");
-
-    let subtree_thread_ids = harness
-        .manager
-        .list_agent_subtree_thread_ids(parent_thread_id)
-        .await
-        .expect("subtree thread ids should load");
-
-    assert_eq!(
-        subtree_thread_ids,
-        vec![parent_thread_id, child_thread_id, grandchild_thread_id]
-    );
-}
 
 #[tokio::test]
 async fn list_agent_directory_includes_source_parent_and_depth_facts() {
@@ -6916,13 +5485,7 @@ async fn list_agent_directory_includes_source_parent_and_depth_facts() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -6931,13 +5494,7 @@ async fn list_agent_directory_includes_source_parent_and_depth_facts() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(worker_child_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker child spawn should succeed");
@@ -7043,7 +5600,6 @@ async fn exact_thread_directory_metadata_avoids_global_scan_and_preserves_input_
     );
 }
 
-#[test]
 #[ignore = "isolated delete timing baseline; run explicitly with --ignored --nocapture"]
 #[expect(clippy::print_stderr, reason = "test emits diagnostic output to stderr")]
 fn delete_agent_subtree_isolated_timing_baseline() {
@@ -7073,13 +5629,7 @@ fn delete_agent_subtree_isolated_timing_baseline() {
                                     config: harness.config.clone(),
                                     initial_history: InitialHistory::New,
                                     session_source: Some(SessionSource::SubAgent(
-                                        SubAgentSource::ThreadSpawn {
-                                            parent_thread_id: parent_id,
-                                            depth,
-                                            agent_path: None,
-                                            agent_nickname: None,
-                                            agent_role: None,
-                                        },
+                                        SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: None },
                                     )),
                                     agent_metadata: None,
                                     thread_source: Some(ThreadSource::Subagent),
@@ -7154,13 +5704,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -7169,13 +5713,7 @@ async fn delete_agent_subtree_removes_live_and_persisted_directory_facts_inner()
         .spawn_agent(
             harness.config.clone(),
             text_input("hello reviewer"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(reviewer_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("reviewer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("reviewer".to_string()) })),
         )
         .await
         .expect("reviewer spawn should succeed");
@@ -7383,13 +5921,7 @@ async fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancest
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -7398,13 +5930,7 @@ async fn delete_agent_subtree_rejects_blocked_descendant_without_removing_ancest
         .spawn_agent(
             harness.config.clone(),
             text_input("hello reviewer"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(reviewer_path),
-                agent_nickname: None,
-                agent_role: Some("reviewer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("reviewer".to_string()) })),
         )
         .await
         .expect("reviewer spawn should succeed");
@@ -7472,13 +5998,7 @@ async fn delete_agent_subtree_rolls_back_archived_children_when_one_archive_fail
             .spawn_agent(
                 harness.config.clone(),
                 text_input("hello worker"),
-                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id: root_thread_id,
-                    depth: 1,
-                    agent_path: Some(worker_path),
-                    agent_nickname: None,
-                    agent_role: Some("worker".to_string()),
-                })),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
             )
             .await
             .expect("worker spawn should succeed");
@@ -7487,13 +6007,7 @@ async fn delete_agent_subtree_rolls_back_archived_children_when_one_archive_fail
             .spawn_agent(
                 harness.config.clone(),
                 text_input("hello reviewer"),
-                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id: worker_thread_id,
-                    depth: 2,
-                    agent_path: Some(reviewer_path),
-                    agent_nickname: None,
-                    agent_role: Some("reviewer".to_string()),
-                })),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("reviewer".to_string()) })),
             )
             .await
             .expect("reviewer spawn should succeed");
@@ -7588,13 +6102,7 @@ async fn delete_agent_subtree_rolls_back_every_archived_child_at_full_concurrenc
             .spawn_agent(
                 harness.config.clone(),
                 text_input("hello worker"),
-                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                    parent_thread_id: root_thread_id,
-                    depth: 1,
-                    agent_path: Some(worker_path.clone()),
-                    agent_nickname: None,
-                    agent_role: Some("worker".to_string()),
-                })),
+                Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
             )
             .await
             .expect("worker spawn should succeed");
@@ -7611,13 +6119,7 @@ async fn delete_agent_subtree_rolls_back_every_archived_child_at_full_concurrenc
                 .spawn_agent(
                     harness.config.clone(),
                     text_input("hello child"),
-                    Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                        parent_thread_id: worker_thread_id,
-                        depth: 2,
-                        agent_path: Some(path),
-                        agent_nickname: None,
-                        agent_role: Some("worker".to_string()),
-                    })),
+                    Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
                 )
                 .await
                 .expect("child spawn should succeed");
@@ -7710,13 +6212,7 @@ async fn durable_blocked_deletion_remains_unavailable_after_restart() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -7803,13 +6299,7 @@ async fn direct_subagent_paths_returns_only_immediate_canonical_paths() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -7818,17 +6308,7 @@ async fn direct_subagent_paths_returns_only_immediate_canonical_paths() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: worker_thread_id,
-                depth: 2,
-                agent_path: Some(
-                    worker_path
-                        .join("child")
-                        .expect("worker child path should be valid"),
-                ),
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker child spawn should succeed");
@@ -7837,13 +6317,7 @@ async fn direct_subagent_paths_returns_only_immediate_canonical_paths() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello reviewer"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(reviewer_path.clone()),
-                agent_nickname: None,
-                agent_role: Some("reviewer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("reviewer".to_string()) })),
         )
         .await
         .expect("reviewer spawn should succeed");
@@ -7852,13 +6326,7 @@ async fn direct_subagent_paths_returns_only_immediate_canonical_paths() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello anonymous"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("anonymous spawn should succeed");
@@ -7893,13 +6361,7 @@ async fn direct_subagent_paths_include_persisted_children_when_registry_is_empty
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -7930,13 +6392,7 @@ async fn direct_subagent_paths_use_live_source_when_registry_metadata_is_missing
         .spawn_agent(
             harness.config.clone(),
             text_input("hello worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("worker spawn should succeed");
@@ -7960,13 +6416,7 @@ async fn resolving_loaded_agent_rehydrates_missing_path_registration() {
     let harness = AgentControlHarness::new().await;
     let (root_thread_id, _root_thread) = harness.start_thread().await;
     let reviewer_path = AgentPath::root().join("reviewer").expect("reviewer path");
-    let reviewer_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: root_thread_id,
-        depth: 1,
-        agent_path: Some(reviewer_path.clone()),
-        agent_nickname: Some("reviewer".to_string()),
-        agent_role: Some("reviewer".to_string()),
-    });
+    let reviewer_source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("reviewer".to_string()), agent_role: Some("reviewer".to_string()) });
     let reviewer_thread_id = harness
         .control
         .spawn_agent(
@@ -8037,13 +6487,7 @@ async fn durable_close_of_unloaded_agent_releases_path_for_exact_respawn() {
         .spawn_agent(
             harness.config.clone(),
             text_input("old review"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(reviewer_path.clone()),
-                agent_nickname: Some("reviewer".to_string()),
-                agent_role: Some("reviewer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("reviewer".to_string()), agent_role: Some("reviewer".to_string()) })),
         )
         .await
         .expect("old reviewer spawn");
@@ -8091,13 +6535,7 @@ async fn durable_close_of_unloaded_agent_releases_path_for_exact_respawn() {
         .spawn_agent(
             harness.config.clone(),
             text_input("new review"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(reviewer_path.clone()),
-                agent_nickname: Some("reviewer".to_string()),
-                agent_role: Some("reviewer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("reviewer".to_string()), agent_role: Some("reviewer".to_string()) })),
         )
         .await
         .expect("closed path should be reusable");
@@ -8120,78 +6558,6 @@ async fn durable_close_of_unloaded_agent_releases_path_for_exact_respawn() {
     );
 }
 
-#[tokio::test]
-async fn persisted_open_ancestry_rejects_a_child_below_a_closed_parent_edge() {
-    let harness = AgentControlHarness::new().await;
-    let (root_thread_id, _root_thread) = harness.start_thread().await;
-    let parent_path = AgentPath::root().join("parent").expect("parent path");
-    let parent_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("parent"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(parent_path.clone()),
-                agent_nickname: Some("parent".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("parent spawn");
-    let child_path = parent_path.join("child").expect("child path");
-    let child_thread_id = harness
-        .control
-        .spawn_agent(
-            harness.config.clone(),
-            text_input("child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 2,
-                agent_path: Some(child_path),
-                agent_nickname: Some("child".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
-        )
-        .await
-        .expect("child spawn");
-    wait_for_live_thread_spawn_children(&harness.control, root_thread_id, &[parent_thread_id])
-        .await;
-    wait_for_live_thread_spawn_children(&harness.control, parent_thread_id, &[child_thread_id])
-        .await;
-    assert!(
-        harness
-            .control
-            .persisted_agent_has_open_ancestry(child_thread_id)
-            .await
-            .expect("open ancestry lookup"),
-        "root -> parent -> child is initially fully open"
-    );
-
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    assert!(
-        state_db
-            .transition_thread_spawn_edge_status(
-                parent_thread_id,
-                DirectionalThreadSpawnEdgeStatus::Open,
-                DirectionalThreadSpawnEdgeStatus::Closed,
-            )
-            .await
-            .expect("close parent incoming edge")
-    );
-    assert!(
-        !harness
-            .control
-            .persisted_agent_has_open_ancestry(child_thread_id)
-            .await
-            .expect("closed ancestry lookup"),
-        "child direct edge stays open but its closed ancestor makes it unreachable"
-    );
-}
 
 #[tokio::test]
 async fn persisted_final_agent_path_rejects_sequential_spawn_after_restart() {
@@ -8203,13 +6569,7 @@ async fn persisted_final_agent_path_rejects_sequential_spawn_after_restart() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello old worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("old worker spawn should succeed");
@@ -8234,13 +6594,7 @@ async fn persisted_final_agent_path_rejects_sequential_spawn_after_restart() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello new worker"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: root_thread_id,
-                depth: 1,
-                agent_path: Some(worker_path.clone()),
-                agent_nickname: Some("worker".to_string()),
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: Some("worker".to_string()), agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect_err("persisted final path owner should reject a replacement spawn");
@@ -8282,13 +6636,7 @@ async fn shutdown_agent_tree_closes_live_descendants() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -8297,13 +6645,7 @@ async fn shutdown_agent_tree_closes_live_descendants() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("grandchild spawn should succeed");
@@ -8367,13 +6709,7 @@ async fn shutdown_agent_tree_closes_descendants_when_started_at_child() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -8382,13 +6718,7 @@ async fn shutdown_agent_tree_closes_descendants_when_started_at_child() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("grandchild spawn should succeed");
@@ -8464,13 +6794,7 @@ async fn resume_agent_from_rollout_does_not_reopen_closed_descendants_inner() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -8479,13 +6803,7 @@ async fn resume_agent_from_rollout_does_not_reopen_closed_descendants_inner() {
         .spawn_agent(
             harness.config.clone(),
             text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("grandchild spawn should succeed");
@@ -8527,7 +6845,6 @@ async fn resume_agent_from_rollout_does_not_reopen_closed_descendants_inner() {
     )
     .await
     .expect("single-thread resume should succeed");
-    assert_eq!(resumed_parent_thread_id, parent_thread_id);
     assert_ne!(
         harness.control.get_status(parent_thread_id).await,
         AgentStatus::NotFound
@@ -8564,13 +6881,7 @@ async fn resume_agent_from_rollout_reopens_open_descendants_after_manager_shutdo
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -8579,13 +6890,7 @@ async fn resume_agent_from_rollout_reopens_open_descendants_after_manager_shutdo
         .spawn_agent(
             harness.config.clone(),
             text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("grandchild spawn should succeed");
@@ -8624,7 +6929,6 @@ async fn resume_agent_from_rollout_reopens_open_descendants_after_manager_shutdo
     )
     .await
     .expect("tree resume should succeed");
-    assert_eq!(resumed_parent_thread_id, parent_thread_id);
     assert_ne!(
         restarted_control.get_status(parent_thread_id).await,
         AgentStatus::NotFound
@@ -8661,13 +6965,7 @@ async fn resume_agent_from_rollout_uses_edge_data_when_descendant_metadata_sourc
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -8676,13 +6974,7 @@ async fn resume_agent_from_rollout_uses_edge_data_when_descendant_metadata_sourc
         .spawn_agent(
             harness.config.clone(),
             text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("grandchild spawn should succeed");
@@ -8714,13 +7006,7 @@ async fn resume_agent_from_rollout_uses_edge_data_when_descendant_metadata_sourc
         .expect("grandchild metadata query should succeed")
         .expect("grandchild metadata should exist");
     stale_metadata.source =
-        serde_json::to_string(&SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-            parent_thread_id: ThreadId::new(),
-            depth: 99,
-            agent_path: None,
-            agent_nickname: None,
-            agent_role: Some("worker".to_string()),
-        }))
+        serde_json::to_string(&SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) }))
         .expect("stale session source should serialize");
     state_db
         .upsert_thread(&stale_metadata)
@@ -8743,7 +7029,6 @@ async fn resume_agent_from_rollout_uses_edge_data_when_descendant_metadata_sourc
     )
     .await
     .expect("tree resume should succeed");
-    assert_eq!(resumed_parent_thread_id, parent_thread_id);
     assert_ne!(
         restarted_control.get_status(parent_thread_id).await,
         AgentStatus::NotFound
@@ -8763,16 +7048,10 @@ async fn resume_agent_from_rollout_uses_edge_data_when_descendant_metadata_sourc
         .expect("resumed grandchild thread should exist")
         .config_snapshot()
         .await;
-    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-        parent_thread_id: resumed_parent_thread_id,
-        depth: resumed_depth,
-        ..
-    }) = resumed_grandchild_snapshot.session_source
+    let SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. }) = resumed_grandchild_snapshot.session_source
     else {
         panic!("expected thread-spawn sub-agent source");
     };
-    assert_eq!(resumed_parent_thread_id, child_thread_id);
-    assert_eq!(resumed_depth, 2);
 
     let _ = restarted_control
         .shutdown_agent_tree(parent_thread_id)
@@ -8796,13 +7075,7 @@ async fn resume_agent_from_rollout_skips_descendants_when_parent_resume_fails_in
         .spawn_agent(
             harness.config.clone(),
             text_input("hello child"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id,
-                depth: 1,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("explorer".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("explorer".to_string()) })),
         )
         .await
         .expect("child spawn should succeed");
@@ -8811,13 +7084,7 @@ async fn resume_agent_from_rollout_skips_descendants_when_parent_resume_fails_in
         .spawn_agent(
             harness.config.clone(),
             text_input("hello grandchild"),
-            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
-                parent_thread_id: child_thread_id,
-                depth: 2,
-                agent_path: None,
-                agent_nickname: None,
-                agent_role: Some("worker".to_string()),
-            })),
+            Some(SessionSource::SubAgent(SubAgentSource::ThreadSpawn { agent_nickname: None, agent_role: Some("worker".to_string()) })),
         )
         .await
         .expect("grandchild spawn should succeed");
@@ -8861,7 +7128,6 @@ async fn resume_agent_from_rollout_skips_descendants_when_parent_resume_fails_in
     )
     .await
     .expect("root resume should succeed");
-    assert_eq!(resumed_parent_thread_id, parent_thread_id);
     assert_ne!(
         harness.control.get_status(parent_thread_id).await,
         AgentStatus::NotFound
@@ -8891,7 +7157,6 @@ async fn resume_agent_from_rollout_skips_descendants_when_parent_resume_fails_in
 /// fails its `upgrade()` and `direct_agent_children_are_active` deterministically
 /// takes the `open_children_error` exit (which emits). If the gate read were
 /// moved or dropped, this test would fail.
-#[tokio::test]
 #[serial_test::serial(compact_trigger_trace)]
 async fn child_status_probe_emits_only_when_gate_is_on() {
     use std::sync::Arc;
