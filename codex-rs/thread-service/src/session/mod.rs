@@ -355,7 +355,6 @@ use context_manager::CollaborationModeInstructions;
 use context_manager::ContextualUserFragment;
 use context_manager::McpServerInstructionsEntry;
 use context_manager::McpServersInstructions;
-use context_manager::MultiagentContext;
 use context_manager::NetworkRuleSaved;
 use context_manager::PermissionsInstructions;
 use context_manager::PersonalitySpecInstructions;
@@ -2266,7 +2265,6 @@ impl Session {
         &self,
         resume_config: Config,
         cwd: AbsolutePathBuf,
-        root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
@@ -2274,19 +2272,7 @@ impl Session {
         let settings_lock_started = Instant::now();
         let _settings_update_guard = self.settings_update_lock.lock().await;
         let settings_lock_wait = settings_lock_started.elapsed();
-        let root_agent_path = root_agent_path
-            .map(|path| {
-                AgentPath::try_from(path.clone()).map_err(|err| {
-                    config_service::ConstraintError::InvalidValue {
-                        field_name: "agent_path",
-                        candidate: path,
-                        allowed: format!("valid absolute agent path ({err})"),
-                        requirement_source: config_service::RequirementSource::Unknown,
-                    }
-                })
-            })
-            .transpose()?;
-        let update_root_agent_metadata = root_agent_path.is_some() || root_agent_role.is_some();
+        let update_root_agent_metadata = root_agent_role.is_some();
         let instr_started = Instant::now();
         let resume_user_instructions = AgentsMdManager::new(&resume_config)
             .user_instruction_assembly_with_fs(LOCAL_FS.as_ref())
@@ -2368,9 +2354,6 @@ impl Session {
                             ..Default::default()
                         });
                 metadata.agent_id = Some(self.conversation_id);
-                if let Some(agent_path) = root_agent_path {
-                    metadata.agent_path = Some(agent_path);
-                }
                 if let Some(agent_role) = root_agent_role {
                     metadata.agent_role = Some(agent_role);
                 }
@@ -2381,11 +2364,10 @@ impl Session {
                     .agent_control
                     .register_root_scope_agent_metadata(root_agent_metadata.clone())
                     .map_err(|err| config_service::ConstraintError::InvalidValue {
-                        field_name: "agent_path",
+                        field_name: "agent_role",
                         candidate: root_agent_metadata
-                            .agent_path
-                            .as_ref()
-                            .map(ToString::to_string)
+                            .agent_role
+                            .clone()
                             .unwrap_or_default(),
                         allowed: err.to_string(),
                         requirement_source: config_service::RequirementSource::Unknown,
@@ -2850,13 +2832,9 @@ impl Session {
                 })
                 .unwrap_or_else(|| AgentMetadata {
                     agent_id: Some(self.conversation_id),
-                    agent_path: Some(self.current_agent_path_for_turn(turn)),
                     ..Default::default()
                 });
             root_agent_metadata.agent_id = Some(self.conversation_id);
-            if root_agent_metadata.agent_path.is_none() {
-                root_agent_metadata.agent_path = Some(self.current_agent_path_for_turn(turn));
-            }
             root_agent_metadata.agent_role = Some(agent_role.clone());
             self.services
                 .agent_control

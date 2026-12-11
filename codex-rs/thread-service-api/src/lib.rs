@@ -77,7 +77,6 @@ pub struct ThreadConfigSnapshot {
     pub reasoning_effort: Option<ReasoningEffort>,
     pub personality: Option<Personality>,
     pub session_source: SessionSource,
-    pub root_agent_path: Option<String>,
     pub root_agent_role: Option<String>,
     pub thread_source: Option<ThreadSource>,
 }
@@ -91,7 +90,6 @@ impl ThreadConfigSnapshot {
     pub fn root_execution_provider_id(&self) -> Option<&str> {
         if !self.session_source.is_non_root_agent()
             && self.thread_source == Some(ThreadSource::User)
-            && self.root_agent_path.is_none()
             && self.root_agent_role.is_none()
         {
             return Some(self.model_provider_id.as_str());
@@ -455,7 +453,6 @@ pub trait LiveThreadTurnRuntime: Send + Sync {
         expected_owner: Option<Arc<dyn LiveThreadListenerHandle>>,
         resume_config: LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
-        root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> ThreadServiceFuture<'a, ProtocolResult<()>>;
@@ -713,7 +710,6 @@ pub trait LiveThreadHandle: SessionCommandHandle + Send + Sync {
         &self,
         resume_config: LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
-        root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: LiveThreadHooksPolicy,
     ) -> impl Future<Output = ConstraintResult<()>> + Send + '_;
@@ -787,7 +783,6 @@ mod tests {
             reasoning_effort: None,
             personality: None,
             session_source: SessionSource::default(),
-            root_agent_path: None,
             root_agent_role: None,
             thread_source: Some(ThreadSource::User),
         }

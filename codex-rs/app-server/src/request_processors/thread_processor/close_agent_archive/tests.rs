@@ -233,7 +233,6 @@ async fn create_thread(store: &InMemoryThreadStore, thread_id: ThreadId) {
                 model_provider: "test-provider".to_string(),
                 memory_mode: protocol::protocol::ThreadMemoryMode::Enabled,
                 root_agent_role: None,
-                root_agent_path: None,
                 root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,

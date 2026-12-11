@@ -253,7 +253,6 @@ impl TurnRequestProcessor {
         )?;
         let resume_agent_role =
             native_agent_role_for_resume(Some(&session_source), agent_metadata.as_ref());
-        let stored_agent_path = stored_thread.agent_path.clone();
         let stored_agent_role = stored_thread.agent_role.clone();
         let mut request_overrides = None;
         let mut typesafe_overrides = ConfigOverrides::default();
@@ -358,10 +357,6 @@ impl TurnRequestProcessor {
                     expected_owner,
                     Arc::new(config),
                     stored_cwd,
-                    persisted_metadata
-                        .as_ref()
-                        .and_then(|metadata| metadata.agent_path.clone())
-                        .or_else(|| stored_thread.agent_path.clone()),
                     persisted_metadata
                         .as_ref()
                         .and_then(|metadata| metadata.agent_role.clone())
@@ -480,7 +475,6 @@ impl TurnRequestProcessor {
         cold_lap = phases.enabled.then(std::time::Instant::now);
         apply_stored_agent_metadata_to_loaded_thread(
             &mut loaded_thread,
-            stored_agent_path,
             stored_agent_role,
         );
         mark(&mut cold_lap, &mut phases.resume.cold_stored_agent_metadata);

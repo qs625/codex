@@ -965,7 +965,6 @@ sqlite = true
         .await?
         .expect("thread should be repaired into sqlite");
     metadata.cwd = stale_cwd.clone();
-    metadata.agent_path = Some("/my_codex".to_string());
     let metadata_status = ThreadLifecycleStatus::system_error(Some(
         "persisted metadata system error payload".repeat(8),
     ));
@@ -1138,10 +1137,6 @@ sqlite = true
         .map(|thread| thread.id.as_str())
         .collect();
     assert_eq!(ids, vec![thread_id.as_str()]);
-    assert_eq!(
-        state_db_only_response.data[0].agent_path.as_deref(),
-        Some("/my_codex")
-    );
     let stored_path = state_db
         .find_rollout_path_by_id(thread_uuid, Some(false))
         .await?;

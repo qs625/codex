@@ -418,7 +418,6 @@ impl SessionThread {
         &self,
         resume_config: Config,
         cwd: AbsolutePathBuf,
-        root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> ConstraintResult<()> {
@@ -427,7 +426,6 @@ impl SessionThread {
             .apply_persisted_resume_metadata(
                 resume_config,
                 cwd,
-                root_agent_path,
                 root_agent_role,
                 hooks_policy,
             )
@@ -857,7 +855,6 @@ impl thread_service_api::LiveThreadHandle for SessionThread {
         &self,
         resume_config: thread_service_api::LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
-        root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> impl std::future::Future<Output = ConstraintResult<()>> + Send + '_ {
@@ -876,7 +873,6 @@ impl thread_service_api::LiveThreadHandle for SessionThread {
                 self,
                 resume_config,
                 cwd,
-                root_agent_path,
                 root_agent_role,
                 hooks_policy,
             )

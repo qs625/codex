@@ -214,9 +214,11 @@ fn agent_metadata_for_materialization(
     _root_thread_mode: Option<protocol::protocol::RootThreadMode>,
     agent_metadata: Option<AgentMetadata>,
 ) -> Option<AgentMetadata> {
-    // Root agent_path is owned by the client: the server stores whatever the
-    // client passed in and no longer derives a path from cwd.
-    agent_metadata
+    // Root agent paths are client-owned. Only the role is materialized here.
+    agent_metadata.map(|mut metadata| {
+        metadata.agent_path = None;
+        metadata
+    })
 }
 
 /// Authentication runtime handles needed by thread/session construction.
@@ -1327,9 +1329,7 @@ impl ThreadService {
                         agent_role: agent_metadata
                             .as_ref()
                             .map(|metadata| metadata.agent_role.clone()),
-                        agent_path: agent_metadata
-                            .as_ref()
-                            .map(|metadata| metadata.agent_path.clone().map(Into::into)),
+                        agent_path: None,
                         cwd: Some(materialized_cwd),
                         ..Default::default()
                     },
@@ -2988,7 +2988,6 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
         expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
         resume_config: thread_service_api::LiveThreadResumeConfig,
         cwd: AbsolutePathBuf,
-        root_agent_path: Option<String>,
         root_agent_role: Option<String>,
         hooks_policy: thread_service_api::LiveThreadHooksPolicy,
     ) -> thread_service_api::ThreadServiceFuture<'a, ProtocolResult<()>> {
@@ -3004,7 +3003,6 @@ impl thread_service_api::LiveThreadTurnRuntime for ThreadServiceState {
                 thread.as_ref(),
                 resume_config,
                 cwd,
-                root_agent_path,
                 root_agent_role,
                 hooks_policy,
             )
@@ -3486,7 +3484,6 @@ delegate_thread_service_state_runtime! {
             expected_owner: Option<Arc<dyn thread_service_api::LiveThreadListenerHandle>>,
             resume_config: thread_service_api::LiveThreadResumeConfig,
             cwd: AbsolutePathBuf,
-            root_agent_path: Option<String>,
             root_agent_role: Option<String>,
             hooks_policy: thread_service_api::LiveThreadHooksPolicy,
         ) -> thread_service_api::ThreadServiceFuture<'_, ProtocolResult<()>>;

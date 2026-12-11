@@ -349,10 +349,7 @@ impl ThreadRequestProcessor {
             );
             let marker_count = data
                 .iter()
-                .filter(|thread| {
-                    thread.agent_path.as_deref() == Some("/self")
-                        || thread.name.as_deref() == Some("/self")
-                })
+                .filter(|thread| thread.name.as_deref() == Some("/self"))
                 .count();
             // Rows are independent of each other: each holds only its own
             // status-transition lock, and the per-thread runtime snapshots are
@@ -2375,10 +2372,7 @@ fn apply_restart_recovery_verdicts(
                 "skipping restart recovery candidate with unresolvable stored agent role"
             );
         }
-        if marker_count == 1
-            && (thread.agent_path.as_deref() == Some("/self")
-                || thread.name.as_deref() == Some("/self"))
-        {
+        if marker_count == 1 && thread.name.as_deref() == Some("/self") {
             tracing::info!(target: "app_server.restart_recovery", marker_count, decision = verdict.decision, "self_marker");
         }
     }
@@ -2623,7 +2617,6 @@ mod tests {
     use app_server_protocol::ThreadSourceKind;
     use chrono::DateTime;
     use chrono::Utc;
-    use protocol::AgentPath;
     use protocol::protocol::AskForApproval;
     use protocol::protocol::SandboxPolicy;
     use protocol::protocol::SessionSource;
@@ -2742,7 +2735,6 @@ mod tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -2935,10 +2927,7 @@ mod tests {
             .collect();
         let marker_count = threads
             .iter()
-            .filter(|thread| {
-                thread.agent_path.as_deref() == Some("/self")
-                    || thread.name.as_deref() == Some("/self")
-            })
+            .filter(|thread| thread.name.as_deref() == Some("/self"))
             .count();
         let (ids, scanned, _cache_hits) =
             apply_restart_recovery_verdicts(&threads, &verdicts, marker_count);
@@ -3405,7 +3394,7 @@ mod tests {
         }
 
         let mut first = recovery_thread(ThreadId::new(), interrupted(), false);
-        first.agent_path = Some("/self".to_string());
+        first.name = Some("/self".to_string());
         let mut second = recovery_thread(ThreadId::new(), interrupted(), false);
         second.name = Some("/self".to_string());
         let data = vec![first, second];
@@ -3489,7 +3478,7 @@ mod tests {
         }
 
         let mut thread = recovery_thread(ThreadId::new(), interrupted(), false);
-        thread.agent_path = Some("/self".to_string());
+        thread.name = Some("/self".to_string());
         let data = vec![thread];
         let verdicts = vec![RestartRecoveryVerdict {
             decision: "eligible",
@@ -4203,7 +4192,6 @@ mod tests {
             root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -4254,7 +4242,6 @@ mod tests {
                 reasoning_effort: None,
                 personality: None,
                 session_source: protocol::protocol::SessionSource::Cli,
-                root_agent_path: None,
                 root_agent_role: None,
                 thread_source: None,
             },
@@ -4305,17 +4292,15 @@ mod tests {
 
     #[test]
     fn post_store_filter_ignores_thread_spawn_metadata_payload() {
-        let nested_path = AgentPath::try_from("/nested/agent").expect("agent path");
         for nested_metadata in [false, true] {
             let source = SessionSource::SubAgent(SubAgentSource::ThreadSpawn {
                 parent_thread_id: ThreadId::new(),
                 depth: 2,
-                agent_path: nested_metadata.then_some(nested_path.clone()),
+                agent_path: None,
                 agent_nickname: nested_metadata.then(|| "nested".to_string()),
                 agent_role: nested_metadata.then(|| "nested-role".to_string()),
             });
             let mut thread = stored_thread_for_filter(source, test_path_buf("/workspace"));
-            thread.agent_path = Some("/top-level/conflict".to_string());
             thread.agent_nickname = Some("top-level".to_string());
             thread.agent_role = Some("top-level-role".to_string());
 
@@ -4383,7 +4368,6 @@ mod tests {
                 reasoning_effort: None,
                 personality: None,
                 session_source: protocol::protocol::SessionSource::Cli,
-                root_agent_path: None,
                 root_agent_role: None,
                 thread_source: None,
             },
@@ -5565,7 +5549,6 @@ mod live_restart_history_cache_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),

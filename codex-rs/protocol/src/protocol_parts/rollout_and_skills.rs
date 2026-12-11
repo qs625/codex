@@ -83,7 +83,6 @@ pub enum InitContextStructured {
     Plugins { plugins: Vec<InitContextPluginFact> },
     AgentRole(InitContextAgentRoleFact),
     Environment(InitContextEnvironmentFact),
-    MultiAgentContext(InitContextMultiAgentFact),
     RuntimeActivity(InitContextRuntimeActivityFact),
 }
 
@@ -207,13 +206,6 @@ pub struct InitContextNetworkFact {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
-pub struct InitContextMultiAgentFact {
-    pub current_thread_path: String,
-    pub direct_subagent_paths: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, JsonSchema, TS)]
-#[serde(rename_all = "camelCase")]
 pub struct InitContextRuntimeActivityFact {
     pub running_commands: Vec<InitContextRunningCommandFact>,
     pub active_subscription_count: usize,
@@ -321,7 +313,7 @@ where
     };
     const KNOWN: &[&str] = &[
         "tools", "permissions", "apps", "skills", "workflows", "agents", "plugins",
-        "agentRole", "environment", "multiAgentContext", "runtimeActivity",
+        "agentRole", "environment", "runtimeActivity",
     ];
     if !KNOWN.contains(&tag) {
         return Ok(None);

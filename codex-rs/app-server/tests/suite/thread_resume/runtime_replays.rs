@@ -1187,7 +1187,6 @@ description: Project owner role fixture.
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_resp)?;
-    assert_eq!(thread.agent_path, None);
     assert_eq!(thread.agent_role.as_deref(), Some("pm"));
 
     let materialize_id = primary
@@ -1226,7 +1225,6 @@ description: Project owner role fixture.
     )
     .await??;
     let resume: ThreadResumeResponse = to_response::<ThreadResumeResponse>(resume_resp)?;
-    assert_eq!(resume.thread.agent_path, None);
     assert_eq!(resume.thread.agent_role.as_deref(), Some("pm"));
 
     let turn_id = secondary
@@ -1278,7 +1276,6 @@ description: Project owner role fixture.
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(owner_start_resp)?;
-    assert_eq!(thread.agent_path, None);
     assert_eq!(thread.agent_role.as_deref(), Some("owner"));
 
     Ok(())
@@ -1624,7 +1621,6 @@ instruction_files = [
     let thread_id = ThreadId::from_string(&thread.id)
         .context("parsing started thread id for compact state DB repair test")?;
     assert_eq!(thread.agent_role, None);
-    assert_eq!(thread.agent_path, None);
 
     let materialize_id = mcp
         .send_turn_start_request(TurnStartParams {
@@ -1655,7 +1651,6 @@ instruction_files = [
         .expect("thread metadata should be persisted");
     metadata.cwd = project.path().to_path_buf();
     metadata.agent_role = None;
-    metadata.agent_path = None;
     metadata.model = Some("gpt-5.4".to_string());
     metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::High);
     state_db.upsert_thread(&metadata).await?;
@@ -1673,7 +1668,6 @@ instruction_files = [
     .await??;
     let read: ThreadReadResponse = to_response::<ThreadReadResponse>(read_resp)?;
     assert_eq!(read.thread.agent_role, None);
-    assert_eq!(read.thread.agent_path, None);
     assert_eq!(
         std::fs::canonicalize(read.thread.cwd.as_path())?,
         std::fs::canonicalize(project.path())?
@@ -1813,7 +1807,6 @@ description: Project PM role fixture.
     metadata.rollout_path = compact_path;
     metadata.cwd = project.path().to_path_buf();
     metadata.agent_role = Some("pm".to_string());
-    metadata.agent_path = Some("/cp_http_api".to_string());
     metadata.model = Some("gpt-5.4".to_string());
     metadata.reasoning_effort = Some(protocol::openai_models::ReasoningEffort::High);
     state_db.upsert_thread(&metadata).await?;

@@ -8,7 +8,6 @@ use protocol::protocol::ENVIRONMENT_CONTEXT_OPEN_TAG;
 const CONTEXTUAL_USER_MARKERS: &[(&str, &str)] = &[
     ("<agents_instructions>", "</agents_instructions>"),
     (ENVIRONMENT_CONTEXT_OPEN_TAG, ENVIRONMENT_CONTEXT_CLOSE_TAG),
-    ("<multiagent_context>", "</multiagent_context>"),
     ("<runtime_activity>", "</runtime_activity>"),
     ("<skill>", "</skill>"),
     ("<user_shell_command>", "</user_shell_command>"),
@@ -176,13 +175,6 @@ mod tests {
     fn detects_environment_context_fragment() {
         assert!(is_contextual_user_fragment(&ContentItem::InputText {
             text: "<environment_context>\n<cwd>/tmp</cwd>\n</environment_context>".to_string(),
-        }));
-    }
-
-    #[test]
-    fn detects_multiagent_context_fragment() {
-        assert!(is_contextual_user_fragment(&ContentItem::InputText {
-            text: "<multiagent_context>\n<current_thread_canonical_path>/root</current_thread_canonical_path>\n</multiagent_context>".to_string(),
         }));
     }
 

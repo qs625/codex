@@ -466,7 +466,7 @@ async fn thread_compact_start_triggers_compaction_and_returns_empty_response() -
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
+async fn thread_compact_start_keeps_project_agent_path_server_neutral() -> Result<()> {
     skip_if_no_network!(Ok(()));
 
     let server = responses::start_mock_server().await;
@@ -490,7 +490,7 @@ async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
-    let (thread_id, agent_path) = start_project_thread(&mut mcp, "/my_project").await?;
+    let (thread_id, _agent_path) = start_project_thread(&mut mcp, "/my_project").await?;
     compact_thread_and_wait(&mut mcp, &thread_id, "PROJECT_COMPACT_SUMMARY").await?;
 
     let read_id = mcp
@@ -505,7 +505,6 @@ async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
     )
     .await??;
     let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
-    assert_eq!(thread.agent_path.as_deref(), Some(agent_path.as_str()));
 
     let resume_id = mcp
         .send_thread_resume_request(ThreadResumeParams {
@@ -519,7 +518,6 @@ async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
     )
     .await??;
     let ThreadResumeResponse { thread, .. } = to_response::<ThreadResumeResponse>(resume_resp)?;
-    assert_eq!(thread.agent_path.as_deref(), Some(agent_path.as_str()));
 
     let list_id = mcp
         .send_thread_list_request(thread_list_params(Some(10)))
@@ -534,10 +532,6 @@ async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
         .iter()
         .find(|thread| thread.id == thread_id)
         .expect("thread/list should include compacted project thread");
-    assert_eq!(
-        listed_thread.agent_path.as_deref(),
-        Some(agent_path.as_str())
-    );
     drop(mcp);
 
     let mut reloaded_mcp = McpProcess::new(codex_home.path()).await?;
@@ -555,7 +549,6 @@ async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
     )
     .await??;
     let ThreadReadResponse { thread, .. } = to_response::<ThreadReadResponse>(read_resp)?;
-    assert_eq!(thread.agent_path.as_deref(), Some(agent_path.as_str()));
 
     let list_id = reloaded_mcp
         .send_thread_list_request(thread_list_params(Some(10)))
@@ -570,10 +563,6 @@ async fn thread_compact_start_preserves_project_agent_path() -> Result<()> {
         .iter()
         .find(|thread| thread.id == thread_id)
         .expect("thread/list should include reloaded compacted project thread");
-    assert_eq!(
-        listed_thread.agent_path.as_deref(),
-        Some(agent_path.as_str())
-    );
 
     Ok(())
 }
@@ -841,11 +830,10 @@ async fn thread_compact_start_rejects_unknown_and_cold_thread_ids() -> Result<()
     Ok(())
 }
 
-async fn start_project_thread(mcp: &mut McpProcess, agent_path: &str) -> Result<(String, String)> {
+async fn start_project_thread(mcp: &mut McpProcess, _agent_path: &str) -> Result<(String, String)> {
     let thread_id = mcp
         .send_thread_start_request(ThreadStartParams {
             model: Some("mock-model".to_string()),
-            task_name: Some(agent_path.to_string()),
             ..Default::default()
         })
         .await?;
@@ -855,8 +843,7 @@ async fn start_project_thread(mcp: &mut McpProcess, agent_path: &str) -> Result<
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(thread_resp)?;
-    assert_eq!(thread.agent_path.as_deref(), Some(agent_path));
-    Ok((thread.id, agent_path.to_string()))
+    Ok((thread.id, String::new()))
 }
 
 async fn start_thread_with_cwd_and_agent_type(

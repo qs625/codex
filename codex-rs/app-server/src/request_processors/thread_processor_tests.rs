@@ -17,7 +17,6 @@ mod ephemeral_startup_projection_tests {
             reasoning_effort: None,
             personality: None,
             session_source: protocol::protocol::SessionSource::VSCode,
-            root_agent_path: Some("/ephemeral_root".into()),
             root_agent_role: Some("test-role".into()),
             thread_source: Some(protocol::protocol::ThreadSource::User),
         };
@@ -29,7 +28,6 @@ mod ephemeral_startup_projection_tests {
         );
         let value = serde_json::to_value(thread).expect("startup thread projection");
         assert_eq!(value["ephemeral"], true);
-        assert_eq!(value["agentPath"], "/ephemeral_root");
         assert_eq!(value["agentRole"], "test-role");
         assert_eq!(value["cwd"], serde_json::to_value(cwd).expect("cwd"));
         assert!(value["path"].is_null());
@@ -2134,7 +2132,6 @@ mod thread_processor_behavior_tests {
             reasoning_effort: None,
             personality: None,
             session_source: protocol::protocol::SessionSource::Cli,
-            root_agent_path: None,
             root_agent_role: None,
             thread_source: None,
         }
@@ -2470,7 +2467,6 @@ mod thread_processor_behavior_tests {
             thread_source: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             name: None,
             skills: Vec::new(),
@@ -3937,7 +3933,6 @@ mod thread_processor_behavior_tests {
             root_thread_mode: None,
             agent_nickname: None,
             agent_role: None,
-            agent_path: None,
             git_info: None,
             approval_mode: AskForApproval::OnRequest,
             sandbox_policy: SandboxPolicy::new_read_only_policy(),
@@ -4060,32 +4055,7 @@ mod thread_processor_behavior_tests {
     }
 
     #[test]
-    fn persisted_root_agent_metadata_rejects_invalid_agent_path() -> Result<()> {
-        let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
-        let stored_thread = stored_thread_fixture(
-            created_at.with_timezone(&Utc),
-            created_at.with_timezone(&Utc),
-        );
-        let mut persisted_metadata = test_thread_metadata(None, None)?;
-        persisted_metadata.agent_path = Some("not/absolute".to_string());
-
-        let err = stored_thread_root_agent_metadata_with_persisted(
-            &stored_thread,
-            Some(&persisted_metadata),
-        )
-        .expect_err("invalid persisted agent path should fail");
-
-        assert_eq!(err.code, crate::error_code::INVALID_REQUEST_ERROR_CODE);
-        assert!(
-            err.message.contains("invalid persisted agent_path"),
-            "unexpected error: {err:?}"
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn live_root_metadata_overlay_preserves_stored_subagent_identity_when_snapshot_is_empty()
+    fn live_root_metadata_overlay_preserves_stored_subagent_role_when_snapshot_is_empty()
     -> Result<()> {
         let created_at = DateTime::parse_from_rfc3339("2025-01-02T03:04:05.678Z")?;
         let parent_thread_id = ThreadId::from_string("00000000-0000-0000-0000-000000000456")?;
@@ -4113,14 +4083,12 @@ mod thread_processor_behavior_tests {
                 agent_nickname: None,
                 agent_role: None,
             }),
-            root_agent_path: None,
             root_agent_role: None,
             thread_source: Some(protocol::protocol::ThreadSource::Subagent),
         };
 
         overlay_live_root_agent_metadata(&mut thread, &snapshot);
 
-        assert_eq!(thread.agent_path.as_deref(), Some("/root/researcher"));
         assert_eq!(thread.agent_role.as_deref(), Some("explorer"));
         Ok(())
     }
@@ -4438,7 +4406,6 @@ mod thread_processor_behavior_tests {
             reasoning_effort: None,
             personality: None,
             session_source: SessionSource::Cli,
-            root_agent_path: None,
             root_agent_role: None,
             thread_source: None,
         };

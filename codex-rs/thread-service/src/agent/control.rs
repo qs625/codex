@@ -533,14 +533,12 @@ impl AgentControl {
             other => {
                 let agent_metadata = if let Some(state_db_ctx) = state_db_ctx.as_ref() {
                     match state_db_ctx.get_thread(thread_id).await {
-                        Ok(Some(mut metadata)) => {
+                        Ok(Some(metadata)) => {
                             let target = PersistedAgentTarget {
                                 thread_id,
                                 parent_thread_id: None,
                                 depth: None,
                             };
-                            self.materialize_legacy_chat_agent_path(&mut metadata, &target)
-                                .await?;
                             self.directory_agent_metadata_from_state_metadata(&metadata, &target)
                                 .unwrap_or_default()
                         }
@@ -746,34 +744,14 @@ impl AgentControl {
                 metadata.id
             )));
         }
-        let agent_metadata = match persisted_agent_metadata_from_state_metadata(
-            thread_id, &metadata,
-        ) {
-            Some(agent_metadata) => agent_metadata,
-            None => {
-                // A root thread (no subagent tree facts) persists no `agent_path`,
-                // so the subagent metadata conversion returns None. Fall back to the
-                // root metadata derivation, mirroring `persisted_agent_metadata`.
-                // Subagents without tree facts still fail: we never synthesize a
-                // root path for a real subagent.
-                let target = self
-                    .persisted_agent_target_for_thread_metadata(&metadata)
-                    .await
-                    .ok()
-                    .flatten();
-                let root_metadata = target
-                    .as_ref()
-                    .filter(|target| target.subagent_tree_facts().is_none())
-                    .and_then(|_| {
-                        root_thread_agent_metadata_from_state_metadata(thread_id, &metadata)
-                    });
-                root_metadata.ok_or_else(|| {
-                    ProtocolErr::UnsupportedOperation(format!(
-                        "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
-                    ))
-                })?
-            }
-        };
+        // Only sub-agents keep a persisted runtime path. Roots are client-owned
+        // and must not be rehydrated into the server agent directory.
+        let agent_metadata = persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
+            .ok_or_else(|| {
+                ProtocolErr::UnsupportedOperation(format!(
+                    "loaded agent thread `{thread_id}` is missing valid persisted agent metadata"
+                ))
+            })?;
         let agent_path = agent_metadata.agent_path.as_ref().ok_or_else(|| {
             ProtocolErr::UnsupportedOperation(format!(
                 "loaded agent thread `{thread_id}` is missing a persisted agent path"
@@ -2289,11 +2267,9 @@ impl AgentControl {
                 }
                 // A row that already persisted a different global path can never
                 // match `agent_path`: `persisted_target_matches_agent_path`
-                // rejects any non-equal `metadata.agent_path` outright, and
-                // `materialize_legacy_chat_agent_path` only writes for rows with
-                // no path yet. Skipping here avoids the per-row
-                // `is_agent_unavailable` and spawn-root lookups for the vast
-                // majority of an agent directory.
+                // rejects any non-equal `metadata.agent_path` outright. Skipping
+                // here avoids the per-row `is_agent_unavailable` and spawn-root
+                // lookups for the vast majority of an agent directory.
                 if metadata
                     .agent_path
                     .as_deref()
@@ -2317,10 +2293,6 @@ impl AgentControl {
                     unavailable_thread_ids.push(metadata.id);
                     continue;
                 }
-                // Only materialize a legacy chat path for an available match, so
-                // deleted agents never get a backfilled path.
-                self.materialize_legacy_chat_agent_path(&mut metadata, &target)
-                    .await?;
                 available.push(PersistedAgentPathCandidate { target });
             }
             let Some(next_anchor) = page.next_anchor else {
@@ -2363,48 +2335,10 @@ impl AgentControl {
     fn persisted_target_matches_agent_path(
         &self,
         metadata: &state_api::ThreadMetadata,
-        target: &PersistedAgentTarget,
+        _target: &PersistedAgentTarget,
         agent_path: &AgentPath,
     ) -> bool {
-        if metadata.agent_path.as_deref() == Some(agent_path.as_str()) {
-            return true;
-        }
-        if metadata.agent_path.is_some() || target.subagent_tree_facts().is_some() {
-            return false;
-        }
-        root_thread_agent_path_from_state_metadata(metadata).as_ref() == Some(agent_path)
-    }
-
-    async fn materialize_legacy_chat_agent_path(
-        &self,
-        metadata: &mut state_api::ThreadMetadata,
-        target: &PersistedAgentTarget,
-    ) -> ProtocolResult<()> {
-        if metadata.agent_path.is_some()
-            || target.subagent_tree_facts().is_some()
-            || !matches!(
-                metadata.root_thread_mode,
-                Some(protocol::protocol::RootThreadMode::Chat)
-            )
-        {
-            return Ok(());
-        }
-        let state = self.upgrade()?;
-        let Some(state_db_ctx) = state.thread_state_runtime() else {
-            return Ok(());
-        };
-        let derived_path = thread_service_api::chat_root_agent_path(metadata.id);
-        let persisted_path = state_db_ctx
-            .backfill_thread_agent_path(metadata.id, derived_path.as_str())
-            .await
-            .map_err(|err| {
-                ProtocolErr::Fatal(format!(
-                    "failed to persist legacy chat agent path for {}: {err}",
-                    metadata.id
-                ))
-            })?;
-        metadata.agent_path = persisted_path;
-        Ok(())
+        metadata.agent_path.as_deref() == Some(agent_path.as_str())
     }
 
     fn directory_agent_metadata_from_state_metadata(
@@ -2417,10 +2351,7 @@ impl AgentControl {
         {
             return Some(agent_metadata);
         }
-        if target.subagent_tree_facts().is_some() {
-            return None;
-        }
-        root_thread_agent_metadata_from_state_metadata(metadata.id, metadata)
+        None
     }
 
     fn select_persisted_agent_path_target(
@@ -2811,23 +2742,7 @@ impl AgentControl {
         if metadata.archived_at.is_some() {
             return Ok(None);
         }
-        let agent_metadata = if let Some(metadata) =
-            persisted_agent_metadata_from_state_metadata(thread_id, &metadata)
-        {
-            Some(metadata)
-        } else {
-            let Some(target) = self
-                .persisted_agent_target_for_thread_metadata(&metadata)
-                .await?
-            else {
-                return Ok(None);
-            };
-            if target.subagent_tree_facts().is_some() {
-                None
-            } else {
-                root_thread_agent_metadata_from_state_metadata(thread_id, &metadata)
-            }
-        };
+        let agent_metadata = persisted_agent_metadata_from_state_metadata(thread_id, &metadata);
         Ok(agent_metadata.map(|metadata| ThreadDirectoryMetadata {
             thread_id,
             last_task_message: metadata.last_task_message,
@@ -3135,7 +3050,7 @@ impl AgentControl {
                 .map_err(|err| {
                     ProtocolErr::Fatal(format!("failed to load persisted agent directory: {err}"))
                 })?;
-            for mut metadata in page.items {
+            for metadata in page.items {
                 if metadata.archived_at.is_some() {
                     continue;
                 }
@@ -3148,8 +3063,6 @@ impl AgentControl {
                 else {
                     continue;
                 };
-                self.materialize_legacy_chat_agent_path(&mut metadata, &target)
-                    .await?;
                 let Some(agent_metadata) =
                     self.directory_agent_metadata_from_state_metadata(&metadata, &target)
                 else {
@@ -3223,15 +3136,7 @@ impl AgentControl {
         {
             return Some(agent_metadata);
         }
-        let target = self
-            .persisted_agent_target_for_thread_metadata(&metadata)
-            .await
-            .ok()
-            .flatten()?;
-        if target.subagent_tree_facts().is_some() {
-            return None;
-        }
-        root_thread_agent_metadata_from_state_metadata(thread_id, &metadata)
+        None
     }
 
     async fn config_for_persisted_root_resume(
@@ -3716,44 +3621,6 @@ fn persisted_agent_metadata_from_state_metadata(
         agent_role: metadata.agent_role.clone(),
         ..Default::default()
     })
-}
-
-fn root_thread_agent_metadata_from_state_metadata(
-    thread_id: ThreadId,
-    metadata: &state_api::ThreadMetadata,
-) -> Option<AgentMetadata> {
-    if metadata.archived_at.is_some() || metadata.agent_path.is_some() {
-        return None;
-    }
-    let agent_path = root_thread_agent_path_from_state_metadata(metadata)?;
-    Some(AgentMetadata {
-        agent_id: Some(thread_id),
-        agent_path: Some(agent_path),
-        agent_nickname: None,
-        agent_role: metadata.agent_role.clone(),
-        last_task_message: metadata
-            .preview
-            .clone()
-            .or_else(|| Some(metadata.title.clone())),
-        ..Default::default()
-    })
-}
-
-fn root_thread_agent_path_from_state_metadata(
-    metadata: &state_api::ThreadMetadata,
-) -> Option<AgentPath> {
-    if matches!(
-        metadata.root_thread_mode,
-        Some(protocol::protocol::RootThreadMode::Chat)
-    ) {
-        return Some(thread_service_api::chat_root_agent_path(metadata.id));
-    }
-    // Legacy read-only fallback: older persisted roots predate client-owned
-    // agent paths. New roots always carry the client-provided path, so this
-    // projection is only consulted for threads that never stored one.
-    Some(thread_service_api::project_root_agent_path_from_cwd(
-        metadata.cwd.as_path(),
-    ))
 }
 
 #[cfg(test)]

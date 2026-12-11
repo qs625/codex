@@ -1276,7 +1276,6 @@ pub(crate) async fn attach_thread_persistence(session: &mut Session) -> PathBuf 
                     ThreadMemoryMode::Disabled
                 },
                 root_agent_role: None,
-                root_agent_path: None,
                 root_thread_mode: None,
             },
             event_persistence_mode: ThreadEventPersistenceMode::Limited,

@@ -401,7 +401,6 @@ pub fn injected_context_section_label(role: &str, text: &str) -> &'static str {
 
     for (marker, label) in [
         ("<environment_context>", "Environment"),
-        ("<multiagent_context>", "Multi-agent Context"),
         ("<runtime_activity>", "Runtime Activity"),
         ("<permissions instructions>", "Permissions"),
         ("<apps_instructions>", "Apps"),

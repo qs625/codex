@@ -144,11 +144,7 @@ impl Session {
                                             .root_agent_metadata
                                             .as_ref()
                                             .and_then(|metadata| metadata.agent_role.clone()),
-                                        root_agent_path: session_configuration
-                                            .root_agent_metadata
-                                            .as_ref()
-                                            .and_then(|metadata| metadata.agent_path.as_ref())
-                                            .map(ToString::to_string),
+                                        root_agent_path: None,
                                         root_thread_mode: session_configuration.root_thread_mode,
                                     },
                                     event_persistence_mode: init.event_persistence_mode,

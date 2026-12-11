@@ -915,18 +915,13 @@ async fn direct_agent_children_are_active_matches_serial_when_a_child_read_fails
 }
 
 #[tokio::test]
-async fn persisted_root_level_native_agent_restores_as_root_thread() {
+async fn persisted_root_level_native_agent_does_not_restore_from_root_metadata() {
     let harness = AgentControlHarness::new().await;
-    let project_a_path = AgentPath::try_from("/project_a").expect("project A path");
-    let project_b_path = AgentPath::try_from("/project_b").expect("project B path");
-    let start_root = |agent_path: AgentPath| crate::thread::StartThreadOptions {
+    let start_root = || crate::thread::StartThreadOptions {
         config: harness.config.clone(),
         initial_history: InitialHistory::New,
         session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(agent_path),
-            ..Default::default()
-        }),
+        agent_metadata: None,
         thread_source: None,
         dynamic_tools: Vec::new(),
         persist_extended_history: false,
@@ -937,12 +932,12 @@ async fn persisted_root_level_native_agent_restores_as_root_thread() {
 
     let project_a = harness
         .manager
-        .start_thread_with_options(start_root(project_a_path.clone()))
+        .start_thread_with_options(start_root())
         .await
         .expect("project A root should start");
     let project_b = harness
         .manager
-        .start_thread_with_options(start_root(project_b_path.clone()))
+        .start_thread_with_options(start_root())
         .await
         .expect("project B root should start");
 
@@ -957,13 +952,18 @@ async fn persisted_root_level_native_agent_restores_as_root_thread() {
         .await
         .expect("project B rollout should flush");
 
-    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let read_thread_id = restarted_control
-        .resolve_agent_reference_for_read(project_a.thread_id, &SessionSource::Exec, "/project_b")
-        .await
-        .expect("root-level persisted agent should resolve for read");
-    assert_eq!(read_thread_id, project_b.thread_id);
-
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    assert!(
+        restarted_control
+            .resolve_agent_reference_for_read(
+                project_a.thread_id,
+                &SessionSource::Exec,
+                "/project_b"
+            )
+            .await
+            .is_err(),
+        "root paths are client-owned and must not be restored from server metadata"
+    );
     let listed_agents = restarted_control
         .list_agents(
             project_a.thread_id,
@@ -971,150 +971,14 @@ async fn persisted_root_level_native_agent_restores_as_root_thread() {
             Some("/project_b"),
         )
         .await
-        .expect("root-level persisted agent should be listed");
-    assert_eq!(
-        listed_agents
-            .into_iter()
-            .map(|agent| agent.agent_name)
-            .collect::<Vec<_>>(),
-        vec![project_b_path.to_string()]
-    );
-    let resolved_thread_id = restarted_control
-        .resolve_agent_reference(
-            project_a.thread_id,
-            &SessionSource::Exec,
-            Some(harness.config.clone()),
-            "/project_b",
-        )
-        .await
-        .expect("root-level persisted agent should restore as a root thread");
-    assert_eq!(resolved_thread_id, project_b.thread_id);
-    assert_eq!(
-        restarted_control
-            .get_agent_metadata(project_b.thread_id)
-            .and_then(|metadata| metadata.agent_path),
-        Some(project_b_path.clone()),
-        "root restore should register canonical metadata for followup_task"
-    );
-
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    let child_ids = state_db
-        .list_thread_spawn_children_with_status(
-            project_b.thread_id,
-            DirectionalThreadSpawnEdgeStatus::Open,
-        )
-        .await
-        .expect("project B root should not gain spawn children");
-    assert!(
-        !child_ids.contains(&project_b.thread_id),
-        "root restore must not persist a parent==child spawn edge",
-    );
-
-    let restored_project_b = restarted_manager
-        .get_thread(project_b.thread_id)
-        .await
-        .expect("project B should be restored");
-    let communication = InterAgentCommunication::new(
-        project_a_path,
-        project_b_path.clone(),
-        Vec::new(),
-        "hello restored project".to_string(),
-        protocol::protocol::InterAgentOperation::FollowupTask,
-    )
-    .with_trigger_turn(false);
-    restarted_control
-        .send_inter_agent_communication(project_b.thread_id, communication.clone())
-        .await
-        .expect("followup should route to restored root");
-    timeout(Duration::from_secs(5), async {
-        loop {
-            if restored_project_b.codex.session.has_pending_input().await {
-                break;
-            }
-            sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .expect("restored root should receive followup pending input");
-    assert_eq!(
-        restored_project_b.codex.session.get_pending_input().await,
-        vec![PendingInputItem::from(communication)],
-    );
+        .expect("listing a client-owned root path should simply be empty");
+    assert!(listed_agents.is_empty());
 }
 
 #[tokio::test]
-async fn persisted_cwd_derived_root_resumes_by_thread_id_and_claims_its_live_path() {
-    let harness = AgentControlHarness::new_with_cwd_name("Shared Project").await;
-    let (root_thread_id, root_thread) = harness.start_thread().await;
-    let derived_path = AgentPath::try_from("/shared_project").expect("derived path");
-    persist_thread_for_tree_resume(&root_thread, "cwd-derived root persisted").await;
-
-    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let fresh_error = match restarted_manager.start_thread(harness.config.clone()).await {
-        Ok(_) => panic!("persisted cwd-derived owner should reject a replacement root"),
-        Err(error) => error,
-    };
-    assert!(
-        fresh_error
-            .to_string()
-            .contains("already belongs to persisted thread"),
-        "unexpected error: {fresh_error}"
-    );
-    resume_agent_from_rollout_boxed(
-        &restarted_control,
-        harness.config.clone(),
-        root_thread_id,
-        SessionSource::Exec,
-    )
-    .await
-    .expect("explicit thread-id resume should restore the cwd-derived owner");
-
-    assert_eq!(
-        restarted_control.state.agent_id_for_path(&derived_path),
-        Some(root_thread_id)
-    );
-    assert_eq!(
-        restarted_control
-            .resolve_agent_reference(
-                root_thread_id,
-                &SessionSource::Exec,
-                Some(harness.config.clone()),
-                derived_path.as_str(),
-            )
-            .await
-            .expect("derived path should resolve to the resumed owner"),
-        root_thread_id
-    );
-}
-
-#[tokio::test]
-async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename() {
-    Box::pin(ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inner()).await;
-}
-
-async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inner() {
+async fn cwd_basename_root_is_not_restored_from_server_metadata() {
     let harness = AgentControlHarness::new_with_cwd_name("MyCV").await;
-    let expected_project_path = AgentPath::try_from("/mycv").expect("project path");
     let (project_thread_id, project_thread) = Box::pin(harness.start_thread()).await;
-
-    let other_cwd = harness._home.path().join("Other Project");
-    std::fs::create_dir_all(&other_cwd).expect("create other cwd");
-    let mut other_config = harness.config.clone();
-    other_config.cwd = other_cwd.try_into().expect("absolute cwd");
-    let other_project = Box::pin(harness.manager.start_thread(other_config))
-        .await
-        .expect("other root should start");
-    let other_project_cwd = other_project
-        .thread
-        .codex
-        .session
-        .get_config()
-        .await
-        .cwd
-        .clone();
 
     persist_thread_for_tree_resume(&project_thread, "mycv persisted").await;
     emit_turn_complete(&project_thread, "mycv done").await;
@@ -1124,139 +988,42 @@ async fn ordinary_project_root_without_agent_path_is_listed_by_cwd_basename_inne
         .flush_rollout()
         .await
         .expect("mycv rollout should flush");
-    persist_thread_for_tree_resume(&other_project.thread, "other persisted").await;
-    let sender_config = other_project
-        .thread
-        .codex
-        .session
-        .get_config()
-        .await
-        .as_ref()
-        .clone();
-    let state_db = harness
-        .state_db
-        .as_ref()
-        .expect("sqlite state db should be available");
-    let expected_target_cwd = state_db
-        .get_thread(project_thread_id)
-        .await
-        .expect("target thread metadata should load")
-        .expect("target thread metadata should exist")
-        .cwd;
 
-    let (restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let listed_agents = restarted_control
-        .list_agents(other_project.thread_id, &SessionSource::Exec, Some("/mycv"))
-        .await
-        .expect("cwd-derived project root should be listed globally");
-    assert_eq!(
-        listed_agents
-            .iter()
-            .map(|agent| agent.agent_name.as_str())
-            .collect::<Vec<_>>(),
-        vec![expected_project_path.as_str()],
-    );
-
-    let read_thread_id = restarted_control
-        .resolve_agent_reference_for_read(other_project.thread_id, &SessionSource::Exec, "/mycv")
-        .await
-        .expect("cwd-derived project root should resolve for read");
-    assert_eq!(read_thread_id, project_thread_id);
-
-    let resolved_thread_id = restarted_control
-        .resolve_agent_reference(
-            other_project.thread_id,
-            &SessionSource::Exec,
-            Some(sender_config),
-            "/mycv",
-        )
-        .await
-        .expect("cwd-derived project root should restore");
-    assert_eq!(resolved_thread_id, project_thread_id);
-    assert_eq!(
+    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
+    assert!(
         restarted_control
-            .get_agent_metadata(project_thread_id)
-            .and_then(|metadata| metadata.agent_path),
-        Some(expected_project_path.clone()),
-        "root restore should register cwd-derived metadata",
+            .resolve_agent_reference_for_read(
+                project_thread_id,
+                &SessionSource::Exec,
+                "/mycv"
+            )
+            .await
+            .is_err(),
+        "cwd-derived root identity belongs to the client"
     );
-
-    let child_ids = state_db
-        .list_thread_spawn_children_with_status(
+    let listed_agents = restarted_control
+        .list_agents(
             project_thread_id,
-            DirectionalThreadSpawnEdgeStatus::Open,
+            &SessionSource::Exec,
+            Some("/mycv"),
         )
         .await
-        .expect("project root should not gain spawn children");
-    assert!(
-        !child_ids.contains(&project_thread_id),
-        "root restore must not persist a parent==child spawn edge",
-    );
-
-    let restored_project = restarted_manager
-        .get_thread(project_thread_id)
-        .await
-        .expect("project should be restored");
-    let restored_config = restored_project.codex.session.get_config().await;
-    assert_eq!(
-        restored_config.cwd.to_path_buf(),
-        expected_target_cwd.clone(),
-        "root restore should use the target project cwd, not the sender cwd",
-    );
-    assert!(
-        restored_config
-            .workspace_roots
-            .iter()
-            .any(|root| root.to_path_buf() == expected_target_cwd),
-        "root restore should rebuild workspace roots for the target cwd",
-    );
-    assert!(
-        !restored_config.workspace_roots.contains(&other_project_cwd),
-        "root restore should not keep sender workspace roots",
-    );
-    let communication = InterAgentCommunication::new(
-        AgentPath::try_from("/other_project").expect("other project path"),
-        expected_project_path.clone(),
-        Vec::new(),
-        "hello cwd project".to_string(),
-        protocol::protocol::InterAgentOperation::FollowupTask,
-    )
-    .with_trigger_turn(false);
-    restarted_control
-        .send_inter_agent_communication(project_thread_id, communication.clone())
-        .await
-        .expect("followup should route to restored cwd-derived root");
-    timeout(Duration::from_secs(5), async {
-        loop {
-            if restored_project.codex.session.has_pending_input().await {
-                break;
-            }
-            sleep(Duration::from_millis(25)).await;
-        }
-    })
-    .await
-    .expect("restored cwd-derived root should receive followup pending input");
-    assert_eq!(
-        restored_project.codex.session.get_pending_input().await,
-        vec![PendingInputItem::from(communication)],
-    );
+        .expect("listing a client-owned cwd root path should be empty");
+    assert!(listed_agents.is_empty());
 }
 
 #[test]
-fn typed_chat_roots_with_shared_cwd_receive_distinct_persisted_chat_paths() {
-    run_large_resume_test(legacy_user_roots_with_shared_cwd_test_body);
+fn typed_chat_roots_do_not_gain_server_generated_paths() {
+    run_large_resume_test(typed_chat_roots_do_not_gain_server_generated_paths_body);
 }
 
-async fn legacy_user_roots_with_shared_cwd_test_body() {
+async fn typed_chat_roots_do_not_gain_server_generated_paths_body() {
     let harness = AgentControlHarness::new().await;
-    let start_legacy_root = |path: &str| crate::thread::StartThreadOptions {
+    let start_chat_root = || crate::thread::StartThreadOptions {
         config: harness.config.clone(),
         initial_history: InitialHistory::New,
         session_source: None,
-        agent_metadata: Some(AgentMetadata {
-            agent_path: Some(AgentPath::try_from(path).expect("legacy setup path")),
-            ..Default::default()
-        }),
+        agent_metadata: None,
         thread_source: Some(ThreadSource::User),
         dynamic_tools: Vec::new(),
         persist_extended_history: false,
@@ -1266,21 +1033,20 @@ async fn legacy_user_roots_with_shared_cwd_test_body() {
     };
     let first = harness
         .manager
-        .start_thread_with_options(start_legacy_root("/legacy_chat_first"))
+        .start_thread_with_options(start_chat_root())
         .await
-        .expect("first legacy chat should start");
+        .expect("first chat root should start");
     let second = harness
         .manager
-        .start_thread_with_options(start_legacy_root("/legacy_chat_second"))
+        .start_thread_with_options(start_chat_root())
         .await
-        .expect("second legacy chat should start");
+        .expect("second chat root should start");
     for thread in [&first.thread, &second.thread] {
-        persist_thread_for_tree_resume(thread, "legacy chat persisted").await;
-        emit_turn_complete(thread, "legacy chat done").await;
+        persist_thread_for_tree_resume(thread, "chat persisted").await;
+        emit_turn_complete(thread, "chat done").await;
         thread
             .update_thread_metadata(
                 ThreadMetadataPatch {
-                    agent_path: Some(None),
                     thread_source: Some(Some(ThreadSource::User)),
                     root_thread_mode: Some(protocol::protocol::RootThreadMode::Chat),
                     ..Default::default()
@@ -1288,21 +1054,18 @@ async fn legacy_user_roots_with_shared_cwd_test_body() {
                 /*include_archived*/ false,
             )
             .await
-            .expect("test should simulate a legacy chat without an agent path");
+            .expect("test should persist typed Chat facts");
         thread
             .codex
             .session
             .flush_rollout()
             .await
-            .expect("legacy chat rollout should flush");
+            .expect("chat rollout should flush");
     }
 
     let first_path = thread_service_api::chat_root_agent_path(first.thread_id);
-    let second_path = thread_service_api::chat_root_agent_path(second.thread_id);
-    assert_ne!(first_path, second_path);
-
     let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let resolved_first = restarted_control
+    restarted_control
         .resolve_agent_reference(
             first.thread_id,
             &SessionSource::Exec,
@@ -1310,122 +1073,24 @@ async fn legacy_user_roots_with_shared_cwd_test_body() {
             first_path.as_str(),
         )
         .await
-        .expect("first legacy chat should resolve by its deterministic identity");
-    let resolved_second = restarted_control
-        .resolve_agent_reference(
-            first.thread_id,
-            &SessionSource::Exec,
-            Some(harness.config.clone()),
-            second_path.as_str(),
-        )
-        .await
-        .expect("second legacy chat should resolve by its deterministic identity");
-    assert_eq!(resolved_first, first.thread_id);
-    assert_eq!(resolved_second, second.thread_id);
+        .expect_err("chat root identity is client-owned and must not be derived server-side");
 
     let state_db = harness
         .state_db
         .as_ref()
         .expect("sqlite state db should be available");
-    for (thread_id, expected_path) in [
-        (first.thread_id, first_path.as_str()),
-        (second.thread_id, second_path.as_str()),
-    ] {
+    for thread_id in [first.thread_id, second.thread_id] {
         assert_eq!(
             state_db
                 .get_thread(thread_id)
                 .await
                 .expect("metadata should load")
                 .expect("metadata should exist")
-                .agent_path
-                .as_deref(),
-            Some(expected_path),
-            "cold directory discovery should persist the deterministic identity"
+                .agent_path,
+            None,
+            "the server must not persist a generated chat identity"
         );
     }
-}
-
-/// The global agent-path scan must skip rows that already persisted a different
-/// path. Those rows can never match `agent_path`
-/// (`persisted_target_matches_agent_path` rejects any non-equal persisted path,
-/// and the legacy-chat materialization only writes rows with no path), so
-/// visiting them only pays the per-row availability and spawn-root queries.
-///
-/// The assertion is on the exact-path metadata reads the scan performs: with
-/// the pre-filter, resolving one chat path out of three persisted threads reads
-/// metadata for at most that one thread. Without it, every row is read.
-#[test]
-fn agent_path_scan_skips_rows_with_a_different_persisted_path() {
-    run_large_resume_test(agent_path_scan_skips_rows_with_a_different_persisted_path_body);
-}
-
-async fn agent_path_scan_skips_rows_with_a_different_persisted_path_body() {
-    let harness = AgentControlHarness::new().await;
-    let mut threads = Vec::new();
-    for name in ["/scan_skip_a", "/scan_skip_b", "/scan_skip_c"] {
-        let started = harness
-            .manager
-            .start_thread_with_options(crate::thread::StartThreadOptions {
-                config: harness.config.clone(),
-                initial_history: InitialHistory::New,
-                session_source: None,
-                agent_metadata: Some(AgentMetadata {
-                    agent_path: Some(AgentPath::try_from(name).expect("agent path")),
-                    ..Default::default()
-                }),
-                thread_source: Some(ThreadSource::User),
-                dynamic_tools: Vec::new(),
-                persist_extended_history: false,
-                metrics_service_name: None,
-                parent_trace: None,
-                environments: Vec::new(),
-            })
-            .await
-            .expect("root should start");
-        persist_thread_for_tree_resume(&started.thread, "scan target persisted").await;
-        emit_turn_complete(&started.thread, "scan target done").await;
-        started
-            .thread
-            .codex
-            .session
-            .flush_rollout()
-            .await
-            .expect("rollout should flush");
-        threads.push((started.thread_id, name));
-    }
-
-    let (_restarted_manager, restarted_control) = harness.restarted_manager_and_control();
-    let target_path = AgentPath::try_from(threads[0].1).expect("target path");
-    let visited_before = restarted_control.agent_path_scan_rows_visited();
-    restarted_control
-        .ensure_persisted_agent_path_materialization(&target_path, Some(threads[0].0))
-        .await
-        .expect("the owning thread must still pass the uniqueness check");
-    let visited_after = restarted_control.agent_path_scan_rows_visited();
-    let visited = visited_after - visited_before;
-    // Exactly one row owns this path, so the pre-filter leaves at least that
-    // row and fewer than all three (a future harness fixture may add a
-    // path-less row). Both bounds matter: `>= 1` catches a pre-filter that also
-    // skips the owner (which would silently make the uniqueness check a no-op),
-    // and `< threads.len()` catches removal of the pre-filter.
-    assert!(
-        visited >= 1 && visited < threads.len(),
-        "the owning row must be visited while rows with a different persisted path are skipped; \
-         visited {visited} of {} rows",
-        threads.len()
-    );
-
-    let conflicting_path = AgentPath::try_from(threads[1].1).expect("conflicting path");
-    let error = restarted_control
-        .ensure_persisted_agent_path_materialization(&conflicting_path, None)
-        .await
-        .expect_err("a different owner must still be reported");
-    assert!(
-        error
-            .to_string()
-            .contains("already belongs to persisted thread"),
-        "unexpected error: {error}"
-    );
 }
 
 #[test]
@@ -1441,12 +1106,7 @@ async fn untyped_legacy_user_root_does_not_gain_a_generated_chat_path_body() {
             config: harness.config.clone(),
             initial_history: InitialHistory::New,
             session_source: None,
-            agent_metadata: Some(AgentMetadata {
-                agent_path: Some(
-                    AgentPath::try_from("/legacy_untyped_root").expect("legacy setup path"),
-                ),
-                ..Default::default()
-            }),
+            agent_metadata: None,
             thread_source: Some(ThreadSource::User),
             dynamic_tools: Vec::new(),
             persist_extended_history: false,

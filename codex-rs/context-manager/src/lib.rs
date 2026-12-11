@@ -49,7 +49,6 @@ pub use instructions::ImageGenerationInstructions;
 pub use instructions::McpServerInstructionsEntry;
 pub use instructions::McpServersInstructions;
 pub use instructions::ModelSwitchInstructions;
-pub use instructions::MultiagentContext;
 pub use instructions::NetworkContext;
 pub use instructions::NetworkRuleSaved;
 pub use instructions::PermissionsInstructions;

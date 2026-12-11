@@ -607,7 +607,6 @@ mod tests {
             reasoning_effort: None,
             personality: None,
             session_source: SessionSource::Cli,
-            root_agent_path: None,
             root_agent_role: None,
             thread_source: Some(ThreadSource::User),
         };

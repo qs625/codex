@@ -526,7 +526,7 @@ async fn thread_start_accepts_native_thread_provider_and_rejects_unknown_provide
 }
 
 #[tokio::test]
-async fn thread_start_project_rejects_malformed_agent_path() -> Result<()> {
+async fn thread_start_ignores_removed_agent_path_field() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
@@ -535,20 +535,25 @@ async fn thread_start_project_rejects_malformed_agent_path() -> Result<()> {
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
     let req_id = mcp
-        .send_thread_start_request(ThreadStartParams {
-            thread_mode: Some(ThreadMode::Project),
-            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
-            agent_path: Some("relative_path".to_string()),
-            ..Default::default()
-        })
+        .send_raw_request(
+            "thread/start",
+            Some(serde_json::json!({
+                "threadMode": "project",
+                "cwd": codex_home.path().to_string_lossy(),
+                "agentPath": "/removed/field",
+                "taskName": "removed_field",
+            })),
+        )
         .await?;
-    let error = timeout(
+    let response: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_error_message(RequestId::Integer(req_id)),
+        mcp.read_stream_until_response_message(RequestId::Integer(req_id)),
     )
     .await??;
-    assert_eq!(error.error.code, INVALID_REQUEST_ERROR_CODE);
-    assert!(error.error.message.contains("invalid agentPath"));
+    let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
+    let wire = serde_json::to_value(&thread)?;
+    assert!(wire.get("agentPath").is_none());
+    assert_eq!(thread.id.len(), 36);
 
     Ok(())
 }
@@ -727,7 +732,7 @@ async fn thread_start_creates_thread_and_emits_started() -> Result<()> {
 }
 
 #[tokio::test]
-async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Result<()> {
+async fn thread_start_does_not_accept_task_name_identity() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
 
     let codex_home = TempDir::new()?;
@@ -737,21 +742,24 @@ async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Res
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
 
     let req_id = mcp
-        .send_thread_start_request(ThreadStartParams {
-            thread_mode: Some(ThreadMode::Project),
-            cwd: Some(codex_home.path().to_string_lossy().into_owned()),
-            task_name: Some("/owner_dev".to_string()),
-            ..Default::default()
-        })
+        .send_raw_request(
+            "thread/start",
+            Some(serde_json::json!({
+                "threadMode": "project",
+                "cwd": codex_home.path().to_string_lossy(),
+                "taskName": "/owner_dev",
+            })),
+        )
         .await?;
-
     let resp: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
         mcp.read_stream_until_response_message(RequestId::Integer(req_id)),
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(resp)?;
-    assert_eq!(thread.agent_path.as_deref(), Some("/owner_dev"));
+    assert_eq!(thread.agent_path, None);
+    let wire = serde_json::to_value(&thread)?;
+    assert!(wire.get("agentPath").is_none());
 
     let notification = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -764,22 +772,10 @@ async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Res
             .expect("thread/started params should be present"),
     )?;
     assert_eq!(started.thread.id, thread.id);
-    assert_eq!(started.thread.agent_path.as_deref(), Some("/owner_dev"));
+    assert_eq!(started.thread.agent_path, None);
 
     let list_req_id = mcp
-        .send_thread_list_request(ThreadListParams {
-            include_restart_recovery: None,
-            cursor: None,
-            limit: None,
-            sort_key: None,
-            sort_direction: None,
-            model_providers: None,
-            source_kinds: None,
-            archived: None,
-            cwd: None,
-            use_state_db_only: false,
-            search_term: None,
-        })
+        .send_thread_list_request(thread_list_params(false))
         .await?;
     let list_resp: JSONRPCResponse = timeout(
         DEFAULT_READ_TIMEOUT,
@@ -791,7 +787,7 @@ async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Res
         .into_iter()
         .find(|listed| listed.id == thread.id)
         .expect("created thread should appear in thread/list");
-    assert_eq!(listed.agent_path.as_deref(), Some("/owner_dev"));
+    assert_eq!(listed.agent_path, None);
     drop(mcp);
 
     let mut reloaded_mcp = McpProcess::new(codex_home.path()).await?;
@@ -811,34 +807,7 @@ async fn thread_start_project_accepts_legacy_task_name_agent_path_alias() -> Res
     let ThreadResumeResponse {
         thread: resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_resp)?;
-    assert_eq!(resumed.agent_path.as_deref(), Some("/owner_dev"));
-
-    let resumed_list_req_id = reloaded_mcp
-        .send_thread_list_request(ThreadListParams {
-            include_restart_recovery: None,
-            cursor: None,
-            limit: None,
-            sort_key: None,
-            sort_direction: None,
-            model_providers: None,
-            source_kinds: None,
-            archived: None,
-            cwd: None,
-            use_state_db_only: false,
-            search_term: None,
-        })
-        .await?;
-    let resumed_list_resp: JSONRPCResponse = timeout(
-        DEFAULT_READ_TIMEOUT,
-        reloaded_mcp.read_stream_until_response_message(RequestId::Integer(resumed_list_req_id)),
-    )
-    .await??;
-    let resumed_listed = to_response::<ThreadListResponse>(resumed_list_resp)?
-        .data
-        .into_iter()
-        .find(|listed| listed.id == thread.id)
-        .expect("resumed thread should appear in thread/list after restart");
-    assert_eq!(resumed_listed.agent_path.as_deref(), Some("/owner_dev"));
+    assert_eq!(resumed.agent_path, None);
 
     Ok(())
 }
@@ -866,7 +835,7 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
-    assert_eq!(thread.agent_path.as_deref(), Some("/self"));
+    assert_eq!(thread.agent_path, None);
 
     let thread_id = ThreadId::from_string(&thread.id)?;
     let state_db =
@@ -879,7 +848,7 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
         persisted.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Project)
     );
-    assert_eq!(persisted.agent_path.as_deref(), Some("/self"));
+    assert_eq!(persisted.agent_path, None);
     drop(mcp);
 
     let mut restarted = McpProcess::new(codex_home.path()).await?;
@@ -898,7 +867,7 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
     let ThreadResumeResponse {
         thread: resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
-    assert_eq!(resumed.agent_path.as_deref(), Some("/self"));
+    assert_eq!(resumed.agent_path, None);
 
     let list_id = restarted
         .send_thread_list_request(thread_list_params(true))
@@ -913,7 +882,7 @@ async fn thread_start_self_project_preserves_exact_system_identity_after_restart
         .into_iter()
         .find(|candidate| candidate.id == thread.id)
         .expect("self project should remain listed after restart");
-    assert_eq!(listed.agent_path.as_deref(), Some("/self"));
+    assert_eq!(listed.agent_path, None);
 
     Ok(())
 }
@@ -934,7 +903,6 @@ async fn thread_start_chat_assigns_unique_identity_independent_of_cwd_and_task_n
             .send_thread_start_request(ThreadStartParams {
                 thread_mode: Some(ThreadMode::Chat),
                 cwd: Some(codex_home.path().to_string_lossy().into_owned()),
-                task_name: Some("same visible title".to_string()),
                 thread_source: Some(ThreadSource::User),
                 ..Default::default()
             })
@@ -948,19 +916,9 @@ async fn thread_start_chat_assigns_unique_identity_independent_of_cwd_and_task_n
         started_threads.push(thread);
     }
 
-    let first_path = started_threads[0]
-        .agent_path
-        .as_deref()
-        .expect("first chat should have an agent path");
-    let second_path = started_threads[1]
-        .agent_path
-        .as_deref()
-        .expect("second chat should have an agent path");
-    assert!(first_path.starts_with("/chat_"));
-    assert!(second_path.starts_with("/chat_"));
-    assert_ne!(first_path, second_path);
-    assert_ne!(first_path, "/same_visible_title");
-    assert_ne!(second_path, "/same_visible_title");
+    assert_eq!(started_threads[0].agent_path, None);
+    assert_eq!(started_threads[1].agent_path, None);
+    assert_ne!(started_threads[0].id, started_threads[1].id);
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
     for thread in &started_threads {
@@ -972,10 +930,7 @@ async fn thread_start_chat_assigns_unique_identity_independent_of_cwd_and_task_n
             persisted.root_thread_mode,
             Some(protocol::protocol::RootThreadMode::Chat)
         );
-        assert_eq!(
-            persisted.agent_path.as_deref(),
-            thread.agent_path.as_deref()
-        );
+        assert_eq!(persisted.agent_path, None);
     }
 
     Ok(())
@@ -1004,10 +959,7 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(start_response)?;
     assert_eq!(thread.name, None);
-    let agent_path = thread
-        .agent_path
-        .clone()
-        .expect("typed Chat should have a durable path");
+    assert_eq!(thread.agent_path, None);
 
     let prompt = format!(
         "  {} \n {}  ",
@@ -1103,7 +1055,6 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
         .await?
         .expect("Chat metadata should persist");
     assert_eq!(persisted.title, expected_title);
-    assert_eq!(persisted.agent_path.as_deref(), Some(agent_path.as_str()));
     drop(mcp);
 
     let mut restarted = McpProcess::new(codex_home.path()).await?;
@@ -1122,7 +1073,6 @@ async fn chat_first_accepted_user_text_sets_one_persisted_title_after_restart() 
         .find(|candidate| candidate.id == thread.id)
         .expect("Chat should remain discoverable after restart");
     assert_eq!(listed.name.as_deref(), Some(expected_title.as_str()));
-    assert_eq!(listed.agent_path.as_deref(), Some(agent_path.as_str()));
 
     Ok(())
 }
@@ -1221,7 +1171,7 @@ async fn concurrent_chat_turn_starts_keep_the_first_accepted_title() -> Result<(
 }
 
 #[tokio::test]
-async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Result<()> {
+async fn thread_start_project_does_not_persist_client_agent_identity() -> Result<()> {
     let server = create_mock_responses_server_repeating_assistant("Done").await;
     let codex_home = TempDir::new()?;
     create_config_toml_without_approval_policy(codex_home.path(), &server.uri())?;
@@ -1235,7 +1185,6 @@ async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Re
         .send_thread_start_request(ThreadStartParams {
             thread_mode: Some(ThreadMode::Project),
             cwd: Some(project_dir.path().to_string_lossy().into_owned()),
-            agent_path: Some("/sia_agent_session_hub".to_string()),
             thread_source: Some(ThreadSource::User),
             ..Default::default()
         })
@@ -1246,8 +1195,7 @@ async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Re
     )
     .await??;
     let ThreadStartResponse { thread, .. } = to_response::<ThreadStartResponse>(response)?;
-    let project_path = "/sia_agent_session_hub";
-    assert_eq!(thread.agent_path.as_deref(), Some(project_path));
+    assert_eq!(thread.agent_path, None);
     let turn_id = mcp
         .send_turn_start_request(TurnStartParams {
             thread_id: thread.id.clone(),
@@ -1283,6 +1231,7 @@ async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Re
         project_after_message.name, None,
         "Project messages must not initialize a navigation title"
     );
+    assert_eq!(project_after_message.agent_path, None);
     let state_db =
         StateRuntime::init(codex_home.path().to_path_buf(), "mock_provider".into()).await?;
     let persisted = state_db
@@ -1293,38 +1242,9 @@ async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Re
         persisted.root_thread_mode,
         Some(protocol::protocol::RootThreadMode::Project)
     );
-    assert_eq!(
-        persisted.agent_path.as_deref(),
-        Some(project_path),
-        "explicit Project identity must be durable"
-    );
-
-    let duplicate_id = mcp
-        .send_thread_start_request(ThreadStartParams {
-            thread_mode: Some(ThreadMode::Project),
-            cwd: Some(project_dir.path().to_string_lossy().into_owned()),
-            agent_path: Some(project_path.to_string()),
-            ..Default::default()
-        })
-        .await?;
-    let duplicate_error = timeout(
-        DEFAULT_READ_TIMEOUT,
-        mcp.read_stream_until_error_message(RequestId::Integer(duplicate_id)),
-    )
-    .await??;
-    assert_eq!(duplicate_error.error.code, INVALID_REQUEST_ERROR_CODE);
-    assert!(
-        duplicate_error
-            .error
-            .message
-            .contains("agent path `/sia_agent_session_hub` already exists"),
-        "unexpected duplicate path error: {}",
-        duplicate_error.error.message
-    );
+    assert_eq!(persisted.agent_path, None);
 
     drop(mcp);
-    let thread_id = ThreadId::from_string(&thread.id)?;
-    assert_eq!(state_db.delete_thread(thread_id).await?, 1);
 
     let mut restarted = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, restarted.initialize()).await??;
@@ -1342,21 +1262,7 @@ async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Re
     let ThreadResumeResponse {
         thread: resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
-    assert_eq!(resumed.agent_path.as_deref(), Some(project_path));
-    let persisted_after_resume = state_db
-        .get_thread(thread_id)
-        .await?
-        .expect("typed project metadata should survive resume");
-    assert_eq!(
-        persisted_after_resume.root_thread_mode,
-        Some(protocol::protocol::RootThreadMode::Project),
-        "resume must recover typed Project mode from the canonical rollout"
-    );
-    assert_eq!(
-        persisted_after_resume.agent_path.as_deref(),
-        Some(project_path),
-        "resume must retain the explicit reserved path"
-    );
+    assert_eq!(resumed.agent_path, None);
 
     let list_id = restarted
         .send_thread_list_request(thread_list_params(true))
@@ -1371,7 +1277,7 @@ async fn thread_start_project_persists_explicit_agent_path_after_restart() -> Re
         .into_iter()
         .find(|candidate| candidate.id == thread.id)
         .expect("typed project should remain listed after restart");
-    assert_eq!(listed.agent_path.as_deref(), Some(project_path));
+    assert_eq!(listed.agent_path, None);
 
     Ok(())
 }
@@ -1476,26 +1382,13 @@ async fn untyped_legacy_user_roots_stay_non_chat_on_resume_and_cold_turn() -> Re
     let ThreadResumeResponse {
         thread: resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
-    assert!(
-        resumed
-            .agent_path
-            .as_deref()
-            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
-        "resume must not infer Chat identity from source=User without typed Chat facts"
-    );
+    assert_eq!(resumed.agent_path, None);
     assert_eq!(resumed.name, None);
     let resumed_persisted = state_db
         .get_thread(parsed_thread_id)
         .await?
         .expect("resumed legacy root metadata should remain available");
     assert_eq!(resumed_persisted.root_thread_mode, None);
-    assert!(
-        resumed_persisted
-            .agent_path
-            .as_deref()
-            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
-        "resume may reconcile a project identity but must not persist a generated Chat path"
-    );
     assert!(
         resumed_persisted.title.is_empty(),
         "resume must not initialize a Chat navigation title"
@@ -1545,26 +1438,12 @@ async fn untyped_legacy_user_roots_stay_non_chat_on_resume_and_cold_turn() -> Re
         thread: cold_thread,
         ..
     } = to_response::<ThreadReadResponse>(read_response)?;
-    assert!(
-        cold_thread
-            .agent_path
-            .as_deref()
-            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
-        "cold turn materialization must not infer a generated Chat path"
-    );
     assert_eq!(cold_thread.name, None);
     let cold_persisted = state_db
         .get_thread(parsed_thread_id)
         .await?
         .expect("cold legacy root metadata should remain available");
     assert_eq!(cold_persisted.root_thread_mode, None);
-    assert!(
-        cold_persisted
-            .agent_path
-            .as_deref()
-            .is_none_or(|path| { !thread_service_api::is_generated_chat_root_agent_path(path) }),
-        "cold turn may reconcile a project identity but must not persist a generated Chat path"
-    );
     assert!(
         cold_persisted.title.is_empty(),
         "cold turn materialization must not persist a Chat navigation title"
@@ -1598,16 +1477,12 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
         ProtocolSessionSource::Cli,
     );
     builder.thread_source = Some(ProtocolThreadSource::User);
-    let legacy_generated_path = thread_service_api::new_chat_root_agent_path();
-    builder.agent_path = Some(legacy_generated_path.to_string());
     builder.cwd = codex_home.path().join("shared-chat-cwd");
     builder.model_provider = Some("mock_provider".to_string());
     state_db
         .upsert_thread(&builder.build("mock_provider"))
         .await?;
 
-    let expected_path = thread_service_api::chat_root_agent_path(parsed_thread_id);
-    assert_ne!(legacy_generated_path, expected_path);
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
     let resume_id = mcp
@@ -1624,11 +1499,7 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
     let ThreadResumeResponse {
         thread: resumed, ..
     } = to_response::<ThreadResumeResponse>(resume_response)?;
-    assert_eq!(
-        resumed.agent_path.as_deref(),
-        Some(expected_path.as_str()),
-        "the first resume response should expose the migrated live identity"
-    );
+    assert_eq!(resumed.agent_path, None);
 
     let list_id = mcp
         .send_thread_list_request(thread_list_params(true))
@@ -1643,7 +1514,7 @@ async fn legacy_chat_resume_returns_and_lists_the_migrated_identity() -> Result<
         .into_iter()
         .find(|candidate| candidate.id == thread_id)
         .expect("legacy chat should remain listed");
-    assert_eq!(listed.agent_path.as_deref(), Some(expected_path.as_str()));
+    assert_eq!(listed.agent_path, None);
 
     Ok(())
 }

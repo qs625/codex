@@ -704,7 +704,6 @@ where
         "plugins",
         "agentRole",
         "environment",
-        "multiAgentContext",
         "runtimeActivity",
     ];
     if !KNOWN.contains(&tag) {

@@ -3800,7 +3800,6 @@ impl Session {
             collaboration_mode,
             base_instructions,
             session_source,
-            root_agent_metadata,
             session_user_instructions,
         ) = {
             let state = self.state.lock().await;
@@ -3809,7 +3808,6 @@ impl Session {
                 state.session_configuration.collaboration_mode.clone(),
                 state.session_configuration.base_instructions.clone(),
                 state.session_configuration.session_source.clone(),
-                state.session_configuration.root_agent_metadata.clone(),
                 state.session_configuration.user_instructions.clone(),
             )
         };
@@ -4137,31 +4135,6 @@ impl Session {
                 "environment",
                 environment.render(),
                 Some(InitContextStructured::Environment(environment_structured)),
-            );
-            let multiagent = MultiagentContext::new(
-                agent_runtime::current_agent_path_for_session(
-                    &session_source,
-                    self.services
-                        .agent_control
-                        .get_agent_metadata(self.conversation_id)
-                        .as_ref()
-                        .or(root_agent_metadata.as_ref()),
-                ),
-                self.services
-                    .agent_control
-                    .direct_subagent_paths(self.conversation_id)
-                    .await,
-            );
-            let multiagent_structured = multiagent.structured_fact();
-            push_init_context_section(
-                &mut contextual_user_sections,
-                &mut display_section_drafts,
-                "user",
-                "multiAgentContext",
-                multiagent.render(),
-                Some(InitContextStructured::MultiAgentContext(
-                    multiagent_structured,
-                )),
             );
             let running_commands = self
                 .services
