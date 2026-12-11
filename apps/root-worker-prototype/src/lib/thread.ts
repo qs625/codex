@@ -32,10 +32,11 @@ export function buildAgentTree(
   }
 
   const threadById = new Map(threads.map((thread) => [thread.id, thread]));
-  const roots = threads.filter((thread) => !getParentThreadId(thread));
+  const { parentIdForThread } = buildThreadTreeParentIndex(threads);
+  const roots = threads.filter((thread) => !parentIdForThread(thread));
   const byParent = new Map<string, string[]>();
   for (const thread of threads) {
-    const parentId = getParentThreadId(thread);
+    const parentId = parentIdForThread(thread);
     if (!parentId) {
       continue;
     }
@@ -180,9 +181,13 @@ function buildProjectAgentSidebarContext(
   const childIdsByParent = new Map<string, string[]>();
   const parentlessThreadOrder = new Map<string, number>();
 
+  // Parentage is derived client-side (agentPath prefix, then spawn parent),
+  // so the tree no longer depends on any server-materialized path tree.
+  const { parentIdForThread } = buildThreadTreeParentIndex(threads);
+
   for (const [index, thread] of threads.entries()) {
     threadById.set(thread.id, thread);
-    const parentId = getParentThreadId(thread);
+    const parentId = parentIdForThread(thread);
     if (parentId) {
       const childIds = childIdsByParent.get(parentId) ?? [];
       childIds.push(thread.id);
@@ -454,10 +459,11 @@ export function buildCurrentThreadTodoItems(
   if (!selectedThreadId) {
     return [];
   }
+  const { parentIdForThread } = buildThreadTreeParentIndex(threads);
   return filterTodoItems(
     buildTodoCardItems(
       threads.filter(
-        (thread) => getParentThreadId(thread) === selectedThreadId,
+        (thread) => parentIdForThread(thread) === selectedThreadId,
       ),
     ),
     filter,
@@ -555,6 +561,158 @@ export function getParentThreadId(thread: Thread): string | null {
   return null;
 }
 
+/**
+ * Normalizes a client-owned agent path for tree parenting. Returns `null` for
+ * paths that cannot be used to build a hierarchy (missing, not absolute, empty
+ * or `.`/`..` segments), so callers can fall back to the spawn parent.
+ */
+function normalizeAgentTreePath(
+  agentPath: string | null | undefined,
+): string | null {
+  const trimmed = agentPath?.trim();
+  if (!trimmed || !trimmed.startsWith("/")) {
+    return null;
+  }
+  // A bare `/` (or only slashes) is a top-level path, not a malformed one.
+  if (isTopLevelOnlyAgentPath(trimmed)) {
+    return null;
+  }
+  const normalized = trimmed.replaceAll("\\", "/").replace(/\/+$/, "");
+  if (!normalized) {
+    return null;
+  }
+  const segments = normalized.slice(1).split("/");
+  if (
+    segments.some(
+      (segment) =>
+        segment === "" || segment === "." || segment === "..",
+    )
+  ) {
+    return null;
+  }
+  return `/${segments.join("/")}`;
+}
+
+/** True when the path carries no segments (`/`, `//`, `\\`, ...). */
+function isTopLevelOnlyAgentPath(agentPath: string): boolean {
+  return agentPath.replaceAll("\\", "/").replaceAll("/", "") === "";
+}
+
+/** The parent path of a normalized agent path, or `null` for a top-level path. */
+function parentAgentTreePath(normalizedPath: string): string | null {
+  const segments = normalizedPath.slice(1).split("/");
+  if (segments.length <= 1) {
+    return null;
+  }
+  return `/${segments.slice(0, -1).join("/")}`;
+}
+
+export type ThreadTreeParentIndex = {
+  /**
+   * Resolved tree parent per thread id (`null` means it is a root), used by the
+   * id-keyed callers. When the same id appears more than once the last record
+   * wins, matching the `threadById` last-write semantics. Note this can
+   * disagree with `parentIdForThread` for duplicate ids, so do not mix the two
+   * views within one traversal.
+   */
+  parentIdByThreadId: ReadonlyMap<string, string | null>;
+  /**
+   * Resolved tree parent for one specific thread record. Unlike
+   * `parentIdByThreadId`, this keeps duplicate-id records independent, which is
+   * required by the record-oriented tree builders. See the note above: the two
+   * views are intentionally independent for duplicate ids.
+   */
+  parentIdForThread: (thread: Thread) => string | null;
+};
+
+/**
+ * Builds the client-owned thread tree parentage.
+ *
+ * Parenting priority per thread:
+ * 1. `agentPath` prefix match: a thread whose normalized `agentPath` is
+ *    `/self/a/b` nests under the thread whose `agentPath` is exactly `/self/a`.
+ *    Matching is by whole path segments, so `/self/abc` never nests under
+ *    `/self/a`.
+ * 2. fallback to the spawn `parent_thread_id` / `parentThreadId` (legacy and
+ *    cross-session parents).
+ * 3. otherwise the thread is a root.
+ *
+ * A malformed `agentPath` (present but not usable) is ignored — the thread
+ * falls back to step 2 — and reported via `console.warn` so the degradation is
+ * never silent. Warnings are deduped per thread id for the lifetime of the
+ * process (a module-level, never-reset set) because this index is rebuilt by
+ * several hot render paths; a malformed path that is later fixed and then
+ * breaks again will not warn a second time. Missing `agentPath` (including a
+ * bare `/`) is normal for legacy threads and is not warned about.
+ */
+
+// Process-scoped, append-only dedupe for malformed-path warnings. See the note
+// on `buildThreadTreeParentIndex`: this is intentionally not reset per build.
+const warnedInvalidAgentPathThreadIds = new Set<string>();
+
+export function buildThreadTreeParentIndex(
+  threads: Thread[],
+): ThreadTreeParentIndex {
+  const pathToThreadId = new Map<string, string>();
+  for (const thread of threads) {
+    const normalized = normalizeAgentTreePath(thread.agentPath);
+    if (normalized && !pathToThreadId.has(normalized)) {
+      pathToThreadId.set(normalized, thread.id);
+    }
+  }
+
+  const parentIdByThreadId = new Map<string, string | null>();
+  const parentIdByRecord = new Map<Thread, string | null>();
+  const newlyInvalidAgentPaths: string[] = [];
+
+  for (const thread of threads) {
+    const rawAgentPath = thread.agentPath?.trim();
+    const normalized = normalizeAgentTreePath(rawAgentPath);
+    if (
+      rawAgentPath &&
+      !isTopLevelOnlyAgentPath(rawAgentPath) &&
+      !normalized &&
+      !warnedInvalidAgentPathThreadIds.has(thread.id)
+    ) {
+      warnedInvalidAgentPathThreadIds.add(thread.id);
+      newlyInvalidAgentPaths.push(thread.id);
+    }
+
+    let parentId: string | null = null;
+    if (normalized) {
+      const parentPath = parentAgentTreePath(normalized);
+      const pathParentId = parentPath
+        ? pathToThreadId.get(parentPath) ?? null
+        : null;
+      if (pathParentId && pathParentId !== thread.id) {
+        parentId = pathParentId;
+      }
+    }
+
+    if (parentId === null) {
+      const spawnParentId = getParentThreadId(thread);
+      if (spawnParentId && spawnParentId !== thread.id) {
+        parentId = spawnParentId;
+      }
+    }
+
+    parentIdByThreadId.set(thread.id, parentId);
+    parentIdByRecord.set(thread, parentId);
+  }
+
+  if (newlyInvalidAgentPaths.length > 0) {
+    console.warn(
+      `[agent-tree] ignored ${newlyInvalidAgentPaths.length} malformed agentPath value(s); ` +
+        `threads fall back to spawn parentage: ${newlyInvalidAgentPaths.join(", ")}`,
+    );
+  }
+
+  return {
+    parentIdByThreadId,
+    parentIdForThread: (thread) => parentIdByRecord.get(thread) ?? null,
+  };
+}
+
 export function isRootThread(thread: Thread) {
   return !getParentThreadId(thread);
 }
@@ -564,6 +722,7 @@ export function selectThreadTreeSession(
   selectedThreadId: string | null,
 ) {
   const threadById = new Map(threads.map((thread) => [thread.id, thread]));
+  const { parentIdByThreadId } = buildThreadTreeParentIndex(threads);
   const rootIdByThreadId = new Map<string, string>();
   const seedThread =
     threads.find((thread) => thread.id === selectedThreadId) ??
@@ -576,6 +735,7 @@ export function selectThreadTreeSession(
   }
   const rootId = getTreeRootThreadIdFromIndex(
     threadById,
+    parentIdByThreadId,
     seedThread.id,
     rootIdByThreadId,
   );
@@ -585,6 +745,7 @@ export function selectThreadTreeSession(
       (thread) =>
         getTreeRootThreadIdFromIndex(
           threadById,
+          parentIdByThreadId,
           thread.id,
           rootIdByThreadId,
         ) === rootId,
@@ -594,6 +755,7 @@ export function selectThreadTreeSession(
 
 function getTreeRootThreadIdFromIndex(
   threadById: ReadonlyMap<string, Thread>,
+  parentIdByThreadId: ReadonlyMap<string, string | null>,
   threadId: string,
   rootIdByThreadId?: Map<string, string>,
 ) {
@@ -619,8 +781,7 @@ function getTreeRootThreadIdFromIndex(
     visited.add(currentId);
     path.push(currentId);
 
-    const current = threadById.get(currentId) ?? null;
-    const parentId = current ? getParentThreadId(current) : null;
+    const parentId = parentIdByThreadId.get(currentId) ?? null;
     if (!parentId || !threadById.has(parentId)) {
       for (const pathThreadId of path) {
         rootIdByThreadId?.set(pathThreadId, currentId);
@@ -632,24 +793,37 @@ function getTreeRootThreadIdFromIndex(
 }
 
 export function getThreadDepth(threads: Thread[], threadId: string) {
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
+  const { parentIdByThreadId } = buildThreadTreeParentIndex(threads);
   let depth = 0;
-  let current = byId.get(threadId) ?? null;
-  let parentId = current ? getParentThreadId(current) : null;
+  let parentId = parentIdByThreadId.get(threadId) ?? null;
+  const visited = new Set<string>([threadId]);
 
-  while (parentId) {
+  while (parentId && !visited.has(parentId)) {
     depth += 1;
-    current = byId.get(parentId) ?? null;
-    parentId = current ? getParentThreadId(current) : null;
+    visited.add(parentId);
+    parentId = parentIdByThreadId.get(parentId) ?? null;
   }
 
   return depth;
 }
 
 export function getThreadSubtreeIds(threads: Thread[], rootThreadId: string) {
+  return getThreadSubtreeIdsFromIndex(
+    threads,
+    buildThreadTreeParentIndex(threads),
+    rootThreadId,
+  );
+}
+
+function getThreadSubtreeIdsFromIndex(
+  threads: Thread[],
+  index: ThreadTreeParentIndex,
+  rootThreadId: string,
+) {
+  const { parentIdForThread } = index;
   const byParent = new Map<string, string[]>();
   for (const thread of threads) {
-    const parentId = getParentThreadId(thread);
+    const parentId = parentIdForThread(thread);
     if (!parentId) {
       continue;
     }
@@ -676,22 +850,50 @@ export function getThreadSubtreeIdsChildrenFirst(
   threads: Thread[],
   rootThreadId: string,
 ) {
-  return [...getThreadSubtreeIds(threads, rootThreadId)].sort(
-    (left, right) =>
-      getThreadDepth(threads, right) - getThreadDepth(threads, left),
+  const index = buildThreadTreeParentIndex(threads);
+  const { parentIdByThreadId } = index;
+  // Subtree membership uses the record-level view (via
+  // `getThreadSubtreeIdsFromIndex`) while depth uses the id-level view, matching
+  // the pre-existing behavior. For duplicate ids the two views can disagree, so
+  // the depth is best-effort there; normal (unique-id) data is unaffected.
+  const depthOf = (threadId: string) => {
+    let depth = 0;
+    let parentId = parentIdByThreadId.get(threadId) ?? null;
+    const visited = new Set<string>([threadId]);
+    while (parentId && !visited.has(parentId)) {
+      depth += 1;
+      visited.add(parentId);
+      parentId = parentIdByThreadId.get(parentId) ?? null;
+    }
+    return depth;
+  };
+  const depthById = new Map<string, number>();
+  for (const threadId of getThreadSubtreeIdsFromIndex(
+    threads,
+    index,
+    rootThreadId,
+  )) {
+    depthById.set(threadId, depthOf(threadId));
+  }
+  return [...depthById.keys()].sort(
+    (left, right) => (depthById.get(right) ?? 0) - (depthById.get(left) ?? 0),
   );
 }
 
 export function getThreadAncestorIds(threads: Thread[], threadId: string) {
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
+  const { parentIdByThreadId } = buildThreadTreeParentIndex(threads);
   const ancestorIds: string[] = [];
-  let current = byId.get(threadId) ?? null;
-  let parentId = current ? getParentThreadId(current) : null;
+  let parentId = parentIdByThreadId.get(threadId) ?? null;
+  const visited = new Set<string>([threadId]);
 
-  while (parentId) {
+  while (parentId && !visited.has(parentId)) {
     ancestorIds.push(parentId);
-    current = byId.get(parentId) ?? null;
-    parentId = current ? getParentThreadId(current) : null;
+    visited.add(parentId);
+    if (!byId.has(parentId)) {
+      break;
+    }
+    parentId = parentIdByThreadId.get(parentId) ?? null;
   }
 
   return ancestorIds;
