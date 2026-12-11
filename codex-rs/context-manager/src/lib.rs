@@ -55,7 +55,6 @@ pub use instructions::PermissionsInstructions;
 pub use instructions::PersonalitySpecInstructions;
 pub use instructions::PluginInstructions;
 pub use instructions::SkillInstructions;
-pub use instructions::SubagentNotification;
 pub use instructions::UserInstructions;
 pub use instructions::UserShellCommand;
 pub use normalize::compress_inline_images;

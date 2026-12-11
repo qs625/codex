@@ -1448,7 +1448,7 @@ fn drop_last_n_user_turns_ignores_session_prefix_user_messages() {
         ),
         user_input_text_msg("<user_shell_command>echo 42</user_shell_command>"),
         user_input_text_msg(
-            "<subagent_notification>{\"agent_id\":\"a\",\"status\":\"completed\"}</subagent_notification>",
+            "<async_event>legacy-notification</async_event>",
         ),
         user_input_text_msg("turn 1 user"),
         assistant_msg("turn 1 assistant"),
@@ -1470,7 +1470,7 @@ fn drop_last_n_user_turns_ignores_session_prefix_user_messages() {
         ),
         user_input_text_msg("<user_shell_command>echo 42</user_shell_command>"),
         user_input_text_msg(
-            "<subagent_notification>{\"agent_id\":\"a\",\"status\":\"completed\"}</subagent_notification>",
+            "<async_event>legacy-notification</async_event>",
         ),
         user_input_text_msg("turn 1 user"),
         assistant_msg("turn 1 assistant"),
@@ -1491,7 +1491,7 @@ fn drop_last_n_user_turns_ignores_session_prefix_user_messages() {
         ),
         user_input_text_msg("<user_shell_command>echo 42</user_shell_command>"),
         user_input_text_msg(
-            "<subagent_notification>{\"agent_id\":\"a\",\"status\":\"completed\"}</subagent_notification>",
+            "<async_event>legacy-notification</async_event>",
         ),
     ];
 
@@ -1505,7 +1505,7 @@ fn drop_last_n_user_turns_ignores_session_prefix_user_messages() {
         ),
         user_input_text_msg("<user_shell_command>echo 42</user_shell_command>"),
         user_input_text_msg(
-            "<subagent_notification>{\"agent_id\":\"a\",\"status\":\"completed\"}</subagent_notification>",
+            "<async_event>legacy-notification</async_event>",
         ),
         user_input_text_msg("turn 1 user"),
         assistant_msg("turn 1 assistant"),
@@ -1525,7 +1525,7 @@ fn drop_last_n_user_turns_ignores_session_prefix_user_messages() {
         ),
         user_input_text_msg("<user_shell_command>echo 42</user_shell_command>"),
         user_input_text_msg(
-            "<subagent_notification>{\"agent_id\":\"a\",\"status\":\"completed\"}</subagent_notification>",
+            "<async_event>legacy-notification</async_event>",
         ),
         user_input_text_msg("turn 1 user"),
         assistant_msg("turn 1 assistant"),

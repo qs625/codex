@@ -15,7 +15,6 @@ use assert_matches::assert_matches;
 use agent_runtime::ThreadIdleReason;
 use agent_runtime::ThreadPostTurnState;
 use context_manager::ContextualUserFragment;
-use context_manager::SubagentNotification;
 use features::Feature;
 use login::AuthMethod;
 use goal_service::GoalService;
@@ -246,7 +245,7 @@ fn has_subagent_notification(history_items: &[ResponseItem]) -> bool {
         }
         content.iter().any(|content_item| match content_item {
             ContentItem::InputText { text } | ContentItem::OutputText { text } => {
-                SubagentNotification::matches_text(text)
+                text.contains("<subagent_notification>")
             }
             ContentItem::InputImage { .. } => false,
         })
@@ -4083,7 +4082,7 @@ async fn multi_agent_v2_child_notification_reports_event_subscription_then_final
         "waiting on event subscription"
     );
     assert!(
-        !SubagentNotification::matches_text(&waiting_notification.content),
+        !waiting_notification.content.contains("<subagent_notification>"),
         "new child notification content must not use the legacy raw marker"
     );
     assert_eq!(

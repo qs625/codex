@@ -12,7 +12,6 @@ const CONTEXTUAL_USER_MARKERS: &[(&str, &str)] = &[
     ("<skill>", "</skill>"),
     ("<user_shell_command>", "</user_shell_command>"),
     ("<turn_aborted>", "</turn_aborted>"),
-    ("<subagent_notification>", "</subagent_notification>"),
     ("<goal_context>", "</goal_context>"),
     ("<async_event>", "</async_event>"),
 ];
@@ -204,13 +203,6 @@ mod tests {
     fn detects_available_agents_instructions_fragment() {
         assert!(is_contextual_user_fragment(&ContentItem::InputText {
             text: "<agents_instructions>\n## Agents\n</agents_instructions>".to_string(),
-        }));
-    }
-
-    #[test]
-    fn detects_subagent_notification_fragment_case_insensitively() {
-        assert!(is_contextual_user_fragment(&ContentItem::InputText {
-            text: "<SUBAGENT_NOTIFICATION>{}</subagent_notification>".to_string(),
         }));
     }
 

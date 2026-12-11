@@ -118,8 +118,6 @@ pub enum Feature {
     EnableRequestCompression,
     /// Start the managed network proxy for sandboxed sessions.
     NetworkProxy,
-    /// Enable collab tools.
-    Collab,
     /// Enable task-path-based multi-agent routing.
     MultiAgentV2,
     /// Enable CSV-backed agent job tools.
@@ -444,9 +442,6 @@ impl Features {
     }
 
     pub fn normalize_dependencies(&mut self) {
-        if self.enabled(Feature::SpawnCsv) && !self.enabled(Feature::Collab) {
-            self.enable(Feature::Collab);
-        }
         if self.enabled(Feature::CodeModeOnly) && !self.enabled(Feature::CodeMode) {
             self.enable(Feature::CodeMode);
         }
@@ -846,12 +841,6 @@ pub const FEATURES: &[FeatureSpec] = &[
             announcement: "NEW: Network proxy can now be enabled from /experimental. Restart Codex after enabling it.",
         },
         default_enabled: false,
-    },
-    FeatureSpec {
-        id: Feature::Collab,
-        key: "multi_agent",
-        stage: Stage::Stable,
-        default_enabled: true,
     },
     FeatureSpec {
         id: Feature::MultiAgentV2,

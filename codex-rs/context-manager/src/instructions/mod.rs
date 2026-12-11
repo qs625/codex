@@ -15,7 +15,6 @@ mod permissions_instructions;
 mod personality_spec_instructions;
 mod plugin_instructions;
 mod skill_instructions;
-mod subagent_notification;
 mod user_instructions;
 mod user_shell_command;
 
@@ -41,6 +40,5 @@ pub use permissions_instructions::PermissionsInstructions;
 pub use personality_spec_instructions::PersonalitySpecInstructions;
 pub use plugin_instructions::PluginInstructions;
 pub use skill_instructions::SkillInstructions;
-pub use subagent_notification::SubagentNotification;
 pub use user_instructions::UserInstructions;
 pub use user_shell_command::UserShellCommand;

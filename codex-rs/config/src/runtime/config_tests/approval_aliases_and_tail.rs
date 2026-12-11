@@ -685,36 +685,6 @@ async fn feature_requirements_normalize_runtime_feature_mutations() -> std::io::
 }
 
 #[tokio::test]
-async fn feature_requirements_warn_on_collab_legacy_alias() -> std::io::Result<()> {
-    let codex_home = TempDir::new()?;
-
-    let config = ConfigBuilder::without_managed_config_for_tests()
-        .codex_home(codex_home.path().to_path_buf())
-        .cloud_requirements(CloudRequirementsLoader::new(async {
-            Ok(Some(config_service::ConfigRequirementsToml {
-                feature_requirements: Some(config_service::FeatureRequirementsToml {
-                    entries: BTreeMap::from([("collab".to_string(), true)]),
-                }),
-                ..Default::default()
-            }))
-        }))
-        .build()
-        .await?;
-
-    assert!(config.features.enabled(Feature::Collab));
-    assert!(
-        config.startup_warnings.iter().any(|warning| {
-            warning.contains("Using legacy `features` requirement `collab`")
-                && warning.contains("prefer canonical feature key `multi_agent`")
-        }),
-        "{:?}",
-        config.startup_warnings
-    );
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn feature_requirements_warn_and_ignore_unknown_feature() -> std::io::Result<()> {
     let codex_home = TempDir::new()?;
 
