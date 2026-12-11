@@ -634,7 +634,17 @@ async function closeAgent(args, deps) {
   for (const target of [...descendants.reverse(), record]) {
     try {
       await archiveThread(target.threadId);
-      store.close(target.agentPath);
+      const closed = store.close(target.agentPath);
+      if (!closed.ok) {
+        const suffix =
+          alreadyClosed.length > 0
+            ? ` (already closed before the failure: ${alreadyClosed.join(", ")})`
+            : "";
+        return errorResult(
+          "close_failed",
+          `Archived ${target.agentPath} but could not record it as closed${suffix}: ${closed.error.message}`,
+        );
+      }
     } catch (error) {
       const suffix =
         alreadyClosed.length > 0
