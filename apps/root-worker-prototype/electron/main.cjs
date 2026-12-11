@@ -14,6 +14,7 @@ const {
   ProjectTaskStore,
   normalizeProjectPath,
 } = require("./projectTaskStore.cjs");
+const { InterAgentStore } = require("./interAgentStore.cjs");
 const { ScheduleStore } = require("./scheduleStore.cjs");
 const {
   recomputeNextFire,
@@ -428,6 +429,27 @@ const browserMcpAdapter = {
   // owner of the store and the thread -> cwd map; the adapter only exposes
   // them, so the model never sees thread identity or touches SQLite directly.
   projectTaskStore: () => getProjectTaskStore(),
+  // Inter-agent tools: agent identity is client-owned; thread lifecycle comes
+  // from app-server. The adapter is the only seam between them.
+  interAgentStore: () => getInterAgentStore(),
+  listThreadsForAgents: async () => {
+    const threads = await listAllThreads(appServerClient, normalizeThread);
+    rememberThreadIdentities(threads);
+    return threads;
+  },
+  startAgentThread: async (payload) => {
+    const params = buildCreateThreadStartParams(payload, {
+      chatCompatCwd: buildChatCompatCwd(app.getPath("userData")),
+    });
+    const start = await appServerClient.request("thread/start", params);
+    rememberThreadIdentity(start.thread);
+    return start;
+  },
+  // TEMPORARY (T1 pending): `turn/start` steers into an active turn; it does
+  // not queue. `followup_task` must switch to `thread/input` (`{ threadId,
+  // input }`) once available to match the backend's queue-then-start behavior.
+  sendAgentInput: (threadId, text) => startThreadTurn({ threadId, text }),
+  archiveAgentThread: (threadId) => appServerClient.request("thread/archive", { threadId }),
   threadCwd: (threadId) => threadCwdById.get(threadId) ?? null,
   threadAgentPath: (threadId) => threadAgentPathById.get(threadId) ?? null,
   broadcastProjectTasksChanged,
@@ -1249,6 +1271,19 @@ function getProjectTaskStore() {
 
 function projectTaskDatabasePath() {
   return path.join(app.getPath("userData"), "project-tasks.sqlite");
+}
+
+function getInterAgentStore() {
+  if (!interAgentStore) {
+    interAgentStore = new InterAgentStore({
+      filePath: interAgentDatabasePath(),
+    });
+  }
+  return interAgentStore;
+}
+
+function interAgentDatabasePath() {
+  return path.join(app.getPath("userData"), "inter-agents.sqlite");
 }
 
 // Deliver a schedule fire to the owning thread via `mcp-input`. The server
@@ -2640,6 +2675,10 @@ app.on("window-all-closed", () => {
 
 let computerUseQuitReady = false;
 let computerUseQuitInFlight = null;
+// Declared here so the quit-path tests, which evaluate this region of
+// main.cjs in isolation, can see the variable `closeProjectTaskStoreForQuit`
+// disposes.
+let interAgentStore = null;
 
 // Close the client-owned task DB exactly once, on any quit path, so WAL state
 // is checkpointed. Idempotent: close() swallows a second call.
@@ -2648,6 +2687,8 @@ function closeProjectTaskStoreForQuit() {
   projectTaskStore = null;
   scheduleStore?.close();
   scheduleStore = null;
+  interAgentStore?.dispose();
+  interAgentStore = null;
 }
 
 app.on("before-quit", (event) => {

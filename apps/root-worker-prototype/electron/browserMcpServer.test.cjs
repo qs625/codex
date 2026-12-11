@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const { createBrowserMcpServer } = require("./browserMcpServer.cjs");
 const { createBrowserMcpTools, pageOperation, supportedUrl, pressKey } = require("./browserMcpTools.cjs");
 const { ProjectTaskStore } = require("./projectTaskStore.cjs");
+const { InterAgentStore } = require("./interAgentStore.cjs");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -285,7 +286,7 @@ test("cancellation while the page focuses never dispatches a later Enter", async
   assert.equal(keyEvents, 0);
 });
 
-test("tools/list publishes browser, manage_project_tasks, publish_artifact, reply, schedule, and runtime restart tools", async () => {
+test("tools/list publishes browser, manage_project_tasks, inter-agent, publish_artifact, reply, schedule, and runtime restart tools", async () => {
   const { tools, store } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
   const endpoint = await server.start();
@@ -294,6 +295,11 @@ test("tools/list publishes browser, manage_project_tasks, publish_artifact, repl
     assert.deepEqual(listed.map((tool) => tool.name), [
       "browser",
       "manage_project_tasks",
+      "spawn_agent",
+      "followup_task",
+      "list_agents",
+      "read_agent",
+      "close_agent",
       "publish_artifact",
       "reply",
       "schedule_subscribe",
@@ -332,6 +338,48 @@ test("MCP create lands a task and broadcasts once", async () => {
     assert.equal(reply.result.structuredContent.task.title, "Ship it");
     assert.equal(store.getSnapshot("/proj").tasks.length, 1);
     assert.deepEqual(broadcasts, [["/proj", 1]]);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
+test("MCP spawn_agent allocates a client-owned agent path and starts a thread", async () => {
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+  const started = [];
+  const sent = [];
+  const threads = [];
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    interAgentStore: () => store,
+    threadAgentPath: (threadId) => (threadId === "A" ? "/self" : null),
+    listThreadsForAgents: async () => threads,
+    startAgentThread: async (payload) => {
+      started.push(payload);
+      const thread = { id: "child-1", lifecycleStatus: { type: "active", activeFlags: [] } };
+      threads.push(thread);
+      return { thread };
+    },
+    sendAgentInput: async (threadId, text) => { sent.push({ threadId, text }); },
+    archiveAgentThread: async () => {},
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    const reply = await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "spawn_agent",
+        arguments: { task_name: "owner_dev", message: "do the work" },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(reply.result.isError, false);
+    assert.equal(reply.result.structuredContent.agentPath, "/self/owner_dev");
+    assert.equal(reply.result.structuredContent.threadId, "child-1");
+    assert.equal(started[0].agentPath, "/self/owner_dev");
+    assert.deepEqual(sent, [{ threadId: "child-1", text: "do the work" }]);
+    assert.equal(store.getByPath("/self/owner_dev").threadId, "child-1");
   } finally {
     await server.stop();
     store.close();

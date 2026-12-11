@@ -1,0 +1,311 @@
+"use strict";
+
+// Client-owned inter-agent registry.
+//
+// Agent identity (path tree, parent/child links, nickname/role) belongs to the
+// desktop client: the model's inter-agent tools run through the in-process
+// `morpheus_browser` MCP server and land here, never in app-server state. The
+// store owns its own SQLite file under the Electron `userData` directory.
+//
+// Authority rules:
+// - The client assigns the agent path and it is immutable once written.
+// - A child path is `<parent_path>/<task_name>`; task names follow the protocol
+//   rule (lowercase letters, digits, underscores; `root`/`.`/`..` reserved).
+// - Concurrent duplicate names get a deterministic numeric suffix (`_2`,
+//   `_3`, ...) under a single SQLite transaction, so a name is never silently
+//   reused.
+// - Closing an agent is recorded here and mirrored to app-server by the caller;
+//   this store does not duplicate thread lifecycle state.
+
+const path = require("node:path");
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS inter_agents (
+  agent_path TEXT PRIMARY KEY NOT NULL,
+  thread_id TEXT NOT NULL DEFAULT '',
+  parent_thread_id TEXT,
+  task_name TEXT NOT NULL,
+  nickname TEXT,
+  agent_role TEXT,
+  created_at INTEGER NOT NULL,
+  closed_at INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS inter_agents_thread_id
+  ON inter_agents (thread_id) WHERE thread_id <> '';
+CREATE INDEX IF NOT EXISTS inter_agents_parent
+  ON inter_agents (parent_thread_id);
+`;
+
+const TASK_NAME_PATTERN = /^[a-z0-9_]+$/;
+const RESERVED_TASK_NAMES = new Set(["root", ".", ".."]);
+const MAX_TASK_NAME_CHARS = 64;
+
+function agentError(code, message) {
+  return { ok: false, error: { code, message } };
+}
+
+function normalizeTaskName(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_TASK_NAME_CHARS) {
+    return null;
+  }
+  if (RESERVED_TASK_NAMES.has(trimmed) || !TASK_NAME_PATTERN.test(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+function normalizeAgentPath(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("/") || trimmed.endsWith("/") || trimmed === "/") {
+    return null;
+  }
+  for (const segment of trimmed.slice(1).split("/")) {
+    if (!normalizeTaskName(segment)) {
+      return null;
+    }
+  }
+  return trimmed;
+}
+
+function parentPathOf(agentPath) {
+  const index = agentPath.lastIndexOf("/");
+  return index <= 0 ? null : agentPath.slice(0, index);
+}
+
+class InterAgentStore {
+  /**
+   * @param {object} options
+   * @param {string} options.filePath Absolute path to the client-owned DB.
+   * @param {() => number} [options.now] Injectable clock for tests.
+   * @param {typeof import("node:sqlite").DatabaseSync} [options.DatabaseSync]
+   */
+  constructor({ filePath, now = Date.now, DatabaseSync } = {}) {
+    if (typeof filePath !== "string" || !filePath) {
+      throw new Error("InterAgentStore requires a filePath");
+    }
+    const Database = DatabaseSync ?? require("node:sqlite").DatabaseSync;
+    this.filePath = filePath;
+    this.now = now;
+    if (filePath !== ":memory:") {
+      require("node:fs").mkdirSync(path.dirname(filePath), { recursive: true });
+    }
+    this.db = new Database(filePath);
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db.exec(SCHEMA);
+  }
+
+  /// Reserves the next free path for `taskName` under `parentPath`.
+  ///
+  /// Runs inside a single transaction that both picks the suffix and inserts a
+  /// placeholder row, so two concurrent spawns can never pick the same path.
+  /// The placeholder has an empty thread id until the caller fills it in with
+  /// `attachThread`; a failed spawn releases it with `releasePath`.
+  allocatePath({ parentPath, taskName }) {
+    const base = normalizeTaskName(taskName);
+    if (!base) {
+      return agentError(
+        "invalid_task_name",
+        "task_name must use only lowercase letters, digits, and underscores, and must not be reserved.",
+      );
+    }
+    const normalizedParent = parentPath == null ? null : normalizeAgentPath(parentPath);
+    if (parentPath != null && !normalizedParent) {
+      return agentError("invalid_parent", "Parent agent path is not a valid agent path.");
+    }
+    try {
+      this.db.exec("BEGIN IMMEDIATE");
+      let candidate = base;
+      let suffix = 1;
+      let agentPath = normalizedParent ? `${normalizedParent}/${candidate}` : `/${candidate}`;
+      while (
+        this.db.prepare("SELECT 1 FROM inter_agents WHERE agent_path = ?").get(agentPath)
+      ) {
+        suffix += 1;
+        candidate = `${base}_${suffix}`;
+        agentPath = normalizedParent ? `${normalizedParent}/${candidate}` : `/${candidate}`;
+      }
+      this.db
+        .prepare(
+          `INSERT INTO inter_agents
+             (agent_path, thread_id, parent_thread_id, task_name, nickname, agent_role, created_at, closed_at)
+           VALUES (?, '', NULL, ?, NULL, NULL, ?, NULL)`,
+        )
+        .run(agentPath, candidate, this.now());
+      this.db.exec("COMMIT");
+      return { ok: true, taskName: candidate, agentPath };
+    } catch (error) {
+      this.rollback();
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /// Fills in the reserved row once `thread/start` returns. `agent_path` never
+  /// changes; only the thread link, parent link and metadata are written.
+  attachThread({
+    agentPath,
+    threadId,
+    parentThreadId = null,
+    nickname = null,
+    agentRole = null,
+  }) {
+    const normalizedPath = normalizeAgentPath(agentPath);
+    if (!normalizedPath) {
+      return agentError("invalid_agent_path", "agentPath is not a valid agent path.");
+    }
+    if (typeof threadId !== "string" || !threadId.trim()) {
+      return agentError("invalid_thread", "threadId is required.");
+    }
+    try {
+      const updated = this.db
+        .prepare(
+          `UPDATE inter_agents
+              SET thread_id = ?, parent_thread_id = ?, nickname = ?, agent_role = ?
+            WHERE agent_path = ? AND thread_id = ''`,
+        )
+        .run(threadId, parentThreadId ?? null, nickname ?? null, agentRole ?? null, normalizedPath);
+      if (Number(updated.changes ?? 0) === 0) {
+        return agentError("not_reserved", "Agent path was not reserved or is already bound.");
+      }
+      return { ok: true };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  /// Drops a reservation whose `thread/start` failed, so the name can be reused.
+  releasePath(agentPath) {
+    const normalizedPath = normalizeAgentPath(agentPath);
+    if (!normalizedPath) {
+      return { ok: true };
+    }
+    try {
+      this.db
+        .prepare("DELETE FROM inter_agents WHERE agent_path = ? AND thread_id = ''")
+        .run(normalizedPath);
+      return { ok: true };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  getByPath(agentPath) {
+    const normalized = normalizeAgentPath(agentPath);
+    if (!normalized) {
+      return null;
+    }
+    return this.row(this.db.prepare("SELECT * FROM inter_agents WHERE agent_path = ?").get(normalized));
+  }
+
+  getByThreadId(threadId) {
+    if (typeof threadId !== "string" || !threadId) {
+      return null;
+    }
+    return this.row(this.db.prepare("SELECT * FROM inter_agents WHERE thread_id = ?").get(threadId));
+  }
+
+  /// Resolves a model-supplied target: an absolute agent path, or a thread id.
+  /// Closed agents are no longer addressable.
+  resolveTarget(target) {
+    if (typeof target !== "string" || !target.trim()) {
+      return null;
+    }
+    const trimmed = target.trim();
+    const record = trimmed.startsWith("/") ? this.getByPath(trimmed) : this.getByThreadId(trimmed);
+    return record && record.closedAt == null ? record : null;
+  }
+
+  list({ pathPrefix = null } = {}) {
+    const order = "ORDER BY created_at ASC, agent_path ASC";
+    let rows;
+    if (pathPrefix) {
+      const prefix = String(pathPrefix).replace(/\/+$/, "");
+      rows = this.db
+        .prepare(
+          `SELECT * FROM inter_agents
+             WHERE thread_id <> '' AND closed_at IS NULL
+               AND (agent_path = ? OR (substr(agent_path, 1, ?) = ? AND substr(agent_path, ?, 1) = '/'))
+             ${order}`,
+        )
+        .all(prefix, prefix.length, prefix, prefix.length + 1);
+    } else {
+      rows = this.db
+        .prepare(`SELECT * FROM inter_agents WHERE thread_id <> '' AND closed_at IS NULL ${order}`)
+        .all();
+    }
+    return rows.map((row) => this.row(row));
+  }
+
+  close(target) {
+    const record = this.resolveTarget(target);
+    if (!record) {
+      return agentError("not_found", "No agent matches this target.");
+    }
+    try {
+      const at = this.now();
+      this.db
+        .prepare("UPDATE inter_agents SET closed_at = ? WHERE agent_path = ?")
+        .run(at, record.agentPath);
+      return { ok: true, record: { ...record, closedAt: at } };
+    } catch (error) {
+      return agentError(
+        "store_error",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  row(value) {
+    if (!value) {
+      return null;
+    }
+    return {
+      agentPath: value.agent_path,
+      threadId: value.thread_id,
+      parentThreadId: value.parent_thread_id ?? null,
+      taskName: value.task_name,
+      nickname: value.nickname ?? null,
+      agentRole: value.agent_role ?? null,
+      createdAt: Number(value.created_at),
+      closedAt: value.closed_at == null ? null : Number(value.closed_at),
+    };
+  }
+
+  rollback() {
+    try {
+      this.db.exec("ROLLBACK");
+    } catch {
+      // No transaction was open.
+    }
+  }
+
+  dispose() {
+    try {
+      this.db.close();
+    } catch {
+      // Already closed.
+    }
+  }
+}
+
+module.exports = {
+  InterAgentStore,
+  normalizeAgentPath,
+  normalizeTaskName,
+  parentPathOf,
+};
