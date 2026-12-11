@@ -455,7 +455,7 @@ async function spawnAgent(args, deps) {
       "spawn_input_failed",
       `Agent ${allocation.agentPath} was created (thread ${threadId}) but its first message failed: ${
         error instanceof Error ? error.message : String(error)
-      }`,
+      }. Do not retry spawn_agent; send the task with followup_task targeting ${allocation.agentPath}.`,
     );
   }
   return okResult({
@@ -498,7 +498,7 @@ async function followupTask(args, deps) {
 }
 
 async function listAgents(args, deps) {
-  const { store, threads, callerAgentPath, callerThreadId } = deps;
+  const { store, threads, callerAgentPath } = deps;
   if (!store) {
     return errorResult("store_unavailable", "Client agent store is unavailable.");
   }
@@ -527,6 +527,7 @@ async function listAgents(args, deps) {
   );
   const live = await threads();
   const agents = [];
+  const seen = new Set();
   // Mirror the protocol: the root agent of this tree is part of the directory
   // unless a narrower prefix excludes it.
   if (rootPath && (!requestedPrefix || pathMatchesPrefix(rootPath, requestedPrefix))) {
@@ -542,8 +543,14 @@ async function listAgents(args, deps) {
       agentRole: rootRecord?.agentRole ?? null,
       lifecycleStatus: toolLifecycleStatus(rootThread),
     });
+    seen.add(rootPath);
   }
   for (const record of records) {
+    // A record can also be the tree root (e.g. an absolute prefix naming it);
+    // never list the same agent twice.
+    if (seen.has(threadAgentName(record))) {
+      continue;
+    }
     const thread = findThread(live, record.threadId);
     agents.push({
       agentName: threadAgentName(record),
@@ -599,7 +606,9 @@ async function closeAgent(args, deps) {
   }
   const live = await threads();
   const thread = findThread(live, record.threadId);
-  const previousStatus = toolLifecycleStatus(thread);
+  // A thread that no longer exists cannot be running; report shutdown instead
+  // of the fallback "running".
+  const previousStatus = thread ? toolLifecycleStatus(thread) : "shutdown";
   // Client-spawned threads are roots on the app-server side (no server-side
   // spawn edge), so `thread/archive` only archives the thread it is given.
   // The client owns the tree, so it archives the target and every descendant,
@@ -609,24 +618,36 @@ async function closeAgent(args, deps) {
   while (queue.length > 0) {
     const parentThreadId = queue.shift();
     for (const child of store.list()) {
-      if (child.parentThreadId === parentThreadId && !descendants.includes(child)) {
+      // The store is global: only walk children inside the caller's own tree,
+      // so a stray/legacy parent link can never archive another tree's agent.
+      if (
+        child.parentThreadId === parentThreadId &&
+        !descendants.includes(child) &&
+        isInCallerTree(child, deps.callerAgentPath)
+      ) {
         descendants.push(child);
         queue.push(child.threadId);
       }
     }
   }
+  const alreadyClosed = [];
   for (const target of [...descendants.reverse(), record]) {
     try {
       await archiveThread(target.threadId);
       store.close(target.agentPath);
     } catch (error) {
+      const suffix =
+        alreadyClosed.length > 0
+          ? ` (already closed before the failure: ${alreadyClosed.join(", ")})`
+          : "";
       return errorResult(
         "close_failed",
-        `Failed to close ${target.agentPath}: ${
+        `Failed to close ${target.agentPath}${suffix}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
     }
+    alreadyClosed.push(target.agentPath);
   }
   return okResult({ previous_status: previousStatus });
 }

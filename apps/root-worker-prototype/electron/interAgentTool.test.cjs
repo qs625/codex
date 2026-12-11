@@ -253,6 +253,36 @@ test("list_agents never leaks agents from another root tree", async () => {
   }
 });
 
+test("list_agents never lists the same agent twice when a prefix names a tree root", async () => {
+  const { deps, store } = makeDeps();
+  // A root row (the shape a later change could add) must not duplicate.
+  const root = store.allocatePath({ parentPath: null, taskName: "self" });
+  store.attachThread({ agentPath: root.agentPath, threadId: "root-thread", parentThreadId: null });
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  for (const pathPrefix of [null, "/self"]) {
+    const listed = await executeInterAgentTool(
+      "list_agents",
+      pathPrefix ? { path_prefix: pathPrefix } : {},
+      deps,
+    );
+    const names = listed.structuredContent.agents.map((agent) => agent.agentName);
+    assert.equal(new Set(names).size, names.length, `duplicate in ${pathPrefix ?? "no prefix"}`);
+  }
+});
+
+test("close_agent never closes a cross-tree child reached through a stray parent link", async () => {
+  const { deps, archived, store } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  // A record in another tree whose parent_thread_id happens to point at the
+  // worker thread. It must not be archived by closing the worker.
+  const stray = store.allocatePath({ parentPath: "/other_project", taskName: "stray" });
+  store.attachThread({ agentPath: stray.agentPath, threadId: "thread-stray", parentThreadId: "thread-1" });
+  const closed = await executeInterAgentTool("close_agent", { target: "/self/worker" }, deps);
+  assert.equal(closed.isError, false);
+  assert.deepEqual(archived, ["thread-1"]);
+  assert.equal(store.getByPath(stray.agentPath).closedAt, null);
+});
+
 test("close_agent archives descendants children-first and makes them unaddressable", async () => {
   const { deps, archived, store } = makeDeps();
   await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
