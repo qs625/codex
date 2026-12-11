@@ -14,6 +14,7 @@
 - UI design 的设计产物验证不需要浏览器：使用静态结构/资源检查与固定 reviewer 独立视觉和 contract 审查；不例行要求 CDP、CU 或 installed host 测试。真实 baseline/参考取证、用户明确要求的交互演示，以及产品实现后安装验收分开处理。
 
 ## Stable Preferences
+- 审批/求助联系人优先级：**马诗麒（mashiqi，ou_1b168ce549dfca588d3e5ac8a3cc35b7）是非必要的最后选项**——他已经帮忙批过一次 RDS 工单，明确要求「非必要尽量找其他 owner，把我的名字存入 default info」。后续需要审批人时先找 gushixin、liuqiang.06 或其他对应 owner，只有确实找不到人时才回头找他（2026-12-11 明确要求）。
 - reviewer 一律由对应的 designer / owner 自己创建和维护（`spawn_agent` 用相对 task_name，如 `reviewer`，canonical path 即为 `<parent>/reviewer`）；PM 不代建、不直接操作 child 的 reviewer，只接收 designer/owner 转达的 PASS/FAIL 结论（2026-12-07 用户明确要求）。
 - 修改产品代码时 PM 不自己定位/自己改：直接派给对应 owner，由 owner 定位、实现、自测并走 reviewer。PM 只负责判断方向、验收、合并与安装态交付（2026-12-07 用户明确要求「修改代码不要老自己定位直接让 owner 改就行了」）。PM 只在纯文档、agent 规则、memory 文件这类非产品代码上直接改。
 - 设计稿准备好或用户询问时，直接在内置 Browser 打开，不只提供链接或等用户要求打开；已有对应 tab 优先复用，不重复打开外部浏览器（2026-11-13明确要求）。
