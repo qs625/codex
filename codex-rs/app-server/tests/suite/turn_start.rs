@@ -3,8 +3,6 @@ use app_server::INPUT_TOO_LARGE_ERROR_CODE;
 use app_server::INVALID_PARAMS_ERROR_CODE;
 use app_server_protocol::ByteRange;
 use app_server_protocol::ClientInfo;
-use app_server_protocol::CollabAgentTool;
-use app_server_protocol::CollabAgentToolCallStatus;
 use app_server_protocol::CommandExecutionApprovalDecision;
 use app_server_protocol::CommandExecutionRequestApprovalResponse;
 use app_server_protocol::CommandExecutionStatus;

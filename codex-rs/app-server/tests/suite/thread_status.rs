@@ -84,11 +84,6 @@ async fn restart_prepare_then_teardown_preserves_command_wait_candidate_on_sigte
     restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Command, RestartExit::Sigterm, false).await
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn restart_prepare_then_teardown_preserves_child_wait_candidate() -> Result<()> {
-    restart_waiting_thread_across_processes(ThreadLifecycleWaitReason::Child, RestartExit::Eof, false).await
-}
-
 enum RestartExit {
     Eof,
     LegacyWaiting,
@@ -114,10 +109,12 @@ async fn restart_waiting_thread_across_processes(
             unreachable!("no backend subscription tool drives an EventSubscription wait")
         }
         ThreadLifecycleWaitReason::Command => ("exec_command", command_args),
-        ThreadLifecycleWaitReason::Child => (
-            "spawn_agent",
-            json!({"task_name": "restart_child", "message": "restart-stage-child-probe"}).to_string(),
-        ),
+        // The inter-agent spawn tool was removed from the model surface, so no
+        // backend tool drives a Child wait anymore; child spawn only exists
+        // through the workflow DAG runtime.
+        ThreadLifecycleWaitReason::Child => {
+            unreachable!("no backend tool drives a Child wait")
+        }
     };
     let waiting = ThreadLifecycleStatus::Waiting { reason };
     let subscription_wait = matches!(waiting, ThreadLifecycleStatus::Waiting {
@@ -126,9 +123,7 @@ async fn restart_waiting_thread_across_processes(
     let restart = ThreadLifecycleStatus::Final {
         result: ThreadLifecycleFinalStatus::Interrupted,
     };
-    let child_wait = matches!(waiting, ThreadLifecycleStatus::Waiting {
-        reason: ThreadLifecycleWaitReason::Child,
-    });
+    let child_wait = false;
     let mut streams = vec![
         vec![StreamingSseChunk {
             gate: None,
