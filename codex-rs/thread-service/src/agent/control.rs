@@ -11,7 +11,6 @@ use agent_roles::resolve_role_config;
 use agent_runtime::AgentDetails;
 use agent_runtime::AgentMetadata;
 use agent_runtime::AgentMode;
-use agent_runtime::AgentPathReservation;
 use agent_runtime::AgentRegistry;
 use agent_runtime::AgentSubtreeDeletionAdmission;
 use agent_runtime::ListedAgent;
@@ -68,7 +67,6 @@ use state_api::ThreadSpawnEdgeAdmission;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::Weak;
 use thread_service_api::AgentDirectoryEntry;
@@ -1544,23 +1542,11 @@ impl AgentControl {
         &self,
         agent_metadata: AgentMetadata,
     ) -> ProtocolResult<()> {
-        self.state.register_agent_metadata(agent_metadata)
-    }
-
-    pub(crate) fn reserve_root_scope_agent_path(
-        &self,
-        agent_path: &AgentPath,
-    ) -> ProtocolResult<AgentPathReservation> {
-        self.state.reserve_agent_path_registration(agent_path)
-    }
-
-    pub(crate) fn reserve_root_scope_agent_path_for_thread(
-        &self,
-        agent_path: &AgentPath,
-        expected_thread_id: ThreadId,
-    ) -> ProtocolResult<AgentPathReservation> {
+        // Root threads register by thread id without path uniqueness: the
+        // client owns thread hierarchy and may create multiple roots that
+        // share the same `agent_path`.
         self.state
-            .reserve_agent_path_registration_for_thread(agent_path, Some(expected_thread_id))
+            .register_root_agent_metadata_without_uniqueness(agent_metadata)
     }
 
     pub(crate) async fn ensure_persisted_agent_path_materialization(
@@ -3762,11 +3748,12 @@ fn root_thread_agent_path_from_state_metadata(
     ) {
         return Some(thread_service_api::chat_root_agent_path(metadata.id));
     }
-    root_agent_path_from_cwd(metadata.cwd.as_path())
-}
-
-pub(crate) fn root_agent_path_from_cwd(cwd: &Path) -> Option<AgentPath> {
-    Some(thread_service_api::project_root_agent_path_from_cwd(cwd))
+    // Legacy read-only fallback: older persisted roots predate client-owned
+    // agent paths. New roots always carry the client-provided path, so this
+    // projection is only consulted for threads that never stored one.
+    Some(thread_service_api::project_root_agent_path_from_cwd(
+        metadata.cwd.as_path(),
+    ))
 }
 
 #[cfg(test)]

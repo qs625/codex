@@ -1,6 +1,5 @@
 use crate::StateDbHandle;
 use crate::agent::AgentControl;
-use crate::agent::control::root_agent_path_from_cwd;
 use crate::environment_selection::default_thread_environment_selections;
 use crate::environment_selection::resolve_environment_selections;
 use crate::runtime_shell_snapshot::ShellSnapshot;
@@ -210,24 +209,13 @@ pub struct StartThreadOptions {
 }
 
 fn agent_metadata_for_materialization(
-    config: &Config,
-    session_source: &SessionSource,
-    root_thread_mode: Option<protocol::protocol::RootThreadMode>,
-    mut agent_metadata: Option<AgentMetadata>,
+    _config: &Config,
+    _session_source: &SessionSource,
+    _root_thread_mode: Option<protocol::protocol::RootThreadMode>,
+    agent_metadata: Option<AgentMetadata>,
 ) -> Option<AgentMetadata> {
-    if session_source.is_non_root_agent() {
-        return agent_metadata;
-    }
-    if matches!(
-        root_thread_mode,
-        Some(protocol::protocol::RootThreadMode::Project)
-    ) {
-        return agent_metadata;
-    }
-    let metadata = agent_metadata.get_or_insert_with(AgentMetadata::default);
-    if metadata.agent_path.is_none() {
-        metadata.agent_path = root_agent_path_from_cwd(config.cwd.as_path());
-    }
+    // Root agent_path is owned by the client: the server stores whatever the
+    // client passed in and no longer derives a path from cwd.
     agent_metadata
 }
 
@@ -1293,37 +1281,8 @@ impl ThreadService {
             options.agent_metadata,
         );
         let root_agent_metadata = agent_metadata.clone();
-        let expected_thread_id = match &options.initial_history {
-            InitialHistory::Resumed(history) => Some(history.conversation_id),
-            InitialHistory::New | InitialHistory::Cleared | InitialHistory::Forked(_) => None,
-        };
-        let mut agent_path_reservation = agent_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.agent_path.as_ref())
-            .map(|agent_path| {
-                if let Some(expected_thread_id) = expected_thread_id {
-                    self.agent_control()
-                        .reserve_root_scope_agent_path_for_thread(agent_path, expected_thread_id)
-                } else {
-                    self.agent_control()
-                        .reserve_root_scope_agent_path(agent_path)
-                }
-            })
-            .transpose()?;
         if let (Some(timings), Some(started)) = (timings.as_deref_mut(), prepare_started) {
             timings.resume_prepare = Some(started.elapsed());
-        }
-        let agent_path_started = timings.as_ref().map(|_| std::time::Instant::now());
-        if let Some(agent_path) = agent_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.agent_path.as_ref())
-        {
-            self.agent_control()
-                .ensure_persisted_agent_path_materialization(agent_path, expected_thread_id)
-                .await?;
-        }
-        if let (Some(timings), Some(started)) = (timings.as_deref_mut(), agent_path_started) {
-            timings.agent_path_materialization = Some(started.elapsed());
         }
         let materialized_cwd = options.config.cwd.to_path_buf();
         // Ephemeral roots already carry identity in their session configuration
@@ -1386,12 +1345,8 @@ impl ThreadService {
             }
         }
         if let Some(agent_metadata) = agent_metadata {
-            if let Some(reservation) = agent_path_reservation.take() {
-                reservation.commit(agent_metadata)?;
-            } else {
-                self.agent_control()
-                    .register_root_scope_agent_metadata(agent_metadata)?;
-            }
+            self.agent_control()
+                .register_root_scope_agent_metadata(agent_metadata)?;
         }
         if let (Some(timings), Some(started)) = (timings, persist_metadata_started) {
             timings.persist_metadata = Some(started.elapsed());
