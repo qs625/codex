@@ -386,6 +386,56 @@ test("MCP spawn_agent allocates a client-owned agent path and starts a thread", 
   }
 });
 
+test("MCP followup_task and spawn_agent share the sendAgentInput seam", async () => {
+  const store = new InterAgentStore({ filePath: ":memory:", now: () => 1_000 });
+  const sent = [];
+  const threads = [];
+  const tools = createBrowserMcpTools({
+    entries: () => [],
+    interAgentStore: () => store,
+    threadAgentPath: (threadId) => (threadId === "A" ? "/self" : null),
+    listThreadsForAgents: async () => threads,
+    startAgentThread: async () => {
+      const thread = { id: "child-1", lifecycleStatus: { type: "active", activeFlags: [] } };
+      threads.push(thread);
+      return { thread };
+    },
+    sendAgentInput: async (threadId, text) => { sent.push({ threadId, text }); },
+    archiveAgentThread: async () => {},
+  });
+  const { server, post } = startTaskServer(tools);
+  const endpoint = await server.start();
+  try {
+    await post(endpoint, {
+      id: 1, method: "tools/call",
+      params: {
+        name: "spawn_agent",
+        arguments: { task_name: "owner_dev", message: "do the work" },
+        _meta: { threadId: "A" },
+      },
+    });
+    const followup = await post(endpoint, {
+      id: 2, method: "tools/call",
+      params: {
+        name: "followup_task",
+        arguments: {
+          target: "/self/owner_dev",
+          content: [{ type: "text", text: "status?" }],
+        },
+        _meta: { threadId: "A" },
+      },
+    });
+    assert.equal(followup.result.isError, false);
+    assert.deepEqual(sent, [
+      { threadId: "child-1", text: "do the work" },
+      { threadId: "child-1", text: "status?" },
+    ]);
+  } finally {
+    await server.stop();
+    store.close();
+  }
+});
+
 test("MCP list returns the snapshot and does not broadcast", async () => {
   const { tools, store, broadcasts } = makeProjectTaskTools();
   const { server, post } = startTaskServer(tools);
