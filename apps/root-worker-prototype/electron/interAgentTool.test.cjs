@@ -283,6 +283,50 @@ test("close_agent never closes a cross-tree child reached through a stray parent
   assert.equal(store.getByPath(stray.agentPath).closedAt, null);
 });
 
+test("close_agent reports shutdown when the thread no longer exists", async () => {
+  const { deps, store, archived } = makeDeps();
+  const spawned = await executeInterAgentTool(
+    "spawn_agent",
+    { task_name: "worker", message: "a" },
+    deps,
+  );
+  // The live list no longer knows the thread (e.g. it was already unloaded).
+  deps.threads = async () => [];
+  const closed = await executeInterAgentTool(
+    "close_agent",
+    { target: spawned.structuredContent.agentPath },
+    deps,
+  );
+  assert.equal(closed.isError, false);
+  assert.equal(closed.structuredContent.previous_status, "shutdown");
+  assert.deepEqual(archived, ["thread-1"]);
+  assert.notEqual(store.getByPath("/self/worker").closedAt, null);
+});
+
+test("close_agent names the already-closed children when archiving fails midway", async () => {
+  const { deps } = makeDeps();
+  await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
+  const workerDeps = { ...deps, callerAgentPath: "/self/worker", callerThreadId: "thread-1" };
+  await executeInterAgentTool("spawn_agent", { task_name: "helper", message: "b" }, workerDeps);
+  const failingDeps = {
+    ...deps,
+    archiveThread: async (threadId) => {
+      if (threadId === "thread-1") throw new Error("archive refused");
+    },
+  };
+  const closed = await executeInterAgentTool(
+    "close_agent",
+    { target: "/self/worker" },
+    failingDeps,
+  );
+  assert.equal(closed.isError, true);
+  assert.equal(closed.structuredContent.error.code, "close_failed");
+  assert.match(
+    closed.structuredContent.error.message,
+    /already closed before the failure: \/self\/worker\/helper/,
+  );
+});
+
 test("close_agent archives descendants children-first and makes them unaddressable", async () => {
   const { deps, archived, store } = makeDeps();
   await executeInterAgentTool("spawn_agent", { task_name: "worker", message: "a" }, deps);
