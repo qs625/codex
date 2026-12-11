@@ -8625,18 +8625,42 @@ function mcpInterAgentThread(
 
 test("mcp spawn_agent renders an outgoing inter-agent spawn card", () => {
   const entry = buildConversationEntries(
-    mcpInterAgentThread("spawn_agent", {
-      task_name: "reviewer",
-      message: "review the diff",
-    }),
+    mcpInterAgentThread(
+      "spawn_agent",
+      { task_name: "reviewer", message: "review the diff" },
+      {
+        // Persisted MCP result is the full CallToolResult; the typed payload is
+        // under structuredContent.agentPath/threadId.
+        result: {
+          structuredContent: {
+            ok: true,
+            agentPath: "/self/owner_dev/reviewer",
+            threadId: "child-thread",
+          },
+        },
+      },
+    ),
   )[0]!;
   assert.equal(entry.toolCategory, "multiAgent");
   assert.equal(entry.interAgent?.kind, "spawn");
   assert.equal(entry.interAgent?.direction, "outgoing");
   assert.equal(entry.interAgent?.senderPath, "/self/owner_dev");
   assert.equal(entry.interAgent?.title, "@reviewer");
-  assert.deepEqual(entry.interAgent?.targetPaths, ["/reviewer"]);
+  // Full returned path from structuredContent, not the bare task_name.
+  assert.deepEqual(entry.interAgent?.targetPaths, ["/self/owner_dev/reviewer"]);
+  assert.equal(entry.interAgent?.agentThreadId, "child-thread");
   assert.equal(entry.interAgent?.body, "review the diff");
+});
+
+test("mcp spawn_agent falls back to task_name when no result is persisted", () => {
+  const entry = buildConversationEntries(
+    mcpInterAgentThread("spawn_agent", {
+      task_name: "reviewer",
+      message: "review the diff",
+    }),
+  )[0]!;
+  assert.deepEqual(entry.interAgent?.targetPaths, ["/reviewer"]);
+  assert.equal(entry.interAgent?.agentThreadId, null);
 });
 
 test("mcp followup_task renders an outgoing followup card with sender and target", () => {

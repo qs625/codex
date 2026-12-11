@@ -1602,7 +1602,11 @@ function buildInterAgentEntryFromMcpToolCall(
   const args = objectOrNull(item.arguments) ?? {};
   const status = isToolStatusInProgress(item.status) ? "sending" : item.status;
   const senderPath = stringOrNull(author) ?? null;
-  const result = objectOrNull(item.result);
+  // A persisted MCP tool result is the full CallToolResult, so the typed
+  // payload lives under `structuredContent` (the client MCP server puts the
+  // tool's structured payload there). Read both shapes defensively.
+  const rawResult = objectOrNull(item.result);
+  const result = objectOrNull(rawResult?.structuredContent) ?? rawResult;
 
   // Target path per tool. spawn_agent has no target path until it allocates
   // one, so fall back to the returned agentPath, then the bare task_name.
@@ -1641,6 +1645,10 @@ function buildInterAgentEntryFromMcpToolCall(
         : null;
 
   const title = formatAgentMention(primaryPath);
+  // Link the @mention to the target thread when the tool returned it
+  // (spawn_agent/followup_task include `threadId`); list/read/close do not, so
+  // their card simply has no jump target.
+  const agentThreadId = stringOrNull(result?.threadId);
   const text =
     item.tool === "spawn_agent"
       ? `${senderPath ?? "agent"} -> ${targetPath ?? "agent"}`
@@ -1664,6 +1672,7 @@ function buildInterAgentEntryFromMcpToolCall(
       kind,
       direction: "outgoing",
       senderPath,
+      agentThreadId,
       targetPaths,
       primaryPath,
       title,

@@ -16,7 +16,7 @@ const {
 } = require("./projectTaskStore.cjs");
 const { InterAgentStore } = require("./interAgentStore.cjs");
 const { registerThreadIdentity } = require("./threadIdentity.cjs");
-const { retireAgentIdentities } = require("./archiveIdentity.cjs");
+const { retireAgentIdentities, retireAgentSubtree } = require("./archiveIdentity.cjs");
 const { ScheduleStore } = require("./scheduleStore.cjs");
 const {
   recomputeNextFire,
@@ -450,11 +450,20 @@ const browserMcpAdapter = {
     // A spawned child gets its identity from `spawn_agent` (allocatePath +
     // attachThread); do not derive a root path for it here.
     rememberThreadCwd(start.thread?.id, normalizePathValue(start.thread?.cwd));
+    // Mark the thread in-flight so a concurrent list backfill (bootstrap, or
+    // the caller's list retry) cannot register it as a root before
+    // `spawn_agent` attaches its real child path.
+    if (typeof start.thread?.id === "string" && start.thread.id) {
+      pendingAgentSpawnThreadIds.add(start.thread.id);
+    }
     return start;
   },
   // Called by `spawn_agent` after it attaches the child identity, so the
   // renderer learns the client-owned path/parent without waiting for a list.
   onAgentThreadAttached: (threadId) => {
+    if (typeof threadId === "string" && threadId) {
+      pendingAgentSpawnThreadIds.delete(threadId);
+    }
     const record = threadId ? getInterAgentStore().getByThreadId(threadId) : null;
     if (!record) {
       return;
@@ -663,6 +672,9 @@ const threadCwdById = new Map();
 // threadId -> agent path, so client-owned tools scope tasks by project
 // membership (`/self/owner_dev` -> `/self`) instead of the dev checkout cwd.
 const threadAgentPathById = new Map();
+// Thread ids whose `spawn_agent` is mid-flight (thread/start returned, identity
+// not attached yet). List backfill must not derive a root path for these.
+const pendingAgentSpawnThreadIds = new Set();
 // Lazily opened client-owned project task store (its own SQLite file under
 // userData; never app-server state).
 let projectTaskStore = null;
@@ -1430,6 +1442,12 @@ function rememberThreadIdentity(thread) {
 function rememberThreadIdentities(threads) {
   for (const thread of threads ?? []) {
     rememberThreadCwd(thread?.id, normalizePathValue(thread?.cwd));
+    // Skip a thread whose `spawn_agent` is mid-flight: it has no identity row
+    // yet and would be mis-registered as a root before its real path is
+    // attached. `onAgentThreadAttached` clears the flag and records the path.
+    if (pendingAgentSpawnThreadIds.has(thread?.id)) {
+      continue;
+    }
     const record = registerThreadIdentity(getInterAgentStore(), thread, {
       deriveRoot: true,
     });
@@ -1779,19 +1797,27 @@ ipcMain.handle("codex:archiveThread", async (_event, threadId) => {
   threadRuntimeById.delete(threadId);
   purgeSchedulesForThread(threadId);
   // Retire the client-owned identity too, or the archived agent keeps being
-  // listed/addressable (`closed_at IS NULL`). Idempotent: `close_agent` may
-  // have closed the row already, and repeat archive must not error.
-  retireAgentIdentities(getInterAgentStore(), threadId);
+  // listed/addressable (`closed_at IS NULL`). The server archive cascades to the
+  // subtree, so retire the client subtree as well. Idempotent: `close_agent`
+  // may have closed rows already, and repeat archive must not error.
+  retireAgentSubtree(getInterAgentStore(), threadId);
   return { ok: true };
 });
 
 ipcMain.handle("codex:deleteAgent", async (_event, threadId) => {
   const response = await appServerClient.request("agent/delete", { threadId });
-  for (const deletedThreadId of response?.deletedThreadIds ?? []) {
+  const deletedThreadIds = Array.isArray(response?.deletedThreadIds)
+    ? response.deletedThreadIds
+    : [];
+  for (const deletedThreadId of deletedThreadIds) {
     threadRuntimeById.delete(deletedThreadId);
     purgeSchedulesForThread(deletedThreadId);
-    retireAgentIdentities(getInterAgentStore(), deletedThreadId);
   }
+  // Always retire the requested thread too: `AlreadyDeleted` returns an empty
+  // list, but its client identity must still be closed (the ghost-agent case).
+  const store = getInterAgentStore();
+  retireAgentIdentities(store, threadId);
+  retireAgentIdentities(store, deletedThreadIds);
   return response;
 });
 

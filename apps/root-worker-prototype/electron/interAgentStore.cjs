@@ -369,6 +369,34 @@ class InterAgentStore {
     }
   }
 
+  /// Thread id of the record at `threadId` plus every live descendant, walked
+  /// through the client-owned `parent_thread_id` chain. Used so archiving a
+  /// thread also retires the client identities of its subtree (the server-side
+  /// archive cascades; the client identity table must match).
+  subtreeThreadIds(threadId) {
+    if (typeof threadId !== "string" || !threadId) {
+      return [];
+    }
+    const ids = [];
+    const seen = new Set();
+    const queue = [threadId];
+    const live = this.list();
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current || seen.has(current)) {
+        continue;
+      }
+      seen.add(current);
+      ids.push(current);
+      for (const child of live) {
+        if (child.parentThreadId === current) {
+          queue.push(child.threadId);
+        }
+      }
+    }
+    return ids;
+  }
+
   row(value) {
     if (!value) {
       return null;
