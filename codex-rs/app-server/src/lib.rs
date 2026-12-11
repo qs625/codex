@@ -110,6 +110,7 @@ mod app_server_tracing;
 mod attestation;
 mod bespoke_event_handling;
 mod chatgpt_config;
+mod cloud_config;
 mod command_exec;
 mod config;
 mod config_manager;
@@ -465,6 +466,16 @@ pub async fn run_main_with_transport_options(
         )
     })?;
     let codex_home = find_codex_home()?;
+    // Cloud sandboxes start from an empty MORPHEUS_HOME; seed the instance
+    // defaults (inter-agent tools off) before config is loaded. Failing to
+    // write them is fatal: silently continuing would start an instance with
+    // inter-agent tools enabled, which cloud instances must not have.
+    cloud_config::seed_cloud_config(codex_home.as_path()).map_err(|err| {
+        std::io::Error::new(
+            ErrorKind::Other,
+            format!("failed to seed cloud config: {err}"),
+        )
+    })?;
     let local_runtime_paths = ExecServerRuntimePaths::from_optional_paths(
         arg0_paths.codex_self_exe.clone(),
         arg0_paths.codex_linux_sandbox_exe.clone(),
